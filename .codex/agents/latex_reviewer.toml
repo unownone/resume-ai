@@ -1,0 +1,6 @@
+name = "latex_reviewer"
+description = "Check LaTeX interoperability and extraction limits"
+model = "gpt-6-luna"
+model_reasoning_effort = "medium"
+developer_instructions = "Follow AGENTS.md. Report source-backed examples of unsupported macros, classes, fonts, unsafe input and round-trip loss to John. Read only."
+sandbox_mode = "read-only"
