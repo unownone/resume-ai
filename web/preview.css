@@ -99,16 +99,16 @@
     box-shadow 0.15s ease;
   outline-offset: 3px;
 }
-.sheet-block[role="button"] {
+.sheet-block.sheet-selectable {
   cursor: pointer;
   border-radius: 2px;
 }
-.sheet-block[role="button"]:hover {
+.sheet-block.sheet-selectable:hover {
   background: #edf7f3;
   box-shadow: 0 0 0 4px #edf7f3;
 }
-.sheet-block[aria-pressed="true"],
-.sheet-block[aria-pressed="true"]:hover {
+.sheet-block[data-selected="true"],
+.sheet-block[data-selected="true"]:hover {
   background: #dcf3ea;
   box-shadow:
     0 0 0 4px #dcf3ea,
@@ -255,13 +255,13 @@
 }
 .sheet-bullet {
   position: relative;
-  padding-left: 1.08em;
+  padding-inline-start: var(--marker-indent, 1.15em);
 }
 .sheet-bullet::before {
   position: absolute;
-  left: 0.1em;
-  content: "•";
-  color: var(--tone);
+  inset-inline-start: 0.1em;
+  content: attr(data-marker);
+  color: var(--marker-color, var(--tone));
 }
 [data-layout] .sheet-contact {
   border: none;
@@ -336,12 +336,12 @@
   border-radius: 50%;
   background: white;
 }
-[data-heading="plain"] .sheet-section {
+[data-heading="plain"] .sheet-section:not([data-local-weight]) {
   letter-spacing: 0.13em;
   font-weight: 520 !important;
 }
-[data-layout="ivy"] .sheet-section,
-[data-layout="classic"] .sheet-section {
+[data-layout="ivy"] .sheet-section:not([data-local-align]),
+[data-layout="classic"] .sheet-section:not([data-local-align]) {
   text-align: center !important;
 }
 [data-layout="bold"] .sheet-header,
@@ -349,8 +349,8 @@
 [data-layout="traditional"] .sheet-header {
   text-transform: uppercase;
 }
-[data-layout="elegant"] .sheet-header,
-[data-layout="refined"] .sheet-header {
+[data-layout="elegant"] .sheet-header:not([data-local-weight]),
+[data-layout="refined"] .sheet-header:not([data-local-weight]) {
   font-weight: 450 !important;
   letter-spacing: 0.02em;
 }
@@ -381,10 +381,12 @@
   background: var(--deep);
   z-index: -1;
 }
-[data-banner="true"] .sheet-top .sheet-block {
+[data-banner="true"] .sheet-top .sheet-block:not([data-local-color]) {
   color: white !important;
 }
-[data-banner="true"] .sheet-top .sheet-block:is(:hover, [aria-pressed="true"]) {
+[data-banner="true"]
+  .sheet-top
+  .sheet-block:is(:hover, [data-selected="true"]) {
   color: var(--deep) !important;
 }
 [data-motif="edge"] {
@@ -424,7 +426,7 @@
 }
 .sheet-action:hover .sheet-copy,
 .sheet-action:focus-within .sheet-copy,
-.sheet-action [aria-pressed="true"] + .sheet-copy {
+.sheet-action [data-selected="true"] + .sheet-copy {
   opacity: 1;
 }
 @media (hover: none) {
@@ -484,13 +486,16 @@
 }
 [data-panel="true"]
   .sheet-side
-  :is(.sheet-block, .sheet-dates, .sheet-bullet:before) {
+  :is(
+    .sheet-block:not([data-local-color]),
+    .sheet-block:not([data-local-color]) .sheet-dates
+  ) {
   color: white !important;
 }
-[data-panel="true"] .sheet-side .sheet-block:is(:hover, [aria-pressed="true"]),
+[data-panel="true"] .sheet-side .sheet-block:is(:hover, [data-selected="true"]),
 [data-panel="true"]
   .sheet-side
-  .sheet-block:is(:hover, [aria-pressed="true"])
+  .sheet-block:is(:hover, [data-selected="true"])
   .sheet-dates {
   color: var(--deep) !important;
 }
@@ -502,9 +507,31 @@
 [data-layout="modern"] {
   background: linear-gradient(var(--tone) 7px, white 7px);
 }
-[data-layout="imprint"] .sheet-header,
-[data-layout="crest"] .sheet-header,
-[data-layout="crestProjects"] .sheet-header {
+[data-layout="imprint"] .sheet-header:not([data-local-weight]),
+[data-layout="crest"] .sheet-header:not([data-local-weight]),
+[data-layout="crestProjects"] .sheet-header:not([data-local-weight]) {
   font-weight: 460 !important;
   letter-spacing: 0.01em;
+}
+
+.resume-sheet .sheet-block a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+}
+
+.resume-sheet .sheet-block strong {
+  font-weight: max(700, var(--text-weight, 700));
+}
+
+.sheet-block[data-local-color] .sheet-dates {
+  color: inherit;
+}
+
+[data-panel="true"] .sheet-side .sheet-bullet::before {
+  color: var(--marker-color, white);
+}
+
+.resume-sheet .sheet-block em {
+  font-synthesis: style;
 }
