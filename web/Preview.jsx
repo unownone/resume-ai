@@ -340,7 +340,7 @@ function splitBlock(element, row, capacity) {
   }
 }
 
-function compose(children, design, photo) {
+export function compose(children, design, photo) {
   const layout = layouts[design.layout];
   const regions = layout ? flows(children, layout) : [[], children, []];
   const groups = regions.map((nodes) => rowsFor(nodes, design));
