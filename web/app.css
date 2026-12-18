@@ -1055,6 +1055,7 @@ textarea {
   min-width: 0;
   padding: 0.35rem;
   text-align: start;
+  justify-content: flex-start;
   color: var(--ink);
   font-weight: 550;
 }
@@ -1065,7 +1066,7 @@ textarea {
 .shell .editor-branch-body {
   margin-inline-start: min(0.6rem, 2vw);
   padding-inline-start: min(0.65rem, 2vw);
-  border-inline-start: 1px solid var(--line);
+  border-inline-start: 1px solid var(--border);
 }
 .shell :is(.editor-branch-body, .editor-style-grid) input {
   min-width: 0;
