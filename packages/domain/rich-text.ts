@@ -1,10 +1,14 @@
-const markKeys = ["bold", "italic", "underline", "strike"];
+import type { InlineMark, ResumeNode, RichTextRun } from "./types.ts";
+
+type Marks = Omit<RichTextRun, "text">;
+interface Frame { runs: RichTextRun[]; symbol: string; length: number }
+const markKeys: readonly InlineMark[] = ["bold", "italic", "underline", "strike"];
 const allowedRunKeys = new Set(["text", "href", ...markKeys]);
 const escapes = new Set(["\\", "*", "_", "~", "+", "[", "]", "(", ")", " ", "<", ">"]);
 const allowedProtocol = /^(https?:\/\/|mailto:|tel:)/i;
 const forbiddenUrlChars = /[\s\u0000-\u001f\u007f-\u009f\\<>"']/u;
 
-export function safeHref(input) {
+export function safeHref(input: unknown): string | null {
   if (typeof input !== "string" || !input || input.length > 2048 ||
       !allowedProtocol.test(input) || forbiddenUrlChars.test(input) ||
       /%(?:0[0-9a-f]|1[0-9a-f]|7f)/i.test(input)) return null;
@@ -21,29 +25,32 @@ export function safeHref(input) {
   return null;
 }
 
-function sameStyle(a, b) {
+function sameStyle(a: RichTextRun, b: RichTextRun) {
   return a.href === b.href && markKeys.every((key) => a[key] === b[key]);
 }
 
-function pushRun(runs, text, marks) {
+function pushRun(runs: RichTextRun[], text: string, marks: Marks) {
   if (!text) return;
-  const next = { text, ...marks };
+  const next: RichTextRun = { text, ...marks };
   const previous = runs.at(-1);
   if (previous && sameStyle(previous, next)) previous.text += text;
   else runs.push(next);
 }
 
-export function validateRichText(runs, text) {
+export function validateRichText(runs: unknown, text: unknown): RichTextRun[] {
   if (!Array.isArray(runs) || runs.length > 4096 ||
       typeof text !== "string" || text.length > 20000)
     throw new TypeError("Invalid resume rich text");
-  const result = [];
-  for (const run of runs) {
-    if (!run || typeof run !== "object" || Array.isArray(run) ||
+  const result: RichTextRun[] = [];
+  for (const value of runs as readonly unknown[]) {
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      throw new TypeError("Invalid resume inline run");
+    const run = value as Record<string, unknown>;
+    if (
         typeof run.text !== "string" || !run.text.length || run.text.length > 20000 ||
         Object.keys(run).some((key) => !allowedRunKeys.has(key)))
       throw new TypeError("Invalid resume inline run");
-    const marks = {};
+    const marks: Marks = {};
     for (const key of markKeys) {
       if (!(key in run)) continue;
       if (typeof run[key] !== "boolean") throw new TypeError("Invalid resume inline mark");
@@ -61,44 +68,43 @@ export function validateRichText(runs, text) {
   return result;
 }
 
-function unescape(source) {
+function unescape(source: string) {
   return source.replace(/\\([\\*_~+\[\]() <>])/gu, "$1");
 }
 
-function matchingPairs(source) {
-  const brackets = [];
-  const parens = [];
-  const pairs = new Map();
+function matchingPairs(source: string) {
+  const brackets: number[] = [];
+  const parens: number[] = [];
+  const pairs = new Map<number, number>();
   for (let i = 0; i < source.length; i++) {
     switch (source[i]) {
       case "\\": i++; break;
       case "[": brackets.push(i); break;
       case "(": parens.push(i); break;
-      case "]": if (brackets.length) pairs.set(brackets.pop(), i); break;
-      case ")": if (parens.length) pairs.set(parens.pop(), i); break;
+      case "]": if (brackets.length) pairs.set(brackets.pop()!, i); break;
+      case ")": if (parens.length) pairs.set(parens.pop()!, i); break;
     }
   }
   return pairs;
 }
 
-const markFor = (symbol, length) => ({
-  "*": length === 2 ? "bold" : "italic",
-  "_": length === 2 ? "bold" : "italic",
-  "~": "strike",
-  "+": "underline",
-})[symbol];
+function markFor(symbol: string, length: number): InlineMark {
+  if (symbol === "~") return "strike";
+  if (symbol === "+") return "underline";
+  return length === 2 ? "bold" : "italic";
+}
 
 // A bounded inline subset, not a general Markdown/HTML renderer. Unmatched
 // markup and unsupported forms remain visible; no raw HTML is ever interpreted.
-export function parseInlineMarkdown(input) {
+export function parseInlineMarkdown(input: unknown): RichTextRun[] {
   const source = typeof input === "string" ? input : "";
   if (source.length > 20000) return [{ text: source }];
   const pairs = matchingPairs(source);
-  function parse(start, end, allowLinks) {
-    const frames = [{ runs: [] }];
-    const flushFrame = (closed) => {
-      const frame = frames.pop();
-      const parent = frames.at(-1).runs;
+  function parse(start: number, end: number, allowLinks: boolean): RichTextRun[] {
+    const frames: Frame[] = [{ runs: [], symbol: "", length: 0 }];
+    const flushFrame = (closed: boolean) => {
+      const frame = frames.pop()!;
+      const parent = frames.at(-1)!.runs;
       if (!closed) pushRun(parent, frame.symbol.repeat(frame.length), {});
       for (const { text, ...marks } of frame.runs) {
         if (closed) marks[markFor(frame.symbol, frame.length)] = true;
@@ -107,7 +113,7 @@ export function parseInlineMarkdown(input) {
     };
     for (let i = start; i < end; ) {
       const ch = source[i];
-      const current = frames.at(-1).runs;
+      const current = frames.at(-1)!.runs;
       if (ch === "\\" && i + 1 < end && escapes.has(source[i + 1])) {
         pushRun(current, source[i + 1], {});
         i += 2;
@@ -139,7 +145,7 @@ export function parseInlineMarkdown(input) {
         let left = j - i;
         const canClose = before && (!/\s/u.test(before) || source[i - 2] === "\\");
         while (!insideWord && canClose && frames.length > 1) {
-          const frame = frames.at(-1);
+          const frame = frames.at(-1)!;
           if (frame.symbol !== ch || frame.length > left) break;
           left -= frame.length;
           flushFrame(true);
@@ -151,7 +157,7 @@ export function parseInlineMarkdown(input) {
           frames.push({ symbol: ch, length, runs: [] });
           left -= length;
         }
-        if (left) pushRun(frames.at(-1).runs, ch.repeat(left), {});
+        if (left) pushRun(frames.at(-1)!.runs, ch.repeat(left), {});
         i = j;
         continue;
       }
@@ -164,7 +170,7 @@ export function parseInlineMarkdown(input) {
   return parse(0, source.length, true);
 }
 
-export function serializeInlineMarkdown(runs) {
+export function serializeInlineMarkdown(runs: readonly RichTextRun[]) {
   const units = [];
   for (let i = 0; i < runs.length; ) {
     const href = safeHref(runs[i].href);
@@ -180,7 +186,7 @@ export function serializeInlineMarkdown(runs) {
   return units.join("");
 }
 
-function serializeSpan(run) {
+function serializeSpan(run: RichTextRun) {
   let value = run.text.replace(/[\\*_~+\[\]()]/gu, "\\$&");
   if (markKeys.some((key) => run[key])) {
     value = value.replace(/^ +| +$/gu, (spaces) => spaces.replace(/ /gu, "\\ "));
@@ -193,7 +199,7 @@ function serializeSpan(run) {
   return value;
 }
 
-export function richTextForNode(node) {
+export function richTextForNode(node: Pick<ResumeNode, "text" | "richText"> | null | undefined): RichTextRun[] {
   const text = typeof node?.text === "string" ? node.text : "";
   if (!Array.isArray(node?.richText)) return parseInlineMarkdown(text);
   try {
@@ -204,10 +210,10 @@ export function richTextForNode(node) {
   }
 }
 
-export const plainInlineText = (runs) => runs.map((run) => run.text).join("");
+export const plainInlineText = (runs: readonly RichTextRun[]) => runs.map((run) => run.text).join("");
 
-export function sliceInlineRuns(runs, start, end = Infinity) {
-  const result = [];
+export function sliceInlineRuns(runs: readonly RichTextRun[], start: number, end = Infinity): RichTextRun[] {
+  const result: RichTextRun[] = [];
   let offset = 0;
   for (const { text, ...rest } of runs) {
     const from = Math.max(0, start - offset);

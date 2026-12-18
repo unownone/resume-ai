@@ -1,4 +1,5 @@
-import { layoutIds } from "../templates/index.mjs";
+import { layoutIds } from "../templates/index.ts";
+import type { ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType } from "../domain/types.ts";
 import { z } from "zod";
 
 // This portable profile carries only the global design. Imported document
@@ -15,7 +16,7 @@ const profile = z.strictObject({
   paper: z.enum(["A4", "Letter"]),
 });
 
-export function importTemplate(source) {
+export function importTemplate(source: unknown): ResumeDesign {
   if (typeof source !== "string")
     throw new Error("Expected a LaTeX source string");
   const header = source
@@ -32,12 +33,12 @@ export function importTemplate(source) {
   }
 }
 
-const escaped = {
+const escaped: Readonly<Record<string, string>> = {
   "\\": "\\textbackslash{}",
   "^": "\\textasciicircum{}",
   "~": "\\textasciitilde{}",
 };
-function escapeText(text) {
+function escapeText(text: string) {
   return text
     .replace(/\r\n?/g, "\n")
     .replace(/[\x00-\x09\x0b-\x1f\x7f]/g, " ")
@@ -45,7 +46,8 @@ function escapeText(text) {
     .replaceAll("\n", "\\par\n");
 }
 
-const metrics = new Map([
+type Metric = readonly [scale: number, spacing: number, leading: number, bold?: boolean];
+const metrics = new Map<ResumeNodeType, Metric>([
   ["header", [2.45, 0, 1.12, true]],
   ["section", [1.29, 1.45, 1.18, true]],
   ["subtitle", [1.22, 0.48, 1.36, true]],
@@ -54,17 +56,17 @@ const metrics = new Map([
   ["bullet", [1, 0.5, 1.36]],
   ["paragraph", [1, 0.48, 1.36]],
 ]);
-const length = (n) => Number(n.toFixed(3)) + "bp";
+const length = (n: number) => Number(n.toFixed(3)) + "bp";
 
-export function latex(draft) {
+export function latex(draft: Pick<ResumeDraft, "children" | "design">): string {
   const design = profile.parse(draft.design);
   const fonts = new Set([design.font]);
-  const rows = [];
-  function visit(node, inherited) {
+  const rows: string[] = [];
+  function visit(node: ResumeNode, inherited: ResumeDesign) {
     if (node.hidden) return;
     const style = profile.parse({ ...inherited, ...node.style });
     const [scale, spacing, leading, bold] =
-      metrics.get(node.type) ?? metrics.get("paragraph");
+      metrics.get(node.type) ?? [1, 0.48, 1.36, false];
     const size = style.size * scale;
     const accent = node.type === "section" || node.type === "subtitle";
     const color =

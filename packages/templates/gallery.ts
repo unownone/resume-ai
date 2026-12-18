@@ -179,4 +179,4 @@ export const gallery = [
   ["printable", "Printable", "stylish", "#755422"],
   ["physical-therapist", "Physical Therapist", "stylish", "#3f652c"],
   ["illustrator", "Illustrator", "compact", "#845172"],
-];
+ ] as const;

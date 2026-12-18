@@ -1,10 +1,29 @@
-import { gallery } from "./gallery.mjs";
-const right = { side: "right" },
-  left = { side: "left" };
-const ivy = { serif: true, center: true, heading: "classic" };
-const elegant = { ...right, panel: true, heading: "line" };
-const crest = { serif: true, center: true, heading: "line", motif: "paper" };
-const families = {
+import { gallery } from "./gallery.ts";
+import type { ResumeDesign, ResumeNode } from "../domain/types.ts";
+
+export interface LayoutOptions {
+  side?: "left" | "right";
+  heading?: "classic" | "line" | "rule" | "dot" | "rail" | "bar" | "plain" | "band";
+  motif?: "paper" | "edge";
+  serif?: boolean;
+  center?: boolean;
+  panel?: boolean;
+  banner?: boolean;
+  photo?: boolean;
+  logos?: boolean;
+  dense?: boolean;
+  ratio?: number;
+}
+export type LayoutId = (typeof gallery)[number][0];
+export type LayoutFamily = (typeof gallery)[number][2];
+export interface ResumeLayout extends LayoutOptions { name: string; family: LayoutFamily; color: string }
+export interface LayoutPreset { id: string; name: string; design: ResumeDesign }
+const right = { side: "right" } as const,
+  left = { side: "left" } as const;
+const ivy: LayoutOptions = { serif: true, center: true, heading: "classic" };
+const elegant: LayoutOptions = { ...right, panel: true, heading: "line" };
+const crest: LayoutOptions = { serif: true, center: true, heading: "line", motif: "paper" };
+const families: Record<LayoutFamily, LayoutOptions> = {
   double: { ...right, heading: "rule" },
   ivy,
   elegant,
@@ -31,14 +50,14 @@ const families = {
   bannerLeft: { ...left, banner: true, heading: "classic", center: true },
   leftPhoto: { ...left, photo: true, heading: "bar" },
 };
-export const layouts = Object.fromEntries(
+export const layouts: Record<string, ResumeLayout> = Object.fromEntries(
   gallery.map(([id, name, family, color]) => [
     id,
     { name, family, color, ...families[family] },
   ]),
 );
 export const layoutIds = Object.keys(layouts);
-export const layoutPresets = layoutIds.map((layout) => {
+export const layoutPresets: LayoutPreset[] = layoutIds.map((layout) => {
   const { name, color, serif, center, dense, side } = layouts[layout];
   return {
     id: "preset-" + layout,
@@ -58,11 +77,11 @@ export const layoutPresets = layoutIds.map((layout) => {
 
 // Preserve nested trees and sibling order within each flow. Only leading
 // identity blocks span columns. Unknown sections remain in the main flow.
-export function flows(nodes, layout) {
+export function flows(nodes: readonly ResumeNode[], layout?: LayoutOptions): [ResumeNode[], ResumeNode[], ResumeNode[]] {
   const visible = nodes.filter((n) => !n.hidden);
-  const head = [],
-    main = [],
-    aside = [];
+  const head: ResumeNode[] = [],
+    main: ResumeNode[] = [],
+    aside: ResumeNode[] = [];
   for (const node of visible) {
     if (
       !main.length &&
