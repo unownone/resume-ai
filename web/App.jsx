@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import Preview, { TemplatePreview } from "./Preview.jsx";
 import Portrait from "./Portrait.jsx";
+import ResumePdfExport from "./ResumePdfExport.jsx";
 import "./app.css";
 import {
   afterWorkspaceSave, readPreference, readWorkspaceSession, restoreWorkspaceSession, writePreference,
@@ -2177,17 +2178,9 @@ function Workspace({ state, call, user, logout, owner }) {
               <GitFork size={16} />
               Fork resume
             </button>
-            <button
-              className="line export"
-              onClick={async () => {
-                await document.fonts.ready;
-                window.print();
-              }}
-              aria-label="Export PDF"
-            >
+            <ResumePdfExport draft={draft} className="line export" notify={toast}>
               <FileDown size={16} />
-              <span>Export PDF</span>
-            </button>
+            </ResumePdfExport>
             <button
               className="primary publish"
               disabled={dirty}

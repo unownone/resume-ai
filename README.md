@@ -10,7 +10,7 @@ Create a resume by hand or through a connected agent. Open the same draft from e
 
 Use Node 24 and npm. Run `npm ci`, `npm test` and `npm run dev`. Open the loopback URL printed by Vite. The development server uses a shared fictional account and SQLite in local.sqlite. Keep it on localhost. Set RESUME_DB to a fresh file to isolate a demo. Never use real candidate data in this mode.
 
-The React editor autosaves content, supports keyboard and pointer reorder, templates, knowledge blocks, private forks, history, reviewed MCP edits and named public snapshots. Export PDF uses the browser print dialog. Choose Save as PDF, default scaling and CSS paper size. LaTeX import reads only global design metadata exported by this app. LuaLaTeX export requires the named Google Fonts locally.
+The React editor autosaves content, supports keyboard and pointer reorder, templates, knowledge blocks, private forks, history, reviewed MCP edits and named public snapshots. Export PDF prepares a selectable-text PDF locally with clickable links. Once it’s ready, tap Download PDF; no print dialog is used. Published links open a read-only reader without workspace controls. LaTeX import reads only global design metadata exported by this app. LuaLaTeX export requires the named Google Fonts locally.
 
 ### Reproduce the recording
 
