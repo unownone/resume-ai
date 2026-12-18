@@ -115,7 +115,8 @@ type NumberControl = {
 type Control =
   | SelectControl
   | NumberControl
-  | { key: StyleKey; label: string; type: "toggle" | "color" };
+  | { key: StyleKey; label: string; type: "toggle" }
+  | { key: StyleKey; label: string; type: "color" };
 
 const listControls = [
   { key: "marker", label: "Marker", type: "select", options: ["bullet", "circle", "square", "dash", "decimal", "none"] },
