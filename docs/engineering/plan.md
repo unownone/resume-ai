@@ -61,3 +61,19 @@ Each milestone ends with evidence attached to a reviewable change. Each feature 
 ## Portability checkpoint
 
 Keep HTTP and MCP contracts stable. Exercise the same repository tests against local SQLite and D1, and the same object lifecycle tests against an in-memory adapter and R2. Before changing providers, export versioned JSON and an object manifest with checksums, import into a disposable target, compare record counts, ownership, file hashes and public paths, then rehearse a cutover and reversal. Recheck Cloudflare limits for the selected plan during the feasibility milestone. No performance or deployment claims are implied by this outline.
+
+## Complexity and planning range
+
+These are rough engineering weeks for one experienced full-stack engineer with design feedback available. They assume supported template families, single-owner drafts, optimistic concurrency, managed identity and a hosted OAuth provider. They exclude the review wait, billing, native apps and simultaneous character-level collaboration.
+
+| Work | Estimate | Main uncertainty |
+| --- | ---: | --- |
+| Shared renderer experiment and parity fixtures | 1–2 | Browser and Worker support for fonts and WASM |
+| Auth, private storage, draft versioning and sync | 2–3 | OAuth integration and conflicting writes |
+| Desktop editor, library, facts and mobile quick edits | 3–5 | Accessible block editing and usable mobile keyboard layouts |
+| Template primitives, three presets, PDF and fit controls | 2–4 | Pagination, reading order and international text |
+| Hosted MCP, component, fallback previews and skills | 2–3 | Host capability differences and artifact delivery |
+| Named publishing, revocation and production checks | 1–2 | Cache invalidation and tenant isolation |
+| First bounded LaTeX import and export profile | 2–4 | Real-world macro variations and mapping quality |
+
+Total planning range is **13–23 engineer-weeks** for this scope. Re-estimate after the first engine experiment and a complete single-template workflow through both interfaces. Arbitrary TeX compatibility has no reliable upper bound here. Scope it by named template family and test corpus.
