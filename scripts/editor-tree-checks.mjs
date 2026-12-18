@@ -16,6 +16,11 @@ try {
   const pane = page.locator(".block-fields").filter({ has: page.getByRole("button", { name: "Rename section", exact: true }) });
   const oldRole = "Senior product designer, Alder | 2022 – Present";
   const managed = pane.first();
+  // Renaming a flat legacy section must keep the suggestion and not auto-group.
+  await managed.getByRole("button", { name: "Rename section", exact: true }).click();
+  const firstRename = page.getByRole("dialog", { name: "Rename section" });
+  await firstRename.locator('input[name="name"]').fill("Selected Experience");
+  await firstRename.getByRole("button", { name: "Rename section", exact: true }).click();
   await managed.getByText("Grouping suggestion", { exact: true }).waitFor();
   assert.equal(await managed.locator(".editor-branch").count(), 0, "suggestion must not mutate the old tree");
   await managed.getByText("Grouping suggestion", { exact: true }).click();
