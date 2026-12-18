@@ -196,7 +196,7 @@ function Inline({ runs }) {
   });
 }
 
-function Block({ row, selected, onSelect }) {
+function Block({ row, selected, onSelect, reading = false }) {
   const { id, type, text, runs, style, before } = row;
   const separator =
     type === "role" && !row.fragment ? text.lastIndexOf("|") : -1;
@@ -222,7 +222,15 @@ function Block({ row, selected, onSelect }) {
           ? Array.from(text.split("|")[0].split(",").at(-1).trim())[0]
           : undefined
       }
-      style={{ ...style, marginTop: before }}
+      style={{
+        ...style,
+        marginTop: before,
+        ...(reading && { "--public-row-size": style.fontSize + "px" }),
+      }}
+      {...(reading && (type === "header" || type === "section") && {
+        role: "heading",
+        "aria-level": type === "header" ? 1 : 2,
+      })}
       {...(onSelect && {
         role: linked ? "group" : "button",
         tabIndex: 0,
@@ -391,6 +399,7 @@ function Sheet({
   onCopyBlock,
   selectedId,
   thumbnail,
+  reading,
 }) {
   const region = (index) =>
     groups[index].map((row, i) => {
@@ -399,6 +408,7 @@ function Sheet({
           key={row.id}
           row={thumbnail && !i ? { ...row, before: 0 } : row}
           selected={selectedId === row.id}
+          reading={reading}
           onSelect={onSelect}
         />
       );
@@ -465,6 +475,34 @@ export function TemplatePreview({ design }) {
   return <Sheet model={model} groups={model.groups} thumbnail />;
 }
 
+// Shared typography and block renderer, without fixed paper dimensions or chrome.
+export function PublicResumeDocument({ draft }) {
+  const design = { ...defaultDesign, ...draft.design };
+  const model = compose(draft.children, design, draft.photo);
+  const continuous = {
+    ...model,
+    style: {
+      ...model.style,
+      width: "100%",
+      maxWidth: model.style.width,
+      height: "auto",
+      padding: "var(--public-resume-inset)",
+      "--inset": "var(--public-resume-inset)",
+    },
+  };
+  return <Sheet model={continuous} groups={model.groups} reading />;
+}
+
+const defaultDesign = {
+  font: "Instrument Sans",
+  gap: 14,
+  size: 11,
+  color: "#006b58",
+  align: "left",
+  margin: 16,
+  paper: "A4",
+};
+
 export default function Preview({
   draft,
   selectedId,
@@ -472,16 +510,7 @@ export default function Preview({
   onCopyBlock,
   readonly = false,
 }) {
-  const design = {
-    font: "Instrument Sans",
-    gap: 14,
-    size: 11,
-    color: "#006b58",
-    align: "left",
-    margin: 16,
-    paper: "A4",
-    ...draft.design,
-  };
+  const design = { ...defaultDesign, ...draft.design };
   const letter = design.paper === "Letter";
   const model = useMemo(
     () => compose(draft.children, design, draft.photo),

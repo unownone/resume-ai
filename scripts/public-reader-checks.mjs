@@ -1,0 +1,93 @@
+// Exercise mobile public reading without a live publication or an account.
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+
+const base = new URL(process.env.BASE_URL || "http://127.0.0.1:5253");
+assert(["127.0.0.1", "localhost", "[::1]"].includes(base.hostname));
+const block = (id, type, text, children) => ({ id, type, text, ...(children && { children }) });
+const draft = {
+  revision: 7,
+  design: { paper: "A4", margin: 16, size: 10, layout: "double" },
+  children: [
+    block("name", "header", "Parker Example", [
+      block("contact", "contact", "[Portfolio](https://example.test/portfolio)"),
+    ]),
+    block("experience", "section", "Work Experience", [
+      block("job", "role", "Designer | 2023–Present"),
+      block("bullet", "bullet", "Built **accessible forms**."),
+    ]),
+    block("education", "section", "Education", [
+      block("study", "paragraph", "Fictional College"),
+    ]),
+  ],
+};
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || "/usr/bin/chromium",
+  args: ["--no-sandbox"],
+});
+try {
+  const page = await browser.newPage({
+    viewport: { width: 320, height: 700 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  page.setDefaultTimeout(8000);
+  const unexpected = [];
+  page.on("request", (request) => {
+    if (/\/(api\/workspace|api\/resume_preview|oauth\/|firebase\/auth)/u.test(request.url()))
+      unexpected.push(request.url());
+  });
+  let release;
+  const paused = new Promise((resolve) => { release = resolve; });
+  await page.route("**/api/public/example", async (route) => {
+    await paused;
+    await route.fulfill({ json: draft });
+  });
+  try {
+    await page.goto(new URL("/r/example?draft=private&revision=7", base).href);
+    await page.getByRole("status").filter({ hasText: "Loading resume" }).waitFor();
+    assert.equal(await page.locator("main").getAttribute("aria-busy"), "true");
+    assert.equal(await page.locator(".gate, .shell, .reader").count(), 0);
+  } finally {
+    release();
+  }
+
+  const article = page.getByRole("article", { name: "Published resume" });
+  await article.getByRole("heading", { level: 1 }).waitFor();
+  assert.equal(await article.getByRole("heading", { level: 1 }).textContent(), "Parker Example");
+  assert.equal(await article.getByRole("link", { name: "Portfolio" }).getAttribute("href"),
+    "https://example.test/portfolio");
+  const bold = article.locator("strong").filter({ hasText: "accessible forms" });
+  await bold.waitFor();
+  assert.ok(await bold.evaluate((el) => parseFloat(getComputedStyle(el).fontSize) >= 14));
+  assert.equal(await page.getByRole("button").count(), 0);
+  assert.equal(await page.getByText(/private preview|revision|workspace/i).count(), 0);
+  const footer = page.getByRole("link", { name: "resumes.ikr.one", exact: true });
+  assert.equal(await footer.getAttribute("href"), "https://resumes.ikr.one/");
+  assert.ok(await footer.evaluate((el) => el.closest("footer").previousElementSibling.tagName === "ARTICLE"));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  assert.equal(await page.title(), "Resume · resume.ai");
+
+  await page.route("**/api/public/missing", (route) =>
+    route.fulfill({ status: 404, json: { error: "Fixture went away" } }),
+  );
+  await page.goto(new URL("/r/missing", base).href);
+  await page.getByRole("heading", { name: "Resume not found" }).waitFor();
+  assert.equal(await page.getByRole("button").count(), 0);
+
+  let requests = 0;
+  await page.route("**/api/public/retry", (route) =>
+    ++requests === 1
+      ? route.fulfill({ status: 503, json: { error: "Synthetic outage" } })
+      : route.fulfill({ json: draft }),
+  );
+  await page.goto(new URL("/r/retry", base).href);
+  await page.getByRole("heading", { name: "Couldn’t load this resume" }).waitFor();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByRole("heading", { level: 1, name: "Parker Example" }).waitFor();
+  assert.equal(requests, 2);
+  assert.deepEqual(unexpected, []);
+  console.log("Public mobile reader: resume-first, readable text, working links, loading, not found, and retry.");
+} finally {
+  await browser.close();
+}

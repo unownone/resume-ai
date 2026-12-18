@@ -1,0 +1,85 @@
+import React, { useEffect, useState } from "react";
+import { PublicResumeDocument } from "./Preview.jsx";
+import "./public-reader.css";
+
+const validSlug = /^[a-z0-9-]{1,60}$/u;
+
+export default function PublicResumeReader({ slug }) {
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState(() => ({
+    status: validSlug.test(slug) ? "loading" : "missing",
+  }));
+
+  useEffect(() => {
+    document.title = "Resume · resume.ai";
+    if (!validSlug.test(slug)) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    let active = true;
+    async function load() {
+      try {
+        const response = await fetch("/api/public/" + encodeURIComponent(slug), {
+          credentials: "omit",
+          signal: controller.signal,
+        });
+        if (!active) return;
+        if (response.status === 404) {
+          setResult({ status: "missing" });
+          return;
+        }
+        if (!response.ok) throw Error("Unable to load the resume");
+        const draft = await response.json();
+        if (!Array.isArray(draft?.children)) throw Error("Invalid resume response");
+        if (active) setResult({ status: "ready", draft });
+      } catch {
+        if (active) setResult({ status: "unavailable" });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    load();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [slug, attempt]);
+
+  if (result.status === "loading")
+    return (
+      <main className="public-reader" aria-busy="true">
+        <div className="public-message">
+          <p role="status">Loading resume…</p>
+        </div>
+      </main>
+    );
+
+  if (result.status !== "ready") {
+    const missing = result.status === "missing";
+    return (
+      <main className="public-reader">
+        <div className="public-message">
+          <h1>{missing ? "Resume not found" : "Couldn’t load this resume"}</h1>
+          <p>{missing ? "This link may have been removed or changed." : "Please try again in a moment."}</p>
+          {!missing && (
+            <button type="button" onClick={() => {
+              setResult({ status: "loading" });
+              setAttempt((value) => value + 1);
+            }}>Try again</button>
+          )}
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="public-reader">
+      <article aria-label="Published resume">
+        <PublicResumeDocument draft={result.draft} />
+      </article>
+      <footer>
+        Build your own at <a href="https://resumes.ikr.one/">resumes.ikr.one</a>
+      </footer>
+    </main>
+  );
+}

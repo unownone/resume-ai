@@ -1,0 +1,73 @@
+.public-reader {
+  --public-resume-inset: clamp(18px, 5.5vw, 56px);
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: clamp(12px, 4vw, 36px) clamp(0px, 2vw, 24px) 0;
+  background: #f4f6f5;
+  color: #172c29;
+  color-scheme: light;
+  font: 500 16px/1.5 "Instrument Sans Variable", sans-serif;
+}
+.public-reader article > .resume-sheet {
+  margin-inline: auto;
+  overflow: clip;
+  box-shadow: 0 0 0 1px #172c2915, 0 6px 28px #172c2910;
+}
+.public-reader footer {
+  padding: 18px 12px max(22px, env(safe-area-inset-bottom));
+  text-align: center;
+  font-size: 13px;
+  color: #455b57;
+}
+.public-reader footer a,
+.public-message button {
+  color: #006b58;
+}
+.public-reader :is(a, button):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.public-message {
+  box-sizing: border-box;
+  width: min(100%, 794px);
+  min-height: min(360px, 65vh);
+  padding: var(--public-resume-inset);
+  margin-inline: auto;
+  background: #fff;
+}
+.public-message h1 {
+  font-size: clamp(22px, 5vw, 32px);
+  line-height: 1.15;
+}
+.public-message button {
+  min-height: 44px;
+  font: inherit;
+  border: 1px solid #a9c3ba;
+  border-radius: 8px;
+  background: #f1f7f4;
+  padding: 8px 16px;
+  cursor: pointer;
+}
+@media (max-width: 600px) {
+  .public-reader { padding: 0; }
+  .public-reader .resume-sheet .sheet-block {
+    font-size: max(14px, var(--public-row-size)) !important;
+  }
+  .public-reader .resume-sheet .sheet-header {
+    font-size: clamp(24px, var(--public-row-size), 42px) !important;
+  }
+  .public-reader .sheet-columns {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 10px;
+  }
+  .public-reader [data-side="left"] :is(.sheet-main, .sheet-side) { grid-area: auto; }
+  .public-reader .resume-sheet .sheet-side:empty { display: none; }
+  .public-reader .sheet-role { flex-wrap: wrap; gap: 0 0.5em; }
+  .public-reader .sheet-dates { max-width: 100%; }
+  .public-reader [data-panel="true"] .sheet-side::before { inset: -4px -8px; }
+}
+@media (prefers-color-scheme: dark) {
+  .public-reader { background: #0c1716; }
+  .public-reader footer { color: #afc3be; }
+  .public-reader footer a { color: #79e6be; }
+}
