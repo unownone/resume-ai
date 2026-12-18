@@ -2,7 +2,28 @@
 
 Create a resume by hand or through a connected agent. Open the same draft from either interface, tailor a private variation using verified facts, then publish a specific revision or export a PDF.
 
-**Stage 1 · First design approved.** Work has started on the [document model](packages/domain/index.mjs) and rendering experiments. Run `node --test packages/domain/*.test.mjs`. There is no deployed editor yet. See [round two](docs/design/round-two.md) for dark mode, folders, selected-block AI edits and MCP previews.
+**Working local build.** The editor, OAuth MCP service and synthetic demo run locally. Cloud deployment is pending.
+
+## Local development
+
+Use Node 24 and npm. Run `npm ci`, `npm test` and `npm run dev`. Open the loopback URL printed by Vite. The development server uses a shared fictional account and SQLite in local.sqlite. Keep it on localhost. Set RESUME_DB to a fresh file to isolate a demo. Never use real candidate data in this mode.
+
+The React editor autosaves content, supports keyboard and pointer reorder, templates, knowledge blocks, private forks, history, reviewed MCP edits and named public snapshots. Export PDF uses the browser print dialog. Choose Save as PDF, default scaling and CSS paper size. LaTeX import reads only global design metadata exported by this app. LuaLaTeX export requires the named Google Fonts locally.
+
+### Reproduce the recording
+
+Start the local demo with a new SQLite path on port 5188. With Chromium and Playwright FFmpeg available, run `node scripts/demo.mjs`. Set CHROME and DEMO_DIR to customize the executable and output. The script uses a real OAuth grant, MCP SDK and a fixed proposed edit against fictional data. Only run in isolated development environments.
+
+### Connect an agent
+
+Configure a Streamable HTTP client for `/mcp` on the app origin. Use OAuth authorization code with S256 PKCE and public client registration. Request `selection` to see all pending selections and propose edits. For the broader workspace request `read`, add `write` for edits and `publish` to share. Agent access lists grants and supports revocation. See [the skill](skills/resume-ai/SKILL.md) and [live tool definitions](server/service.mjs). The proposal workflow uses the user's external agent. There is no bundled LLM. Preview links require the same signed-in account.
+
+### Cloudflare staging
+
+Enable Google sign-in in Firebase, authorize the deployment domain, and provide VITE_FIREBASE_CONFIG as JSON in the build environment. Configure FIREBASE_PROJECT with the matching project ID in wrangler.jsonc. Create a D1 database and replace the placeholder database ID. Apply server/schema.sql and server/oauth.sql using Wrangler D1 execute with the intended environment. Build with `npm run build`, inspect `npx wrangler deploy --dry-run`, then use `npm run deploy` with authorized Cloudflare credentials. Production never enables dev login. Configure edge rate limits for registration and token endpoints before public exposure.
+
+This first build stores JSON in D1 and generates pages on device. There is no persistent binary artifact store yet. R2 and inline MCP images are deferred. The workspace has an 850 KB JSON cap, a 30-entry recent history view and polling for changes. Direct forks support text and sibling-order comparison. Structural conflicts need manual review. Live Firebase, Cloudflare and third-party agent hosts need staging verification.
+
 
 | Start here | Decision it supports |
 | --- | --- |

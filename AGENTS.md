@@ -4,7 +4,7 @@ Read README.md and the relevant linked documents before changing anything. The u
 
 ## Delegation
 
-When the user requests team execution, use the project roles in .codex/agents. Start John, Lily and Dharmendra with separate file ownership. Each lead can delegate one bounded check to its paired reviewer. Use the lower-cost tier for extraction and checklists and the higher-capability tier for synthesis, design and tradeoffs. Keep the total at seven including the coordinator. If a model is unavailable, state the substitution. Do not pass credentials, private resumes or unrelated workspace context.
+When the user requests team execution, use the project roles in .codex/agents. Start John, Lily and Dharmendra with separate file ownership. Each lead can delegate one bounded check to its paired reviewer. Default to economical models for routine engineering and review. Reserve higher-capability models for unresolved architecture, design or security tradeoffs. Keep the total at seven including the coordinator. If a model is unavailable, state the substitution. Do not pass credentials, private resumes or unrelated workspace context.
 
 | Lead | Reviewer | Responsibility |
 | --- | --- | --- |

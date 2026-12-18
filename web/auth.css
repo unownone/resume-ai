@@ -1,0 +1,72 @@
+.gate,
+.reader {
+  background: #edf3f1;
+  color: #172c29;
+  font:
+    500 16px/1.5 "Instrument Sans Variable",
+    sans-serif;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+}
+.gate article {
+  background: white;
+  border: 1px solid #d2e4de;
+  padding: clamp(20px, 5vw, 44px);
+  width: min(92vw, 470px);
+  overflow-wrap: anywhere;
+  border-radius: 20px;
+  box-shadow: 0 12px 50px #193b2910;
+}
+.gate strong,
+.reader strong {
+  color: #006b58;
+  font-size: 23px;
+  letter-spacing: -1px;
+}
+.gate h1 {
+  font-size: 26px;
+  line-height: 1.2;
+}
+.gate li {
+  margin-bottom: 8px;
+}
+.gate button,
+.reader button {
+  cursor: pointer;
+}
+.gate button,
+.reader header button {
+  background: #006b58;
+  color: white;
+  border: 0;
+  border-radius: 9px;
+  font-weight: 600;
+  padding: 11px 17px;
+}
+.gate button:not(:last-child) {
+  background: #eef3f2;
+  color: #1f4338;
+}
+.reader {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+}
+.reader header {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 12px 3%;
+  background: white;
+}
+.reader header button {
+  margin-left: auto;
+}
+@media print {
+  .reader {
+    display: none;
+  }
+}

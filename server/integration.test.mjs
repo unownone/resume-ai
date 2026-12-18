@@ -1,0 +1,239 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { handle } from "./worker.mjs";
+import { database } from "./local-db.mjs";
+
+const origin = "https://resume.example";
+const serverUrl = new URL("/mcp", origin);
+const redirectUrl = "http://127.0.0.1:3999/return";
+const dev = { Authorization: "Bearer dev" };
+const post = (value) => ({
+  method: "POST",
+  headers: { ...dev, "Content-Type": "application/json" },
+  body: JSON.stringify(value),
+});
+
+function harness() {
+  const DB = database();
+  return (url, init) => {
+    const req = new Request(
+      url instanceof Request ? url : new URL(url, origin),
+      init,
+    );
+    assert.equal(new URL(req.url).origin, origin);
+    return handle(req, { DB }, true);
+  };
+}
+
+// Use the real SDK for discovery, DCR, PKCE, token exchange and MCP transport.
+// Only the redirect and signed-in consent click are simulated.
+async function connect(t, fetchFn, scope) {
+  let info, token, verifier, login;
+  const provider = {
+    redirectUrl,
+    clientMetadata: {
+      client_name: "Integration agent",
+      redirect_uris: [redirectUrl],
+      token_endpoint_auth_method: "none",
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      scope,
+    },
+    state: () => "example-state",
+    clientInformation: () => info,
+    saveClientInformation: (value) => {
+      info = value;
+    },
+    tokens: () => token,
+    saveTokens: (value) => {
+      token = value;
+    },
+    codeVerifier: () => verifier,
+    saveCodeVerifier: (value) => {
+      verifier = value;
+    },
+    redirectToAuthorization: (url) => {
+      login = url;
+    },
+  };
+  const challenge = await fetchFn(serverUrl);
+  assert.equal(challenge.status, 401);
+  const metadata = challenge.headers
+    .get("www-authenticate")
+    .match(/resource_metadata="([^"]+)"/);
+  const options = {
+    serverUrl,
+    fetchFn,
+    scope,
+    resourceMetadataUrl: new URL(metadata[1]),
+  };
+  assert.equal(await auth(provider, options), "REDIRECT");
+  const redirect = await fetchFn(login);
+  assert.equal(redirect.status, 302);
+  const consent = new URL(redirect.headers.get("location"), origin);
+  assert.equal(consent.pathname, "/authorize");
+  const details = await (
+    await fetchFn("/oauth/consent" + consent.search)
+  ).json();
+  assert.equal(details.scope, scope);
+  const result = await (
+    await fetchFn(login, post({ decision: "allow" }))
+  ).json();
+  const callback = new URL(result.redirect_uri);
+  assert.equal(callback.searchParams.get("state"), provider.state());
+  const authorizationCode = callback.searchParams.get("code");
+  assert.equal(
+    await auth(provider, { ...options, authorizationCode }),
+    "AUTHORIZED",
+  );
+  assert.equal(token.scope, scope);
+
+  const client = new Client({ name: "Integration agent", version: "1.0" });
+  t.after(() => client.close());
+  await client.connect(
+    new StreamableHTTPClientTransport(serverUrl, {
+      authProvider: provider,
+      fetch: fetchFn,
+    }),
+  );
+  const tools = (await client.listTools()).tools.map((tool) => tool.name);
+  const raw = (name, args = {}) => client.callTool({ name, arguments: args });
+  const call = async (...args) => {
+    const result = await raw(...args);
+    assert.ok(!result.isError, result.content[0]?.text);
+    return JSON.parse(result.content[0].text);
+  };
+  return { tools, raw, call, token };
+}
+
+test("selection-only OAuth agent proposes scoped edits, owner accepts and revokes", async (t) => {
+  const fetchFn = harness();
+  const agent = await connect(t, fetchFn, "selection");
+  assert.deepEqual(agent.tools.sort(), ["selection_list", "selection_propose"]);
+  assert.equal((await agent.raw("workspace")).isError, true);
+  const owner = async (name, args = {}) => {
+    const response = await fetchFn("/api/" + name, post(args));
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const {
+    drafts: [draft],
+  } = await owner("workspace");
+  const [header, section] = draft.children;
+  const node = section.children[0];
+  await owner("send_ai", {
+    id: draft.id,
+    revision: draft.revision,
+    nodeId: node.id,
+    instruction: "Shorten this paragraph",
+  });
+  const requests = await agent.call("selection_list");
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].selection.node.text, node.text);
+  assert.equal(JSON.stringify(requests).includes(header.text), false);
+  const requestId = requests[0].id;
+  const edits = [{ blockId: node.id, text: "I design accessible tools." }];
+  const outOfScope = await agent.raw("selection_propose", {
+    requestId,
+    edits: [{ blockId: header.id, text: "Forbidden" }],
+  });
+  assert.equal(outOfScope.isError, true);
+  assert.deepEqual(
+    await agent.call("selection_propose", { requestId, edits }),
+    { queued: true, requestId },
+  );
+  assert.equal((await owner("workspace")).drafts[0].revision, draft.revision);
+  assert.equal(
+    (await agent.raw("selection_propose", { requestId, edits })).isError,
+    true,
+  );
+  const updated = await owner("review_ai", { requestId, accept: true });
+  assert.equal(updated.drafts[0].children[1].children[0].text, edits[0].text);
+  assert.deepEqual(await agent.call("selection_list"), []);
+
+  const headers = { Authorization: "Bearer " + agent.token.access_token };
+  assert.equal((await fetchFn("/api/grants", { headers })).status, 401);
+  const {
+    grants: [grant],
+  } = await (await fetchFn("/api/grants", { headers: dev })).json();
+  assert.equal(grant.scope, "selection");
+  const revoked = await fetchFn("/api/grants?id=" + grant.id, {
+    method: "DELETE",
+    headers: dev,
+  });
+  assert.equal((await revoked.json()).revoked, true);
+  assert.equal(
+    (await fetchFn(serverUrl, { method: "POST", headers })).status,
+    401,
+  );
+});
+
+test("published snapshots exclude private data and remain pinned until republished", async (t) => {
+  const fetchFn = harness();
+  const agent = await connect(t, fetchFn, "read write publish");
+  assert.ok(!agent.tools.includes("review_ai"));
+  const {
+    drafts: [draft],
+  } = await agent.call("workspace");
+  const { id, revision, name, design, folderId, children } = draft;
+  const publicPage = async () => fetchFn("/api/public/review");
+  await agent.call("publish", { id, revision, slug: "review" });
+  const first = await (await publicPage()).json();
+  assert.equal(first.revision, revision);
+  assert.equal(first.name, undefined);
+  children[0].text = "Private revision";
+  children[1].hidden = true;
+  children[0].factId = "research";
+  const args = { id, revision, name, design, folderId, children };
+  const changed = await agent.call("draft_save", args);
+  assert.equal(changed.drafts[0].revision, revision + 1);
+  assert.equal((await agent.raw("draft_save", args)).isError, true);
+  assert.deepEqual(await (await publicPage()).json(), first);
+  const head = { id, revision: revision + 1 };
+  const preview = await agent.call("resume_preview", head);
+  assert.equal(preview.draft.children[0].text, "Private revision");
+  assert.equal(
+    new URL(preview.url).searchParams.get("revision"),
+    String(head.revision),
+  );
+  await agent.call("publish", { ...head, slug: "review" });
+  const republished = await (await publicPage()).json();
+  assert.equal(republished.children[0].text, "Private revision");
+  assert.equal(republished.children[0].factId, undefined);
+  assert.equal(
+    republished.children.some((child) => child.id === children[1].id),
+    false,
+  );
+  await agent.call("publish", { ...head, slug: null });
+  assert.equal((await publicPage()).status, 404);
+});
+
+test("read-only clients cannot escalate via unadvertised tools or a forged web request", async (t) => {
+  const fetchFn = harness();
+  const agent = await connect(t, fetchFn, "read");
+  const {
+    drafts: [draft],
+  } = await agent.call("workspace");
+  const { id, revision } = draft;
+  for (const [name, args] of [
+    ["folder_save", { name: "Unauthorized" }],
+    ["publish", { id, revision, slug: "unauthorized" }],
+    [
+      "selection_propose",
+      { requestId: "x", edits: [{ blockId: "y", text: "No" }] },
+    ],
+    ["review_ai", { requestId: "x", accept: true }],
+  ]) {
+    assert.ok(!agent.tools.includes(name));
+    assert.equal((await agent.raw(name, args)).isError, true);
+  }
+  const attempt = post({ name: "Unauthorized" });
+  attempt.headers.Authorization = "Bearer " + agent.token.access_token;
+  assert.equal((await fetchFn("/api/folder_save", attempt)).status, 401);
+  attempt.headers.Origin = "https://unrelated.example";
+  assert.equal((await fetchFn(serverUrl, attempt)).status, 403);
+  assert.equal((await fetchFn("/api/public/unauthorized")).status, 404);
+});

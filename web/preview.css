@@ -1,0 +1,205 @@
+.resume-preview {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--stage, #edf1ef);
+  color: var(--ink, #172c29);
+  container-type: inline-size;
+  font:
+    550 15px/1.4 "Instrument Sans Variable",
+    "Instrument Sans",
+    sans-serif;
+}
+.preview-bar {
+  width: calc(100% - 32px);
+  display: flex;
+  align-items: center;
+  gap: clamp(15px, 6cqw, 52px);
+  min-height: 72px;
+  margin: 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+.preview-fit {
+  color: var(--accent, #006b58);
+  font-weight: 620;
+}
+.preview-zoom {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+.preview-zoom button,
+.shell .preview-zoom button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  color: var(--quiet, #455b57);
+  padding: 0;
+  min-width: 36px;
+  min-height: 38px;
+  border-radius: 7px;
+  font: inherit;
+}
+.preview-zoom button:hover {
+  background: var(--hover, #fff8);
+}
+.preview-zoom button:nth-child(2) {
+  min-width: 48px;
+}
+.preview-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 3px 0 32px;
+}
+.preview-frame {
+  margin: 0 auto 22px;
+  position: relative;
+  box-shadow:
+    0 0 0 1px #172c291a,
+    5px 5px 0 #172c2910;
+  background: white;
+  overflow: clip;
+  transition:
+    width 0.17s ease,
+    height 0.17s ease;
+}
+.preview-frame .resume-sheet {
+  transform-origin: top left;
+  transition: transform 0.17s ease;
+}
+.resume-sheet {
+  background: #fff;
+  color: #172c29;
+  color-scheme: light;
+  box-sizing: border-box;
+  display: flow-root;
+  line-height: 1.36;
+  letter-spacing: normal;
+  text-align: left;
+  font-synthesis: none;
+  font-kerning: normal;
+  text-size-adjust: none;
+  -webkit-text-size-adjust: none;
+  font-variant-numeric: normal;
+}
+.resume-sheet .sheet-block {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  transition:
+    background 0.15s ease,
+    box-shadow 0.15s ease;
+  outline-offset: 3px;
+}
+.sheet-block[role="button"] {
+  cursor: pointer;
+  border-radius: 2px;
+}
+.sheet-block[role="button"]:hover {
+  background: #edf7f3;
+  box-shadow: 0 0 0 4px #edf7f3;
+}
+.sheet-block[aria-pressed="true"],
+.sheet-block[aria-pressed="true"]:hover {
+  background: #dcf3ea;
+  box-shadow:
+    0 0 0 4px #dcf3ea,
+    0 0 0 5px #439c7c;
+}
+.sheet-block:focus-visible {
+  outline: 2px solid #006b58;
+}
+.resume-sheet .sheet-header {
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+}
+.resume-sheet .sheet-section {
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+}
+.resume-sheet .sheet-contact {
+  padding-bottom: 0.95em;
+  border-bottom: 1px solid #445450;
+}
+.resume-sheet .sheet-role {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1em;
+}
+.sheet-role > span {
+  min-width: 0;
+}
+.sheet-dates {
+  font-size: 0.89em;
+  line-height: 1.4;
+  font-weight: 470;
+  color: #455b57;
+  flex-shrink: 0;
+  max-width: 40%;
+}
+.sheet-probe {
+  position: fixed;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+.paper-output {
+  display: none;
+}
+@container (max-width: 495px) {
+  .preview-bar {
+    min-height: 56px;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .preview-fit {
+    display: none;
+  }
+  .preview-zoom button,
+  .shell .preview-zoom button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .resume-sheet .sheet-block,
+  .preview-frame,
+  .preview-frame .resume-sheet {
+    transition: none;
+  }
+}
+@media print {
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  body:has(> .paper-output) > :not(.paper-output) {
+    display: none !important;
+  }
+  .paper-output {
+    display: block;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .paper-output .resume-sheet {
+    break-after: page;
+    box-shadow: none;
+  }
+  .paper-output .resume-sheet:last-child {
+    break-after: auto;
+  }
+}
