@@ -1,0 +1,102 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { z } from "zod";
+import { catalog, operations, project } from "./service.mjs";
+import { verifyTree } from "./resume-contract.mjs";
+
+const bullet = { id: "win", type: "bullet", text: "Reduced latency.",
+  richText: [{ text: "Reduced", bold: true }, { text: " latency." }],
+};
+const draft = { id: "draft", revision: 1, design: {
+  font: "Inter", size: 12, gap: 8, margin: 16, color: "#123456",
+  align: "left", paper: "A4",
+}, children: [{
+  id: "work", type: "section", kind: "experience", text: "Experience",
+  children: [{ id: "studio", type: "experience", text: "Alder Studio",
+    richText: [{ text: "Alder Studio", href: "https://example.com/team" }],
+    children: [{ id: "role", type: "role", text: "Engineer", dates: "2024–2026",
+      children: [{ id: "list", type: "list", text: "",
+        listStyle: { marker: "square" }, children: [bullet] }],
+    }],
+  }],
+}] };
+const input = { ...draft, folderId: "folder", name: "Fictional example" };
+const edit = catalog.draft_save.inputSchema;
+
+test("MCP draft schema preserves recursive nodes and emits inspectable JSON Schema", () => {
+  const saved = edit.parse(input);
+  assert.deepEqual(saved.children, draft.children);
+  const json = z.toJSONSchema(edit);
+  assert.ok(json.properties.children);
+  assert.ok(JSON.stringify(json).includes('"bold"'));
+  assert.ok(JSON.stringify(json).includes('"listStyle"'));
+  assert.equal(edit.safeParse({ ...input, children: [
+    { id: "old", type: "paragraph", text: "Legacy plain text" },
+  ] }).success, true);
+});
+
+test("write schemas reject lossy text and unsupported link schemes", () => {
+  const unsafe = structuredClone(input);
+  unsafe.children[0].children[0].richText[0].href = "javascript:alert(1)";
+  assert.equal(edit.safeParse(unsafe).success, false);
+  unsafe.children[0].children[0].richText[0].href = "https://example.com";
+  unsafe.children[0].children[0].richText[0].text = "Wrong fallback";
+  assert.equal(edit.safeParse(unsafe).success, false);
+  assert.equal(catalog.block_propose.inputSchema.safeParse({
+    reference: "resume-ai:v1:draft:draft:1:win", instruction: "Format this",
+    edits: [{ blockId: "win", text: bullet.text, richText: bullet.richText }],
+  }).success, true);
+});
+
+test("public and private preview projection retains nesting and formatting but not hidden or provenance", () => {
+  const content = structuredClone(draft);
+  content.children[0].children[0].factId = "private";
+  content.children[0].children[0].children.push({
+    id: "hidden", type: "role", text: "Synthetic secret", hidden: true,
+  });
+  const projected = project(content);
+  const owner = projected.children[0].children[0];
+  assert.equal(owner.children[0].dates, "2024–2026");
+  assert.equal(owner.children[0].children[0].listStyle.marker, "square");
+  assert.deepEqual(owner.children[0].children[0].children[0].richText, bullet.richText);
+  assert.equal(owner.richText[0].href, "https://example.com/team");
+  assert.equal(owner.children.length, 1);
+  assert.equal(Object.hasOwn(owner, "factId"), false);
+});
+
+test("draft verification reads the exact owned revision and detects flattened lists", async () => {
+  const call = operations({
+    prepare(sql) {
+      assert.match(sql, /^SELECT data FROM revisions WHERE uid=\? AND draft=\? AND revision=\?$/);
+      return { bind(uid, id, revision) {
+        assert.deepEqual([uid, id, revision], ["synthetic-owner", "draft", 1]);
+        return { first: async () => ({ data: JSON.stringify(draft) }) };
+      } };
+    },
+  }, "synthetic-owner", "https://example.test");
+  const result = await call("draft_verify", { id: draft.id, revision: 1, expected: draft.children });
+  assert.equal(result.matches, true);
+  assert.equal(result.expectedCount, 5);
+  const broken = structuredClone(draft.children);
+  const role = broken[0].children[0].children[0];
+  role.children = [structuredClone(bullet)];
+  role.children[0].richText = [{ text: bullet.text }];
+  const diff = await call("draft_verify", { id: draft.id, revision: 1, expected: broken });
+  assert.equal(diff.matches, false);
+  assert.ok(diff.differences.some((x) => x.id === "win" && x.issue === "parent"));
+  assert.ok(diff.differences.some((x) => x.id === "win" && x.field === "richText"));
+  assert.ok(!JSON.stringify(diff).includes(bullet.text));
+  assert.throws(() => verifyTree([bullet, bullet], []), /Duplicate block ID/);
+});
+
+test("skill registry is read-only, points locally to the active MCP, and lists only live tools", async () => {
+  const call = operations(null, "synthetic-owner", "https://example.test");
+  const registry = await call("skill_registry", {});
+  assert.equal(catalog.skill_registry.scope, "read");
+  assert.equal(registry.connection.url, "https://example.test/mcp");
+  for (const skill of registry.skills) {
+    assert.match(skill.version, /^\d+\.\d+\.\d+$/);
+    assert.match(skill.path, /^skills\//);
+    for (const tool of skill.tools) assert.ok(catalog[tool], tool);
+  }
+});

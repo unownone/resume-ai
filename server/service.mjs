@@ -1,5 +1,7 @@
 import { latex, importTemplate } from "../packages/latex/index.mjs";
 import { z } from "zod";
+import { blockEdit, childrenSchema, id, projectVisibleNodes, verifyTree } from "./resume-contract.mjs";
+import { skillRegistry } from "../skills/registry.mjs";
 import {
   createDraft,
   forkDraft,
@@ -19,8 +21,7 @@ import {
   layoutPresets,
 } from "../packages/templates/index.mjs";
 import { seed } from "./seed.mjs";
-const id = z.string().regex(/^[\w-]{1,100}$/),
-  name = z.string().trim().min(1).max(150),
+const name = z.string().trim().min(1).max(150),
   revision = z.number().int().positive();
 const style = z.object({
   layout: z.enum(layoutIds).optional(),
@@ -32,32 +33,7 @@ const style = z.object({
   align: z.enum(["left", "center"]),
   paper: z.enum(["A4", "Letter"]),
 });
-const block = z.object({
-  id,
-  type: z.enum([
-    "header",
-    "section",
-    "subtitle",
-    "contact",
-    "paragraph",
-    "role",
-    "bullet",
-  ]),
-  text: z.string().max(10000),
-  style: style.partial().optional(),
-  factId: id.optional(),
-  hidden: z.boolean().optional(),
-});
-const children = z
-  .array(
-    block.extend({
-      children: z
-        .array(block.extend({ children: z.array(z.never()).optional() }))
-        .max(100)
-        .optional(),
-    }),
-  )
-  .max(60);
+const children = childrenSchema(style);
 const edit = { id: id.optional(), name },
   head = { id, revision };
 const schema = (description, fields, scope = "write") => ({
@@ -66,6 +42,11 @@ const schema = (description, fields, scope = "write") => ({
   scope,
 });
 export const catalog = {
+  skill_registry: schema("Discover versioned, repo-backed Resume AI skills and their tool and scope requirements.", {}, "read"),
+  draft_verify: schema(
+    "Compare an expected complete tree against a stored private revision. Reports differences in hierarchy, order, text, links, or styling; never mutates the draft.",
+    { ...head, expected: children }, "read",
+  ),
   export_latex: schema(
     "Export a visible resume revision as LuaLaTeX.",
     head,
@@ -83,7 +64,7 @@ export const catalog = {
   ),
   folder_save: schema("Create or rename a folder.", edit),
   draft_save: schema(
-    "Create a private resume or save complete contents. Supply current revision for edits. Copy design from templates.",
+    "Create a private resume or save complete children. Preserve each parent, list, stable ID and richText runs on edits. Supply current revision. Use draft_verify to compare the stored result.",
     {
       ...edit,
       folderId: id,
@@ -142,12 +123,12 @@ export const catalog = {
     "read",
   ),
   block_propose: schema(
-    "Suggest text changes using a copied block ID. Owner approves in History. Does not publish or change the draft.",
+    "Suggest text and optional richText runs using a copied block ID. Owner approves in History. Does not publish or change the draft.",
     {
       reference: z.string().max(256),
       instruction: z.string().trim().min(1).max(2000),
       edits: z
-        .array(z.strictObject({ blockId: id, text: z.string().max(10000) }))
+        .array(blockEdit)
         .min(1),
     },
   ),
@@ -169,7 +150,7 @@ export const catalog = {
     {
       requestId: id,
       edits: z
-        .array(z.object({ blockId: id, text: z.string().max(10000) }))
+        .array(blockEdit)
         .min(1),
     },
   ),
@@ -199,22 +180,12 @@ export const catalog = {
   ),
 };
 export function project(d) {
-  const visible = (list) =>
-    list
-      .filter((x) => !x.hidden)
-      .map(({ text, id, type, style, children }) => ({
-        text,
-        id,
-        type,
-        style,
-        children: visible(children || []),
-      }));
   return {
     id: d.id,
     revision: d.revision,
     design: d.design,
     ...(d.photo && layouts[d.design.layout]?.photo ? { photo: d.photo } : {}),
-    children: visible(d.children),
+    children: projectVisibleNodes(d.children),
   };
 }
 function find(list, id) {
@@ -238,6 +209,11 @@ export function operations(db, uid, origin, demo = false) {
   return async function call(key, input) {
     if (!Object.hasOwn(catalog, key)) throw Error("Unknown operation");
     const a = catalog[key].inputSchema.parse(input);
+    if (key === "skill_registry") return skillRegistry(origin);
+    if (key === "draft_verify") {
+      const draft = await at(a.id, a.revision);
+      return { id: draft.id, revision: draft.revision, ...verifyTree(a.expected, draft.children) };
+    }
     let row = await sql("SELECT * FROM workspaces WHERE uid=?", uid).first();
     if (!row) {
       await sql("INSERT OR IGNORE INTO workspaces VALUES(?,0,'{}')", uid).run();

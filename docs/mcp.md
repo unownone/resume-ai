@@ -1,4 +1,15 @@
-# Hosted MCP contract proposal
+# Hosted MCP contract
+
+## Structured drafts and versioned skills (current)
+
+Connect a Streamable HTTP MCP client to `https://resumes.ikr.one/mcp`, or `/mcp` on an isolated local or staging app origin. Use OAuth authorization code with S256 PKCE and approve the intended grant in your browser. Use read to discover the tools and inspect drafts, and add write only to save private revisions. Publish stays separately scoped and needs explicit approval. Resume content is not sent to a registry service.
+
+Call `skill_registry` with read scope to discover versioned repo paths, required scopes, advertised tool names, and the same origin’s MCP URL. The [registry source](../skills/registry.mjs), [general agent skill](../skills/resume-ai/SKILL.md), and [import skill](../skills/resume-ai-import/SKILL.md) ship in this repository. Install/copy the skill from the same release or commit as the server where possible. If an MCP client caches tools, refresh the connector to pick up the recursive schema; do not flatten the tree to fit a stale schema.
+
+`draft_save` accepts nested children (maximum 12 node levels, 60 root nodes, 100 children per node; workspace byte limit still applies). The experience hierarchy is a section with `kind: "experience"` → experience → optional roles and/or direct lists → bullets. Roles can contain their own lists. Stable IDs must be unique. Legacy text nodes remain supported. Each formatted run preserves a span of plain text and any supported marks or safe link destination. Run text must concatenate to `text`. Text typography and list marker styling are separate.
+
+After import, call `draft_verify` with `{ id, revision, expected: children }`. It compares the exact authorized stored revision with the source-based input, checking IDs, hierarchy, sibling order, text and styling. A mismatch returns node IDs and field names, not the content, with an exact difference count and up to 100 details. It never saves, groups, or publishes anything. Then use `resume_preview` on the same revision; only a rendered comparison can validate layout or PDF pagination. Existing scope and stale revision rules still apply.
+
 
 ## Current block sharing
 
