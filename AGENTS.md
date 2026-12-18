@@ -1,6 +1,6 @@
 # Working in resume-ai
 
-Read README.md and the relevant linked documents before changing anything. The current gate is user review of the first design. Until the user approves, limit this repo to research, design artifacts, documentation and agent configuration. No app scaffolding, deployments or production data.
+Read README.md and the relevant linked documents before changing anything. The user approved the first design. See docs/design/round-two.md for subsequent requirements. The current milestone tests the engine and domain model. Use synthetic data.
 
 ## Delegation
 

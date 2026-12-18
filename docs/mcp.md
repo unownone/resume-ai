@@ -47,3 +47,18 @@ Grant independent read, edit, fact access, export and publishing permissions. Ch
 ## Skills to ship with the server
 
 Publish discoverable, versioned instructions for first draft, tailoring from facts, page-fit review, template creation and safe sharing. Each skill should list required scopes and tool names, examples, stop conditions and verification. Test with an Apps host, an image-capable client and a text-only client. Exercise denied grants, wrong owner, stale writes, duplicate retries, expired artifacts and revoked publications in each applicable path.
+
+## Round two contract changes
+
+Prefer a private revision link for resume_preview. Image generation is optional and follows [the device-first flow](design/round-two.md). The initial response can include the revision and draft name without claiming page fit. A revision-matched render may later supply diagnostics and an image. An inline PNG may disclose personal data to a host, so require the user's permission. Keep the original image and component proposals as later capabilities.
+
+| Operation | Input and result |
+| --- | --- |
+| draft_fork | Source ID, source revision, destination folder, new name. Preserve node IDs in a new draft namespace. Return private fork and parent reference. |
+| draft_compare | Two authorized heads. Resolve the common ancestor server-side and return block changes and conflicts. |
+| draft_merge | Require both expected revisions, selected block IDs and idempotency key. Reject stale heads, missing ancestry, ambiguous merge bases or structural conflicts. Partial application records a cherry-pick. |
+| selection_get | Redeem a scoped selection ID from Send to AI. Read only the approved subtree and fact attachments. Expire on revision change or revocation. |
+| selection_propose | Submit edits by ID against that selection. Return a diff with a private review link. No draft mutation. |
+| selection_accept | Apply the exact reviewed diff to the pinned revision or a new fork with an explicit user grant. Revalidate node scope on commit. |
+
+An ordinary MCP server cannot push a chat prompt to every client. A connected client can pull a pending selection via a tool or an explicit user-provided reference. In-app AI requires a separate authorized model integration or a compatible client with negotiated sampling support. Do not imply that an agent has received the request before acknowledgement.
