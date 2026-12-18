@@ -49,10 +49,9 @@ import {
   normalizeExperienceTree,
 } from "../packages/domain/experience.mjs";
 import {
-  parseInlineMarkdown,
   richTextForNode,
   serializeInlineMarkdown,
-} from "../packages/domain/rich-text.mjs";
+} from "../packages/domain/rich-text.ts";
 import {
   allowedEditorChildren,
   itemLabel,
@@ -61,7 +60,8 @@ import {
   walkNodes,
 } from "./editor-tree.mjs";
 
-const uid = () => crypto.randomUUID();
+import { InlineField, StyleOverrides } from "./EditorFields.tsx";
+import { draftInput, field, startContent } from "./workspace-content.ts";
 const base = {
   font: "Instrument Sans",
   size: 11,
@@ -106,188 +106,6 @@ const title = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const nodes = (d) => walkNodes(d?.children);
 const find = (d, id) => nodePath(d?.children, id).at(-1);
 const sectionOf = (d, id) => nodePath(d?.children, id)[0];
-const draftInput = ({
-  id,
-  revision,
-  name,
-  folderId,
-  children,
-  design,
-  photo,
-}) => ({
-  id,
-  revision,
-  name,
-  folderId,
-  children,
-  design,
-  photo,
-});
-const field = (type, text = "") => ({ id: uid(), type, text });
-const startContent = () => [
-  { ...field("header"), children: [field("subtitle"), field("contact")] },
-  ...["Profile", "Experience", "Education", "Skills"].map((s, i) => ({
-    ...field("section", s),
-    ...(i === 1 ? { kind: "experience" } : {}),
-    children: i === 1
-      ? [{ ...field("experience"), children: [{ ...field("list"), children: [field("bullet")] }] }]
-      : [field("paragraph")],
-  })),
-];
-function InlineField({ node, active, multiline, onText, ...props }) {
-  const [focused, setFocused] = useState(false);
-  const [source, setSource] = useState("");
-  const ref = useRef(null);
-  const markdown = node.richText
-    ? serializeInlineMarkdown(node.richText)
-    : node.text;
-  function update(value) {
-    setSource(value);
-    const richText = parseInlineMarkdown(value);
-    onText(richText.map((run) => run.text).join(""), richText);
-  }
-  function decorate(mark) {
-    const input = ref.current;
-    const value = input.value;
-    const from = input.selectionStart ?? value.length;
-    const to = input.selectionEnd ?? from;
-    const selected = value.slice(from, to);
-    if (mark === "link" && !selected.trim()) return;
-    const prefix = mark === "link" ? "[" : mark;
-    const suffix = mark === "link" ? "](https://)" : mark;
-    const next = value.slice(0, from) + prefix + selected + suffix + value.slice(to);
-    if (next.length > props.maxLength) return;
-    update(next);
-    input.focus();
-    setSource(next);
-    const start = mark === "link" ? from + selected.length + 3 : from + prefix.length;
-    const end = mark === "link" ? start + 8 : start + selected.length;
-    input.setSelectionRange(start, end);
-  }
-  const Tag = multiline ? "textarea" : "input";
-  return (
-    <>
-      <Tag
-        {...props}
-        ref={ref}
-        value={focused ? source : markdown}
-        onFocus={() => {
-          setSource(markdown);
-          setFocused(true);
-          props.onFocus?.();
-        }}
-        onBlur={() => setFocused(false)}
-        onChange={(event) => update(event.target.value)}
-      />
-      {active && (
-        <div className="editor-format-tools" aria-label="Inline formatting">
-          {[
-            ["**", "Bold"], ["*", "Italic"], ["++", "Underline"],
-            ["~~", "Strikethrough"], ["link", "Link selected text"],
-          ].map(([mark, label]) => (
-            <button
-              type="button"
-              className="link"
-              key={mark}
-              title={label}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => decorate(mark)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
-function StyleOverrides({ node, change }) {
-  const isList = node.type === "list";
-  const property = isList ? "listStyle" : "typography";
-  const value = node[property] ?? {};
-  const controls = isList
-    ? [
-      ["marker", "Marker", ["bullet", "circle", "square", "dash", "decimal", "none"]],
-      ["indent", "Indent (em)", 0, 8, "0.1"],
-      ["gap", "Item spacing (pt)", 0, 40, "0.5"],
-      ["color", "Marker color", "color"],
-    ]
-    : [
-      ["font", "Font", ["Instrument Sans", "Inter", "Source Serif 4"]],
-      ["size", "Size (pt)", 6, 60, "0.5"],
-      ["weight", "Weight", 100, 900, "100"],
-      ["align", "Alignment", ["left", "center", "right", "justify"]],
-      ["lineHeight", "Line height", 1, 3, "0.05"],
-      ["color", "Color", "color"],
-      ["italic", "Italic", "toggle"], ["underline", "Underline", "toggle"],
-      ["strike", "Strikethrough", "toggle"],
-    ];
-  function update(key, next) {
-    const updates = { ...value };
-    if (next === "" || next === undefined) delete updates[key];
-    else updates[key] = next;
-    change(property, Object.keys(updates).length ? updates : undefined);
-  }
-  return (
-    <details className="editor-style">
-      <summary>{isList ? "List style" : "Text style"}</summary>
-      <div className="editor-style-grid">
-        {controls.map(([key, label, setting, maximum, step]) => (
-          <label key={key}>
-            {label}
-            {Array.isArray(setting) || setting === "toggle" ? (
-              <select
-                value={value[key] ?? ""}
-                onChange={(event) =>
-                  update(key, event.target.value === "" ? "" : setting === "toggle" ? event.target.value === "true" : event.target.value)
-                }
-              >
-                <option value="">Inherit</option>
-                {(setting === "toggle" ? ["true", "false"] : setting).map((item) => (
-                  <option key={item} value={item}>
-                    {item === "true" ? "On" : item === "false" ? "Off" : item}
-                  </option>
-                ))}
-              </select>
-            ) : setting === "color" ? (
-              <span className="row">
-                <input
-                  aria-label={label}
-                  type="color"
-                  value={value[key] ?? "#000000"}
-                  onChange={(event) => update(key, event.target.value)}
-                />
-                {value[key] && <button type="button" className="link" onClick={() => update(key, "")}>Inherit</button>}
-              </span>
-            ) : (
-              <input
-                type="number"
-                placeholder="Inherit"
-                min={setting}
-                max={maximum}
-                step={step}
-                key={key + ":" + (value[key] ?? "")}
-                defaultValue={value[key] ?? ""}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") event.currentTarget.blur();
-                }}
-                onBlur={(event) => {
-                  const input = event.currentTarget;
-                  const num = input.valueAsNumber;
-                  if (input.value === "" && !input.validity.badInput) update(key, "");
-                  else if (input.validity.valid && Number.isFinite(num)) update(key, num);
-                  else input.value = value[key] ?? "";
-                }}
-              />
-            )}
-          </label>
-        ))}
-      </div>
-    </details>
-  );
-}
-
 function Icon({ icon: Glyph, label, ...rest }) {
   return (
     <button
