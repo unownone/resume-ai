@@ -1,5 +1,8 @@
 // Pure operations shared by the editor and MCP. Callers authorize draft and
 // fact access before reading records and persist with a revision precondition.
+import { validateExperienceTree } from "./experience.mjs";
+import { validateRichText } from "./rich-text.mjs";
+
 function check(condition, message) {
   if (!condition) throw new Error(message);
 }
@@ -43,7 +46,10 @@ export function createDraft({
   design = {},
   photo,
 }) {
-  indexTree(children);
+  for (const { node } of indexTree(children).values()) {
+    if (node.richText !== undefined) validateRichText(node.richText, node.text);
+  }
+  validateExperienceTree(children);
   return structuredClone({
     id: label(id),
     name: label(name),
@@ -84,6 +90,16 @@ export function knowledgeGraph(facts = [], edges = []) {
   return structuredClone({ facts, edges });
 }
 
+export function projectVisibleNode({ id, type, text, children = [], ...fields }) {
+  const visible = { id, type, text };
+  for (const key of ["kind", "dates", "richText", "typography", "listStyle", "style"])
+    if (fields[key] !== undefined) visible[key] = structuredClone(fields[key]);
+  return {
+    ...visible,
+    children: children.filter((child) => !child.hidden).map(projectVisibleNode),
+  };
+}
+
 // Limit the model context to visible text under the selected node and explicitly
 // attached facts. Do not traverse graph edges into other private evidence.
 export function selectNode(
@@ -94,16 +110,8 @@ export function selectNode(
 ) {
   const root = indexTree(draft.children).get(nodeId)?.node;
   check(root && !root.hidden, "Unavailable selection");
-  function project({ id, type, text, children = [] }) {
-    return {
-      id,
-      type,
-      text,
-      children: children.filter((child) => !child.hidden).map(project),
-    };
-  }
   // An explicitly selected child of a hidden ancestor is private too.
-  const visible = draft.children.filter((node) => !node.hidden).map(project);
+  const visible = draft.children.filter((node) => !node.hidden).map(projectVisibleNode);
   const node = indexTree(visible).get(nodeId)?.node;
   check(node, "Unavailable selection");
   const included = new Set(factIds);
@@ -134,16 +142,20 @@ function validateEdits(node, edits) {
   check(Array.isArray(edits) && edits.length, "Empty proposal");
   return edits.map((edit) => {
     check(
-      Object.keys(edit).every((k) => k === "blockId" || k === "text"),
+      Object.keys(edit).every((k) => ["blockId", "text", "richText"].includes(k)),
       "Only text edits are allowed",
     );
-    const { blockId, text } = edit;
+    const { blockId, text, richText } = edit;
     check(
       scope.has(blockId) && !seen.has(blockId),
       "Outside selection or duplicate target",
     );
     seen.add(blockId);
-    return { blockId, text: validateText(text) };
+    return {
+      blockId,
+      text: validateText(text),
+      ...(richText !== undefined ? { richText: validateRichText(richText, text) } : {}),
+    };
   });
 }
 
@@ -174,7 +186,12 @@ export function acceptPatch(draft, selection, proposal) {
   const edits = validateEdits(current.node, proposal.edits);
   const next = structuredClone(draft);
   const blocks = indexTree(next.children);
-  for (const { blockId, text } of edits) blocks.get(blockId).node.text = text;
+  for (const { blockId, text, richText } of edits) {
+    const node = blocks.get(blockId).node;
+    if (richText !== undefined) node.richText = richText;
+    else if (node.text !== text) delete node.richText;
+    node.text = text;
+  }
   delete next.cherryPick;
   next.parents = [ref(draft)];
   next.revision = revision(next.revision + 1);
@@ -220,7 +237,12 @@ function snapshotFields(draft) {
       children.map((c) => c.id),
     );
     for (const node of children) {
-      fields.set(JSON.stringify([node.id, "text"]), node.text);
+      fields.set(
+        JSON.stringify([node.id, "text"]),
+        node.richText === undefined
+          ? node.text
+          : { text: node.text, richText: node.richText },
+      );
       visit(node.id, node.children ?? []);
     }
   }
@@ -257,12 +279,22 @@ export function compareDrafts(base, target, source) {
     }
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     if (same(incoming, original) || same(incoming, local)) continue;
+    const value = (entry) =>
+      field === "text" && typeof entry === "object" ? entry.text : entry;
+    const runs = (entry) => typeof entry === "object" ? entry.richText : undefined;
     changes.push({
       blockId,
       field,
-      original,
-      local,
-      incoming,
+      original: value(original),
+      local: value(local),
+      incoming: value(incoming),
+      ...(field === "text" && [original, local, incoming].some(runs)
+        ? {
+            originalRichText: runs(original) ?? null,
+            localRichText: runs(local) ?? null,
+            incomingRichText: runs(incoming) ?? null,
+          }
+        : {}),
       conflict: !same(local, original),
     });
   }
@@ -294,9 +326,13 @@ export function mergeDrafts(
   if (conflicts.length) return { draft: target, conflicts };
   const next = structuredClone(target);
   const index = indexTree(next.children);
-  for (const { blockId, field, incoming } of changes) {
-    if (field === "text") index.get(blockId).node.text = incoming;
-    else {
+  for (const { blockId, field, incoming, incomingRichText } of changes) {
+    if (field === "text") {
+      const node = index.get(blockId).node;
+      node.text = incoming;
+      if (incomingRichText == null) delete node.richText;
+      else node.richText = validateRichText(incomingRichText, incoming);
+    } else {
       const reordered = incoming.map((id) => index.get(id).node);
       if (blockId === null) next.children = reordered;
       else index.get(blockId).node.children = reordered;
