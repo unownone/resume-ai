@@ -1,15 +1,28 @@
+import type { KnowledgeFact, ResumeDraft, ResumeDesign, ResumeNodeType } from "../packages/domain/types.ts";
+import { errorText } from "./api-contract.ts";
+import type { Workspace, WorkspaceGrant } from "./api-contract.ts";
+import type { WorkspaceCall, WorkspaceAction, WorkspaceActionInput, WorkspaceArgs, WorkspaceResult } from "./workspace-actions.ts";
+import type { WorkspacePage, WorkspaceTab } from "./workspace-state.ts";
+import { deleteTitles, formText, selectedMergeIds } from "./workspace-modal.ts";
+import type { WorkspaceModal, ModalArgs, DeleteCollection, DeleteItem } from "./workspace-modal.ts";
+import { useWorkspaceAutosave } from "./use-workspace-autosave.ts";
+import { WorkspaceContent } from "./WorkspaceContent.tsx";
+type WorkspaceProps = {
+  state: Workspace;
+  call: WorkspaceCall;
+  user: { uid: string; name: string | null; email: string | null };
+  logout?: () => Promise<void>;
+  owner: string | null;
+};
 import { blockReference } from "../packages/domain/reference.ts";
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AnimatePresence,
   motion,
   MotionConfig,
   Reorder,
-  useDragControls,
 } from "motion/react";
 import {
-  ArrowDown,
-  ArrowUp,
   BookOpen,
   ChevronDown,
   ChevronRight,
@@ -19,7 +32,6 @@ import {
   FileText,
   Folder,
   GitFork,
-  GripVertical,
   History,
   Link2,
   LogOut,
@@ -36,184 +48,45 @@ import {
   X,
 } from "lucide-react";
 import Preview from "./Preview.tsx";
-import Portrait from "./Portrait.tsx";
+import WorkspaceDesignPane from "./WorkspaceDesignPane.tsx";
 import ResumePdfExport from "./ResumePdfExport.tsx";
 import "./app.css";
 import {
-  afterWorkspaceSave, readPreference, readWorkspaceSession, restoreWorkspaceSession, writePreference,
+  readPreference, readWorkspaceSession, restoreWorkspaceSession, writePreference,
   writeWorkspaceSession,
 } from "./workspace-state.ts";
 import {
-  experienceGroupingSuggestions,
   isExperienceSection,
-  normalizeExperienceTree,
 } from "../packages/domain/experience.ts";
 import {
-  richTextForNode,
   serializeInlineMarkdown,
 } from "../packages/domain/rich-text.ts";
 import {
   allowedEditorChildren,
-  itemLabel,
-  moveSibling,
   nodePath,
   walkNodes,
 } from "./editor-tree.ts";
 
-import { InlineField, StyleOverrides } from "./EditorFields.tsx";
 import { draftInput, field, startContent } from "./workspace-content.ts";
 import { base, defaults, Design, Sample, TemplateBrowser, Thumb } from "./WorkspaceDesign.tsx";
-const spring = { type: "spring", stiffness: 390, damping: 36 };
+import { Dialog, Icon, spring } from "./WorkspaceUI.tsx";
 const nav = [
   ["Resumes", FileText],
   ["Knowledge base", BookOpen],
   ["Templates", PanelsTopLeft],
   ["Agent access", Unplug],
-];
-const nodes = (d) => walkNodes(d?.children);
-const find = (d, id) => nodePath(d?.children, id).at(-1);
-const sectionOf = (d, id) => nodePath(d?.children, id)[0];
-function Icon({ icon: Glyph, label, ...rest }) {
-  return (
-    <button
-      type="button"
-      className="icon"
-      aria-label={label}
-      title={label}
-      {...rest}
-    >
-      <Glyph size={17} />
-    </button>
-  );
-}
-function Dialog({ title, close, onSubmit, children, busy }) {
-  const ref = useRef();
-  useEffect(() => {
-    const el = ref.current;
-    el.showModal();
-    el.querySelector("[data-focus]")?.focus();
-    return () => el.close();
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      aria-labelledby="dialog-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
-      }}
-      onClick={(e) => {
-        if (e.target === ref.current) close();
-      }}
-    >
-      <motion.form
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={spring}
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!busy) onSubmit(new FormData(e.currentTarget));
-        }}
-      >
-        <div className="row between">
-          <h2 id="dialog-title">{title}</h2>
-          <Icon icon={X} label="Close" onClick={close} />
-        </div>
-        <fieldset disabled={busy} className="stack">
-          {children}
-        </fieldset>
-      </motion.form>
-    </dialog>
-  );
-}
-function Block({
-  id,
-  label,
-  open,
-  toggle,
-  children,
-  move,
-  first,
-  last,
-  dragging,
-}) {
-  const controls = useDragControls();
-  return (
-    <Reorder.Item
-      as="li"
-      value={id}
-      dragListener={false}
-      dragControls={controls}
-      onDragStart={() => dragging(true)}
-      onDragEnd={() => dragging(false)}
-      whileDrag={{ scale: 1.015, boxShadow: "var(--shadow)" }}
-      transition={spring}
-      className={"block " + (open ? "expanded" : "")}
-    >
-      <div className="row block-title">
-        <Icon
-          icon={GripVertical}
-          label={"Move " + label + " with arrow keys or drag"}
-          style={{ touchAction: "none", cursor: "grab" }}
-          onPointerDown={(e) => controls.start(e)}
-          onKeyDown={(e) => {
-            if (["ArrowUp", "ArrowDown"].includes(e.key)) {
-              e.preventDefault();
-              move(e.key === "ArrowUp" ? -1 : 1);
-            }
-          }}
-        />
-        <button aria-expanded={open} className="grow between" onClick={toggle}>
-          <span className="truncate">{label}</span>
-          <motion.span animate={{ rotate: open ? 180 : 0 }} transition={spring}>
-            <ChevronDown size={16} />
-          </motion.span>
-        </button>
-      </div>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            key="inside"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.22, ease: [0.25, 0.8, 0.25, 1] }}
-            style={{ overflow: "hidden" }}
-          >
-            <div className="block-fields stack">
-              {children}
-              <div className="row between">
-                <span className="muted">Move section</span>
-                <div className="row">
-                  <Icon
-                    icon={ArrowUp}
-                    label="Move section up"
-                    disabled={first}
-                    onClick={() => move(-1)}
-                  />
-                  <Icon
-                    icon={ArrowDown}
-                    label="Move section down"
-                    disabled={last}
-                    onClick={() => move(1)}
-                  />
-                </div>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </Reorder.Item>
-  );
-}
-export default function App(props) {
+] as const;
+const nodes = (d: Pick<ResumeDraft, "children"> | null | undefined) => walkNodes(d?.children);
+const find = (d: ResumeDraft | null | undefined, id: string | undefined) => id ? nodePath(d?.children, id).at(-1) : undefined;
+const sectionOf = (d: ResumeDraft | null | undefined, id: string | undefined) => id ? nodePath(d?.children, id)[0] : undefined;
+export default function App(props: WorkspaceProps) {
   return (
     <MotionConfig reducedMotion="user" transition={spring}>
       <Workspace {...props} />
     </MotionConfig>
   );
 }
-function Workspace({ state, call, user, logout, owner }) {
+function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
   const { folders, drafts, facts, templates, requests } = state;
   const [restored] = useState(() =>
     restoreWorkspaceSession(
@@ -227,7 +100,7 @@ function Workspace({ state, call, user, logout, owner }) {
   const [draftId, setDraftId] = useState(initial?.id),
     [folderId, setFolderId] = useState(restored.folderId);
   const [page, setPage] = useState(restored.page),
-    [tab, setTab] = useState(restored.tab);
+    [tab, setTab] = useState<WorkspaceTab>(restored.tab);
   const [mobilePreview, setMobilePreview] = useState(restored.mobilePreview),
     [drawer, setDrawer] = useState(false);
   const [dark, setDark] = useState(
@@ -242,36 +115,36 @@ function Workspace({ state, call, user, logout, owner }) {
       initial?.children.find((n) => n.text === "Experience")?.id ||
       initial?.children[0]?.id,
   );
-  const [collapsedGroups, setCollapsedGroups] = useState(() => new Set());
-  const [modal, setModal] = useState(null),
+  const [collapsedGroups, setCollapsedGroups] = useState(() => new Set<string>());
+  const [modal, setModal] = useState<WorkspaceModal | null>(null),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [error, setError] = useState("");
   const [filter, setFilter] = useState(""),
-    [template, setTemplate] = useState(base),
-    [history, setHistory] = useState(null),
-    [grants, setGrants] = useState(null);
+    [template, setTemplate] = useState<Partial<ResumeDesign>>(base),
+    [history, setHistory] = useState<WorkspaceResult<"history"> | null>(null),
+    [grants, setGrants] = useState<WorkspaceGrant[] | null>(null);
   const [pending, setPending] = useState(restored.pending),
     [saving, setSaving] = useState(false),
     [saveError, setSaveError] = useState(
       restored.conflict ? "A newer revision was saved while this tab was away." : "",
     ),
     [dragging, setDragging] = useState(false);
-  const [undo, setUndo] = useState([]);
+  const [undo, setUndo] = useState<ResumeDraft[]>([]);
   const current = drafts.find((d) => d.id === draftId);
   const draft = pending || current;
   const folder = folders.find((f) => f.id === folderId) || folders[0];
-  const editor = page === "Editor" && !!draft;
+  const editor = page === "Editor" && draft;
   const section = sectionOf(draft, selected),
     node = find(draft, selected);
   const library = templates.length ? templates : defaults;
   const items = drafts.filter((d) => d.folderId === folder?.id);
-  const matches = (v) => v.toLowerCase().includes(filter.toLowerCase());
+  const matches = (v: string) => v.toLowerCase().includes(filter.toLowerCase());
   const openRequests = requests.filter((r) => r.draftId === draftId);
   const [copied, setCopied] = useState(false);
-  const pane = useRef(null),
-    previousEdit = useRef({}),
-    messages = useRef();
+  const pane = useRef<HTMLDivElement>(null),
+    previousEdit = useRef<{ key?: string; time: number }>({ time: 0 }),
+    messages = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const dirty = !!pending || saving;
   useLayoutEffect(() => {
     writeWorkspaceSession(owner, {
@@ -279,14 +152,14 @@ function Workspace({ state, call, user, logout, owner }) {
       draft: pending ? draftInput(pending) : null,
     });
   }, [owner, draftId, folderId, page, tab, selected, mobilePreview, pending]);
-  function toast(s) {
+  function toast(s: string) {
     clearTimeout(messages.current);
     setMessage(s);
     messages.current = setTimeout(() => setMessage(""), 3200);
   }
-  function show(kind, data = {}) {
+  function show<K extends WorkspaceModal["kind"]>(kind: K, ...[data]: ModalArgs<K>) {
     setError("");
-    setModal({ kind, ...data });
+    setModal({ kind, ...data } as WorkspaceModal);
     setDrawer(false);
     setCopied(false);
   }
@@ -296,7 +169,7 @@ function Workspace({ state, call, user, logout, owner }) {
       setError("");
     }
   }
-  function go(next, id = folder?.id) {
+  function go(next: WorkspacePage, id = folder?.id) {
     if (dirty) {
       toast("Wait for this edit to save before leaving.");
       return;
@@ -309,7 +182,8 @@ function Workspace({ state, call, user, logout, owner }) {
     if (next !== "Editor")
       window.history.replaceState(null, "", location.pathname);
   }
-  function open(d) {
+  function open(d: ResumeDraft | undefined) {
+    if (!d) return;
     go("Editor", d.folderId);
     setDraftId(d.id);
     setUndo([]);
@@ -319,7 +193,7 @@ function Workspace({ state, call, user, logout, owner }) {
     );
     window.history.replaceState(null, "", "?draft=" + encodeURIComponent(d.id));
   }
-  function edit(fn, key) {
+  function edit(fn: (next: ResumeDraft) => void, key?: string) {
     if (!draft) return;
     const next = structuredClone(draft);
     fn(next);
@@ -330,27 +204,10 @@ function Workspace({ state, call, user, logout, owner }) {
     setPending(next);
     setSaveError("");
   }
-  useEffect(() => {
-    if (!pending || saving || dragging || saveError) return;
-    const timer = setTimeout(async () => {
-      setSaving(true);
-      try {
-        const result = await call("draft_save", draftInput(pending));
-        const saved = result.drafts.find((d) => d.id === pending.id);
-        setPending((local) =>
-          afterWorkspaceSave(local, pending, saved),
-        );
-      } catch (e) {
-        setSaveError(e.message);
-      } finally {
-        setSaving(false);
-      }
-    }, 450);
-    return () => clearTimeout(timer);
-  }, [pending, saving, dragging, saveError]);
+  useWorkspaceAutosave({ pending, saving, dragging, saveError, setPending, setSaving, setSaveError, call });
   useEffect(() => {
     if (!dirty) return;
-    const warn = (e) => {
+    const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = true;
     };
@@ -361,19 +218,19 @@ function Workspace({ state, call, user, logout, owner }) {
     setHistory(null);
   }, [draftId]);
   useEffect(() => {
-    if (tab !== "History" || !editor) return;
+    if (tab !== "History" || !editor || !draftId) return;
     let stale = false;
     call("history", { id: draftId })
       .then((x) => {
         if (!stale) setHistory(x);
       })
       .catch((e) => {
-        if (!stale) toast(e.message);
+        if (!stale) toast(errorText(e));
       });
     return () => {
       stale = true;
     };
-  }, [tab, editor, draftId, current?.revision]);
+  }, [tab, Boolean(editor), draftId, current?.revision]);
   useEffect(() => {
     if (page !== "Agent access") return;
     let stale = false;
@@ -382,7 +239,7 @@ function Workspace({ state, call, user, logout, owner }) {
         if (!stale) setGrants(x);
       })
       .catch((e) => {
-        if (!stale) toast(e.message);
+        if (!stale) toast(errorText(e));
       });
     return () => {
       stale = true;
@@ -390,12 +247,12 @@ function Workspace({ state, call, user, logout, owner }) {
   }, [page]);
   useEffect(() => {
     if (!drawer) return;
-    const opener = document.querySelector(".top .menu");
+    const opener = document.querySelector<HTMLElement>(".top .menu");
     const wide = matchMedia("(min-width: 1171px)");
     const close = () => setDrawer(false);
     wide.addEventListener("change", close);
-    document.querySelector(".rail.visible .phone")?.focus();
-    const fn = (e) => {
+    document.querySelector<HTMLElement>(".rail.visible .phone")?.focus();
+    const fn = (e: KeyboardEvent) => {
       if (e.key === "Escape") close();
     };
     document.addEventListener("keydown", fn);
@@ -405,7 +262,7 @@ function Workspace({ state, call, user, logout, owner }) {
       opener?.focus();
     };
   }, [drawer]);
-  function select(id) {
+  function select(id: string) {
     setTab("Content");
     setSelected(id);
     const ancestors = nodePath(draft?.children, id).map((node) => node.id);
@@ -427,35 +284,36 @@ function Workspace({ state, call, user, logout, owner }) {
       260,
     );
   }
-  function move(id, delta) {
+  function move(id: string, delta: number) {
+    if (!draft) return;
     const i = draft.children.findIndex((s) => s.id === id),
       j = i + delta;
-    if (j < 0 || j >= draft.children.length) return;
+    if (i < 0 || j < 0 || j >= draft.children.length) return;
     edit((d) => d.children.splice(j, 0, d.children.splice(i, 1)[0]));
     toast("Section moved to position " + (j + 1));
   }
-  function addNode(parentId, type, text = "", fact) {
+  function addNode(parentId: string | null, type: ResumeNodeType, text = "", fact?: Pick<KnowledgeFact, "id">) {
     const n = field(type, text);
     if (fact) n.factId = fact.id;
     if (isExperienceSection(n)) n.kind = "experience";
     if (["section", "experience", "role", "list"].includes(type)) n.children = [];
-    if (type === "list") n.children.push(field("bullet"));
+    if (type === "list") (n.children ??= []).push(field("bullet"));
     if (type === "experience") {
-      n.children.push({ ...field("list"), children: [field("bullet")] });
+      (n.children ??= []).push({ ...field("list"), children: [field("bullet")] });
     }
     const parent = parentId && find(draft, parentId);
     if (parentId && (!parent || !allowedEditorChildren(parent).includes(type))) return;
     edit((d) => {
       if (parentId) {
         const p = find(d, parentId);
-        (p.children ??= []).push(n);
+        if (p) (p.children ??= []).push(n);
       } else d.children.push(n);
     });
     select(n.id);
-    const target = type === "list" ? n.children[0].id : n.id;
+    const target = type === "list" ? n.children?.[0]?.id ?? n.id : n.id;
     setTimeout(() => document.getElementById("field-" + target)?.focus(), 300);
   }
-  async function copy(value) {
+  async function copy(value: string) {
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
@@ -464,61 +322,56 @@ function Workspace({ state, call, user, logout, owner }) {
       setError("Select the text and copy it manually.");
     }
   }
-  async function act(tool, args, after, notice = "Saved") {
+  async function act<K extends Exclude<WorkspaceAction, "draft_compare" | "history" | "grants">>(
+    tool: K,
+    args: WorkspaceActionInput<K>,
+    after?: ((result: WorkspaceResult<K>) => void) | null,
+    notice = "Saved",
+  ) {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
-      const result = await call(tool, args);
+      const result = await call(tool, ...[args] as WorkspaceArgs<K>);
       after?.(result);
       setModal(null);
       if (notice) toast(notice);
     } catch (e) {
-      if (modal) setError(e.message);
-      else toast(e.message);
+      if (modal) setError(errorText(e));
+      else toast(errorText(e));
     } finally {
       setBusy(false);
     }
   }
-  const anchor = (d) => ({ id: d.id, revision: d.revision });
-  const modalDraft = modal?.draft || draft;
+  const anchor = (d: ResumeDraft) => ({ id: d.id, revision: d.revision });
+  const modalDraft = modal && "draft" in modal ? modal.draft : draft;
   const createDraft = () => {
     setTemplate(library[0].design);
     show("New draft");
   };
-  const remove = (collection, item) =>
-    show(
-      "Delete " +
-        {
-          drafts: "resume",
-          folders: "folder",
-          templates: "template",
-          facts: "fact",
-        }[collection],
-      { collection, item },
-    );
-  function submit(data) {
-    const {
-      name,
-      folderId: destination,
-      text,
-      category,
-      slug,
-      instruction,
-    } = Object.fromEntries(data);
-    const item = modal.item;
+  const remove = (collection: DeleteCollection, item: DeleteItem) =>
+    show(deleteTitles[collection], { collection, item });
+  function submit(data: FormData) {
+    if (!modal) return;
+    const name = formText(data, "name");
+    const destination = formText(data, "folderId");
+    const text = formText(data, "text");
+    const category = formText(data, "category");
+    const slug = formText(data, "slug");
     switch (modal.kind) {
       case "New folder":
-      case "Rename folder":
+      case "Rename folder": {
+        const item = modal.kind === "Rename folder" ? modal.item : undefined;
         return act("folder_save", { id: item?.id, name }, (s) =>
-          go("Resumes", item?.id || s.folders.at(-1).id),
+          go("Resumes", item?.id || s.folders.at(-1)?.id),
         );
+      }
       case "New draft":
         return act(
           "draft_save",
           {
             name,
-            folderId: folder.id,
+            folderId: folder?.id,
             children: startContent(),
             design: template,
           },
@@ -526,6 +379,7 @@ function Workspace({ state, call, user, logout, owner }) {
           "Draft created",
         );
       case "Fork resume":
+        if (!modalDraft) return;
         return act(
           "draft_fork",
           { ...anchor(modalDraft), name },
@@ -533,16 +387,18 @@ function Workspace({ state, call, user, logout, owner }) {
           "Private variation created",
         );
       case "Resume settings":
+        if (!modalDraft) return;
         return act(
           "draft_save",
           { ...draftInput(modalDraft), name, folderId: destination },
           () => setFolderId(destination),
         );
       case "Save template":
-        return act("template_save", { id: item?.id, name, design: template });
+        return act("template_save", { id: modal.item?.id, name, design: template });
       case "Save fact":
-        return act("fact_save", { id: item?.id, text, category });
+        return act("fact_save", { id: modal.item?.id, text, category });
       case "Publish resume":
+        if (!modalDraft) return;
         return act(
           "publish",
           { ...anchor(modalDraft), slug },
@@ -550,9 +406,10 @@ function Workspace({ state, call, user, logout, owner }) {
           "Published at /r/" + slug,
         );
       case "Restore revision":
+        if (!modalDraft) return;
         return act(
           "restore",
-          { ...anchor(modalDraft), fromRevision: item.revision },
+          { ...anchor(modalDraft), fromRevision: modal.item.revision },
           () => setUndo([]),
           "Restored as a new revision",
         );
@@ -561,10 +418,12 @@ function Workspace({ state, call, user, logout, owner }) {
         close();
         return;
       case "Rename section": {
+        const item = modal.item;
         const label = name.trim();
         if (!label) return setError("Enter a section name.");
         edit((d) => {
           const node = find(d, item.id);
+          if (!node) return;
           if (isExperienceSection(node) && node.kind !== "experience") {
             node.kind = node.children?.some((child) => child.type !== "experience")
               ? "legacy-experience"
@@ -579,27 +438,29 @@ function Workspace({ state, call, user, logout, owner }) {
       case "Merge changes":
         return act(
           "draft_merge",
-          { ...modal.args, blockIds: data.getAll("merge").map(JSON.parse) },
+          { ...modal.args, blockIds: selectedMergeIds(data) },
           () => setTab("Content"),
           "Merged selected changes",
         );
-      case "Revoke access":
+      case "Revoke access": {
+        const item = modal.item;
         return act(
           "revoke",
           { id: item.id },
-          () => setGrants((gs) => gs.filter((g) => g.id !== item.id)),
+          () => setGrants((gs) => gs?.filter((g) => g.id !== item.id) ?? null),
           "Access revoked",
         );
+      }
       default:
-        if (modal.collection)
+        if ("collection" in modal)
           return act(
             "remove",
-            { collection: modal.collection, id: item.id },
+            { collection: modal.collection, id: modal.item.id },
             (s) => {
               if (modal.collection === "folders")
                 go("Resumes", s.folders[0]?.id);
-              if (modal.collection === "drafts" && item.id === draftId) {
-                setDraftId(null);
+              if (modal.collection === "drafts" && modal.item.id === draftId) {
+                setDraftId(undefined);
                 go("Resumes");
               }
             },
@@ -608,8 +469,9 @@ function Workspace({ state, call, user, logout, owner }) {
     }
   }
   function renderDialog() {
-    if (!modal) return;
-    const { kind, item } = modal,
+    const currentModal = modal;
+    if (!currentModal) return;
+    const { kind } = modal,
       d = modalDraft;
     const nameInput = (value = "", placeholder = "") => (
       <label>
@@ -628,12 +490,12 @@ function Workspace({ state, call, user, logout, owner }) {
       <button className="primary">{label}</button>
     );
     function contents() {
-      if (modal.collection)
+      if (currentModal && "collection" in currentModal)
         return (
           <>
             <p>
-              Delete {item.name || item.category}? This cannot be undone.
-              {modal.collection === "facts"
+              Delete {currentModal.item.name || currentModal.item.category}? This cannot be undone.
+              {currentModal.collection === "facts"
                 ? " Text already copied into resumes will stay in place."
                 : ""}
             </p>
@@ -642,7 +504,8 @@ function Workspace({ state, call, user, logout, owner }) {
         );
       switch (kind) {
         case "New folder":
-        case "Rename folder":
+        case "Rename folder": {
+          const item = modal.kind === "Rename folder" ? modal.item : undefined;
           return (
             <>
               {nameInput(item?.name, "Design roles")}
@@ -659,6 +522,7 @@ function Workspace({ state, call, user, logout, owner }) {
               {save(item ? "Rename" : "Create folder")}
             </>
           );
+        }
         case "New draft":
           return (
             <>
@@ -673,6 +537,7 @@ function Workspace({ state, call, user, logout, owner }) {
             </>
           );
         case "Fork resume":
+          if (!d) return;
           return (
             <>
               <p>
@@ -693,11 +558,12 @@ function Workspace({ state, call, user, logout, owner }) {
         case "Rename section":
           return (
             <>
-              {nameInput(item.text, "Work experience")}
+              {nameInput(modal.item.text, "Work experience")}
               {save("Rename section")}
             </>
           );
         case "Resume settings":
+          if (!d) return;
           return (
             <>
               {nameInput(d.name)}
@@ -732,7 +598,7 @@ function Workspace({ state, call, user, logout, owner }) {
         case "Save template":
           return (
             <>
-              {nameInput(item?.name, "Template name")}
+              {nameInput(modal.item?.name, "Template name")}
               <Design
                 value={template}
                 change={(patch) => setTemplate({ ...template, ...patch })}
@@ -749,7 +615,7 @@ function Workspace({ state, call, user, logout, owner }) {
                   name="category"
                   data-focus
                   required
-                  defaultValue={item?.category || modal.category}
+                  defaultValue={modal.item?.category || modal.category}
                   placeholder="Research"
                 />
               </label>
@@ -757,9 +623,9 @@ function Workspace({ state, call, user, logout, owner }) {
                 Fact or story
                 <textarea
                   name="text"
-                  rows="5"
+                  rows={5}
                   required
-                  defaultValue={item?.text || modal.text}
+                  defaultValue={modal.item?.text || modal.text}
                 />
               </label>
               <small>
@@ -796,6 +662,7 @@ function Workspace({ state, call, user, logout, owner }) {
             </>
           );
         case "Publish resume":
+          if (!d) return;
           return (
             <>
               <p>
@@ -862,11 +729,11 @@ function Workspace({ state, call, user, logout, owner }) {
           return (
             <>
               <p>
-                Restore revision {item.revision} as a new revision? Your current
+                Restore revision {modal.item.revision} as a new revision? Your current
                 revision stays in history.
               </p>
               <div className="snippet">
-                {nodes(item).map((n) => (
+                {nodes(modal.item).map((n) => (
                   <p key={n.id}>{n.text}</p>
                 ))}
               </div>
@@ -877,7 +744,7 @@ function Workspace({ state, call, user, logout, owner }) {
           return (
             <>
               <p>
-                Disconnect {item.client_name}? This stops future access through
+                Disconnect {modal.item.client_name}? This stops future access through
                 this grant.
               </p>
               {save("Revoke access")}
@@ -907,8 +774,8 @@ function Workspace({ state, call, user, logout, owner }) {
                               ? "Update formatting"
                               : "Replace text"}
                       </span>
-                      <del>{c.localRichText ? serializeInlineMarkdown(c.localRichText) : String(c.local)}</del>
-                      <ins>{c.incomingRichText ? serializeInlineMarkdown(c.incomingRichText) : String(c.incoming)}</ins>
+                      <del>{c.field === "text" && c.localRichText ? serializeInlineMarkdown(c.localRichText) : String(c.local)}</del>
+                      <ins>{c.field === "text" && c.incomingRichText ? serializeInlineMarkdown(c.incomingRichText) : String(c.incoming)}</ins>
                     </label>
                   ))}
                   {save("Merge selected blocks")}
@@ -935,11 +802,12 @@ function Workspace({ state, call, user, logout, owner }) {
       </Dialog>
     );
   }
-  async function copyBlock(id) {
+  async function copyBlock(id: string) {
     if (dirty) {
       toast("Wait for this edit to save before copying.");
       return;
     }
+    if (!draft) return;
     const value = blockReference(draft, id);
     try {
       await navigator.clipboard.writeText(value);
@@ -948,249 +816,24 @@ function Workspace({ state, call, user, logout, owner }) {
       window.prompt("Copy this resume block ID", value);
     }
   }
-  function editField(s, n, siblings, i, hidden = false) {
-    const child = i !== undefined,
-      active = selected === n.id,
-      textLabel = itemLabel(n.type);
-    const props = {
-      id: "field-" + n.id,
-      "aria-label": textLabel,
-      maxLength: 10000,
-      placeholder: n.type === "role" ? "Software Engineer" : "Add " + textLabel.toLowerCase(),
-      onFocus: () => setSelected(n.id),
-    };
-    function change(key, value) {
-      edit((d) => {
-        const node = find(d, n.id);
-        if (value === undefined) delete node[key];
-        else node[key] = value;
-      }, n.id + ":" + key);
-    }
-    return (
-      <div key={n.id} className={"edit-field " + (active ? "chosen" : "")} id={n.type === "list" ? props.id : undefined} tabIndex={n.type === "list" ? -1 : undefined}>
-
-        <div className="row between">
-          <label htmlFor={n.type === "list" ? undefined : props.id}>
-            {textLabel}
-            {n.hidden && " · Hidden"}
-          </label>
-          <div className="row controls">
-            {n.type === "section" && (
-              <button type="button" className="link" onClick={() => show("Rename section", { item: n })}>
-                Rename section
-              </button>
-            )}
-            {!active && !hidden && (
-              <Icon icon={Clipboard} label="Copy block ID" disabled={dirty} onClick={() => copyBlock(n.id)} />
-            )}
-            {child &&
-              [-1, 1].map((delta) => (
-                <Icon
-                  key={delta}
-                  icon={delta < 0 ? ArrowUp : ArrowDown}
-                  label={"Move " + textLabel.toLowerCase() + (delta < 0 ? " up" : " down")}
-                  disabled={!siblings[i + delta]}
-                  onClick={() => edit((d) => moveSibling(d.children, n.id, delta))}
-                />
-              ))}
-            <Icon
-              icon={Trash2}
-              label={"Remove " + textLabel.toLowerCase() + (n.children?.length ? " and its contents" : "")}
-              onClick={() => {
-                const path = nodePath(draft.children, n.id);
-                const parentId = path.at(-2)?.id;
-                edit((d) => {
-                  const list = parentId ? find(d, parentId).children : d.children;
-                  const index = list.findIndex((x) => x.id === n.id);
-                  if (index >= 0) list.splice(index, 1);
-                });
-                setSelected(parentId || null);
-                toast("Removed. Undo to bring it back.");
-              }}
-            />
-          </div>
-        </div>
-        {n.type === "section" ? (
-          <button id={props.id} type="button" className="editor-section-name" onClick={() => show("Rename section", { item: n })}>
-            {n.text || "Untitled section"}
-          </button>
-        ) : n.type !== "list" || n.text ? (
-          <InlineField
-            {...props}
-            node={n}
-            active={active}
-            rows={n.type === "role" ? 1 : 2}
-            multiline={["paragraph", "bullet", "role"].includes(n.type)}
-            onText={(plain, richText) => edit((d) => {
-              const node = find(d, n.id);
-              node.text = plain;
-              node.richText = richText;
-            }, n.id)}
-          />
-        ) : null}
-        {n.type === "role" && nodePath(draft.children, n.id).at(-2)?.type === "experience" && (
-          <label className="editor-role-dates">
-            Dates
-            <input aria-label="Role dates" maxLength={100} value={n.dates ?? ""} onChange={(event) => change("dates", event.target.value || undefined)} placeholder="Jan 2025 – Present" />
-          </label>
-        )}
-        {active && (
-          <>
-            <StyleOverrides node={n} change={change} />
-            <div className="row between field-tools">
-              {n.type !== "list" && (
-                <button className="link" disabled={!n.text.trim()} onClick={() => show("Save fact", { text: n.text, category: s.text })}>
-                  Add to knowledge base
-                </button>
-              )}
-              <button
-                className="primary"
-                disabled={dirty || hidden}
-                title="Copy resume, revision and block ID for your agent"
-                onClick={() => copyBlock(n.id)}
-              >
-                <Clipboard size={14} />
-                Copy block ID
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    );
-  }
-
-  function addChildControls(s, parent) {
-    const allowed = allowedEditorChildren(parent);
-    if (!allowed.length) return null;
-    return (
-      <div className="row editor-add-child">
-        {allowed.length === 1 ? (
-          <button type="button" className="link" onClick={() => addNode(parent.id, allowed[0])}>
-            + Add {itemLabel(allowed[0]).toLowerCase()}
-          </button>
-        ) : (
-          <select aria-label={parent.id === s.id ? "Add item" : "Add item to " + itemLabel(parent.type).toLowerCase()} value="" onChange={(event) => addNode(parent.id, event.target.value)}>
-            <option value="" disabled>+ Add item</option>
-            {allowed.map((type) => (
-              <option key={type} value={type}>{itemLabel(type)}</option>
-            ))}
-          </select>
-        )}
-        {allowed.includes("bullet") && (
-          <button type="button" className="link" onClick={() => show("Insert fact", { section: parent.id })}>
-            Insert fact
-          </button>
-        )}
-      </div>
-    );
-  }
-
-  function renderBranch(s, parent, inheritedHidden) {
-    const siblings = parent.children || [];
-    return siblings.map((n, i) => {
-      const hidden = inheritedHidden || n.hidden;
-      const group = ["experience", "list"].includes(n.type) || n.type === "role" && parent.type === "experience" || n.children?.length;
-      if (!group) return editField(s, n, siblings, i, hidden);
-      const expanded = !collapsedGroups.has(n.id);
-      return (
-        <section key={n.id} className="editor-branch">
-          <button
-            type="button"
-            className="row editor-branch-toggle"
-            aria-expanded={expanded}
-            aria-controls={"branch-" + n.id}
-            onClick={() => {
-              setSelected(n.id);
-              setCollapsedGroups((previous) => {
-                const next = new Set(previous);
-                if (next.has(n.id)) next.delete(n.id);
-                else next.add(n.id);
-                return next;
-              });
-            }}
-          >
-            {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-            <span className="truncate">
-              {n.type === "list"
-                ? "Bullet list · " + (n.children?.length ?? 0)
-                : richTextForNode(n).map((run) => run.text).join("") || itemLabel(n.type)}
-            </span>
-          </button>
-          <div id={"branch-" + n.id} className="editor-branch-body" hidden={!expanded}>
-            {editField(s, n, siblings, i, hidden)}
-            {renderBranch(s, n, hidden)}
-            {(n.type !== "role" || parent.type === "experience") && addChildControls(s, n)}
-          </div>
-        </section>
-      );
-    });
-  }
-
   function content() {
-    const suggestions = new Set(
-      experienceGroupingSuggestions(draft.children).map(({ sectionId }) => sectionId),
-    );
+    if (!draft) return null;
     return (
-      <>
-        <Reorder.Group
-          axis="y"
-          values={draft.children.map((n) => n.id)}
-          onReorder={(order) =>
-            edit(
-              (d) => (d.children = order.map((id) => find(d, id))),
-              "reorder",
-            )
-          }
-          className="outline"
-        >
-          {draft.children.map((s, i) => (
-            <Block
-              key={s.id}
-              id={s.id}
-              dragging={setDragging}
-              first={i === 0}
-              last={i === draft.children.length - 1}
-              label={s.type === "header" ? "Contact details" : s.text || "Untitled section"}
-              open={section?.id === s.id}
-              toggle={() => setSelected(section?.id === s.id ? null : s.id)}
-              move={(delta) => move(s.id, delta)}
-            >
-              {editField(s, s, undefined, undefined, s.hidden)}
-              {suggestions.has(s.id) && (
-                <details className="editor-grouping">
-                  <summary>Grouping suggestion</summary>
-                  <p>Group the clearly labeled employers, roles and bullet lists. Unclear blocks stay where they are.</p>
-                  <button
-                    type="button"
-                    className="link"
-                    onClick={() => {
-                      edit((d) => { d.children = normalizeExperienceTree(d.children, { sectionId: s.id }); });
-                      toast("Grouped work experience. Undo to revert.");
-                    }}
-                  >
-                    Apply grouping
-                  </button>
-                </details>
-              )}
-              {renderBranch(s, s, s.hidden)}
-              {addChildControls(s, s)}
-            </Block>
-          ))}
-        </Reorder.Group>
-        <button className="line" onClick={() => show("New section")}>
-          <Plus size={16} />
-          Add section
-        </button>
-      </>
+      <WorkspaceContent
+        draft={draft} section={section} selected={selected} dirty={dirty}
+        collapsedGroups={collapsedGroups} setCollapsedGroups={setCollapsedGroups}
+        setSelected={(id) => setSelected(id ?? undefined)} setDragging={setDragging} show={show}
+        edit={edit} move={move} addNode={addNode} copyBlock={copyBlock} toast={toast}
+      />
     );
   }
-  function historyPane() {
+  function historyPane(draft: ResumeDraft) {
     return (
       <>
         {draft.origin && (
           <small>
             Forked from{" "}
-            {drafts.find((d) => d.id === draft.origin.draftId)?.name ||
+            {drafts.find((d) => d.id === draft.origin?.draftId)?.name ||
               "another draft"}{" "}
             at revision {draft.origin.revision}
           </small>
@@ -1247,7 +890,7 @@ function Workspace({ state, call, user, logout, owner }) {
                   const changes = await call("draft_compare", args);
                   show("Merge changes", { changes, args });
                 } catch (e) {
-                  toast(e.message);
+                  toast(e instanceof Error ? e.message : String(e));
                 }
               }}
             >
@@ -1273,110 +916,6 @@ function Workspace({ state, call, user, logout, owner }) {
               </button>
             </div>
           ))
-        )}
-      </>
-    );
-  }
-  function designPane() {
-    return (
-      <>
-        <h3>Template</h3>
-        <TemplateBrowser
-          library={library}
-          value={draft.design}
-          change={(v) =>
-            edit((d) => {
-              d.design = { ...v };
-            })
-          }
-        />
-        <Portrait
-          draft={draft}
-          change={(photo) =>
-            edit((d) => {
-              d.photo = photo;
-            })
-          }
-        />
-        <Design
-          value={draft.design}
-          change={(patch) =>
-            edit((d) => Object.assign(d.design, patch), "design")
-          }
-        />
-        <button
-          className="line"
-          onClick={() => {
-            setTemplate(draft.design);
-            show("Save template");
-          }}
-        >
-          Save as new template
-        </button>
-        <button
-          className="line"
-          onClick={async () => {
-            const { latex } = await import("../packages/latex/index.ts");
-            const link = document.createElement("a");
-            link.href = URL.createObjectURL(
-              new Blob([latex(draft)], { type: "application/x-tex" }),
-            );
-            link.download = draft.name + ".tex";
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(link.href), 5000);
-          }}
-        >
-          Export LaTeX
-        </button>
-        <label>
-          Import design from a Resume AI .tex file
-          <input
-            type="file"
-            accept=".tex"
-            onChange={async (e) => {
-              const file = e.target.files[0];
-              if (!file) return;
-              try {
-                const { importTemplate } =
-                  await import("../packages/latex/index.ts");
-                const design = importTemplate(await file.slice(0, 4096).text());
-                edit((d) => {
-                  d.design = design;
-                });
-              } catch (err) {
-                toast(err.message);
-              }
-            }}
-          />
-        </label>
-        {node && (
-          <div className="snippet stack">
-            <h3 className="truncate">Override · {node.text || node.type}</h3>
-            <label>
-              Type size
-              <input
-                type="range"
-                min="8"
-                max="20"
-                value={
-                  node.style?.size ?? section.style?.size ?? draft.design.size
-                }
-                onChange={(e) =>
-                  edit((d) => {
-                    const x = find(d, node.id);
-                    x.style = { ...x.style, size: +e.target.value };
-                  }, "size")
-                }
-              />
-              {node.style?.size ?? section.style?.size ?? draft.design.size} pt
-            </label>
-            <button
-              className="line"
-              onClick={() => edit((d) => delete find(d, node.id).style)}
-            >
-              Reset override
-            </button>
-          </div>
         )}
       </>
     );
@@ -1645,7 +1184,7 @@ function Workspace({ state, call, user, logout, owner }) {
                     <Icon
                       icon={Trash2}
                       label="Remove template"
-                      onClick={() => remove("templates", t)}
+                      onClick={() => { if (t.id) remove("templates", { id: t.id, name: t.name }); }}
                     />
                   )}
                 </div>
@@ -1778,7 +1317,7 @@ function Workspace({ state, call, user, logout, owner }) {
           </button>
         )}
       </header>
-      {saveError && (
+      {saveError && pending && (
         <div className="row wrap snippet" role="alert">
           <p className="grow">{saveError} Your edits are still here.</p>
           <button onClick={() => setSaveError("")}>Retry</button>
@@ -1795,7 +1334,8 @@ function Workspace({ state, call, user, logout, owner }) {
                 (s) => {
                   setPending(null);
                   setSaveError("");
-                  setDraftId(s.drafts.at(-1).id);
+                  const recovered = s.drafts.at(-1);
+                  if (recovered) setDraftId(recovered.id);
                 },
               )
             }
@@ -1850,7 +1390,7 @@ function Workspace({ state, call, user, logout, owner }) {
             </div>
             <div className="inspector">
               <div className="tabs row">
-                {["Content", "Design", "History"].map((k) => (
+                {(["Content", "Design", "History"] as const).map((k) => (
                   <button
                     key={k}
                     aria-pressed={tab === k}
@@ -1872,6 +1412,7 @@ function Workspace({ state, call, user, logout, owner }) {
                   disabled={!undo.length}
                   onClick={() => {
                     const old = undo.at(-1);
+                    if (!old) return;
                     edit((d) => {
                       d.children = old.children;
                       d.design = old.design;
@@ -1891,8 +1432,12 @@ function Workspace({ state, call, user, logout, owner }) {
                 {tab === "Content"
                   ? content()
                   : tab === "Design"
-                    ? designPane()
-                    : historyPane()}
+                    ? <WorkspaceDesignPane
+                        draft={draft} node={node} section={section} library={library}
+                        edit={edit} toast={toast}
+                        saveTemplate={() => { setTemplate(draft.design); show("Save template"); }}
+                      />
+                    : historyPane(draft)}
               </motion.div>
             </div>
             <motion.div

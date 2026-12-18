@@ -6,6 +6,8 @@ import type { ReactNode } from "react";
 import type { User } from "firebase/auth";
 import type { FirebaseOptions } from "firebase/app";
 import { consentData, errorText, failureField, isWorkspace, jsonObject, previewData, requiredString, workspaceData } from "./api-contract.ts";
+import { workspaceResult } from "./workspace-actions.ts";
+import type { WorkspaceAction, WorkspaceArgs, WorkspaceResult } from "./workspace-actions.ts";
 import type { Consent, Workspace } from "./api-contract.ts";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/instrument-sans";
@@ -16,7 +18,7 @@ import ResumePdfExport from "./ResumePdfExport.tsx";
 import Preview from "./Preview.tsx";
 import "./auth.css";
 import { advanceWorkspace, makeWorkspaceRevalidator } from "./workspace-state.ts";
-const App = lazy(() => import("./App.jsx"));
+const App = lazy(() => import("./App.tsx"));
 const dev = import.meta.env.DEV;
 const query = new URLSearchParams(location.search);
 const publicPath = location.pathname.startsWith("/r/");
@@ -149,16 +151,16 @@ function Root() {
         identity.current === expected ? advanceWorkspace(before, s, expected) : before,
       );
   };
-  async function call(key: string, args: Record<string, unknown> = {}) {
+  async function call<K extends WorkspaceAction>(key: K, ...[args]: WorkspaceArgs<K>): Promise<WorkspaceResult<K>> {
     if (identity.current !== scope) throw Error("Account changed; please try again.");
     const value = key === "grants"
       ? await api("/api/grants")
       : key === "revoke"
-        ? await api("/api/grants?id=" + encodeURIComponent(String(args.id)), null, "DELETE")
+        ? await api("/api/grants?id=" + encodeURIComponent(String(args && "id" in args ? args.id : "")), null, "DELETE")
         : await api("/api/" + key, args);
     if (identity.current !== scope) throw Error("Account changed; please try again.");
     if (isWorkspace(value)) update({ kind: "workspace", value, version: value.version }, scope);
-    return key === "grants" ? jsonObject(value)?.grants : value;
+    return workspaceResult(key, value);
   }
   useEffect(() => {
     if (!owner) return;

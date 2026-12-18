@@ -1,5 +1,15 @@
 import type { ResumeDesign, ResumeDraft, ResumeNode } from "../packages/domain/types.ts";
 
+import type { Folder, WorkspaceFact, Template, SelectionRequest } from "../server/seed.ts";
+export type { Folder, WorkspaceFact, Template, SelectionRequest };
+export type WorkspaceGrant = {
+  id: string;
+  client_name: string;
+  scope: string;
+  created_at: number;
+  expires_at: number;
+};
+
 type JsonObject = Record<string, unknown>;
 type PreviewDraft = Pick<ResumeDraft, "id" | "revision" | "children" | "photo"> & {
   design: Partial<ResumeDesign>;
@@ -7,10 +17,10 @@ type PreviewDraft = Pick<ResumeDraft, "id" | "revision" | "children" | "photo"> 
 export type Workspace = {
   version: number;
   drafts: ResumeDraft[];
-  folders: JsonObject[];
-  facts: JsonObject[];
-  templates: JsonObject[];
-  requests: JsonObject[];
+  folders: Folder[];
+  facts: WorkspaceFact[];
+  templates: Template[];
+  requests: SelectionRequest[];
 };
 export type Consent = { client_name: string; redirect_uri: string; scope: string };
 
@@ -42,20 +52,65 @@ export function previewData(value: unknown): PreviewDraft {
   if (!isPreview(draft)) throw Error("The resume response is invalid.");
   return draft;
 }
-function isWorkspaceDraft(value: unknown): value is ResumeDraft {
+export function isWorkspaceDraft(value: unknown): value is ResumeDraft {
   if (!isPreview(value)) return false;
   const draft = value as PreviewDraft & { name?: unknown; folderId?: unknown };
   return typeof draft.name === "string" && typeof draft.folderId === "string";
 }
-function objectList(value: unknown): value is JsonObject[] {
-  return Array.isArray(value) && value.every((entry: unknown) => !!jsonObject(entry));
+export function arrayOf<T>(value: unknown, check: (entry: unknown) => entry is T): value is T[] {
+  return Array.isArray(value) && value.every(check);
+}
+const integer = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value);
+const string = (value: unknown): value is string => typeof value === "string";
+function isFolder(value: unknown): value is Folder {
+  const item = jsonObject(value);
+  return !!item && string(item.id) && string(item.name);
+}
+function isFact(value: unknown): value is WorkspaceFact {
+  const item = jsonObject(value);
+  return !!item && string(item.id) && string(item.category) && string(item.text) && integer(item.revision);
+}
+function isTemplate(value: unknown): value is Template {
+  if (!isFolder(value)) return false;
+  const design = jsonObject(jsonObject(value)?.design);
+  return !!design &&
+    (design.font === "Instrument Sans" || design.font === "Inter" || design.font === "Source Serif 4") &&
+    [design.size, design.gap, design.margin].every((n) => typeof n === "number" && Number.isFinite(n)) &&
+    string(design.color) && (design.align === "left" || design.align === "center") &&
+    (design.paper === "A4" || design.paper === "Letter") &&
+    (design.layout === undefined || string(design.layout));
+}
+function isRequest(value: unknown): value is SelectionRequest {
+  const item = jsonObject(value);
+  if (!item || !string(item.id) || !string(item.draftId) || !string(item.nodeId) ||
+      !integer(item.revision) || !string(item.instruction) ||
+      (item.reference !== undefined && !string(item.reference))) return false;
+  if (item.proposal === undefined) return true;
+  const proposal = jsonObject(item.proposal);
+  return !!proposal && string(proposal.draftId) && integer(proposal.baseRevision) &&
+    string(proposal.nodeId) && Array.isArray(proposal.edits) &&
+    proposal.edits.every((entry: unknown) => {
+      const edit = jsonObject(entry);
+      return !!edit && string(edit.blockId) && string(edit.text) &&
+        (edit.richText === undefined || Array.isArray(edit.richText) &&
+          edit.richText.every((entry: unknown) => {
+            const run = jsonObject(entry);
+            return !!run && string(run.text) && (run.href === undefined || string(run.href)) &&
+              ["bold", "italic", "underline", "strike"].every((k) =>
+                run[k] === undefined || typeof run[k] === "boolean");
+          }));
+    });
+}
+export function isWorkspaceGrant(value: unknown): value is WorkspaceGrant {
+  const item = jsonObject(value);
+  return !!item && string(item.id) && string(item.client_name) && string(item.scope) &&
+    integer(item.created_at) && integer(item.expires_at);
 }
 export function isWorkspace(value: unknown): value is Workspace {
   const data = jsonObject(value);
   return !!data && typeof data.version === "number" && Number.isSafeInteger(data.version) &&
-    Array.isArray(data.drafts) && data.drafts.every((draft: unknown) => isWorkspaceDraft(draft)) &&
-    objectList(data.folders) && objectList(data.facts) &&
-    objectList(data.templates) && objectList(data.requests);
+    arrayOf(data.drafts, isWorkspaceDraft) && arrayOf(data.folders, isFolder) &&
+    arrayOf(data.facts, isFact) && arrayOf(data.templates, isTemplate) && arrayOf(data.requests, isRequest);
 }
 export function workspaceData(value: unknown): Workspace {
   if (!isWorkspace(value)) throw Error("The workspace response is invalid.");

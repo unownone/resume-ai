@@ -1,9 +1,9 @@
-import type { ResumeDesign, ResumeDraft, ResumeNode } from "../packages/domain/types.ts";
+import type { ResumeDraft, ResumeNode } from "../packages/domain/types.ts";
 
 // Mirrors the wire attributes accepted by draft_save. UI/history metadata
 // must not leak out of the editor into the persisted mutation payload.
 export type DraftInput = Pick<
-  ResumeDraft<ResumeDesign>,
+  ResumeDraft,
   "id" | "revision" | "name" | "folderId" | "children" | "design" | "photo"
 >;
 
