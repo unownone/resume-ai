@@ -1,15 +1,22 @@
 import React, { useEffect, useRef, useState } from "react";
-import { resumePdfFilename } from "./pdf-filename.mjs";
+import type { ReactNode } from "react";
+import type { ResumePdfDraft } from "./resume-pdf.tsx";
+import { resumePdfFilename } from "./pdf-filename.ts";
 
 /** Prepare a real PDF locally. The final download is an explicit user tap,
  * so Safari need not retain transient user activation through rendering. */
-export default function ResumePdfExport({ draft, children, className, notify }) {
-  const [file, setFile] = useState(null);
+export default function ResumePdfExport({ draft, children, className, notify }: {
+  draft: ResumePdfDraft;
+  children?: ReactNode;
+  className?: string;
+  notify?: (message: string) => void;
+}) {
+  const [file, setFile] = useState<{ url: string; draft: ResumePdfDraft } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const alive = useRef(true);
   const preparing = useRef(false);
-  const objectUrl = useRef(null);
+  const objectUrl = useRef<string | null>(null);
   const current = useRef(draft);
   current.current = draft;
   useEffect(() => {
@@ -33,7 +40,7 @@ export default function ResumePdfExport({ draft, children, className, notify }) 
     setBusy(true);
     setError(false);
     try {
-      const { resumePdfBlob } = await import("./resume-pdf.jsx");
+      const { resumePdfBlob } = await import("./resume-pdf.tsx");
       const blob = await resumePdfBlob(draft);
       if (blob.type !== "application/pdf" || blob.size < 10 ||
           await blob.slice(0, 5).text() !== "%PDF-") {
