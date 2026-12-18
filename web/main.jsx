@@ -1,4 +1,5 @@
 import firebaseDefaults from "./firebase-public.json";
+import { configuredAuth, googleSignIn, loginErrorMessage } from "./auth-flow.mjs";
 import { blockReference } from "../packages/domain/reference.mjs";
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -56,6 +57,8 @@ function Root() {
   const [state, setState] = useState(null),
     [error, fail] = useState(""),
     [auth, setAuth] = useState(null);
+  const [loginError, setLoginError] = useState("");
+  const [loginPending, setLoginPending] = useState(false);
   useEffect(() => {
     if (dev || publicPath) return;
     const config = import.meta.env.VITE_FIREBASE_CONFIG || (import.meta.env.PROD && JSON.stringify(firebaseDefaults));
@@ -65,14 +68,28 @@ function Root() {
     }
     Promise.all([import("firebase/app"), import("firebase/auth")])
       .then(([app, f]) => {
-        const service = f.getAuth(app.initializeApp(JSON.parse(config)));
+        const sameOrigin = import.meta.env.VITE_FIREBASE_SAME_ORIGIN_AUTH === "1"
+          && window.location.protocol === "https:";
+        const service = f.getAuth(app.initializeApp(
+          configuredAuth(JSON.parse(config), window, sameOrigin),
+        ));
+        const flow = googleSignIn(f, service, window, sameOrigin);
         setAuth({
-          login: () =>
-            f
-              .signInWithPopup(service, new f.GoogleAuthProvider())
-              .catch((e) => fail(e.message)),
+          login: async () => {
+            setLoginError("");
+            setLoginPending(true);
+            try {
+              await flow.login();
+            } catch (e) {
+              setLoginError(loginErrorMessage(e));
+            } finally {
+              setLoginPending(false);
+            }
+          },
           logout: () => f.signOut(service),
         });
+        // Firebase owns the callback, CSRF checks, and provider credentials.
+        flow.completeRedirect().catch((e) => setLoginError(loginErrorMessage(e)));
         f.onAuthStateChanged(service, (u) => {
           session = u;
           setState(null);
@@ -149,9 +166,10 @@ function Root() {
           Create, fork and tailor your resumes with a connected agent or by
           hand.
         </p>
-        <button disabled={!auth} onClick={auth?.login}>
-          Continue with Google
+        <button disabled={!auth || loginPending} onClick={auth?.login}>
+          {loginPending ? "Connecting…" : "Continue with Google"}
         </button>
+        {loginError && <p role="alert">{loginError}</p>}
       </Card>
     );
   if (!state) return <Card>Opening workspace…</Card>;

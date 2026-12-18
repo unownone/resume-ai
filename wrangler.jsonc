@@ -7,7 +7,10 @@
   "assets": {
     "directory": "dist",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/oauth/*", "/.well-known/*", "/mcp"],
+    "run_worker_first": [
+      "/api/*", "/oauth/*", "/.well-known/*", "/mcp",
+      "/__/auth/*", "/__/firebase/init.json",
+    ],
   },
   "d1_databases": [
     {

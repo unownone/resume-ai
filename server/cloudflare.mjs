@@ -1,4 +1,5 @@
 import { handle } from "./worker.mjs";
+import { firebaseAuthHelper } from "./firebase-auth-helper.mjs";
 import workspace from "./schema.sql";
 import oauth from "./oauth.sql";
 
@@ -24,6 +25,8 @@ async function initialize(db) {
 
 export default {
   async fetch(req, env) {
+    const auth = await firebaseAuthHelper(req, env.FIREBASE_PROJECT);
+    if (auth) return auth;
     if (!ready) await initialize(env.DB);
     return handle(req, env);
   },
