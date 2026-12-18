@@ -1,15 +1,18 @@
-import { isExperienceSection } from "../packages/domain/experience.mjs";
+import { isExperienceSection } from "../packages/domain/experience.ts";
+import type { ResumeNode, ResumeNodeType } from "../packages/domain/types.ts";
 
-export const itemLabel = (type) =>
-  ({
-    section: "Section title",
-    header: "Full name",
-    experience: "Employer",
-    role: "Role title",
-    list: "Bullet list",
-  })[type] || type.charAt(0).toUpperCase() + type.slice(1);
+const itemLabels: Partial<Record<ResumeNodeType, string>> = {
+  section: "Section title",
+  header: "Full name",
+  experience: "Employer",
+  role: "Role title",
+  list: "Bullet list",
+};
 
-export function nodePath(children = [], id) {
+export const itemLabel = (type: ResumeNodeType): string =>
+  itemLabels[type] ?? type.charAt(0).toUpperCase() + type.slice(1);
+
+export function nodePath(children: readonly ResumeNode[] = [], id: string): ResumeNode[] {
   for (const node of children) {
     if (node.id === id) return [node];
     const branch = nodePath(node.children, id);
@@ -18,11 +21,11 @@ export function nodePath(children = [], id) {
   return [];
 }
 
-export function walkNodes(children = []) {
+export function walkNodes(children: readonly ResumeNode[] = []): ResumeNode[] {
   return children.flatMap((node) => [node, ...walkNodes(node.children)]);
 }
 
-export function allowedEditorChildren(node) {
+export function allowedEditorChildren(node: ResumeNode): ResumeNodeType[] {
   if (isExperienceSection(node)) {
     const flat = node.children?.some((child) => child.type !== "experience");
     // Saving mixed flat and canonical children would invalidate a legacy section.
@@ -46,11 +49,12 @@ export function allowedEditorChildren(node) {
   }
 }
 
-export function moveSibling(children, id, delta) {
+export function moveSibling(children: ResumeNode[], id: string, delta: number): boolean {
   if (delta !== 1 && delta !== -1) return false;
   const path = nodePath(children, id);
   if (!path.length) return false;
-  const siblings = path.length === 1 ? children : path.at(-2).children;
+  const siblings = path.length === 1 ? children : path.at(-2)?.children;
+  if (!siblings) return false;
   const index = siblings.findIndex((node) => node.id === id);
   const target = index + delta;
   if (target < 0 || target >= siblings.length) return false;

@@ -1,15 +1,49 @@
-import { layouts, flows } from "../packages/templates/index.mjs";
+import { layouts, flows } from "../packages/templates/index.ts";
 import {
   plainInlineText,
   richTextForNode,
   sliceInlineRuns,
-} from "../packages/domain/rich-text.mjs";
-import { seed } from "../server/seed.mjs";
+} from "../packages/domain/rich-text.ts";
+import { seed } from "../server/seed.ts";
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, KeyboardEvent, ReactNode, Ref } from "react";
+import type { ListStyle, ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun, Typography } from "../packages/domain/types.ts";
 import { createPortal } from "react-dom";
 import { Copy, Minus, Plus } from "lucide-react";
-import { paginate } from "./paginate.mjs";
+import { paginate } from "./paginate.ts";
 import "./preview.css";
+
+type ContentStyle = CSSProperties & {
+  "--text-weight"?: number;
+  "--marker-indent"?: string;
+  "--marker-color"?: string;
+};
+type LayoutRow = {
+  id: string;
+  type: ResumeNodeType;
+  text: string;
+  runs: RichTextRun[];
+  marker?: string;
+  localColor: boolean;
+  localWeight: boolean;
+  localAlign: boolean;
+  keep: boolean;
+  before: number;
+  style: ContentStyle;
+  fragment?: boolean;
+  continuation?: boolean;
+};
+type MeasuredRow = LayoutRow & { height: number; index: number };
+type Groups = [LayoutRow[], LayoutRow[], LayoutRow[]];
+type ListContext = { style: ListStyle; number: number };
+type BlockHandler = (id: string) => void;
+type PreviewProps = {
+  draft: Pick<ResumeDraft, "children" | "photo"> & { design?: Partial<ResumeDesign> };
+  selectedId?: string | null;
+  onSelect?: BlockHandler;
+  onCopyBlock?: BlockHandler;
+  readonly?: boolean;
+};
 
 const mm = 96 / 25.4;
 const pt = 96 / 72;
@@ -21,7 +55,7 @@ const fonts = {
 };
 
 // Font scale, inter-block spacing and weight are applied before measurement.
-const metrics = {
+const metrics: Partial<Record<ResumeNodeType, readonly [number, number, number]>> & { paragraph: readonly [number, number, number] } = {
   header: [2.45, 0, 720],
   subtitle: [1.22, 0.48, 640],
   experience: [1.22, 0.48, 640],
@@ -39,21 +73,28 @@ const markerText = {
   none: "",
 };
 const settings = {
-  font: (value) => Object.hasOwn(fonts, value),
-  align: (value) => ["left", "center", "right", "justify"].includes(value),
-  color: (value) => typeof value === "string" && /^#[0-9a-f]{6}$/iu.test(value),
+  font: (value: unknown): value is keyof typeof fonts =>
+    typeof value === "string" && Object.hasOwn(fonts, value),
+  align: (value: unknown): value is "left" | "center" | "right" | "justify" =>
+    typeof value === "string" && ["left", "center", "right", "justify"].includes(value),
+  color: (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/iu.test(value),
 };
-const bounded = (value, min, max, fallback) =>
-  typeof value === "number" &&
+const isMarker = (value: unknown): value is keyof typeof markerText =>
+  typeof value === "string" && Object.hasOwn(markerText, value);
+function bounded(value: unknown, min: number, max: number, fallback: number): number;
+function bounded(value: unknown, min: number, max: number): number | undefined;
+function bounded(value: unknown, min: number, max: number, fallback?: number) {
+  return typeof value === "number" &&
   Number.isFinite(value) &&
   value >= min &&
   value <= max
     ? value
     : fallback;
+}
 
-function rowsFor(nodes, defaults) {
-  const rows = [];
-  function visit(node, inherited, parentTypography, inheritedList) {
+function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign): LayoutRow[] {
+  const rows: LayoutRow[] = [];
+  function visit(node: ResumeNode, inherited: ResumeDesign, parentTypography: Typography, inheritedList: ListContext | null) {
     if (node.hidden) return;
     const { type, id, children = [] } = node;
     const style = { ...inherited, ...node.style };
@@ -73,7 +114,7 @@ function rowsFor(nodes, defaults) {
       const marker = listStyle
         ? listStyle.marker === "decimal"
           ? String(list?.number || 1) + "."
-          : Object.hasOwn(markerText, listStyle.marker)
+          : isMarker(listStyle.marker)
             ? markerText[listStyle.marker]
             : markerText.bullet
         : undefined;
@@ -158,22 +199,22 @@ const inlineTags = [
   ["underline", "u"],
   ["italic", "em"],
   ["bold", "strong"],
-];
-function inlineGroups(runs) {
-  const groups = [];
+] as const;
+function inlineGroups(runs: readonly RichTextRun[]) {
+  const groups: { href?: string; runs: RichTextRun[] }[] = [];
   for (const run of runs) {
     const last = groups.at(-1);
-    if (run.href && last?.href === run.href) last.runs.push(run);
+    if (run.href && last && last.href === run.href) last.runs.push(run);
     else groups.push({ href: run.href, runs: [run] });
   }
   return groups;
 }
 
-function Inline({ runs }) {
+function Inline({ runs }: { runs: readonly RichTextRun[] }) {
   return inlineGroups(runs).map(({ href, runs: group }, i) => {
     const children = group.map(({ text, ...marks }, k) => (
       <React.Fragment key={k}>
-        {inlineTags.reduce(
+        {inlineTags.reduce<ReactNode>(
           (value, [mark, tag]) =>
             marks[mark] ? React.createElement(tag, null, value) : value,
           text,
@@ -196,7 +237,7 @@ function Inline({ runs }) {
   });
 }
 
-function Block({ row, selected, onSelect }) {
+function Block({ row, selected, onSelect }: { row: LayoutRow; selected: boolean; onSelect?: BlockHandler }) {
   const { id, type, text, runs, style, before } = row;
   const separator =
     type === "role" && !row.fragment ? text.lastIndexOf("|") : -1;
@@ -219,7 +260,7 @@ function Block({ row, selected, onSelect }) {
       data-local-align={row.localAlign || undefined}
       data-mark={
         type === "role"
-          ? Array.from(text.split("|")[0].split(",").at(-1).trim())[0]
+          ? Array.from((text.split("|")[0].split(",").at(-1) ?? "").trim())[0]
           : undefined
       }
       style={{ ...style, marginTop: before }}
@@ -231,7 +272,7 @@ function Block({ row, selected, onSelect }) {
           : { "aria-pressed": selected }),
         "data-selected": selected || undefined,
         onClick: () => onSelect(id),
-        onKeyDown(event) {
+        onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
           if (
             event.target === event.currentTarget &&
             (event.key === "Enter" || event.key === " ")
@@ -275,17 +316,18 @@ function Block({ row, selected, onSelect }) {
   );
 }
 
-function appendMeasuredInline(element, runs) {
+function appendMeasuredInline(element: HTMLElement, runs: readonly RichTextRun[]) {
   const doc = element.ownerDocument;
   for (const { href, runs: group } of inlineGroups(runs)) {
-    const parent = href ? doc.createElement("a") : element;
-    if (href) {
-      parent.href = href;
-      element.append(parent);
+    const anchor = href ? doc.createElement("a") : null;
+    if (anchor && href) {
+      anchor.href = href;
+      element.append(anchor);
     }
+    const parent = anchor ?? element;
     for (const { text, ...marks } of group) {
       parent.append(
-        inlineTags.reduce((node, [mark, tag]) => {
+        inlineTags.reduce<Node>((node, [mark, tag]) => {
           if (!marks[mark]) return node;
           const wrapper = doc.createElement(tag);
           wrapper.append(node);
@@ -298,16 +340,16 @@ function appendMeasuredInline(element, runs) {
 
 // Measure the same styled runs that the visible fragment and print receive.
 // Cutting rendered text rather than source Markdown preserves links and marks.
-function splitBlock(element, row, capacity) {
-  const copy = element.cloneNode(false);
+function splitBlock(element: HTMLElement, row: MeasuredRow, capacity: number): MeasuredRow[] {
+  const copy = element.cloneNode(false) as HTMLElement;
   element.after(copy);
   try {
     const chars = Array.from(row.text);
     const offsets = [0];
-    for (const char of chars) offsets.push(offsets.at(-1) + char.length);
+    for (const char of chars) offsets.push((offsets.at(-1) ?? 0) + char.length);
     let low = 0;
     let high = chars.length;
-    const measure = (start, end, continuation = row.continuation) => {
+    const measure = (start: number, end: number, continuation = row.continuation) => {
       copy.replaceChildren();
       if (continuation) copy.dataset.marker = "";
       else if (row.marker !== undefined) copy.dataset.marker = row.marker;
@@ -340,11 +382,19 @@ function splitBlock(element, row, capacity) {
   }
 }
 
-function compose(children, design, photo) {
-  const layout = layouts[design.layout];
-  const regions = layout ? flows(children, layout) : [[], children, []];
-  const groups = regions.map((nodes) => rowsFor(nodes, design));
-  const side = groups[2].length ? layout.side : undefined;
+type SheetStyle = CSSProperties & {
+  width: number;
+  height: number;
+  padding: number;
+  "--tone": string;
+  "--inset": string;
+  "--tracks": string;
+};
+function compose(children: ResumeNode[], design: ResumeDesign, photo?: string | null) {
+  const layout = design.layout ? layouts[design.layout] : undefined;
+  const [head, main, aside] = layout ? flows(children, layout) : [[], children, []];
+  const groups: Groups = [rowsFor(head, design), rowsFor(main, design), rowsFor(aside, design)];
+  const side = groups[2].length ? layout?.side : undefined;
   const ratio = layout?.ratio ?? 0.34;
   const small = ratio + "fr",
     large = 1 - ratio + "fr";
@@ -352,7 +402,7 @@ function compose(children, design, photo) {
   const width = letter ? 816 : 210 * mm,
     height = letter ? 1056 : 297 * mm,
     padding = design.margin * mm;
-  const style = {
+  const style: SheetStyle = {
     width,
     height,
     padding,
@@ -376,7 +426,7 @@ function compose(children, design, photo) {
       "data-heading": layout?.heading,
       "data-side": side,
       "data-banner": layout?.banner,
-      "data-panel": side && layout.panel,
+      "data-panel": side && layout?.panel,
       "data-motif": layout?.motif,
     },
   };
@@ -391,8 +441,17 @@ function Sheet({
   onCopyBlock,
   selectedId,
   thumbnail,
+}: {
+  model: ReturnType<typeof compose>;
+  groups: Groups;
+  measure?: Ref<HTMLDivElement>;
+  scale?: number;
+  onSelect?: BlockHandler;
+  onCopyBlock?: BlockHandler;
+  selectedId?: string | null;
+  thumbnail?: boolean;
 }) {
-  const region = (index) =>
+  const region = (index: 0 | 1 | 2) =>
     groups[index].map((row, i) => {
       const block = (
         <Block
@@ -442,7 +501,7 @@ function Sheet({
             ) : (
               model.groups[0]
                 .find((row) => row.type === "header")
-                .text.trim()
+                ?.text.trim()
                 .split(/\s+/)
                 .slice(0, 2)
                 .map((word) => Array.from(word)[0])
@@ -459,8 +518,8 @@ function Sheet({
   );
 }
 
-const example = seed(true).drafts[0].children;
-export function TemplatePreview({ design }) {
+const example = seed(true).drafts[0]?.children ?? [];
+export function TemplatePreview({ design }: { design: ResumeDesign }) {
   const model = compose(example, design);
   return <Sheet model={model} groups={model.groups} thumbnail />;
 }
@@ -471,8 +530,8 @@ export default function Preview({
   onSelect,
   onCopyBlock,
   readonly = false,
-}) {
-  const design = {
+}: PreviewProps) {
+  const design: ResumeDesign = {
     font: "Instrument Sans",
     gap: 14,
     size: 11,
@@ -488,29 +547,31 @@ export default function Preview({
     [draft.children, draft.design, draft.photo],
   );
   const { width, height, padding } = model.style;
-  const probe = useRef(null);
+  const probe = useRef<HTMLDivElement>(null);
   const viewport = useRef(null);
-  const [pages, setPages] = useState([[[], [], []]]);
+  const [pages, setPages] = useState<Groups[]>([[[], [], []]]);
   const [{ width: viewWidth, height: viewHeight }, setViewport] = useState({
     width: 0,
     height: 0,
   });
-  const [zoom, setZoom] = useState(null);
+  const [zoom, setZoom] = useState<number | null>(null);
 
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) =>
       setViewport(entry.contentRect),
     );
-    observer.observe(viewport.current);
+    if (viewport.current) observer.observe(viewport.current);
     return () => observer.disconnect();
   }, []);
 
   useLayoutEffect(() => {
     const container = probe.current;
+    if (!container) return;
     function refresh() {
+      if (!container) return;
       const [top, columns] = container.children;
       const full = height - 2 * padding - 2;
-      function flow(region, index, capacity = full) {
+      function flow(region: Element, index: 0 | 1 | 2, capacity = full) {
         const elements = Array.from(region.children);
         const measured = model.groups[index].map((row, i) => ({
           ...row,
@@ -520,24 +581,28 @@ export default function Preview({
         return paginate(
           measured,
           full,
-          (row, room) => splitBlock(elements[row.index], row, room),
+          (row, room) => {
+            const element = elements[row.index];
+            return element instanceof HTMLElement ? splitBlock(element, row, room) : [];
+          },
           capacity,
         );
       }
       const tops = flow(top, 0);
+      const lastTop = tops.at(-1) ?? [];
       const first =
         full -
         Math.max(
           model.portrait ? 88 : 0,
-          tops.at(-1).reduce((sum, row) => sum + row.before + row.height, 0),
+          lastTop.reduce((sum, row) => sum + row.before + row.height, 0),
         ) -
-        (tops.at(-1).length ? 30 : 0);
+        (lastTop.length ? 30 : 0);
       const room = first < full * 0.25 ? 0 : first;
       const main = flow(columns.children[0], 1, room);
       const side = flow(columns.children[1], 2, room);
-      const result = tops.slice(0, -1).map((rows) => [rows, [], []]);
+      const result = tops.slice(0, -1).map<Groups>((rows) => [rows, [], []]);
       for (let i = 0; i < Math.max(main.length, side.length); i++)
-        result.push([i ? [] : tops.at(-1), main[i] ?? [], side[i] ?? []]);
+        result.push([i ? [] : lastTop, main[i] ?? [], side[i] ?? []]);
       setPages(result);
     }
     refresh();
@@ -556,9 +621,9 @@ export default function Preview({
     viewWidth > 600 ? Math.max(0.72, (viewHeight - 5) / height) : 1;
   const fit = Math.min(1, fitHeight, Math.max(0.1, fitWidth));
   const scale = zoom ?? fit;
-  const changeZoom = (delta) =>
+  const changeZoom = (delta: number) =>
     setZoom(Math.max(0.2, Math.min(2, +(scale + delta).toFixed(2))));
-  const paper = (page, interactive) => (
+  const paper = (page: Groups, interactive: boolean) => (
     <Sheet
       model={model}
       groups={page}

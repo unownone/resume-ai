@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { paginate } from "./paginate.mjs";
+import { paginate } from "./paginate.ts";
 
 const block = (height, keep = false) => ({ height, before: 5, keep });
 

@@ -1,31 +1,47 @@
 import firebaseDefaults from "./firebase-public.json";
-import { configuredAuth, googleSignIn, loginErrorMessage } from "./auth-flow.mjs";
-import { blockReference } from "../packages/domain/reference.mjs";
+import { configuredAuth, googleSignIn, loginErrorMessage } from "./auth-flow.ts";
+import { blockReference } from "../packages/domain/reference.ts";
 import React, { useState, useEffect, useRef } from "react";
+import type { ReactNode } from "react";
+import type { User } from "firebase/auth";
+import type { FirebaseOptions } from "firebase/app";
+import { consentData, errorText, failureField, isWorkspace, jsonObject, previewData, requiredString, workspaceData } from "./api-contract.ts";
+import type { Consent, Workspace } from "./api-contract.ts";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/instrument-sans";
 import "@fontsource-variable/source-serif-4";
 import "@fontsource-variable/inter";
 import App from "./App.jsx";
-import Preview from "./Preview.jsx";
+import Preview from "./Preview.tsx";
 import "./auth.css";
-import { advanceWorkspace, makeWorkspaceRevalidator } from "./workspace-state.mjs";
+import { advanceWorkspace, makeWorkspaceRevalidator } from "./workspace-state.ts";
 const dev = import.meta.env.DEV;
 const query = new URLSearchParams(location.search);
 const publicPath = location.pathname.startsWith("/r/");
 const preview = query.has("revision") && query.has("draft");
 const consent = location.pathname === "/authorize";
-let session;
-async function api(path, body, method = body ? "POST" : "GET") {
-  const headers = { "Content-Type": "application/json" };
+type Identity = { uid: string | null };
+type Account = { uid: string; name: string | null; email: string | null };
+type SnapshotData =
+  | { kind: "workspace"; value: Workspace; version: number }
+  | { kind: "preview"; value: ReturnType<typeof previewData>; version: number }
+  | { kind: "consent"; value: Consent; version: 0 };
+let session: User | null = null;
+async function authOptions(raw: string): Promise<FirebaseOptions> {
+  const input: unknown = JSON.parse(raw);
+  if (!jsonObject(input)) throw Error("Firebase configuration is invalid.");
+  return input as FirebaseOptions;
+}
+async function api(path: string, body?: Record<string, unknown> | null, method = body ? "POST" : "GET"): Promise<unknown> {
+  const headers = new Headers({ "Content-Type": "application/json" });
   const account = session;
   if (!publicPath && !dev && !account) {
     throw Object.assign(new Error("Please sign in again."), { status: 401 });
   }
   async function request(force = false) {
     if (!publicPath) {
-      headers.Authorization =
-        "Bearer " + (dev ? "dev" : await account.getIdToken(force));
+      if (!dev && !account) throw Error("Please sign in again.");
+      headers.set("Authorization", "Bearer " + (dev ? "dev" : await account?.getIdToken(force)));
       if (!dev && session !== account) throw Error("Account changed; please try again.");
     }
     return fetch(path, { method, headers, body: body && JSON.stringify(body) });
@@ -35,12 +51,14 @@ async function api(path, body, method = body ? "POST" : "GET") {
     // The worker rejects unauthorized requests before the route runs.
     response = await request(true);
   }
-  const value = await response.json().catch(() => null);
-  if (!response.ok || value === null)
-    throw Object.assign(new Error(value?.error || "Unable to connect"), { status: response.status });
+  const value: unknown = await response.json().catch(() => null);
+  if (!response.ok || value === null) {
+    const message = jsonObject(value)?.error;
+    throw Object.assign(new Error(typeof message === "string" ? message : "Unable to connect"), { status: response.status });
+  }
   return value;
 }
-function Card({ children }) {
+function Card({ children }: { children: ReactNode }) {
   return (
     <main className="gate">
       <article>
@@ -52,8 +70,9 @@ function Card({ children }) {
 }
 function Root() {
   const [notice, showNotice] = useState("");
-  async function copyBlock(id) {
-    const ref = blockReference(state, id, publicPath ? "published" : "draft");
+  async function copyBlock(id: string) {
+    if (state?.kind !== "preview") return;
+    const ref = blockReference(state.value, id, publicPath ? "published" : "draft");
     try {
       await navigator.clipboard.writeText(ref);
       showNotice("Block ID copied");
@@ -62,14 +81,14 @@ function Root() {
       window.prompt("Copy this resume block ID", ref);
     }
   }
-  const [user, setUser] = useState(
+  const [user, setUser] = useState<Account | null>(
     dev ? { uid: "dev-demo", name: "Sam Rivera", email: "sam@example.com" } : null,
   );
   const [authenticated, setAuthenticated] = useState(dev || publicPath);
-  const [snapshot, setSnapshot] = useState(null),
+  const [snapshot, setSnapshot] = useState<{ owner: Identity; value: SnapshotData } | null>(null),
     [error, fail] = useState(""),
-    [auth, setAuth] = useState(null);
-  const identity = useRef({ uid: dev ? "dev-demo" : publicPath ? "public" : null });
+    [auth, setAuth] = useState<{ login: () => Promise<void>; logout: () => Promise<void> } | null>(null);
+  const identity = useRef<Identity>({ uid: dev ? "dev-demo" : publicPath ? "public" : null });
   const scope = identity.current;
   const owner = scope.uid;
   const state = snapshot?.owner === scope ? snapshot.value : null;
@@ -83,11 +102,11 @@ function Root() {
       return;
     }
     Promise.all([import("firebase/app"), import("firebase/auth")])
-      .then(([app, f]) => {
+      .then(async ([app, f]) => {
         const sameOrigin = import.meta.env.VITE_FIREBASE_SAME_ORIGIN_AUTH === "1"
           && window.location.protocol === "https:";
         const service = f.getAuth(app.initializeApp(
-          configuredAuth(JSON.parse(config), window, sameOrigin),
+          configuredAuth(await authOptions(config), window, sameOrigin),
         ));
         const flow = googleSignIn(f, service, window, sameOrigin);
         setAuth({
@@ -115,27 +134,27 @@ function Root() {
             fail("");
           }
           setAuthenticated(true);
-          setUser(u ? { uid, name: u.displayName, email: u.email } : null);
+          setUser(u ? { uid: u.uid, name: u.displayName, email: u.email } : null);
         });
       })
-      .catch((e) => fail(e.message));
+      .catch((e) => fail(errorText(e)));
   }, []);
-  const update = (s, expected) => {
+  const update = (s: SnapshotData, expected: Identity) => {
     if (identity.current === expected)
       setSnapshot((before) =>
         identity.current === expected ? advanceWorkspace(before, s, expected) : before,
       );
   };
-  async function call(key, args = {}) {
+  async function call(key: string, args: Record<string, unknown> = {}) {
     if (identity.current !== scope) throw Error("Account changed; please try again.");
     const value = key === "grants"
       ? await api("/api/grants")
       : key === "revoke"
-        ? await api("/api/grants?id=" + encodeURIComponent(args.id), null, "DELETE")
+        ? await api("/api/grants?id=" + encodeURIComponent(String(args.id)), null, "DELETE")
         : await api("/api/" + key, args);
     if (identity.current !== scope) throw Error("Account changed; please try again.");
-    if (value.version) update(value, scope);
-    return key === "grants" ? value.grants : value;
+    if (isWorkspace(value)) update({ kind: "workspace", value, version: value.version }, scope);
+    return key === "grants" ? jsonObject(value)?.grants : value;
   }
   useEffect(() => {
     if (!owner) return;
@@ -144,18 +163,22 @@ function Root() {
     const current = () => live && identity.current === expected;
     const load = async () => {
       try {
-        const value = publicPath
-          ? await api("/api/public/" + location.pathname.slice(3))
-          : preview
-            ? (
-                await api("/api/resume_preview", {
-                  id: query.get("draft"),
-                  revision: Number(query.get("revision")),
-                })
-              ).draft
-            : consent
-              ? await api("/oauth/consent" + location.search)
-              : await api("/api/workspace", {});
+        let value: SnapshotData;
+        if (publicPath || preview) {
+          const payload = publicPath
+            ? await api("/api/public/" + location.pathname.slice(3))
+            : jsonObject(await api("/api/resume_preview", {
+                id: query.get("draft"),
+                revision: Number(query.get("revision")),
+              }))?.draft;
+          const document = previewData(payload);
+          value = { kind: "preview", value: document, version: document.revision };
+        } else if (consent) {
+          value = { kind: "consent", value: consentData(await api("/oauth/consent" + location.search)), version: 0 };
+        } else {
+          const snapshot = workspaceData(await api("/api/workspace", {}));
+          value = { kind: "workspace", value: snapshot, version: snapshot.version };
+        }
         if (current()) {
           update(value, expected);
           fail("");
@@ -163,7 +186,7 @@ function Root() {
       } catch (e) {
         if (!current()) return;
         // Don't evict visible edits for an offline or interrupted refresh.
-        if (!publicPath && (e.status === 401 || ["auth/user-token-expired", "auth/user-disabled", "auth/invalid-user-token"].includes(e.code))) {
+        if (!publicPath && (failureField(e, "status") === 401 || ["auth/user-token-expired", "auth/user-disabled", "auth/invalid-user-token"].includes(String(failureField(e, "code"))))) {
           identity.current = { uid: null };
           session = null;
           setSnapshot(null);
@@ -172,7 +195,7 @@ function Root() {
           // Firebase's observer will also report null when sign-out completes.
           Promise.resolve(auth?.logout?.()).catch(() => {});
         } else {
-          fail(e.message);
+          fail(errorText(e));
         }
       }
     };
@@ -218,15 +241,15 @@ function Root() {
       </Card>
     );
   if (!state) return <Card>Opening workspace…</Card>;
-  if (publicPath || preview)
+  if (state.kind === "preview")
     return (
       <main className="reader">
         <header>
           <strong>resume.ai</strong>
-          {preview ? "Private preview · " : ""}Revision {state.revision}
+          {preview ? "Private preview · " : ""}Revision {state.value.revision}
           <button onClick={() => window.print()}>Export PDF</button>
         </header>
-        <Preview draft={state} readonly onCopyBlock={copyBlock} />
+        <Preview draft={state.value} readonly onCopyBlock={copyBlock} />
         {notice && (
           <span className="reader-notice" role="status">
             {notice}
@@ -234,33 +257,33 @@ function Root() {
         )}
       </main>
     );
-  if (consent) {
-    const decide = async (decision) => {
+  if (state.kind === "consent") {
+    const request = state.value;
+    const decide = async (decision: "deny" | "allow") => {
       try {
         location.assign(
-          (await api("/oauth/authorize" + location.search, { decision }))
-            .redirect_uri,
+          requiredString(await api("/oauth/authorize" + location.search, { decision }), "redirect_uri"),
         );
       } catch (e) {
-        fail(e.message);
+        fail(errorText(e));
       }
     };
     return (
       <Card>
-        <h1>Connect {state.client_name}?</h1>
-        <p>Signed in as {user.email}</p>
+        <h1>Connect {request.client_name}?</h1>
+        <p>Signed in as {user?.email}</p>
         <p>Only approve clients you trust. The client supplied this name.</p>
-        <code>{state.redirect_uri}</code>
+        <code>{request.redirect_uri}</code>
         <ul>
-          {state.scope.split(" ").map((s) => (
+          {request.scope.split(" ").map((s) => (
             <li key={s}>
               {
-                {
+                ({
                   read: "Read all resumes, history and facts",
                   write: "Create, edit or delete private items",
                   selection: "Read all pending selections and propose changes",
                   publish: "Publish or revoke public links",
-                }[s]
+                } as Record<string, string>)[s]
               }
             </li>
           ))}
@@ -271,6 +294,8 @@ function Root() {
       </Card>
     );
   }
-  return <App key={owner} owner={owner} state={state} call={call} user={user} logout={auth?.logout} />;
+  return <App key={owner} owner={owner} state={state.value} call={call} user={user} logout={auth?.logout} />;
 }
-createRoot(document.querySelector("#root")).render(<Root />);
+const rootElement = document.querySelector("#root");
+if (!rootElement) throw Error("Missing application mount.");
+createRoot(rootElement).render(<Root />);

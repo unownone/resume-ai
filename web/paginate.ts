@@ -1,11 +1,24 @@
+export type PageRow = {
+  height: number;
+  before: number;
+  keep?: boolean;
+  text?: string;
+};
+type SplitRow<Row> = (row: Row, limit: number) => readonly (Row | undefined)[];
+
 // Block dimensions are measured in unscaled CSS pixels. Never paginate from zoomed geometry.
-export function paginate(rows, full, split, capacity = full) {
-  const pages = [[]];
+export function paginate<Row extends PageRow>(
+  rows: readonly Row[], full: number, split?: SplitRow<Row>, capacity = full,
+): Row[][] {
+  let page: Row[] = [];
+  const pages: Row[][] = [page];
   let used = 0;
   const nextPage = () => {
-    if (capacity !== full && !pages.at(-1).length) pages.push([]);
+    if (page.length || capacity !== full) {
+      page = [];
+      pages.push(page);
+    }
     capacity = full;
-    if (pages.at(-1).length) pages.push([]);
     used = 0;
   };
   for (let index = 0; index < rows.length; index++) {
@@ -37,16 +50,16 @@ export function paginate(rows, full, split, capacity = full) {
 
     while (row.height > capacity) {
       const before = used ? row.before : 0;
-      const [head, tail] = split(row, capacity - used - before);
-      if (!head || !tail || tail.text.length >= row.text.length) {
+      const [head, tail] = split?.(row, capacity - used - before) ?? [];
+      if (!head || !tail || tail.text === undefined || row.text === undefined || tail.text.length >= row.text.length) {
         throw new Error("A block cannot fit on the selected paper.");
       }
-      pages.at(-1).push({ ...head, before });
+      page.push({ ...head, before });
       nextPage();
       row = tail;
     }
     const before = used ? row.before : 0;
-    pages.at(-1).push({ ...row, before });
+    page.push({ ...row, before });
     used += before + row.height;
   }
   return pages;

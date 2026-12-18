@@ -1,4 +1,4 @@
-import { blockReference } from "../packages/domain/reference.mjs";
+import { blockReference } from "../packages/domain/reference.ts";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AnimatePresence,
@@ -36,30 +36,30 @@ import {
   Unplug,
   X,
 } from "lucide-react";
-import Preview, { TemplatePreview } from "./Preview.jsx";
-import Portrait from "./Portrait.jsx";
+import Preview, { TemplatePreview } from "./Preview.tsx";
+import Portrait from "./Portrait.tsx";
 import "./app.css";
 import {
   afterWorkspaceSave, readPreference, readWorkspaceSession, restoreWorkspaceSession, writePreference,
   writeWorkspaceSession,
-} from "./workspace-state.mjs";
+} from "./workspace-state.ts";
 import {
   experienceGroupingSuggestions,
   isExperienceSection,
   normalizeExperienceTree,
-} from "../packages/domain/experience.mjs";
+} from "../packages/domain/experience.ts";
 import {
   parseInlineMarkdown,
   richTextForNode,
   serializeInlineMarkdown,
-} from "../packages/domain/rich-text.mjs";
+} from "../packages/domain/rich-text.ts";
 import {
   allowedEditorChildren,
   itemLabel,
   moveSibling,
   nodePath,
   walkNodes,
-} from "./editor-tree.mjs";
+} from "./editor-tree.ts";
 
 const uid = () => crypto.randomUUID();
 const base = {
@@ -1733,7 +1733,7 @@ function Workspace({ state, call, user, logout, owner }) {
         <button
           className="line"
           onClick={async () => {
-            const { latex } = await import("../packages/latex/index.mjs");
+            const { latex } = await import("../packages/latex/index.ts");
             const link = document.createElement("a");
             link.href = URL.createObjectURL(
               new Blob([latex(draft)], { type: "application/x-tex" }),
@@ -1755,7 +1755,7 @@ function Workspace({ state, call, user, logout, owner }) {
               if (!file) return;
               try {
                 const { importTemplate } =
-                  await import("../packages/latex/index.mjs");
+                  await import("../packages/latex/index.ts");
                 const design = importTemplate(await file.slice(0, 4096).text());
                 edit((d) => {
                   d.design = design;

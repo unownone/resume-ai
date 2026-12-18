@@ -1,7 +1,13 @@
 import React, { useState } from "react";
-import { layouts } from "../packages/templates/index.mjs";
+import { layouts } from "../packages/templates/index.ts";
+import type { ResumeDraft } from "../packages/domain/types.ts";
 
-async function crop(file) {
+type PortraitProps = {
+  draft: Pick<ResumeDraft, "design" | "photo">;
+  change: (photo: string | null) => void;
+};
+
+async function crop(file: File): Promise<string> {
   if (
     !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
     file.size > 8 * 1024 * 1024
@@ -12,6 +18,7 @@ async function crop(file) {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 256;
     const ctx = canvas.getContext("2d");
+    if (!ctx) throw Error("Photo editing is unavailable in this browser.");
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, 256, 256);
     const side = Math.min(bitmap.width, bitmap.height);
@@ -31,10 +38,10 @@ async function crop(file) {
     bitmap.close();
   }
 }
-export default function Portrait({ draft, change }) {
+export default function Portrait({ draft, change }: PortraitProps) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const visible = layouts[draft.design.layout]?.photo;
+  const visible = draft.design.layout && layouts[draft.design.layout]?.photo;
   return (
     <div className="stack">
       <div className="row between">
@@ -71,8 +78,8 @@ export default function Portrait({ draft, change }) {
         accept="image/jpeg,image/png,image/webp"
         disabled={busy}
         onChange={async (e) => {
-          const file = e.target.files[0];
-          e.target.value = "";
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = "";
           if (!file) return;
           setBusy(true);
           setError("");
