@@ -1,7 +1,7 @@
-import { latex, importTemplate } from "../packages/latex/index.mjs";
+import { latex, importTemplate } from "../packages/latex/index.ts";
 import { z } from "zod";
-import { blockEdit, childrenSchema, id, projectVisibleNodes, verifyTree } from "./resume-contract.mjs";
-import { skillRegistry } from "../skills/registry.mjs";
+import { blockEdit, childrenSchema, id, projectVisibleNodes, verifyTree } from "./resume-contract.ts";
+import { skillRegistry } from "../skills/registry.ts";
 import {
   createDraft,
   forkDraft,
@@ -10,17 +10,20 @@ import {
   acceptPatch,
   compareDrafts,
   mergeDrafts,
-} from "../packages/domain/index.mjs";
+} from "../packages/domain/index.ts";
 import {
   parseReference,
   blockReference,
-} from "../packages/domain/reference.mjs";
+} from "../packages/domain/reference.ts";
 import {
   layouts,
   layoutIds,
-  layoutPresets,
-} from "../packages/templates/index.mjs";
-import { seed } from "./seed.mjs";
+
+} from "../packages/templates/index.ts";
+import { seed, deployedLayoutPresets as layoutPresets } from "./seed.ts";
+import type { StoredDraft, Workspace, WorkspaceFact } from "./seed.ts";
+import { isRecord } from "./contracts.ts";
+import type { ResumeDatabase, SqlValue } from "./contracts.ts";
 const name = z.string().trim().min(1).max(150),
   revision = z.number().int().positive();
 const style = z.object({
@@ -36,7 +39,8 @@ const style = z.object({
 const children = childrenSchema(style);
 const edit = { id: id.optional(), name },
   head = { id, revision };
-const schema = (description, fields, scope = "write") => ({
+type ToolScope = "read" | "write" | "publish" | "owner";
+const schema = <Shape extends z.ZodRawShape>(description: string, fields: Shape, scope: ToolScope = "write") => ({
   description,
   inputSchema: z.strictObject(fields),
   scope,
@@ -179,42 +183,74 @@ export const catalog = {
     },
   ),
 };
-export function project(d) {
+export function project(d: StoredDraft) {
   return {
     id: d.id,
     revision: d.revision,
     design: d.design,
-    ...(d.photo && layouts[d.design.layout]?.photo ? { photo: d.photo } : {}),
+    ...(d.photo && d.design.layout !== undefined && layouts[d.design.layout]?.photo ? { photo: d.photo } : {}),
     children: projectVisibleNodes(d.children),
   };
 }
-function find(list, id) {
+function find<T extends { id: string }>(list: readonly T[], id: string): T {
   const x = list.find((x) => x.id === id);
   if (!x) throw Error("Item unavailable");
   return x;
 }
+interface StoredRow { data: string }
+interface WorkspaceRow extends StoredRow { version: number }
+type Operation = keyof typeof catalog;
+type Command = { [Key in Operation]: {
+  key: Key;
+  args: z.output<(typeof catalog)[Key]["inputSchema"]>;
+} }[Operation];
+
+function parseCommand(key: string, input: unknown): Command {
+  if (!Object.hasOwn(catalog, key)) throw new Error("Unknown operation");
+  const operation = key as Operation;
+  // The registry lookup uses the same key in both positions. Keep the
+  // correlation TS loses through computed indexing as a discriminated union.
+  return { key: operation, args: catalog[operation].inputSchema.parse(input) } as Command;
+}
+
+export function parseStoredDraft(json: string): StoredDraft {
+  const draft: unknown = JSON.parse(json);
+  if (!isRecord(draft) || typeof draft.id !== "string" ||
+      typeof draft.revision !== "number" || !isRecord(draft.design) ||
+      !Array.isArray(draft.children)) throw new Error("Invalid stored resume");
+  // Preserve legacy text, types and layout data from existing revisions.
+  return draft as unknown as StoredDraft;
+}
+
+function parseStoredWorkspace(json: string): Workspace {
+  const value: unknown = JSON.parse(json);
+  if (!isRecord(value) || !["folders", "templates", "drafts", "facts", "requests"]
+      .every((key) => Array.isArray(value[key]))) throw new Error("Invalid stored workspace");
+  return value as unknown as Workspace;
+}
+
 const uuid = () => crypto.randomUUID();
-export function operations(db, uid, origin, demo = false) {
-  const sql = (q, ...args) => db.prepare(q).bind(...args);
-  async function at(id, rev) {
+export function operations(db: ResumeDatabase, uid: string, origin: string, demo = false) {
+  const sql = (q: string, ...args: SqlValue[]) => db.prepare(q).bind(...args);
+  async function at(id: string, rev: number): Promise<StoredDraft> {
     const row = await sql(
       "SELECT data FROM revisions WHERE uid=? AND draft=? AND revision=?",
       uid,
       id,
       rev,
-    ).first();
+    ).first<StoredRow>();
     if (!row) throw Error("Revision unavailable");
-    return JSON.parse(row.data);
+    return parseStoredDraft(row.data);
   }
-  return async function call(key, input) {
-    if (!Object.hasOwn(catalog, key)) throw Error("Unknown operation");
-    const a = catalog[key].inputSchema.parse(input);
-    if (key === "skill_registry") return skillRegistry(origin);
-    if (key === "draft_verify") {
+  return async function call(key: string, input: unknown) {
+    const command = parseCommand(key, input);
+    if (command.key === "skill_registry") return skillRegistry(origin);
+    if (command.key === "draft_verify") {
+      const a = command.args;
       const draft = await at(a.id, a.revision);
       return { id: draft.id, revision: draft.revision, ...verifyTree(a.expected, draft.children) };
     }
-    let row = await sql("SELECT * FROM workspaces WHERE uid=?", uid).first();
+    let row = await sql("SELECT * FROM workspaces WHERE uid=?", uid).first<WorkspaceRow>();
     if (!row) {
       await sql("INSERT OR IGNORE INTO workspaces VALUES(?,0,'{}')", uid).run();
     }
@@ -224,10 +260,11 @@ export function operations(db, uid, origin, demo = false) {
         JSON.stringify(seed(demo)),
         uid,
       ).run();
-      row = await sql("SELECT * FROM workspaces WHERE uid=?", uid).first();
+      row = await sql("SELECT * FROM workspaces WHERE uid=?", uid).first<WorkspaceRow>();
     }
-    const s = JSON.parse(row.data),
-      get = (key) => find(s.drafts, key);
+    if (!row) throw Error("Workspace unavailable");
+    const s = parseStoredWorkspace(row.data);
+    const get = (key: string) => find(s.drafts, key);
     // Offer new layouts to existing accounts once, preserving edits and deletions.
     const installed = new Set(
       s.installedLayouts || s.templates.map((t) => t.id),
@@ -238,63 +275,80 @@ export function operations(db, uid, origin, demo = false) {
       installed.add(template.id);
     }
     s.installedLayouts = layoutPresets.map((t) => t.id);
-    const current = () => {
-      const d = get(a.id);
-      if (d.revision !== a.revision)
+    const current = ({ id, revision }: { id: string; revision?: number }) => {
+      const d = get(id);
+      if (d.revision !== revision)
         throw Error("Revision conflict. Reload and compare your changes.");
       return d;
     };
-    function replace(d, v) {
+    function replace(d: StoredDraft, v: StoredDraft) {
       s.drafts[s.drafts.indexOf(d)] = {
         ...v,
         slug: d.slug,
         publishedRevision: d.publishedRevision,
       };
     }
-    function save(list) {
-      if (a.id) Object.assign(find(list, a.id), a);
-      else list.push({ ...a, id: uuid() });
+    function save<T extends { id: string }>(list: T[], entry: Omit<T, "id"> & { id?: string }) {
+      if (entry.id) Object.assign(find(list, entry.id), entry);
+      else list.push({ ...entry, id: uuid() } as T);
     }
-    switch (key) {
-      case "export_latex":
+    const removeFrom = <T extends { id: string }>(list: T[], id: string) =>
+      list.splice(list.indexOf(find(list, id)), 1);
+    switch (command.key) {
+      case "export_latex": {
+        const a = command.args;
         return { source: latex(project(await at(a.id, a.revision))) };
-      case "import_template":
+      }
+      case "import_template": {
+        const a = command.args;
         return { design: importTemplate(a.source) };
+      }
       case "workspace":
         return { ...s, version: row.version };
-      case "history":
+      case "history": {
+        const a = command.args;
         return (
           await sql(
             "SELECT data FROM revisions WHERE uid=? AND draft=? AND revision<? ORDER BY revision DESC LIMIT 30",
             uid,
             a.id,
             get(a.id).revision,
-          ).all()
-        ).results.map((x) => JSON.parse(x.data));
-      case "resume_preview":
+          ).all<StoredRow>()
+        ).results.map((x) => parseStoredDraft(x.data));
+      }
+      case "resume_preview": {
+        const a = command.args;
         return {
           url: origin + "/?draft=" + a.id + "&revision=" + a.revision,
           draft: project(await at(a.id, a.revision)),
         };
-      case "folder_save":
-        save(s.folders);
+      }
+      case "folder_save": {
+        const a = command.args;
+        save(s.folders, a);
         break;
-      case "template_save":
-        save(s.templates);
+      }
+      case "template_save": {
+        const a = command.args;
+        save(s.templates, a);
         break;
-      case "fact_save":
-        save(s.facts);
-        {
-          const f = a.id ? find(s.facts, a.id) : s.facts.at(-1);
-          f.revision = (f.revision || 0) + 1;
-        }
+      }
+      case "fact_save": {
+        const { id, category, text } = command.args;
+        const fact: WorkspaceFact = id
+          ? find(s.facts, id)
+          : { id: uuid(), category, text, revision: 0 };
+        if (!id) s.facts.push(fact);
+        Object.assign(fact, { category, text, revision: (fact.revision || 0) + 1 });
         break;
+      }
       case "draft_save": {
+        const a = command.args;
         find(s.folders, a.folderId);
         const data = createDraft({ ...a, id: a.id || uuid() });
         if (!a.id) s.drafts.push(data);
         else {
-          const d = current();
+          const d = current({ id: a.id, revision: a.revision });
           replace(d, {
             ...data,
             photo: a.photo === undefined ? d.photo : a.photo,
@@ -306,6 +360,7 @@ export function operations(db, uid, origin, demo = false) {
         break;
       }
       case "draft_fork": {
+        const a = command.args;
         const d = await at(a.id, a.revision);
         s.drafts.push(
           forkDraft(
@@ -316,7 +371,8 @@ export function operations(db, uid, origin, demo = false) {
         break;
       }
       case "restore": {
-        const d = current(),
+        const a = command.args;
+        const d = current(a),
           old = await at(a.id, a.fromRevision);
         replace(d, {
           ...d,
@@ -329,27 +385,34 @@ export function operations(db, uid, origin, demo = false) {
         break;
       }
       case "publish": {
-        const d = current();
+        const a = command.args;
+        const d = current(a);
         d.slug = a.slug;
         d.publishedRevision = a.slug ? d.revision : null;
         break;
       }
       case "remove": {
-        const list = s[a.collection],
-          item = find(list, a.id);
-        if (item.slug) throw Error("Unpublish first");
-        if (
-          a.collection === "folders" &&
-          s.drafts.some((d) => d.folderId === a.id)
-        )
-          throw Error("Empty the folder first");
-        list.splice(list.indexOf(item), 1);
+        const a = command.args;
+        switch (a.collection) {
+          case "drafts":
+            if (get(a.id).slug) throw Error("Unpublish first");
+            removeFrom(s.drafts, a.id);
+            break;
+          case "folders":
+            find(s.folders, a.id);
+            if (s.drafts.some((d) => d.folderId === a.id))
+              throw Error("Empty the folder first");
+            removeFrom(s.folders, a.id);
+            break;
+          case "facts": removeFrom(s.facts, a.id); break;
+          case "templates": removeFrom(s.templates, a.id); break;
+        }
         break;
       }
       case "block_id":
       case "block_get":
       case "block_propose": {
-        const target = key === "block_id" ? a : parseReference(a.reference);
+        const target = command.key === "block_id" ? command.args : parseReference(command.args.reference);
         const d = get(target.id);
         const published = target.state === "published";
         if (published && (!d.slug || d.publishedRevision !== target.revision))
@@ -357,8 +420,8 @@ export function operations(db, uid, origin, demo = false) {
         const snapshot = await at(target.id, target.revision);
         const { node } = selectNode(snapshot, target.nodeId);
         const reference = blockReference(snapshot, node.id, target.state);
-        if (key === "block_id") return { reference };
-        if (key === "block_get")
+        if (command.key === "block_id") return { reference };
+        if (command.key === "block_get")
           return {
             reference,
             ...target,
@@ -376,20 +439,21 @@ export function operations(db, uid, origin, demo = false) {
           throw Error(
             "Revision conflict. Copy the current block ID or fork the referenced revision.",
           );
-        const proposal = proposePatch(selectNode(d, node.id), a.edits);
+        const proposal = proposePatch(selectNode(d, node.id), command.args.edits);
         s.requests.push({
           id: uuid(),
           draftId: d.id,
           revision: d.revision,
           nodeId: node.id,
-          instruction: a.instruction,
+          instruction: command.args.instruction,
           proposal,
           reference,
         });
         break;
       }
       case "send_ai": {
-        const d = current();
+        const a = command.args;
+        const d = current(a);
         selectNode(d, a.nodeId);
         s.requests.push({
           id: uuid(),
@@ -407,31 +471,35 @@ export function operations(db, uid, origin, demo = false) {
         }));
       case "selection_propose":
       case "review_ai": {
-        const r = find(s.requests, a.requestId),
+        const r = find(s.requests, command.args.requestId),
           d = get(r.draftId),
           selection = selectNode(d, r.nodeId);
-        if (key === "selection_propose") {
+        if (command.key === "selection_propose") {
           if (r.proposal) throw Error("Proposal already awaiting review");
-          r.proposal = proposePatch(selection, a.edits);
+          r.proposal = proposePatch(selection, command.args.edits);
         } else {
-          if (a.accept) replace(d, acceptPatch(d, selection, r.proposal));
+          if (command.args.accept) {
+            if (!r.proposal) throw Error("No proposal awaiting review");
+            replace(d, acceptPatch(d, selection, r.proposal));
+          }
           s.requests.splice(s.requests.indexOf(r), 1);
         }
         break;
       }
       case "draft_compare":
       case "draft_merge": {
-        const d = current(),
+        const a = command.args;
+        const d = current(a),
           src = get(a.sourceId);
         if (src.origin?.draftId !== d.id || src.revision !== a.sourceRevision)
           throw Error("Expected current direct fork");
         const base = await at(d.id, src.origin.revision);
-        if (key === "draft_compare") return compareDrafts(base, d, src);
+        if (command.key === "draft_compare") return compareDrafts(base, d, src);
         const result = mergeDrafts(base, d, src, {
-          ...a,
+          ...command.args,
           baseRevision: d.revision,
         });
-        if (result.conflicts.length)
+        if (result.conflicts.length || !result.draft)
           throw Error("Resolve conflicting edits first");
         replace(d, result.draft);
         break;

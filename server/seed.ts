@@ -1,5 +1,30 @@
-import { layoutPresets } from "../packages/templates/index.mjs";
-const design = {
+import { layoutPresets } from "../packages/templates/index.ts";
+import type { ResumeDesign, ResumeDraft, ResumeNode, ResumePatch } from "../packages/domain/types.ts";
+
+export interface Folder { id: string; name: string }
+export interface Template { id: string; name: string; design: ResumeDesign }
+export interface WorkspaceFact { id: string; revision: number; category: string; text: string }
+export interface SelectionRequest {
+  id: string;
+  draftId: string;
+  revision: number;
+  nodeId: string;
+  instruction: string;
+  proposal?: ResumePatch;
+  reference?: string;
+}
+export type StoredDraft = ResumeDraft<ResumeDesign>;
+export interface Workspace {
+  folders: Folder[];
+  templates: Template[];
+  drafts: StoredDraft[];
+  facts: WorkspaceFact[];
+  requests: SelectionRequest[];
+  installedLayouts?: string[];
+}
+type SeedRow = [type: ResumeNode["type"], text: string];
+type SeedSection = [id: string, title: string, ...rows: SeedRow[]];
+const design: ResumeDesign = {
   font: "Instrument Sans",
   size: 13,
   gap: 18,
@@ -8,19 +33,21 @@ const design = {
   align: "left",
   paper: "A4",
 };
-export const presets = [
+export const deployedLayoutPresets = layoutPresets;
+const basePresets: [string, Partial<ResumeDesign>][] = [
   ["Studio", {}],
   ["Editorial", { font: "Source Serif 4", color: "#863735", align: "center" }],
   ["Compact", { font: "Inter", size: 10, gap: 10, color: "#294773" }],
-]
-  .map(([name, overrides], i) => ({
+];
+export const presets: Template[] = basePresets
+  .map(([name, overrides], i): Template => ({
     id: "preset" + i,
     name,
     design: { ...design, ...overrides },
   }))
-  .concat(layoutPresets);
-export function seed(demo) {
-  const state = {
+  .concat(deployedLayoutPresets);
+export function seed(demo: boolean): Workspace {
+  const state: Workspace = {
     folders: [{ id: "inbox", name: demo ? "Design roles" : "My resumes" }],
     templates: structuredClone(presets),
     drafts: [],
@@ -28,7 +55,7 @@ export function seed(demo) {
     requests: [],
   };
   if (!demo) return state;
-  const children = [
+  const sections: SeedSection[] = [
     [
       "header",
       "Sam Rivera",
@@ -79,7 +106,8 @@ export function seed(demo) {
         "Service design, usability testing, information architecture, prototyping, design systems, Figma, HTML and CSS.",
       ],
     ],
-  ].map(([id, text, ...rows]) => ({
+  ];
+  const children: ResumeNode[] = sections.map(([id, text, ...rows]) => ({
     id,
     text,
     type: id === "header" ? "header" : "section",

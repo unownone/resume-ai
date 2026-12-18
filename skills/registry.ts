@@ -1,4 +1,16 @@
-const entries = [
+type Scope = "read" | "write" | "publish" | "selection";
+
+interface SkillEntry {
+  name: string;
+  version: string;
+  path: `skills/${string}/SKILL.md`;
+  title: string;
+  scopes: Scope[];
+  optionalScopes?: Scope[];
+  tools: string[];
+}
+
+const entries: SkillEntry[] = [
   {
     name: "resume-ai",
     version: "1.1.0",
@@ -17,7 +29,7 @@ const entries = [
     tools: ["workspace", "draft_save", "draft_verify", "resume_preview"],
   },
 ];
-export function skillRegistry(origin) {
+export function skillRegistry(origin: string | URL) {
   return {
     schemaVersion: 1,
     repository: "https://github.com/unownone/resume-ai",

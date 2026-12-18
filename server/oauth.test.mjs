@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { database } from "./local-db.mjs";
-import { oauth, challenge, authenticate } from "./oauth.mjs";
+import { database } from "./local-db.ts";
+import { oauth, challenge, authenticate } from "./oauth.ts";
 
 const issuer = "https://resume.example";
 const resource = issuer + "/mcp";

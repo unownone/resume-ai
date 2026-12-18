@@ -1,5 +1,5 @@
-import { handle } from "./server/worker.mjs";
-import { database } from "./server/local-db.mjs";
+import { handle } from "./server/worker.ts";
+import { database } from "./server/local-db.ts";
 export default {
   server: {
     headers: {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ResumeDesign, ResumeNode, RichTextRun } from "../packages/domain/types.ts";
 
 export const id = z.string().regex(/^[\w-]{1,100}$/);
 const color = z.string().regex(/^#[0-9a-f]{6}$/i);
@@ -17,7 +18,7 @@ const listStyle = z.strictObject({
   indent: z.number().min(0).max(8), gap: z.number().min(0).max(40), color,
 }).partial();
 const text = z.string().max(10000);
-function safeLink(value) {
+function safeLink(value: string): boolean {
   if (/[\s\\\u0000-\u001f\u007f]/u.test(value)) return false;
   if (!/^(https?:\/\/|mailto:|tel:)/i.test(value)) return false;
   try {
@@ -37,7 +38,7 @@ const richText = z.array(z.strictObject({
   strike: z.boolean().optional(),
   href: z.string().max(2048).refine(safeLink, "Unsupported link URL.").optional(),
 })).max(1000);
-function verifyText(node, ctx) {
+function verifyText(node: { text: string; richText?: RichTextRun[] }, ctx: z.RefinementCtx): void {
   if (node.richText !== undefined &&
       node.richText.map((run) => run.text).join("") !== node.text) {
     ctx.addIssue({ code: "custom", path: ["richText"],
@@ -50,7 +51,7 @@ export const blockEdit = z.strictObject({ blockId: id, text,
 
 // Build a finite recursive schema so MCP clients can inspect the shape with
 // ordinary JSON Schema (without relying on reference resolution).
-export function childrenSchema(style) {
+export function childrenSchema<TStyle extends Partial<ResumeDesign>>(style: { partial(): z.ZodType<TStyle> }): z.ZodType<ResumeNode[]> {
   const base = {
     id, text,
     type: z.enum(["header", "section", "subtitle", "contact", "paragraph",
@@ -64,7 +65,7 @@ export function childrenSchema(style) {
     factId: id.optional(),
     hidden: z.boolean().optional(),
   };
-  const node = (depth) => z.strictObject({
+  const node = (depth: number): z.ZodType<ResumeNode> => z.strictObject({
     ...base,
     children: (depth === maxNodeDepth
       ? z.array(z.never()).max(0)
@@ -74,17 +75,28 @@ export function childrenSchema(style) {
 }
 
 const presentationFields = ["type", "text", "kind", "dates", "style",
-  "typography", "listStyle", "richText"];
-export function projectVisibleNodes(nodes = []) {
-  return nodes.filter((node) => !node.hidden).map((node) => ({
-    id: node.id,
-    ...Object.fromEntries(presentationFields.filter((key) =>
-      node[key] !== undefined).map((key) => [key, node[key]])),
-    children: projectVisibleNodes(node.children),
-  }));
+  "typography", "listStyle", "richText"] as const;
+type PresentationField = (typeof presentationFields)[number];
+export type VisibleResumeNode = Pick<ResumeNode, "id" | "type" | "text" |
+  Exclude<PresentationField, "type" | "text">> & { children: VisibleResumeNode[] };
+
+export function projectVisibleNodes(nodes: readonly ResumeNode[] = []): VisibleResumeNode[] {
+  return nodes.filter((node) => !node.hidden).map((node) => {
+    const { id, type, text, kind, dates, style, typography, listStyle, richText } = node;
+    return {
+      id, type, text,
+      ...(kind === undefined ? {} : { kind }),
+      ...(dates === undefined ? {} : { dates }),
+      ...(style === undefined ? {} : { style }),
+      ...(typography === undefined ? {} : { typography }),
+      ...(listStyle === undefined ? {} : { listStyle }),
+      ...(richText === undefined ? {} : { richText }),
+      children: projectVisibleNodes(node.children),
+    };
+  });
 }
 
-function canonical(value) {
+function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (value && typeof value === "object") {
     return Object.fromEntries(Object.entries(value)
@@ -96,9 +108,22 @@ function canonical(value) {
 }
 
 // Content values are intentionally never echoed in verification diagnostics.
-export function verifyTree(expected, actual) {
-  const differences = [];
-  const flatten = (children, result = new Map(), parentId = null) => {
+type VerifiedField = PresentationField | "hidden" | "factId";
+type TreeDifference =
+  | { id: string; issue: "missing" | "unexpected" | "parent" | "order" }
+  | { id: string; issue: "field"; field: VerifiedField };
+interface TreePosition {
+  node: ResumeNode;
+  position: number;
+  parentId: string | null;
+}
+export function verifyTree(expected: readonly ResumeNode[], actual: readonly ResumeNode[]) {
+  const differences: TreeDifference[] = [];
+  const flatten = (
+    children: readonly ResumeNode[],
+    result = new Map<string, TreePosition>(),
+    parentId: string | null = null,
+  ): Map<string, TreePosition> => {
     children.forEach((node, position) => {
       if (result.has(node.id)) throw Error("Duplicate block ID in verification tree");
       result.set(node.id, { node, position, parentId });
@@ -119,7 +144,7 @@ export function verifyTree(expected, actual) {
     if (entry.position !== persisted.position) {
       differences.push({ id, issue: "order" });
     }
-    const orderedFields = [...presentationFields, "hidden", "factId"];
+    const orderedFields: readonly VerifiedField[] = [...presentationFields, "hidden", "factId"];
     for (const field of orderedFields) {
       if (JSON.stringify(canonical(entry.node[field])) !==
           JSON.stringify(canonical(persisted.node[field]))) {

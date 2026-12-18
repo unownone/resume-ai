@@ -1,22 +1,44 @@
+import { isRecord } from "./contracts.ts";
+import type { ResumeDatabase } from "./contracts.ts";
+
+type FormFields = Partial<Record<string, string>>;
+interface ClientRow {
+  id: string;
+  name: string;
+  redirects: string;
+  allows_refresh: 0 | 1;
+}
+interface TokenGrantRow {
+  scope: string;
+  expires_at: number;
+}
+interface AccessGrantRow {
+  uid: string;
+  scope: string;
+}
+interface ListedGrantsRow {
+  grants: string;
+}
+
 // OAuth public clients use an authorization code with S256 PKCE. Only the
 // first-party consent and grant routes receive a verified Firebase UID.
 const SCOPES = ["read", "write", "publish", "selection"];
 const ACCESS_SECONDS = 3600;
 const REFRESH_SECONDS = 30 * 86400;
 const now = () => Math.floor(Date.now() / 1000);
-const base64url = (bytes) =>
+const base64url = (bytes: Uint8Array): string =>
   btoa(String.fromCharCode(...bytes))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replaceAll("=", "");
 const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
-const digest = async (s) =>
+const digest = async (s: string): Promise<string> =>
   base64url(
     new Uint8Array(
       await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)),
     ),
   );
-const json = (data, status = 200, headers = {}) =>
+const json = (data: unknown, status = 200, headers: Record<string, string> = {}): Response =>
   Response.json(data, {
     status,
     headers: {
@@ -27,24 +49,28 @@ const json = (data, status = 200, headers = {}) =>
   });
 
 class OAuthError extends Error {
-  constructor(code, status = 400) {
+  readonly status: number;
+
+  constructor(code: string, status = 400) {
     super(code);
     this.status = status;
   }
 }
-function requireValue(condition, code = "invalid_request", status) {
+function requireValue(condition: unknown, code = "invalid_request", status?: number): asserts condition {
   if (!condition) throw new OAuthError(code, status);
 }
 
-function parameters(params) {
+function parameters(params: URLSearchParams): FormFields {
   for (const key of new Set(params.keys()))
     requireValue(params.getAll(key).length === 1);
   return Object.fromEntries(params);
 }
 
-async function body(req, mime = "application/json") {
+function body(req: Request): Promise<Record<string, unknown>>;
+function body(req: Request, mime: "application/x-www-form-urlencoded"): Promise<FormFields>;
+async function body(req: Request, mime = "application/json"): Promise<Record<string, unknown>> {
   requireValue(
-    req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ===
+    req.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ===
       mime,
   );
   requireValue(Number(req.headers.get("content-length")) <= 16384);
@@ -52,13 +78,13 @@ async function body(req, mime = "application/json") {
   requireValue(raw.length <= 16384);
   if (mime !== "application/json") return parameters(new URLSearchParams(raw));
   try {
-    const data = JSON.parse(raw);
-    if (data && typeof data === "object" && !Array.isArray(data)) return data;
+    const data: unknown = JSON.parse(raw);
+    if (isRecord(data)) return data;
   } catch {}
   throw new OAuthError("invalid_request");
 }
 
-function validRedirect(value) {
+function validRedirect(value: unknown): value is string {
   if (typeof value !== "string" || value.length > 2048 || /[\s#\\]/.test(value))
     return false;
   try {
@@ -74,7 +100,7 @@ function validRedirect(value) {
   }
 }
 
-async function register(req, db) {
+async function register(req: Request, db: ResumeDatabase): Promise<Response> {
   const {
     redirect_uris,
     client_name = "Unnamed MCP client",
@@ -133,17 +159,18 @@ async function register(req, db) {
   );
 }
 
-async function authorize(req, db, uid, url) {
+async function authorize(req: Request, db: ResumeDatabase, uid: string | undefined, url: URL): Promise<Response> {
   const p = parameters(url.searchParams);
   const client = await db
     .prepare("SELECT * FROM oauth_clients WHERE id=?")
     .bind(p.client_id || "")
-    .first();
-  requireValue(client && JSON.parse(client.redirects).includes(p.redirect_uri));
+    .first<ClientRow>();
+  const redirects: unknown = client ? JSON.parse(client.redirects) : null;
+  requireValue(client && p.redirect_uri && Array.isArray(redirects) && redirects.includes(p.redirect_uri));
   requireValue(p.response_type === "code", "unsupported_response_type");
   requireValue(
     p.code_challenge_method === "S256" &&
-      /^[\w-]{43}$/.test(p.code_challenge || ""),
+      typeof p.code_challenge === "string" && /^[\w-]{43}$/.test(p.code_challenge),
   );
   requireValue(!p.state || p.state.length <= 2048);
   const resource = url.origin + "/mcp";
@@ -207,7 +234,7 @@ async function authorize(req, db, uid, url) {
   return json({ redirect_uri: redirect.href });
 }
 
-async function token(req, db, resource) {
+async function token(req: Request, db: ResumeDatabase, resource: string): Promise<Response> {
   const p = await body(req, "application/x-www-form-urlencoded");
   requireValue((p.resource ?? resource) === resource, "invalid_target");
   requireValue(
@@ -217,7 +244,7 @@ async function token(req, db, resource) {
   const client = await db
     .prepare("SELECT * FROM oauth_clients WHERE id=?")
     .bind(p.client_id)
-    .first();
+    .first<ClientRow>();
   requireValue(client, "invalid_client");
   const access = random();
   const refresh = client.allows_refresh ? random() : null;
@@ -228,12 +255,12 @@ async function token(req, db, resource) {
     accessExpiry,
     refresh && (await digest(refresh)),
   ];
-  let grant;
+  let grant: TokenGrantRow | null;
   if (p.grant_type === "authorization_code") {
     requireValue(
       p.code &&
         p.redirect_uri &&
-        /^[a-zA-Z0-9._~-]{43,128}$/.test(p.code_verifier || ""),
+        typeof p.code_verifier === "string" && /^[a-zA-Z0-9._~-]{43,128}$/.test(p.code_verifier),
       "invalid_grant",
     );
     grant = await db
@@ -253,7 +280,7 @@ async function token(req, db, resource) {
         await digest(p.code_verifier),
         time,
       )
-      .first();
+      .first<TokenGrantRow>();
   } else if (p.grant_type === "refresh_token") {
     requireValue(refresh && p.refresh_token, "invalid_grant");
     const previous = await digest(p.refresh_token);
@@ -272,7 +299,7 @@ async function token(req, db, resource) {
         p.scope ?? null,
         p.scope ?? null,
       )
-      .first();
+      .first<TokenGrantRow>();
     if (!grant) {
       // A replay of a rotated credential revokes the associated token family.
       await db
@@ -296,7 +323,7 @@ async function token(req, db, resource) {
   });
 }
 
-export async function authenticate(req, db) {
+export async function authenticate(req: Request, db: ResumeDatabase): Promise<{ uid: string; scopes: string[] } | null> {
   const value = req.headers
     .get("authorization")
     ?.match(/^Bearer ([\w-]{43})$/i)?.[1];
@@ -308,11 +335,11 @@ export async function authenticate(req, db) {
     access_hash=? AND resource=? AND access_expires_at>? AND expires_at>?`,
     )
     .bind(await digest(value), new URL(req.url).origin + "/mcp", time, time)
-    .first();
+    .first<AccessGrantRow>();
   return grant ? { uid: grant.uid, scopes: grant.scope.split(" ") } : null;
 }
 
-export function challenge(req) {
+export function challenge(req: Request): Response {
   const metadata =
     new URL(req.url).origin + "/.well-known/oauth-protected-resource/mcp";
   return json({ error: "invalid_token" }, 401, {
@@ -320,7 +347,7 @@ export function challenge(req) {
   });
 }
 
-export async function oauth(req, db, uid) {
+export async function oauth(req: Request, db: ResumeDatabase, uid?: string): Promise<Response> {
   const url = new URL(req.url);
   const { pathname: path, origin } = url;
   const resource = origin + "/mcp";
@@ -395,8 +422,10 @@ export async function oauth(req, db, uid) {
           AND g.expires_at>? AND g.access_hash IS NOT NULL`,
           )
           .bind(uid, resource, now())
-          .first();
-        return json({ grants: JSON.parse(row.grants) });
+          .first<ListedGrantsRow>();
+        if (!row) throw Error("Unable to list grants");
+        const grants: unknown = JSON.parse(row.grants);
+        return json({ grants });
       }
       if (req.method === "DELETE") {
         const { id } = parameters(url.searchParams);

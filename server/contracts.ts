@@ -1,0 +1,28 @@
+/**
+ * The subset of the D1 interface used by the HTTP and MCP layers. The local
+ * SQLite adapter implements the same promise-based contract for Node tests.
+ */
+export type SqlValue = string | number | bigint | null | Uint8Array;
+export type SqlRow = Record<string, unknown>;
+
+export interface ResumeStatement {
+  bind(...values: SqlValue[]): ResumeStatement;
+  first<T = SqlRow>(): Promise<T | null>;
+  all<T = SqlRow>(): Promise<{ results: T[] }>;
+  run(): Promise<{ meta: { changes: number | bigint }; success: boolean }>;
+}
+
+export interface ResumeDatabase {
+  prepare(sql: string): ResumeStatement;
+}
+export interface WorkerDatabase extends ResumeDatabase {
+  batch(statements: ResumeStatement[]): Promise<unknown>;
+}
+export interface WorkerEnvironment<Database extends ResumeDatabase = ResumeDatabase> {
+  DB: Database;
+  FIREBASE_PROJECT?: string;
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

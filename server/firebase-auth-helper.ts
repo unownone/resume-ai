@@ -11,7 +11,11 @@ const paths = new Set([
 
 // Firebase's documented same-origin auth-helper proxy (not a general proxy).
 // Return null when the request belongs to the rest of the application.
-export async function firebaseAuthHelper(request, project, fetchUpstream = fetch) {
+export async function firebaseAuthHelper(
+  request: Request,
+  project: string | undefined,
+  fetchUpstream: typeof fetch = fetch,
+): Promise<Response | null> {
   const incoming = new URL(request.url);
   const path = incoming.pathname;
   if (!path.startsWith("/__/auth/") && path !== "/__/firebase/init.json") {

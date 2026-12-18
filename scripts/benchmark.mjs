@@ -3,7 +3,7 @@ import { chromium } from "playwright-core";
 import { createServer } from "vite";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { presets, seed } from "../server/seed.mjs";
+import { presets, seed } from "../server/seed.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 const out = process.env.OUTPUT;
 if (out) mkdirSync(out, { recursive: true });

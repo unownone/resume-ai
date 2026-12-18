@@ -18,7 +18,7 @@ Start the local demo with a new SQLite path on port 5199. With Chromium and Play
 
 ### Connect an agent
 
-Configure a Streamable HTTP client for `/mcp` on the app origin. Use OAuth authorization code with S256 PKCE and public client registration. Hover or focus a resume block and choose **Copy block ID**. Paste it into your agent with the instruction. Request `read` to resolve the ID and add `write` to return a suggestion for review. Copying does not create a queue entry or grant access. The legacy `selection` scope is limited to existing queued requests. For the broader workspace request `read`, add `write` for edits and `publish` to share. Agent access lists grants and supports revocation. See [the skill](skills/resume-ai/SKILL.md) and [live tool definitions](server/service.mjs). The proposal workflow uses the user's external agent. There is no bundled LLM. Preview links require the same signed-in account.
+Configure a Streamable HTTP client for `/mcp` on the app origin. Use OAuth authorization code with S256 PKCE and public client registration. Hover or focus a resume block and choose **Copy block ID**. Paste it into your agent with the instruction. Request `read` to resolve the ID and add `write` to return a suggestion for review. Copying does not create a queue entry or grant access. The legacy `selection` scope is limited to existing queued requests. For the broader workspace request `read`, add `write` for edits and `publish` to share. Agent access lists grants and supports revocation. See [the skill](skills/resume-ai/SKILL.md) and [live tool definitions](server/service.ts). The proposal workflow uses the user's external agent. There is no bundled LLM. Preview links require the same signed-in account.
 
 ### Layout verification
 
