@@ -39,6 +39,23 @@ import {
 import Preview, { TemplatePreview } from "./Preview.jsx";
 import Portrait from "./Portrait.jsx";
 import "./app.css";
+import {
+  experienceGroupingSuggestions,
+  isExperienceSection,
+  normalizeExperienceTree,
+} from "../packages/domain/experience.mjs";
+import {
+  parseInlineMarkdown,
+  richTextForNode,
+  serializeInlineMarkdown,
+} from "../packages/domain/rich-text.mjs";
+import {
+  allowedEditorChildren,
+  itemLabel,
+  moveSibling,
+  nodePath,
+  walkNodes,
+} from "./editor-tree.mjs";
 
 const uid = () => crypto.randomUUID();
 const base = {
@@ -81,13 +98,10 @@ const nav = [
   ["Templates", PanelsTopLeft],
   ["Agent access", Unplug],
 ];
-const fields = ["paragraph", "role", "bullet", "subtitle", "contact"];
 const title = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-const nodes = (d) =>
-  d?.children.flatMap((n) => [n, ...(n.children || [])]) || [];
-const find = (d, id) => nodes(d).find((n) => n.id === id);
-const sectionOf = (d, id) =>
-  d?.children.find((s) => s.id === id || s.children?.some((n) => n.id === id));
+const nodes = (d) => walkNodes(d?.children);
+const find = (d, id) => nodePath(d?.children, id).at(-1);
+const sectionOf = (d, id) => nodePath(d?.children, id)[0];
 const draftInput = ({
   id,
   revision,
@@ -110,9 +124,166 @@ const startContent = () => [
   { ...field("header"), children: [field("subtitle"), field("contact")] },
   ...["Profile", "Experience", "Education", "Skills"].map((s, i) => ({
     ...field("section", s),
-    children: i === 1 ? [field("role"), field("bullet")] : [field("paragraph")],
+    ...(i === 1 ? { kind: "experience" } : {}),
+    children: i === 1
+      ? [{ ...field("experience"), children: [{ ...field("list"), children: [field("bullet")] }] }]
+      : [field("paragraph")],
   })),
 ];
+function InlineField({ node, active, multiline, onText, ...props }) {
+  const [focused, setFocused] = useState(false);
+  const [source, setSource] = useState("");
+  const ref = useRef(null);
+  const markdown = node.richText
+    ? serializeInlineMarkdown(node.richText)
+    : node.text;
+  function update(value) {
+    setSource(value);
+    const richText = parseInlineMarkdown(value);
+    onText(richText.map((run) => run.text).join(""), richText);
+  }
+  function decorate(mark) {
+    const input = ref.current;
+    const value = input.value;
+    const from = input.selectionStart ?? value.length;
+    const to = input.selectionEnd ?? from;
+    const selected = value.slice(from, to);
+    if (mark === "link" && !selected.trim()) return;
+    const prefix = mark === "link" ? "[" : mark;
+    const suffix = mark === "link" ? "](https://)" : mark;
+    const next = value.slice(0, from) + prefix + selected + suffix + value.slice(to);
+    if (next.length > props.maxLength) return;
+    update(next);
+    input.focus();
+    setSource(next);
+    const start = mark === "link" ? from + selected.length + 3 : from + prefix.length;
+    const end = mark === "link" ? start + 8 : start + selected.length;
+    input.setSelectionRange(start, end);
+  }
+  const Tag = multiline ? "textarea" : "input";
+  return (
+    <>
+      <Tag
+        {...props}
+        ref={ref}
+        value={focused ? source : markdown}
+        onFocus={() => {
+          setSource(markdown);
+          setFocused(true);
+          props.onFocus?.();
+        }}
+        onBlur={() => setFocused(false)}
+        onChange={(event) => update(event.target.value)}
+      />
+      {active && (
+        <div className="editor-format-tools" aria-label="Inline formatting">
+          {[
+            ["**", "Bold"], ["*", "Italic"], ["++", "Underline"],
+            ["~~", "Strikethrough"], ["link", "Link selected text"],
+          ].map(([mark, label]) => (
+            <button
+              type="button"
+              className="link"
+              key={mark}
+              title={label}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => decorate(mark)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function StyleOverrides({ node, change }) {
+  const isList = node.type === "list";
+  const property = isList ? "listStyle" : "typography";
+  const value = node[property] ?? {};
+  const controls = isList
+    ? [
+      ["marker", "Marker", ["bullet", "circle", "square", "dash", "decimal", "none"]],
+      ["indent", "Indent (em)", 0, 8, "0.1"],
+      ["gap", "Item spacing (pt)", 0, 40, "0.5"],
+      ["color", "Marker color", "color"],
+    ]
+    : [
+      ["font", "Font", ["Instrument Sans", "Inter", "Source Serif 4"]],
+      ["size", "Size (pt)", 6, 60, "0.5"],
+      ["weight", "Weight", 100, 900, "100"],
+      ["align", "Alignment", ["left", "center", "right", "justify"]],
+      ["lineHeight", "Line height", 1, 3, "0.05"],
+      ["color", "Color", "color"],
+      ["italic", "Italic", "toggle"], ["underline", "Underline", "toggle"],
+      ["strike", "Strikethrough", "toggle"],
+    ];
+  function update(key, next) {
+    const updates = { ...value };
+    if (next === "" || next === undefined) delete updates[key];
+    else updates[key] = next;
+    change(property, Object.keys(updates).length ? updates : undefined);
+  }
+  return (
+    <details className="editor-style">
+      <summary>{isList ? "List style" : "Text style"}</summary>
+      <div className="editor-style-grid">
+        {controls.map(([key, label, setting, maximum, step]) => (
+          <label key={key}>
+            {label}
+            {Array.isArray(setting) || setting === "toggle" ? (
+              <select
+                value={value[key] ?? ""}
+                onChange={(event) =>
+                  update(key, event.target.value === "" ? "" : setting === "toggle" ? event.target.value === "true" : event.target.value)
+                }
+              >
+                <option value="">Inherit</option>
+                {(setting === "toggle" ? ["true", "false"] : setting).map((item) => (
+                  <option key={item} value={item}>
+                    {item === "true" ? "On" : item === "false" ? "Off" : item}
+                  </option>
+                ))}
+              </select>
+            ) : setting === "color" ? (
+              <span className="row">
+                <input
+                  aria-label={label}
+                  type="color"
+                  value={value[key] ?? "#000000"}
+                  onChange={(event) => update(key, event.target.value)}
+                />
+                {value[key] && <button type="button" className="link" onClick={() => update(key, "")}>Inherit</button>}
+              </span>
+            ) : (
+              <input
+                type="number"
+                placeholder="Inherit"
+                min={setting}
+                max={maximum}
+                step={step}
+                key={key + ":" + (value[key] ?? "")}
+                defaultValue={value[key] ?? ""}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.currentTarget.blur();
+                }}
+                onBlur={(event) => {
+                  const input = event.currentTarget;
+                  const num = input.valueAsNumber;
+                  if (input.value === "" && !input.validity.badInput) update(key, "");
+                  else if (input.validity.valid && Number.isFinite(num)) update(key, num);
+                  else input.value = value[key] ?? "";
+                }}
+              />
+            )}
+          </label>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 function Icon({ icon: Glyph, label, ...rest }) {
   return (
     <button
@@ -478,6 +649,7 @@ function Workspace({ state, call, user, logout }) {
     initial?.children.find((n) => n.text === "Experience")?.id ||
       initial?.children[0]?.id,
   );
+  const [collapsedGroups, setCollapsedGroups] = useState(() => new Set());
   const [modal, setModal] = useState(null),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
@@ -626,6 +798,13 @@ function Workspace({ state, call, user, logout }) {
   function select(id) {
     setTab("Content");
     setSelected(id);
+    const ancestors = nodePath(draft?.children, id).map((node) => node.id);
+    setCollapsedGroups((previous) => {
+      if (!ancestors.some((key) => previous.has(key))) return previous;
+      const next = new Set(previous);
+      for (const key of ancestors) next.delete(key);
+      return next;
+    });
     setMobilePreview(false);
     setTimeout(
       () =>
@@ -648,14 +827,23 @@ function Workspace({ state, call, user, logout }) {
   function addNode(parentId, type, text = "", fact) {
     const n = field(type, text);
     if (fact) n.factId = fact.id;
+    if (isExperienceSection(n)) n.kind = "experience";
+    if (["section", "experience", "role", "list"].includes(type)) n.children = [];
+    if (type === "list") n.children.push(field("bullet"));
+    if (type === "experience") {
+      n.children.push({ ...field("list"), children: [field("bullet")] });
+    }
+    const parent = parentId && find(draft, parentId);
+    if (parentId && (!parent || !allowedEditorChildren(parent).includes(type))) return;
     edit((d) => {
       if (parentId) {
         const p = find(d, parentId);
         (p.children ??= []).push(n);
-      } else d.children.push({ ...n, children: [] });
+      } else d.children.push(n);
     });
     select(n.id);
-    setTimeout(() => document.getElementById("field-" + n.id)?.focus(), 300);
+    const target = type === "list" ? n.children[0].id : n.id;
+    setTimeout(() => document.getElementById("field-" + target)?.focus(), 300);
   }
   async function copy(value) {
     try {
@@ -762,6 +950,18 @@ function Workspace({ state, call, user, logout }) {
         addNode(null, "section", name);
         close();
         return;
+      case "Rename section": {
+        const label = name.trim();
+        if (!label) return setError("Enter a section name.");
+        edit((d) => {
+          const node = find(d, item.id);
+          if (isExperienceSection(node)) node.kind = "experience";
+          node.text = label;
+          delete node.richText;
+        }, item.id);
+        close();
+        return;
+      }
       case "Merge changes":
         return act(
           "draft_merge",
@@ -874,6 +1074,13 @@ function Workspace({ state, call, user, logout }) {
             <>
               {nameInput("", "Projects")}
               {save("Add section")}
+            </>
+          );
+        case "Rename section":
+          return (
+            <>
+              {nameInput(item.text, "Work experience")}
+              {save("Rename section")}
             </>
           );
         case "Resume settings":
@@ -1125,106 +1332,188 @@ function Workspace({ state, call, user, logout }) {
       window.prompt("Copy this resume block ID", value);
     }
   }
-  function editField(s, n, i) {
+  function editField(s, n, siblings, i, hidden = false) {
     const child = i !== undefined,
-      active = selected === n.id;
+      active = selected === n.id,
+      textLabel = itemLabel(n.type);
     const props = {
       id: "field-" + n.id,
-      "aria-label": n.type === "header" ? "Name" : title(n.type),
-      value: n.text,
+      "aria-label": textLabel,
       maxLength: 10000,
+      placeholder: n.type === "role" ? "Software Engineer" : "Add " + textLabel.toLowerCase(),
       onFocus: () => setSelected(n.id),
-      onChange: (e) => edit((d) => (find(d, n.id).text = e.target.value), n.id),
-      placeholder:
-        n.type === "role"
-          ? "Role, employer | Dates"
-          : n.type === "header"
-            ? "Full name"
-            : "Add " + n.type,
     };
+    function change(key, value) {
+      edit((d) => {
+        const node = find(d, n.id);
+        if (value === undefined) delete node[key];
+        else node[key] = value;
+      }, n.id + ":" + key);
+    }
     return (
-      <div key={n.id} className={"edit-field " + (active ? "chosen" : "")}>
+      <div key={n.id} className={"edit-field " + (active ? "chosen" : "")} id={n.type === "list" ? props.id : undefined} tabIndex={n.type === "list" ? -1 : undefined}>
+
         <div className="row between">
-          <label htmlFor={props.id}>
-            {n.type === "header" ? "Full name" : title(n.type)}
+          <label htmlFor={n.type === "list" ? undefined : props.id}>
+            {textLabel}
             {n.hidden && " · Hidden"}
           </label>
           <div className="row controls">
-            {!active && !n.hidden && !s.hidden && (
-              <Icon
-                icon={Clipboard}
-                label="Copy block ID"
-                disabled={dirty}
-                onClick={() => copyBlock(n.id)}
-              />
+            {n.type === "section" && (
+              <button type="button" className="link" onClick={() => show("Rename section", { item: n })}>
+                Rename section
+              </button>
+            )}
+            {!active && !hidden && (
+              <Icon icon={Clipboard} label="Copy block ID" disabled={dirty} onClick={() => copyBlock(n.id)} />
             )}
             {child &&
               [-1, 1].map((delta) => (
                 <Icon
                   key={delta}
                   icon={delta < 0 ? ArrowUp : ArrowDown}
-                  label={delta < 0 ? "Move item up" : "Move item down"}
-                  disabled={!s.children[i + delta]}
-                  onClick={() =>
-                    edit((d) => {
-                      const list = find(d, s.id).children;
-                      list.splice(i + delta, 0, list.splice(i, 1)[0]);
-                    })
-                  }
+                  label={"Move " + textLabel.toLowerCase() + (delta < 0 ? " up" : " down")}
+                  disabled={!siblings[i + delta]}
+                  onClick={() => edit((d) => moveSibling(d.children, n.id, delta))}
                 />
               ))}
             <Icon
               icon={Trash2}
-              label={"Remove " + n.type}
+              label={"Remove " + textLabel.toLowerCase() + (n.children?.length ? " and its contents" : "")}
               onClick={() => {
+                const path = nodePath(draft.children, n.id);
+                const parentId = path.at(-2)?.id;
                 edit((d) => {
-                  const list = child ? find(d, s.id).children : d.children;
-                  list.splice(
-                    list.findIndex((x) => x.id === n.id),
-                    1,
-                  );
+                  const list = parentId ? find(d, parentId).children : d.children;
+                  const index = list.findIndex((x) => x.id === n.id);
+                  if (index >= 0) list.splice(index, 1);
                 });
-                setSelected(child ? s.id : null);
+                setSelected(parentId || null);
                 toast("Removed. Undo to bring it back.");
               }}
             />
           </div>
         </div>
-        {["paragraph", "bullet", "role"].includes(n.type) ? (
-          <textarea rows={n.type === "role" ? 1 : 2} {...props} />
-        ) : (
-          <input {...props} />
+        {n.type === "section" ? (
+          <button id={props.id} type="button" className="editor-section-name" onClick={() => show("Rename section", { item: n })}>
+            {n.text || "Untitled section"}
+          </button>
+        ) : n.type !== "list" || n.text ? (
+          <InlineField
+            {...props}
+            node={n}
+            active={active}
+            rows={n.type === "role" ? 1 : 2}
+            multiline={["paragraph", "bullet", "role"].includes(n.type)}
+            onText={(plain, richText) => edit((d) => {
+              const node = find(d, n.id);
+              node.text = plain;
+              node.richText = richText;
+            }, n.id)}
+          />
+        ) : null}
+        {n.type === "role" && nodePath(draft.children, n.id).at(-2)?.type === "experience" && (
+          <label className="editor-role-dates">
+            Dates
+            <input aria-label="Role dates" maxLength={100} value={n.dates ?? ""} onChange={(event) => change("dates", event.target.value || undefined)} placeholder="Jan 2025 – Present" />
+          </label>
         )}
         {active && (
-          <motion.div
-            className="row between field-tools"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-          >
-            <button
-              className="link"
-              disabled={!n.text.trim()}
-              onClick={() =>
-                show("Save fact", { text: n.text, category: s.text })
-              }
-            >
-              Add to knowledge base
-            </button>
-            <button
-              className="primary"
-              disabled={dirty || n.hidden || s.hidden}
-              title="Copy resume, revision and block ID for your agent"
-              onClick={() => copyBlock(n.id)}
-            >
-              <Clipboard size={14} />
-              Copy block ID
-            </button>
-          </motion.div>
+          <>
+            <StyleOverrides node={n} change={change} />
+            <div className="row between field-tools">
+              {n.type !== "list" && (
+                <button className="link" disabled={!n.text.trim()} onClick={() => show("Save fact", { text: n.text, category: s.text })}>
+                  Add to knowledge base
+                </button>
+              )}
+              <button
+                className="primary"
+                disabled={dirty || hidden}
+                title="Copy resume, revision and block ID for your agent"
+                onClick={() => copyBlock(n.id)}
+              >
+                <Clipboard size={14} />
+                Copy block ID
+              </button>
+            </div>
+          </>
         )}
       </div>
     );
   }
+
+  function addChildControls(s, parent) {
+    const allowed = allowedEditorChildren(parent);
+    if (!allowed.length) return null;
+    return (
+      <div className="row editor-add-child">
+        {allowed.length === 1 ? (
+          <button type="button" className="link" onClick={() => addNode(parent.id, allowed[0])}>
+            + Add {itemLabel(allowed[0]).toLowerCase()}
+          </button>
+        ) : (
+          <select aria-label={parent.id === s.id ? "Add item" : "Add item to " + itemLabel(parent.type).toLowerCase()} value="" onChange={(event) => addNode(parent.id, event.target.value)}>
+            <option value="" disabled>+ Add item</option>
+            {allowed.map((type) => (
+              <option key={type} value={type}>{itemLabel(type)}</option>
+            ))}
+          </select>
+        )}
+        {allowed.includes("bullet") && (
+          <button type="button" className="link" onClick={() => show("Insert fact", { section: parent.id })}>
+            Insert fact
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  function renderBranch(s, parent, inheritedHidden) {
+    const siblings = parent.children || [];
+    return siblings.map((n, i) => {
+      const hidden = inheritedHidden || n.hidden;
+      const group = ["experience", "list"].includes(n.type) || n.type === "role" && parent.type === "experience" || n.children?.length;
+      if (!group) return editField(s, n, siblings, i, hidden);
+      const expanded = !collapsedGroups.has(n.id);
+      return (
+        <section key={n.id} className="editor-branch">
+          <button
+            type="button"
+            className="row editor-branch-toggle"
+            aria-expanded={expanded}
+            aria-controls={"branch-" + n.id}
+            onClick={() => {
+              setSelected(n.id);
+              setCollapsedGroups((previous) => {
+                const next = new Set(previous);
+                if (next.has(n.id)) next.delete(n.id);
+                else next.add(n.id);
+                return next;
+              });
+            }}
+          >
+            {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            <span className="truncate">
+              {n.type === "list"
+                ? "Bullet list · " + (n.children?.length ?? 0)
+                : richTextForNode(n).map((run) => run.text).join("") || itemLabel(n.type)}
+            </span>
+          </button>
+          <div id={"branch-" + n.id} className="editor-branch-body" hidden={!expanded}>
+            {editField(s, n, siblings, i, hidden)}
+            {renderBranch(s, n, hidden)}
+            {(n.type !== "role" || parent.type === "experience") && addChildControls(s, n)}
+          </div>
+        </section>
+      );
+    });
+  }
+
   function content() {
+    const suggestions = new Set(
+      experienceGroupingSuggestions(draft.children).map(({ sectionId }) => sectionId),
+    );
     return (
       <>
         <Reorder.Group
@@ -1245,39 +1534,30 @@ function Workspace({ state, call, user, logout }) {
               dragging={setDragging}
               first={i === 0}
               last={i === draft.children.length - 1}
-              label={
-                s.type === "header"
-                  ? "Contact details"
-                  : s.text || "Untitled section"
-              }
+              label={s.type === "header" ? "Contact details" : s.text || "Untitled section"}
               open={section?.id === s.id}
               toggle={() => setSelected(section?.id === s.id ? null : s.id)}
               move={(delta) => move(s.id, delta)}
             >
-              {editField(s, s)}
-              {s.children?.map((n, j) => editField(s, n, j))}
-              <div className="row">
-                <select
-                  aria-label="Add item"
-                  value=""
-                  onChange={(e) => addNode(s.id, e.target.value)}
-                >
-                  <option value="" disabled>
-                    + Add item
-                  </option>
-                  {fields.map((f) => (
-                    <option key={f} value={f}>
-                      {title(f)}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  className="link"
-                  onClick={() => show("Insert fact", { section: s.id })}
-                >
-                  Insert fact
-                </button>
-              </div>
+              {editField(s, s, undefined, undefined, s.hidden)}
+              {suggestions.has(s.id) && (
+                <details className="editor-grouping">
+                  <summary>Grouping suggestion</summary>
+                  <p>Group the clearly labeled employers, roles and bullet lists. Unclear blocks stay where they are.</p>
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => {
+                      edit((d) => { d.children = normalizeExperienceTree(d.children, { sectionId: s.id }); });
+                      toast("Grouped work experience. Undo to revert.");
+                    }}
+                  >
+                    Apply grouping
+                  </button>
+                </details>
+              )}
+              {renderBranch(s, s, s.hidden)}
+              {addChildControls(s, s)}
             </Block>
           ))}
         </Reorder.Group>
