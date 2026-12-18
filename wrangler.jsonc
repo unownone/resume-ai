@@ -1,6 +1,7 @@
 {
   "name": "resume-v2",
-  "main": "server/worker.mjs",
+  "main": "server/cloudflare.mjs",
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   "compatibility_date": "2026-05-01",
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
