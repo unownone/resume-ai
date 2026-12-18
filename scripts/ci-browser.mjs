@@ -26,10 +26,10 @@ for (const check of suites) {
   try {
     let ready = false;
     for (let i = 0; i < 80 && vite.exitCode === null; i++) {
-      if (log.includes("Local:")) {
-        ready = await fetch(base).then((response) => response.ok, () => false);
-        if (ready) break;
-      }
+      // Vite's banner may contain ANSI escapes. Readiness is an HTTP check.
+      ready = await fetch(base, { signal: AbortSignal.timeout(1000) })
+        .then((response) => response.ok, () => false);
+      if (ready) break;
       await delay(100);
     }
     if (!ready) throw new Error(log || "Local demo did not start");
