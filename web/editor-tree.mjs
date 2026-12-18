@@ -1,0 +1,53 @@
+import { isExperienceSection } from "../packages/domain/experience.mjs";
+
+export const itemLabel = (type) =>
+  ({
+    section: "Section title",
+    header: "Full name",
+    experience: "Employer",
+    role: "Role title",
+    list: "Bullet list",
+  })[type] || type.charAt(0).toUpperCase() + type.slice(1);
+
+export function nodePath(children = [], id) {
+  for (const node of children) {
+    if (node.id === id) return [node];
+    const branch = nodePath(node.children, id);
+    if (branch.length) return [node, ...branch];
+  }
+  return [];
+}
+
+export function walkNodes(children = []) {
+  return children.flatMap((node) => [node, ...walkNodes(node.children)]);
+}
+
+export function allowedEditorChildren(node) {
+  if (isExperienceSection(node)) return ["experience"];
+  switch (node.type) {
+    case "header":
+      return ["subtitle", "contact"];
+    case "section":
+      return ["paragraph", "role", "bullet", "subtitle", "contact", "list"];
+    case "experience":
+      return ["role", "list"];
+    case "role":
+      return ["list"];
+    case "list":
+      return ["bullet"];
+    default:
+      return [];
+  }
+}
+
+export function moveSibling(children, id, delta) {
+  if (delta !== 1 && delta !== -1) return false;
+  const path = nodePath(children, id);
+  if (!path.length) return false;
+  const siblings = path.length === 1 ? children : path.at(-2).children;
+  const index = siblings.findIndex((node) => node.id === id);
+  const target = index + delta;
+  if (target < 0 || target >= siblings.length) return false;
+  siblings.splice(target, 0, siblings.splice(index, 1)[0]);
+  return true;
+}
