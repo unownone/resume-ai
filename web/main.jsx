@@ -1,3 +1,4 @@
+import firebaseDefaults from "./firebase-public.json";
 import { blockReference } from "../packages/domain/reference.mjs";
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -57,7 +58,7 @@ function Root() {
     [auth, setAuth] = useState(null);
   useEffect(() => {
     if (dev || publicPath) return;
-    const config = import.meta.env.VITE_FIREBASE_CONFIG;
+    const config = import.meta.env.VITE_FIREBASE_CONFIG || (import.meta.env.PROD && JSON.stringify(firebaseDefaults));
     if (!config) {
       fail("Firebase configuration is missing.");
       return;

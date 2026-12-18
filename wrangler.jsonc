@@ -15,5 +15,5 @@
       "database_id": "ac275433-1bcc-4c49-b87a-ca4b64ac87c8",
     },
   ],
-  "vars": { "FIREBASE_PROJECT": "replace-with-project" },
+  "vars": { "FIREBASE_PROJECT": "jobos-509314" },
 }
