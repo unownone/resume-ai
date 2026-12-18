@@ -32,3 +32,9 @@ test("moving an employer moves the entire subtree; children stay owned and order
   assert.equal(moveSibling(tree, "general", -1), true);
   assert.deepEqual(tree[0].children[1].children.map(({ id }) => id), ["general", "role"]);
 });
+
+test("flat legacy experience never offers an employer sibling before opt-in grouping", () => {
+  const flat = make("Work Experience", "section", [make("old-role", "role"), make("old-bullet", "bullet")]);
+  assert.equal(allowedEditorChildren(flat).includes("experience"), false);
+  assert.equal(allowedEditorChildren(flat).includes("bullet"), true);
+});
