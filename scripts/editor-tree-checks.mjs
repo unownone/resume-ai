@@ -1,0 +1,43 @@
+// Browser checks mutate only a fresh, fictional localhost workspace.
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+
+const base = new URL(process.env.BASE_URL || "http://127.0.0.1:5253");
+assert(["127.0.0.1", "localhost", "[::1]"].includes(base.hostname), "Use a fresh synthetic loopback demo");
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || "/usr/bin/chromium",
+  args: ["--no-sandbox"],
+});
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  page.setDefaultTimeout(10_000);
+  await page.goto(base);
+  await page.getByText("Alder · Senior designer", { exact: true }).first().waitFor();
+  const pane = page.locator(".block-fields").filter({ has: page.getByRole("button", { name: "Rename section", exact: true }) });
+  const oldRole = "Senior product designer, Alder | 2022 – Present";
+  const managed = pane.first();
+  await managed.getByText("Grouping suggestion", { exact: true }).waitFor();
+  assert.equal(await managed.locator(".editor-branch").count(), 0, "suggestion must not mutate the old tree");
+  await managed.getByText("Grouping suggestion", { exact: true }).click();
+  await managed.getByRole("button", { name: "Apply grouping", exact: true }).click();
+  const employer = managed.getByRole("button", { name: oldRole, exact: true });
+  await employer.waitFor();
+  assert.equal(await employer.getAttribute("aria-expanded"), "true");
+  const branch = employer.locator("..");
+  await branch.getByRole("textbox", { name: "Bullet", exact: true }).first().fill("Built **reliable** workflows.");
+  const save = page.getByText(/^Saved.*Rev/).first();
+  await save.waitFor();
+  await managed.getByRole("button", { name: "Rename section", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Rename section" });
+  await dialog.locator('input[name="name"]').fill("Professional Journey");
+  await dialog.getByRole("button", { name: "Rename section", exact: true }).click();
+  await page.getByRole("button", { name: "Professional Journey", exact: true }).first().waitFor();
+  await page.waitForFunction(() => !![...document.querySelectorAll(".top *")].find((e) => /^Saved.*Rev/.test(e.textContent)));
+  await page.reload();
+  await page.getByRole("button", { name: "Professional Journey", exact: true }).first().waitFor();
+  const title = page.locator(".block-title").getByRole("button", { name: "Professional Journey", exact: true });
+  if ((await title.getAttribute("aria-expanded")) === "false") await title.click();
+  await page.locator(".resume-sheet").first().getByText("reliable", { exact: true }).waitFor();
+} finally {
+  await browser.close();
+}
