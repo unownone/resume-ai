@@ -19,10 +19,17 @@ import fontSerif400italic from "@fontsource/source-serif-4/files/source-serif-4-
 import fontSerif700italic from "@fontsource/source-serif-4/files/source-serif-4-latin-700-italic.woff?url";
 
 const pt = 72 / 96;
+import fontInterExt400normal from "@fontsource/inter/files/inter-latin-ext-400-normal.woff?url";
+import fontInterExt600normal from "@fontsource/inter/files/inter-latin-ext-600-normal.woff?url";
+import fontInterExt700normal from "@fontsource/inter/files/inter-latin-ext-700-normal.woff?url";
+import fontInterExt400italic from "@fontsource/inter/files/inter-latin-ext-400-italic.woff?url";
+import fontInterExt700italic from "@fontsource/inter/files/inter-latin-ext-700-italic.woff?url";
+
 // Embed static font files from the same families used in the preview.
 Font.register({ family: "Instrument Sans", fonts: [{src: fontInstrument400normal, fontWeight: 400, fontStyle: "normal"}, {src: fontInstrument600normal, fontWeight: 600, fontStyle: "normal"}, {src: fontInstrument700normal, fontWeight: 700, fontStyle: "normal"}, {src: fontInstrument400italic, fontWeight: 400, fontStyle: "italic"}, {src: fontInstrument700italic, fontWeight: 700, fontStyle: "italic"}] });
 Font.register({ family: "Inter", fonts: [{src: fontInter400normal, fontWeight: 400, fontStyle: "normal"}, {src: fontInter600normal, fontWeight: 600, fontStyle: "normal"}, {src: fontInter700normal, fontWeight: 700, fontStyle: "normal"}, {src: fontInter400italic, fontWeight: 400, fontStyle: "italic"}, {src: fontInter700italic, fontWeight: 700, fontStyle: "italic"}] });
 Font.register({ family: "Source Serif 4", fonts: [{src: fontSerif400normal, fontWeight: 400, fontStyle: "normal"}, {src: fontSerif600normal, fontWeight: 600, fontStyle: "normal"}, {src: fontSerif700normal, fontWeight: 700, fontStyle: "normal"}, {src: fontSerif400italic, fontWeight: 400, fontStyle: "italic"}, {src: fontSerif700italic, fontWeight: 700, fontStyle: "italic"}] });
+Font.register({ family: "Inter Latin Extended", fonts: [{src: fontInterExt400normal, fontWeight: 400, fontStyle: "normal"}, {src: fontInterExt600normal, fontWeight: 600, fontStyle: "normal"}, {src: fontInterExt700normal, fontWeight: 700, fontStyle: "normal"}, {src: fontInterExt400italic, fontWeight: 400, fontStyle: "italic"}, {src: fontInterExt700italic, fontWeight: 700, fontStyle: "italic"}] });
 const families = ["Instrument Sans", "Inter", "Source Serif 4"];
 const palette = { text: "#172c29", dates: "#455b57", white: "#ffffff" };
 const resolvedInk = (row, inverse) =>
@@ -62,11 +69,16 @@ function inlineText(runs, caps = false) {
       }),
     };
     const value = caps ? text.toUpperCase() : text;
-    return href ? (
-      <Link src={href} style={style} key={i}>{value}</Link>
-    ) : (
-      <Text style={style} key={i}>{value}</Text>
-    );
+    // The fontsource Latin slices omit INR. Use a verified static subset
+    // for that glyph without changing the rest of the selected font.
+    return value.split(/(₹+)/u).filter(Boolean).map((piece, j) => {
+      const inlineStyle = /^₹+$/u.test(piece)
+        ? {...style, fontFamily: "Inter Latin Extended"} : style;
+      const key = i + ":" + j;
+      return href
+        ? <Link src={href} style={inlineStyle} key={key}>{piece}</Link>
+        : <Text style={inlineStyle} key={key}>{piece}</Text>;
+    });
   });
 }
 

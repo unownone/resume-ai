@@ -38,7 +38,7 @@ try {
       { id: "pdf-header", type: "header", text: "Avery Example" },
       { id: "pdf-contact", type: "contact", text: "[Portfolio](https://example.com/portfolio) · [Email](mailto:resume@example.com)" },
       { id: "pdf-section", type: "section", text: "Experience", children: [
-        { id: "pdf-paragraph", type: "paragraph", text: "Built **reliable** pipelines for Café Example." },
+        { id: "pdf-paragraph", type: "paragraph", text: "Built **reliable** pipelines for Café Example. Budget ₹200." },
         { id: "pdf-role", type: "role", text: "Backend Engineer | 2024–Present" },
       ] },
       ...Array.from({ length: 24 }, (_, i) => ({
@@ -64,7 +64,8 @@ try {
   assert.match(text, /Avery Example/u);
   assert.match(text, /Built reliable pipelines for Café Example/u);
   assert.match(text, /2024–Present/u);
-  assert.match(text, /Last export sentence/u);
+  assert.match(text, /₹200/u);
+  assert.match(text, /Last\s+export\s+sentence/u);
   assert.doesNotMatch(text, /\*\*reliable\*\*/u);
   const urls = execFileSync("pdfinfo", ["-url", path], {encoding: "utf8"});
   assert.match(urls, /https:\/\/example\.com\/portfolio/u);
