@@ -11,6 +11,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        env:
+          # GitHub serves this repository in SHA-256 format.
+          GIT_DEFAULT_HASH: sha256
         with:
           # The PR merge ref may not be available yet. Test the exact PR head.
           ref: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.number) || github.ref }}
