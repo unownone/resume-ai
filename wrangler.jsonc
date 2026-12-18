@@ -12,7 +12,7 @@
     {
       "binding": "DB",
       "database_name": "resume-ai",
-      "database_id": "replace-with-d1-id",
+      "database_id": "ac275433-1bcc-4c49-b87a-ca4b64ac87c8",
     },
   ],
   "vars": { "FIREBASE_PROJECT": "replace-with-project" },
