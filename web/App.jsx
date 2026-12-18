@@ -39,6 +39,10 @@ import {
 import Preview, { TemplatePreview } from "./Preview.jsx";
 import Portrait from "./Portrait.jsx";
 import "./app.css";
+import {
+  afterWorkspaceSave, readPreference, readWorkspaceSession, restoreWorkspaceSession, writePreference,
+  writeWorkspaceSession,
+} from "./workspace-state.mjs";
 
 const uid = () => crypto.randomUUID();
 const base = {
@@ -455,27 +459,33 @@ export default function App(props) {
     </MotionConfig>
   );
 }
-function Workspace({ state, call, user, logout }) {
+function Workspace({ state, call, user, logout, owner }) {
   const { folders, drafts, facts, templates, requests } = state;
-  const initial =
-    drafts.find(
-      (d) => d.id === new URLSearchParams(location.search).get("draft"),
-    ) || drafts[0];
+  const [restored] = useState(() =>
+    restoreWorkspaceSession(
+      readWorkspaceSession(owner),
+      drafts,
+      folders,
+      new URLSearchParams(location.search).get("draft"),
+    ),
+  );
+  const initial = restored.active;
   const [draftId, setDraftId] = useState(initial?.id),
-    [folderId, setFolderId] = useState(initial?.folderId || folders[0]?.id);
-  const [page, setPage] = useState(initial ? "Editor" : "Resumes"),
-    [tab, setTab] = useState("Content");
-  const [mobilePreview, setMobilePreview] = useState(false),
+    [folderId, setFolderId] = useState(restored.folderId);
+  const [page, setPage] = useState(restored.page),
+    [tab, setTab] = useState(restored.tab);
+  const [mobilePreview, setMobilePreview] = useState(restored.mobilePreview),
     [drawer, setDrawer] = useState(false);
   const [dark, setDark] = useState(
     () =>
-      (localStorage.getItem("resume-theme") ??
+      (readPreference("resume-theme") ??
         (matchMedia("(prefers-color-scheme: dark)").matches
           ? "dark"
           : "light")) === "dark",
   );
-  const [selected, setSelected] = useState(
-    initial?.children.find((n) => n.text === "Experience")?.id ||
+  const [selected, setSelected] = useState(() =>
+    find(restored.pending ?? initial, restored.selected)?.id ||
+      initial?.children.find((n) => n.text === "Experience")?.id ||
       initial?.children[0]?.id,
   );
   const [modal, setModal] = useState(null),
@@ -486,9 +496,11 @@ function Workspace({ state, call, user, logout }) {
     [template, setTemplate] = useState(base),
     [history, setHistory] = useState(null),
     [grants, setGrants] = useState(null);
-  const [pending, setPending] = useState(null),
+  const [pending, setPending] = useState(restored.pending),
     [saving, setSaving] = useState(false),
-    [saveError, setSaveError] = useState(""),
+    [saveError, setSaveError] = useState(
+      restored.conflict ? "A newer revision was saved while this tab was away." : "",
+    ),
     [dragging, setDragging] = useState(false);
   const [undo, setUndo] = useState([]);
   const current = drafts.find((d) => d.id === draftId);
@@ -506,6 +518,12 @@ function Workspace({ state, call, user, logout }) {
     previousEdit = useRef({}),
     messages = useRef();
   const dirty = !!pending || saving;
+  useLayoutEffect(() => {
+    writeWorkspaceSession(owner, {
+      view: { draftId, folderId, page, tab, selected, mobilePreview },
+      draft: pending ? draftInput(pending) : null,
+    });
+  }, [owner, draftId, folderId, page, tab, selected, mobilePreview, pending]);
   function toast(s) {
     clearTimeout(messages.current);
     setMessage(s);
@@ -565,7 +583,7 @@ function Workspace({ state, call, user, logout }) {
         const result = await call("draft_save", draftInput(pending));
         const saved = result.drafts.find((d) => d.id === pending.id);
         setPending((local) =>
-          local === pending ? null : { ...local, revision: saved.revision },
+          afterWorkspaceSave(local, pending, saved),
         );
       } catch (e) {
         setSaveError(e.message);
@@ -585,27 +603,36 @@ function Workspace({ state, call, user, logout }) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
   useEffect(() => {
+    setHistory(null);
+  }, [draftId]);
+  useEffect(() => {
+    if (tab !== "History" || !editor) return;
     let stale = false;
-    if (tab === "History" && editor) {
-      setHistory(null);
-      call("history", { id: draftId })
-        .then((x) => {
-          if (!stale) setHistory(x);
-        })
-        .catch((e) => toast(e.message));
-    }
-    if (page === "Agent access") {
-      setGrants(null);
-      call("grants", {})
-        .then((x) => {
-          if (!stale) setGrants(x);
-        })
-        .catch((e) => toast(e.message));
-    }
+    call("history", { id: draftId })
+      .then((x) => {
+        if (!stale) setHistory(x);
+      })
+      .catch((e) => {
+        if (!stale) toast(e.message);
+      });
     return () => {
       stale = true;
     };
-  }, [tab, page, draftId, current?.revision]);
+  }, [tab, editor, draftId, current?.revision]);
+  useEffect(() => {
+    if (page !== "Agent access") return;
+    let stale = false;
+    call("grants")
+      .then((x) => {
+        if (!stale) setGrants(x);
+      })
+      .catch((e) => {
+        if (!stale) toast(e.message);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [page]);
   useEffect(() => {
     if (!drawer) return;
     const opener = document.querySelector(".top .menu");
@@ -1851,7 +1878,7 @@ function Workspace({ state, call, user, logout }) {
           label={dark ? "Light mode" : "Dark mode"}
           onClick={() => {
             setDark(!dark);
-            localStorage.setItem("resume-theme", dark ? "light" : "dark");
+            writePreference("resume-theme", dark ? "light" : "dark");
           }}
         />
         {editor ? (
