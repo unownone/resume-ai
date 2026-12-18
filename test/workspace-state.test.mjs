@@ -7,7 +7,7 @@ import {
   readWorkspaceSession,
   restoreWorkspaceSession,
   writeWorkspaceSession,
-} from "../web/workspace-state.mjs";
+} from "../web/workspace-state.ts";
 
 const saved = { id: "d1", revision: 3, folderId: "f1", name: "Fictional resume", children: [], design: {} };
 const savedSecond = { ...saved, id: "d2" };

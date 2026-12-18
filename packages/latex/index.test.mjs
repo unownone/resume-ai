@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { importTemplate, latex } from "./index.mjs";
-import { presets, seed } from "../../server/seed.mjs";
+import { importTemplate, latex } from "./index.ts";
+import { presets, seed } from "../../server/seed.ts";
 
 test("all preset designs round-trip via the first line only", () => {
   for (const { design } of presets) {

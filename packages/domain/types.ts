@@ -1,0 +1,107 @@
+/** Durable resume document contract. Runtime schema validation still belongs at trust boundaries. */
+export type ResumeNodeType = "header" | "section" | "subtitle" | "contact" |
+  "paragraph" | "experience" | "role" | "list" | "bullet" | "entry";
+export type ExperienceKind = "experience" | "legacy-experience";
+
+export interface RichTextRun {
+  text: string;
+  href?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+}
+export type InlineMark = "bold" | "italic" | "underline" | "strike";
+export type FontFamily = "Instrument Sans" | "Source Serif 4" | "Inter";
+export type PaperSize = "A4" | "Letter";
+/** Hex syntax is validated at the write boundary, not by TypeScript. */
+export type ColorHex = string;
+
+export interface ResumeDesign {
+  layout?: string;
+  font: FontFamily;
+  size: number;
+  gap: number;
+  margin: number;
+  color: ColorHex;
+  align: "left" | "center";
+  paper: PaperSize;
+}
+export interface Typography {
+  font?: FontFamily;
+  size?: number;
+  weight?: number;
+  color?: ColorHex;
+  align?: "left" | "center" | "right" | "justify";
+  lineHeight?: number;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+}
+export interface ListStyle {
+  marker?: "bullet" | "circle" | "square" | "dash" | "decimal" | "none";
+  indent?: number;
+  gap?: number;
+  color?: ColorHex;
+}
+
+export interface ResumeNode {
+  id: string;
+  type: ResumeNodeType;
+  text: string;
+  children?: ResumeNode[];
+  kind?: ExperienceKind;
+  dates?: string;
+  richText?: RichTextRun[];
+  typography?: Typography;
+  listStyle?: ListStyle;
+  style?: Partial<ResumeDesign>;
+  hidden?: boolean;
+  factId?: string;
+  provenance?: unknown;
+}
+export interface DraftReference { draftId: string; revision: number }
+export interface ResumeDraft<TDesign extends Partial<ResumeDesign> = Partial<ResumeDesign>> {
+  id: string;
+  name: string;
+  folderId: string;
+  revision: number;
+  children: ResumeNode[];
+  design: TDesign;
+  photo?: string | null;
+  origin?: DraftReference;
+  parents?: DraftReference[];
+  cherryPick?: { source: DraftReference; blockIds: (string | null)[] };
+  publishedRevision?: number | null;
+  slug?: string | null;
+}
+
+export interface KnowledgeFact {
+  id: string;
+  category: string;
+  text: string;
+  revision: number;
+  source?: unknown;
+}
+export interface KnowledgeEdge { from: string; to: string; type: string }
+export interface KnowledgeGraph { facts: KnowledgeFact[]; edges: KnowledgeEdge[] }
+export interface ResumeSelection {
+  draftId: string;
+  baseRevision: number;
+  node: ResumeNode;
+  facts: KnowledgeFact[];
+  edges: KnowledgeEdge[];
+}
+export interface ResumeTextEdit { blockId: string; text: string; richText?: RichTextRun[] }
+export interface ResumePatch {
+  draftId: string;
+  baseRevision: number;
+  nodeId: string;
+  edits: ResumeTextEdit[];
+}
+export type ResumeChange =
+  | { blockId: string; field: "text"; original: string; local: string;
+      incoming: string; conflict: boolean; originalRichText?: RichTextRun[] | null;
+      localRichText?: RichTextRun[] | null; incomingRichText?: RichTextRun[] | null }
+  | { blockId: string | null; field: "order"; original: string[]; local: string[];
+      incoming: string[]; conflict: boolean };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { allowedEditorChildren, moveSibling, nodePath, walkNodes } from "../web/editor-tree.mjs";
+import { allowedEditorChildren, moveSibling, nodePath, walkNodes } from "../web/editor-tree.ts";
 
 const make = (id, type, children = [], rest = {}) => ({ id, type, text: id, children, ...rest });
 const sample = () => [make("careers", "section", [

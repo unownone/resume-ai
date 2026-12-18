@@ -7,7 +7,8 @@
     "build": "vite build",
     "test": "node --test",
     "deploy": "npm run build && wrangler deploy",
-    "test:browser": "node scripts/ci-browser.mjs"
+    "test:browser": "node scripts/ci-browser.mjs",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^5.3.1",
@@ -27,8 +28,12 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
     "playwright-core": "^1.66.1",
     "prettier": "^3.10.3",
+    "typescript": "6.0.3",
     "vite": "^8.4.4",
     "wrangler": "^4.176.0"
   }

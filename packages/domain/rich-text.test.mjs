@@ -8,7 +8,7 @@ import {
   serializeInlineMarkdown,
   sliceInlineRuns,
   validateRichText,
-} from "./rich-text.mjs";
+} from "./rich-text.ts";
 
 test("renders legacy contact and accomplishment markup without changing content", () => {
   const raw =

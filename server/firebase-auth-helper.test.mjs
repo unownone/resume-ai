@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { firebaseAuthHelper } from "./firebase-auth-helper.mjs";
+import { firebaseAuthHelper } from "./firebase-auth-helper.ts";
 
 test("only configured auth-helper endpoints reach Firebase; normal routes stay with the app", async () => {
   const neverFetch = () => assert.fail("unexpected upstream request");

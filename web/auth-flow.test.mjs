@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { configuredAuth, canKeepRedirectState, googleSignIn, loginErrorMessage } from "./auth-flow.mjs";
+import { configuredAuth, canKeepRedirectState, googleSignIn, loginErrorMessage } from "./auth-flow.ts";
 
 const makeBrowser = ({ mobile = false, throwingStorage = false } = {}) => {
   const values = new Map();

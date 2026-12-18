@@ -1,4 +1,4 @@
-import { blockReference } from "../packages/domain/reference.mjs";
+import { blockReference } from "../packages/domain/reference.ts";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AnimatePresence,
@@ -11,7 +11,6 @@ import {
   ArrowDown,
   ArrowUp,
   BookOpen,
-  Check,
   ChevronDown,
   ChevronRight,
   Clipboard,
@@ -36,66 +35,34 @@ import {
   Unplug,
   X,
 } from "lucide-react";
-import Preview, { TemplatePreview } from "./Preview.jsx";
-import Portrait from "./Portrait.jsx";
-import ResumePdfExport from "./ResumePdfExport.jsx";
+import Preview from "./Preview.tsx";
+import Portrait from "./Portrait.tsx";
+import ResumePdfExport from "./ResumePdfExport.tsx";
 import "./app.css";
 import {
   afterWorkspaceSave, readPreference, readWorkspaceSession, restoreWorkspaceSession, writePreference,
   writeWorkspaceSession,
-} from "./workspace-state.mjs";
+} from "./workspace-state.ts";
 import {
   experienceGroupingSuggestions,
   isExperienceSection,
   normalizeExperienceTree,
-} from "../packages/domain/experience.mjs";
+} from "../packages/domain/experience.ts";
 import {
-  parseInlineMarkdown,
   richTextForNode,
   serializeInlineMarkdown,
-} from "../packages/domain/rich-text.mjs";
+} from "../packages/domain/rich-text.ts";
 import {
   allowedEditorChildren,
   itemLabel,
   moveSibling,
   nodePath,
   walkNodes,
-} from "./editor-tree.mjs";
+} from "./editor-tree.ts";
 
-const uid = () => crypto.randomUUID();
-const base = {
-  font: "Instrument Sans",
-  size: 11,
-  gap: 14,
-  margin: 16,
-  color: "#006b58",
-  align: "left",
-  paper: "A4",
-};
-const defaults = [
-  { name: "Studio", design: base },
-  {
-    name: "Editorial",
-    design: {
-      ...base,
-      font: "Source Serif 4",
-      align: "center",
-      color: "#614e3a",
-      margin: 19,
-    },
-  },
-  {
-    name: "Compact",
-    design: {
-      ...base,
-      font: "Inter",
-      gap: 9,
-      margin: 13,
-      size: 10,
-      color: "#254668",
-    },
-  },
-];
+import { InlineField, StyleOverrides } from "./EditorFields.tsx";
+import { draftInput, field, startContent } from "./workspace-content.ts";
+import { base, defaults, Design, Sample, TemplateBrowser, Thumb } from "./WorkspaceDesign.tsx";
 const spring = { type: "spring", stiffness: 390, damping: 36 };
 const nav = [
   ["Resumes", FileText],
@@ -103,192 +70,9 @@ const nav = [
   ["Templates", PanelsTopLeft],
   ["Agent access", Unplug],
 ];
-const title = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const nodes = (d) => walkNodes(d?.children);
 const find = (d, id) => nodePath(d?.children, id).at(-1);
 const sectionOf = (d, id) => nodePath(d?.children, id)[0];
-const draftInput = ({
-  id,
-  revision,
-  name,
-  folderId,
-  children,
-  design,
-  photo,
-}) => ({
-  id,
-  revision,
-  name,
-  folderId,
-  children,
-  design,
-  photo,
-});
-const field = (type, text = "") => ({ id: uid(), type, text });
-const startContent = () => [
-  { ...field("header"), children: [field("subtitle"), field("contact")] },
-  ...["Profile", "Experience", "Education", "Skills"].map((s, i) => ({
-    ...field("section", s),
-    ...(i === 1 ? { kind: "experience" } : {}),
-    children: i === 1
-      ? [{ ...field("experience"), children: [{ ...field("list"), children: [field("bullet")] }] }]
-      : [field("paragraph")],
-  })),
-];
-function InlineField({ node, active, multiline, onText, ...props }) {
-  const [focused, setFocused] = useState(false);
-  const [source, setSource] = useState("");
-  const ref = useRef(null);
-  const markdown = node.richText
-    ? serializeInlineMarkdown(node.richText)
-    : node.text;
-  function update(value) {
-    setSource(value);
-    const richText = parseInlineMarkdown(value);
-    onText(richText.map((run) => run.text).join(""), richText);
-  }
-  function decorate(mark) {
-    const input = ref.current;
-    const value = input.value;
-    const from = input.selectionStart ?? value.length;
-    const to = input.selectionEnd ?? from;
-    const selected = value.slice(from, to);
-    if (mark === "link" && !selected.trim()) return;
-    const prefix = mark === "link" ? "[" : mark;
-    const suffix = mark === "link" ? "](https://)" : mark;
-    const next = value.slice(0, from) + prefix + selected + suffix + value.slice(to);
-    if (next.length > props.maxLength) return;
-    update(next);
-    input.focus();
-    setSource(next);
-    const start = mark === "link" ? from + selected.length + 3 : from + prefix.length;
-    const end = mark === "link" ? start + 8 : start + selected.length;
-    input.setSelectionRange(start, end);
-  }
-  const Tag = multiline ? "textarea" : "input";
-  return (
-    <>
-      <Tag
-        {...props}
-        ref={ref}
-        value={focused ? source : markdown}
-        onFocus={() => {
-          setSource(markdown);
-          setFocused(true);
-          props.onFocus?.();
-        }}
-        onBlur={() => setFocused(false)}
-        onChange={(event) => update(event.target.value)}
-      />
-      {active && (
-        <div className="editor-format-tools" aria-label="Inline formatting">
-          {[
-            ["**", "Bold"], ["*", "Italic"], ["++", "Underline"],
-            ["~~", "Strikethrough"], ["link", "Link selected text"],
-          ].map(([mark, label]) => (
-            <button
-              type="button"
-              className="link"
-              key={mark}
-              title={label}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => decorate(mark)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
-function StyleOverrides({ node, change }) {
-  const isList = node.type === "list";
-  const property = isList ? "listStyle" : "typography";
-  const value = node[property] ?? {};
-  const controls = isList
-    ? [
-      ["marker", "Marker", ["bullet", "circle", "square", "dash", "decimal", "none"]],
-      ["indent", "Indent (em)", 0, 8, "0.1"],
-      ["gap", "Item spacing (pt)", 0, 40, "0.5"],
-      ["color", "Marker color", "color"],
-    ]
-    : [
-      ["font", "Font", ["Instrument Sans", "Inter", "Source Serif 4"]],
-      ["size", "Size (pt)", 6, 60, "0.5"],
-      ["weight", "Weight", 100, 900, "100"],
-      ["align", "Alignment", ["left", "center", "right", "justify"]],
-      ["lineHeight", "Line height", 1, 3, "0.05"],
-      ["color", "Color", "color"],
-      ["italic", "Italic", "toggle"], ["underline", "Underline", "toggle"],
-      ["strike", "Strikethrough", "toggle"],
-    ];
-  function update(key, next) {
-    const updates = { ...value };
-    if (next === "" || next === undefined) delete updates[key];
-    else updates[key] = next;
-    change(property, Object.keys(updates).length ? updates : undefined);
-  }
-  return (
-    <details className="editor-style">
-      <summary>{isList ? "List style" : "Text style"}</summary>
-      <div className="editor-style-grid">
-        {controls.map(([key, label, setting, maximum, step]) => (
-          <label key={key}>
-            {label}
-            {Array.isArray(setting) || setting === "toggle" ? (
-              <select
-                value={value[key] ?? ""}
-                onChange={(event) =>
-                  update(key, event.target.value === "" ? "" : setting === "toggle" ? event.target.value === "true" : event.target.value)
-                }
-              >
-                <option value="">Inherit</option>
-                {(setting === "toggle" ? ["true", "false"] : setting).map((item) => (
-                  <option key={item} value={item}>
-                    {item === "true" ? "On" : item === "false" ? "Off" : item}
-                  </option>
-                ))}
-              </select>
-            ) : setting === "color" ? (
-              <span className="row">
-                <input
-                  aria-label={label}
-                  type="color"
-                  value={value[key] ?? "#000000"}
-                  onChange={(event) => update(key, event.target.value)}
-                />
-                {value[key] && <button type="button" className="link" onClick={() => update(key, "")}>Inherit</button>}
-              </span>
-            ) : (
-              <input
-                type="number"
-                placeholder="Inherit"
-                min={setting}
-                max={maximum}
-                step={step}
-                key={key + ":" + (value[key] ?? "")}
-                defaultValue={value[key] ?? ""}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") event.currentTarget.blur();
-                }}
-                onBlur={(event) => {
-                  const input = event.currentTarget;
-                  const num = input.valueAsNumber;
-                  if (input.value === "" && !input.validity.badInput) update(key, "");
-                  else if (input.validity.valid && Number.isFinite(num)) update(key, num);
-                  else input.value = value[key] ?? "";
-                }}
-              />
-            )}
-          </label>
-        ))}
-      </div>
-    </details>
-  );
-}
-
 function Icon({ icon: Glyph, label, ...rest }) {
   return (
     <button
@@ -420,208 +204,6 @@ function Block({
         )}
       </AnimatePresence>
     </Reorder.Item>
-  );
-}
-function Design({ value, change }) {
-  return (
-    <div className="stack">
-      <label>
-        Google font
-        <select
-          value={value.font}
-          onChange={(e) => change({ font: e.target.value })}
-        >
-          {["Instrument Sans", "Source Serif 4", "Inter"].map((f) => (
-            <option key={f}>{f}</option>
-          ))}
-        </select>
-      </label>
-      {[
-        ["size", "Type size", 8, 20, "pt"],
-        ["gap", "Section gap", 0, 40, "pt"],
-        ["margin", "Margins", 6, 35, "mm"],
-      ].map(([k, name, min, max, unit]) => (
-        <label key={k}>
-          <span className="row between">
-            {name}
-            <strong>
-              {value[k]} {unit}
-            </strong>
-          </span>
-          <input
-            type="range"
-            min={min}
-            max={max}
-            value={value[k]}
-            onChange={(e) => change({ [k]: +e.target.value })}
-          />
-        </label>
-      ))}
-      <div className="row">
-        {[
-          ["paper", "Paper", ["A4", "Letter"]],
-          ["align", "Heading", ["left", "center"]],
-        ].map(([k, name, values]) => (
-          <label className="grow" key={k}>
-            {name}
-            <select
-              value={value[k]}
-              onChange={(e) => change({ [k]: e.target.value })}
-            >
-              {values.map((x) => (
-                <option key={x} value={x}>
-                  {title(x)}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
-      </div>
-      <label>
-        Accent color
-        <input
-          type="color"
-          value={value.color}
-          onChange={(e) => change({ color: e.target.value })}
-        />
-      </label>
-    </div>
-  );
-}
-const Sample = React.memo(function Sample({ design }) {
-  return (
-    <div
-      className={"sample" + (design.paper === "Letter" ? " letter" : "")}
-      aria-hidden="true"
-    >
-      <TemplatePreview design={design} />
-    </div>
-  );
-});
-function Template({ item, apply, active }) {
-  const { design: t } = item;
-  return (
-    <button
-      type="button"
-      ref={(button) => {
-        if (button && active && !button.parentElement.dataset.ready) {
-          const list = button.parentElement;
-          list.dataset.ready = "true";
-          list.scrollTop = button.offsetTop - 6;
-        }
-      }}
-      aria-pressed={active}
-      className={"template line " + (active ? "current" : "")}
-      onClick={apply}
-    >
-      <Sample design={t} />
-      {item.name}
-      {active && <Check size={15} />}
-    </button>
-  );
-}
-function TemplateBrowser({ library, value, change, children }) {
-  const matches = (t) =>
-    value &&
-    value.layout === t.design.layout &&
-    Object.keys(base).every((k) => value[k] === t.design[k]);
-  const size = value ? 6 : 12;
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(() =>
-    Math.max(0, Math.floor(library.findIndex(matches) / size)),
-  );
-  const results = library.filter((t) =>
-    t.name.toLowerCase().includes(query.trim().toLowerCase()),
-  );
-  const pages = Math.ceil(results.length / size);
-  const current = Math.max(0, Math.min(page, pages - 1));
-  return (
-    <div className="stack template-browser">
-      <label className="search">
-        <Search size={18} />
-        <input
-          type="search"
-          aria-label="Find a template"
-          placeholder="Find a template"
-          value={query}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.preventDefault();
-          }}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setPage(0);
-          }}
-        />
-      </label>
-      {pages > 0 ? (
-        <>
-          <div className="row between template-pages">
-            <button
-              type="button"
-              className="link"
-              disabled={!current}
-              onClick={() => setPage(current - 1)}
-            >
-              Previous
-            </button>
-            <small aria-live="polite">
-              {current * size + 1}–
-              {Math.min((current + 1) * size, results.length)} of{" "}
-              {results.length}
-            </small>
-            <button
-              type="button"
-              className="link"
-              disabled={current + 1 >= pages}
-              onClick={() => setPage(current + 1)}
-            >
-              Next
-            </button>
-          </div>
-          <div
-            className={value ? "template-list" : "gallery"}
-            key={query + ":" + current}
-            role="group"
-            aria-label="Templates"
-          >
-            {results
-              .slice(current * size, (current + 1) * size)
-              .map((t) =>
-                children ? (
-                  children(t)
-                ) : (
-                  <Template
-                    key={t.id || t.name}
-                    item={t}
-                    active={matches(t)}
-                    apply={() => change(t.design)}
-                  />
-                ),
-              )}
-          </div>
-        </>
-      ) : (
-        <p role="status">No matching templates.</p>
-      )}
-    </div>
-  );
-}
-function Thumb({ draft }) {
-  return (
-    <span
-      className="thumb"
-      aria-hidden="true"
-      style={{ fontFamily: draft.design.font, textAlign: draft.design.align }}
-    >
-      {draft.children.map((s) => (
-        <React.Fragment key={s.id}>
-          <b style={{ color: draft.design.color }}>{s.text}</b>
-          {s.children?.map((n) => (
-            <span key={n.id}>{n.text}</span>
-          ))}
-        </React.Fragment>
-      ))}
-    </span>
   );
 }
 export default function App(props) {
@@ -1734,7 +1316,7 @@ function Workspace({ state, call, user, logout, owner }) {
         <button
           className="line"
           onClick={async () => {
-            const { latex } = await import("../packages/latex/index.mjs");
+            const { latex } = await import("../packages/latex/index.ts");
             const link = document.createElement("a");
             link.href = URL.createObjectURL(
               new Blob([latex(draft)], { type: "application/x-tex" }),
@@ -1756,7 +1338,7 @@ function Workspace({ state, call, user, logout, owner }) {
               if (!file) return;
               try {
                 const { importTemplate } =
-                  await import("../packages/latex/index.mjs");
+                  await import("../packages/latex/index.ts");
                 const design = importTemplate(await file.slice(0, 4096).text());
                 edit((d) => {
                   d.design = design;
