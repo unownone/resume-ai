@@ -1,3 +1,4 @@
+import { blockReference } from "../packages/domain/reference.mjs";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AnimatePresence,
@@ -35,7 +36,8 @@ import {
   Unplug,
   X,
 } from "lucide-react";
-import Preview from "./Preview.jsx";
+import Preview, { TemplatePreview } from "./Preview.jsx";
+import Portrait from "./Portrait.jsx";
 import "./app.css";
 
 const uid = () => crypto.randomUUID();
@@ -86,13 +88,22 @@ const nodes = (d) =>
 const find = (d, id) => nodes(d).find((n) => n.id === id);
 const sectionOf = (d, id) =>
   d?.children.find((s) => s.id === id || s.children?.some((n) => n.id === id));
-const draftInput = ({ id, revision, name, folderId, children, design }) => ({
+const draftInput = ({
   id,
   revision,
   name,
   folderId,
   children,
   design,
+  photo,
+}) => ({
+  id,
+  revision,
+  name,
+  folderId,
+  children,
+  design,
+  photo,
 });
 const field = (type, text = "") => ({ id: uid(), type, text });
 const startContent = () => [
@@ -301,21 +312,122 @@ function Design({ value, change }) {
     </div>
   );
 }
+const Sample = React.memo(function Sample({ design }) {
+  return (
+    <div
+      className={"sample" + (design.paper === "Letter" ? " letter" : "")}
+      aria-hidden="true"
+    >
+      <TemplatePreview design={design} />
+    </div>
+  );
+});
 function Template({ item, apply, active }) {
   const { design: t } = item;
   return (
     <button
       type="button"
+      ref={(button) => {
+        if (button && active && !button.parentElement.dataset.ready) {
+          const list = button.parentElement;
+          list.dataset.ready = "true";
+          list.scrollTop = button.offsetTop - 6;
+        }
+      }}
       aria-pressed={active}
       className={"template line " + (active ? "current" : "")}
       onClick={apply}
     >
-      <span style={{ fontFamily: t.font, textAlign: t.align, color: t.color }}>
-        Aa
-      </span>
+      <Sample design={t} />
       {item.name}
       {active && <Check size={15} />}
     </button>
+  );
+}
+function TemplateBrowser({ library, value, change, children }) {
+  const matches = (t) =>
+    value &&
+    value.layout === t.design.layout &&
+    Object.keys(base).every((k) => value[k] === t.design[k]);
+  const size = value ? 6 : 12;
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(() =>
+    Math.max(0, Math.floor(library.findIndex(matches) / size)),
+  );
+  const results = library.filter((t) =>
+    t.name.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const pages = Math.ceil(results.length / size);
+  const current = Math.max(0, Math.min(page, pages - 1));
+  return (
+    <div className="stack template-browser">
+      <label className="search">
+        <Search size={18} />
+        <input
+          type="search"
+          aria-label="Find a template"
+          placeholder="Find a template"
+          value={query}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.preventDefault();
+          }}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setPage(0);
+          }}
+        />
+      </label>
+      {pages > 0 ? (
+        <>
+          <div className="row between template-pages">
+            <button
+              type="button"
+              className="link"
+              disabled={!current}
+              onClick={() => setPage(current - 1)}
+            >
+              Previous
+            </button>
+            <small aria-live="polite">
+              {current * size + 1}–
+              {Math.min((current + 1) * size, results.length)} of{" "}
+              {results.length}
+            </small>
+            <button
+              type="button"
+              className="link"
+              disabled={current + 1 >= pages}
+              onClick={() => setPage(current + 1)}
+            >
+              Next
+            </button>
+          </div>
+          <div
+            className={value ? "template-list" : "gallery"}
+            key={query + ":" + current}
+            role="group"
+            aria-label="Templates"
+          >
+            {results
+              .slice(current * size, (current + 1) * size)
+              .map((t) =>
+                children ? (
+                  children(t)
+                ) : (
+                  <Template
+                    key={t.id || t.name}
+                    item={t}
+                    active={matches(t)}
+                    apply={() => change(t.design)}
+                  />
+                ),
+              )}
+          </div>
+        </>
+      ) : (
+        <p role="status">No matching templates.</p>
+      )}
+    </div>
   );
 }
 function Thumb({ draft }) {
@@ -356,7 +468,11 @@ function Workspace({ state, call, user, logout }) {
   const [mobilePreview, setMobilePreview] = useState(false),
     [drawer, setDrawer] = useState(false);
   const [dark, setDark] = useState(
-    () => localStorage.getItem("resume-theme") === "dark",
+    () =>
+      (localStorage.getItem("resume-theme") ??
+        (matchMedia("(prefers-color-scheme: dark)").matches
+          ? "dark"
+          : "light")) === "dark",
   );
   const [selected, setSelected] = useState(
     initial?.children.find((n) => n.text === "Experience")?.id ||
@@ -492,11 +608,20 @@ function Workspace({ state, call, user, logout }) {
   }, [tab, page, draftId, current?.revision]);
   useEffect(() => {
     if (!drawer) return;
+    const opener = document.querySelector(".top .menu");
+    const wide = matchMedia("(min-width: 1171px)");
+    const close = () => setDrawer(false);
+    wide.addEventListener("change", close);
+    document.querySelector(".rail.visible .phone")?.focus();
     const fn = (e) => {
-      if (e.key === "Escape") setDrawer(false);
+      if (e.key === "Escape") close();
     };
     document.addEventListener("keydown", fn);
-    return () => document.removeEventListener("keydown", fn);
+    return () => {
+      document.removeEventListener("keydown", fn);
+      wide.removeEventListener("change", close);
+      opener?.focus();
+    };
   }, [drawer]);
   function select(id) {
     setTab("Content");
@@ -626,13 +751,6 @@ function Workspace({ state, call, user, logout }) {
           null,
           "Published at /r/" + slug,
         );
-      case "Send to AI":
-        return act(
-          "send_ai",
-          { ...anchor(modalDraft), nodeId: modal.node.id, instruction },
-          () => setTab("History"),
-          "Request queued for your agent",
-        );
       case "Restore revision":
         return act(
           "restore",
@@ -732,9 +850,11 @@ function Workspace({ state, call, user, logout }) {
             <>
               {nameInput("", "Resume name")}
               <strong>Choose a template</strong>
-              <div className="template-list">
-                {templateChoices(template, setTemplate)}
-              </div>
+              <TemplateBrowser
+                library={library}
+                value={template}
+                change={setTemplate}
+              />
               {save("Create draft")}
             </>
           );
@@ -917,38 +1037,6 @@ function Workspace({ state, call, user, logout }) {
               )}
             </>
           );
-        case "Send to AI":
-          return (
-            <>
-              <small>
-                {d.name} / Rev {d.revision} / {title(modal.node.type)}
-              </small>
-              <div className="snippet">
-                {[modal.node, ...(modal.node.children || [])]
-                  .filter((n) => !n.hidden)
-                  .map((n) => (
-                    <p key={n.id}>{n.text}</p>
-                  ))}
-              </div>
-              <label>
-                Instruction
-                <textarea
-                  name="instruction"
-                  maxLength={2000}
-                  data-focus
-                  required
-                  placeholder="Make this shorter. Keep both numbers."
-                />
-              </label>
-              <small>
-                All connected agents with selection or workspace read access can
-                see this request. Ask your agent to check pending selections.
-                You review any proposal before applying it. Further edits expire
-                this request.
-              </small>
-              {save("Send to AI")}
-            </>
-          );
         case "Restore revision":
           return (
             <>
@@ -1024,15 +1112,18 @@ function Workspace({ state, call, user, logout }) {
       </Dialog>
     );
   }
-  function templateChoices(value, change) {
-    return library.map((t) => (
-      <Template
-        item={t}
-        key={t.id || t.name}
-        apply={() => change(t.design)}
-        active={Object.keys(base).every((k) => value[k] === t.design[k])}
-      />
-    ));
+  async function copyBlock(id) {
+    if (dirty) {
+      toast("Wait for this edit to save before copying.");
+      return;
+    }
+    const value = blockReference(draft, id);
+    try {
+      await navigator.clipboard.writeText(value);
+      toast("Block ID copied · Paste into your connected agent");
+    } catch {
+      window.prompt("Copy this resume block ID", value);
+    }
   }
   function editField(s, n, i) {
     const child = i !== undefined,
@@ -1059,6 +1150,14 @@ function Workspace({ state, call, user, logout }) {
             {n.hidden && " · Hidden"}
           </label>
           <div className="row controls">
+            {!active && !n.hidden && !s.hidden && (
+              <Icon
+                icon={Clipboard}
+                label="Copy block ID"
+                disabled={dirty}
+                onClick={() => copyBlock(n.id)}
+              />
+            )}
             {child &&
               [-1, 1].map((delta) => (
                 <Icon
@@ -1091,8 +1190,8 @@ function Workspace({ state, call, user, logout }) {
             />
           </div>
         </div>
-        {["paragraph", "bullet"].includes(n.type) ? (
-          <textarea rows={2} {...props} />
+        {["paragraph", "bullet", "role"].includes(n.type) ? (
+          <textarea rows={n.type === "role" ? 1 : 2} {...props} />
         ) : (
           <input {...props} />
         )}
@@ -1113,11 +1212,12 @@ function Workspace({ state, call, user, logout }) {
             </button>
             <button
               className="primary"
-              disabled={dirty || !n.text.trim() || n.hidden || s.hidden}
-              onClick={() => show("Send to AI", { draft, node: n })}
+              disabled={dirty || n.hidden || s.hidden}
+              title="Copy resume, revision and block ID for your agent"
+              onClick={() => copyBlock(n.id)}
             >
-              <Send size={14} />
-              Send to AI
+              <Clipboard size={14} />
+              Copy block ID
             </button>
           </motion.div>
         )}
@@ -1285,11 +1385,23 @@ function Workspace({ state, call, user, logout }) {
     return (
       <>
         <h3>Template</h3>
-        <div className="template-list">
-          {templateChoices(draft.design, (v) =>
-            edit((d) => (d.design = { ...v })),
-          )}
-        </div>
+        <TemplateBrowser
+          library={library}
+          value={draft.design}
+          change={(v) =>
+            edit((d) => {
+              d.design = { ...v };
+            })
+          }
+        />
+        <Portrait
+          draft={draft}
+          change={(photo) =>
+            edit((d) => {
+              d.photo = photo;
+            })
+          }
+        />
         <Design
           value={draft.design}
           change={(patch) =>
@@ -1374,7 +1486,10 @@ function Workspace({ state, call, user, logout }) {
     );
   }
   const sidebar = (
-    <aside className={"rail " + (drawer ? "visible" : "")}>
+    <aside
+      aria-label="Workspace"
+      className={"rail " + (drawer ? "visible" : "")}
+    >
       <div className="row between">
         <h3>Workspace</h3>
         <Icon
@@ -1389,6 +1504,7 @@ function Workspace({ state, call, user, logout }) {
         return (
           <button
             key={name}
+            aria-current={active ? "page" : undefined}
             className={active ? "current" : ""}
             onClick={() => go(name)}
           >
@@ -1448,6 +1564,7 @@ function Workspace({ state, call, user, logout }) {
       <motion.main
         key={page + folder?.id}
         className="manage"
+        inert={drawer}
         initial={{ opacity: 0, y: 9 }}
         animate={{ opacity: 1, y: 0 }}
       >
@@ -1594,59 +1711,52 @@ function Workspace({ state, call, user, logout }) {
               ))}
           </>
         )}
-        {page === "Templates" &&
-          library.map((t) => (
-            <div className="row entry between wrap" key={t.id || t.name}>
-              <div className="row">
-                <span
-                  className="sample"
-                  style={{
-                    color: t.design.color,
-                    fontFamily: t.design.font + " Variable",
-                  }}
-                >
-                  Aa
-                </span>
+        {page === "Templates" && (
+          <TemplateBrowser library={library}>
+            {(t) => (
+              <article className="template-entry" key={t.id || t.name}>
+                <Sample design={t.design} />
                 <div>
                   <h3>{t.name}</h3>
                   <small>
                     {t.design.font} · {t.design.size} pt · {t.design.paper}
                   </small>
                 </div>
-              </div>
-              <div className="row wrap">
-                {folder && (
+                <div className="row wrap">
+                  {folder && (
+                    <button
+                      className="line"
+                      onClick={() => {
+                        setTemplate(t.design);
+                        show("New draft");
+                      }}
+                    >
+                      Use template
+                    </button>
+                  )}
                   <button
-                    className="line"
+                    className="link"
                     onClick={() => {
                       setTemplate(t.design);
-                      show("New draft");
+                      show("Save template", {
+                        item: t.id?.startsWith("preset") ? null : t,
+                      });
                     }}
                   >
-                    Use template
+                    {t.id?.startsWith("preset") ? "Customize copy" : "Edit"}
                   </button>
-                )}
-                <button
-                  className="link"
-                  onClick={() => {
-                    setTemplate(t.design);
-                    show("Save template", {
-                      item: t.id?.startsWith("preset") ? null : t,
-                    });
-                  }}
-                >
-                  {t.id?.startsWith("preset") ? "Customize copy" : "Edit"}
-                </button>
-                {t.id && !t.id.startsWith("preset") && (
-                  <Icon
-                    icon={Trash2}
-                    label="Remove template"
-                    onClick={() => remove("templates", t)}
-                  />
-                )}
-              </div>
-            </div>
-          ))}
+                  {t.id && !t.id.startsWith("preset") && (
+                    <Icon
+                      icon={Trash2}
+                      label="Remove template"
+                      onClick={() => remove("templates", t)}
+                    />
+                  )}
+                </div>
+              </article>
+            )}
+          </TemplateBrowser>
+        )}
         {page === "Agent access" && (
           <div className="stack">
             <h3>Connect a hosted MCP client</h3>
@@ -1661,6 +1771,13 @@ function Workspace({ state, call, user, logout }) {
                 Copy address
               </button>
             </div>
+            <h3>Share a block with your agent</h3>
+            <p>
+              Select a field and choose Copy block ID. Paste the ID into your
+              connected client. An authorized agent can read that revision with{" "}
+              <code>block_get</code> and suggest changes with{" "}
+              <code>block_propose</code>. Review suggestions in History.
+            </p>
             <h3>Connected clients</h3>
             {grants === null ? (
               "Loading…"
@@ -1692,7 +1809,7 @@ function Workspace({ state, call, user, logout }) {
   }
   return (
     <div className={"shell " + (dark ? "dark" : "light")}>
-      <header className="top">
+      <header className="top" inert={drawer}>
         <Icon
           icon={Menu}
           label="Open navigation"
@@ -1813,12 +1930,14 @@ function Workspace({ state, call, user, logout }) {
           <button
             aria-label="Dismiss"
             className="shade"
+            tabIndex={-1}
             onClick={() => setDrawer(false)}
           />
         )}
         {sidebar}
         {editor ? (
           <main
+            inert={drawer}
             className={"editor " + (mobilePreview ? "viewing" : "editing")}
             key={draft.id}
           >
@@ -1826,6 +1945,7 @@ function Workspace({ state, call, user, logout }) {
               {["Edit", "Preview"].map((x, i) => (
                 <button
                   key={x}
+                  aria-pressed={mobilePreview === !!i}
                   className={mobilePreview === !!i ? "current" : ""}
                   onClick={() => setMobilePreview(!!i)}
                 >
@@ -1845,6 +1965,7 @@ function Workspace({ state, call, user, logout }) {
                 {["Content", "Design", "History"].map((k) => (
                   <button
                     key={k}
+                    aria-pressed={tab === k}
                     className={tab === k ? "active" : ""}
                     onClick={() => setTab(k)}
                   >
@@ -1866,6 +1987,7 @@ function Workspace({ state, call, user, logout }) {
                     edit((d) => {
                       d.children = old.children;
                       d.design = old.design;
+                      d.photo = old.photo ?? null;
                     });
                     setUndo(undo.slice(0, -1));
                   }}
@@ -1890,7 +2012,12 @@ function Workspace({ state, call, user, logout }) {
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
             >
-              <Preview draft={draft} selectedId={selected} onSelect={select} />
+              <Preview
+                draft={draft}
+                onCopyBlock={copyBlock}
+                selectedId={selected}
+                onSelect={select}
+              />
             </motion.div>
           </main>
         ) : (

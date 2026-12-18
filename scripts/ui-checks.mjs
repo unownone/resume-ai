@@ -1,0 +1,158 @@
+// Run against a fresh synthetic demo. No writes to the workspace.
+import { chromium } from "playwright-core";
+import assert from "node:assert/strict";
+const base = new URL(process.env.BASE_URL || "http://127.0.0.1:5253");
+assert(
+  ["127.0.0.1", "localhost", "[::1]"].includes(base.hostname),
+  "Use a loopback demo",
+);
+const widths = [320, 360, 390, 760, 761, 820, 925, 926, 1170, 1171, 1440];
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || "/usr/bin/chromium",
+  args: ["--no-sandbox"],
+});
+try {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    colorScheme: "light",
+    reducedMotion: "reduce",
+  });
+  page.setDefaultTimeout(7000);
+  const failures = [];
+  page.on("pageerror", (e) => failures.push(e.message));
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const visible = (selector) =>
+    page.locator(selector).first().waitFor({ state: "visible" });
+  async function inspect(view) {
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 900 });
+      const issues = await page.evaluate(async () => {
+        await new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        );
+        const issues = [];
+        for (const e of document.querySelectorAll(
+          "html,.top,.tabs,.pane,.manage,.template,.template-list,.block-fields,.mobile-tabs,.preview-bar,dialog,.doc-grid,.gallery,.template-entry",
+        )) {
+          if (e.clientWidth && e.scrollWidth > e.clientWidth + 1)
+            issues.push(
+              (e.className || e.tagName) +
+                " " +
+                e.scrollWidth +
+                ">" +
+                e.clientWidth,
+            );
+        }
+        for (const sample of document.querySelectorAll(".sample")) {
+          const box = sample.getBoundingClientRect(),
+            sheet = sample
+              .querySelector(".resume-sheet")
+              .getBoundingClientRect(),
+            parent = sample.parentElement.getBoundingClientRect();
+          if (
+            box.height < 60 ||
+            box.bottom > parent.bottom + 1 ||
+            Math.abs(box.width - sheet.width) > 2 ||
+            Math.abs(box.height - sheet.height) > 2
+          ) {
+            issues.push(
+              "sample " +
+                [
+                  box.width,
+                  box.height,
+                  sheet.width,
+                  sheet.height,
+                  parent.height,
+                ].map(Math.round),
+            );
+            break;
+          }
+        }
+        return issues;
+      });
+      if (issues.length)
+        failures.push(view + " at " + width + "px: " + issues.join(", "));
+    }
+  }
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(base.href);
+  await visible(".shell .editor .pane .block");
+  await page.evaluate(() => document.fonts.ready);
+  await inspect("Content");
+  const inactive = page.locator(".edit-field:not(.chosen)").first();
+  await inactive.hover();
+  await inactive.getByRole("button", { name: "Copy block ID" }).click();
+  await page.waitForFunction(async () =>
+    (await navigator.clipboard.readText()).startsWith("resume-ai:v1:draft:"),
+  );
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  await page
+    .locator(".chosen")
+    .getByRole("button", { name: "Copy block ID" })
+    .click();
+  await page.waitForFunction(
+    async (old) => (await navigator.clipboard.readText()) !== old,
+    copied,
+  );
+  await button("Design").click();
+  await visible(".pane .template");
+  await inspect("Design");
+  await button("Next").click();
+  await button("Previous").click();
+  const filter = page.getByRole("searchbox", { name: "Find a template" });
+  await filter.fill("no such design");
+  await page.getByText("No matching templates.").waitFor();
+  await filter.fill("Double Column");
+  await visible(".template");
+  await filter.fill("");
+  await button("History").click();
+  await visible(".tabs [aria-pressed=true]:text('History')");
+  await button("Dark mode").focus();
+  await page.keyboard.press("Enter");
+  await visible(".shell.dark");
+  await inspect("History");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button("Preview").click();
+  await visible(".editor.viewing .preview-frame");
+  await button("Edit").click();
+  await visible(".editor.editing .pane");
+  const open = button("Open navigation");
+  await open.focus();
+  await page.keyboard.press("Enter");
+  await visible(".rail.visible");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() =>
+    document.activeElement.matches(".top .menu"),
+  );
+  await open.click();
+  await button("Resumes").click();
+  await visible(".manage .doc-grid:not(.headings)");
+  const search = page.getByRole("searchbox");
+  await search.fill("no match 731905");
+  await page.getByText("No matching resumes.").waitFor();
+  await search.fill("");
+  await inspect("Resumes");
+  await button("New draft").click();
+  await visible("dialog .template");
+  await inspect("New draft");
+  await page.keyboard.press("Escape");
+  await page.locator("dialog").waitFor({ state: "detached" });
+  await button("Templates").click();
+  await visible(".gallery .sample");
+  await inspect("Gallery");
+  assert.equal(
+    await page
+      .locator(".template-entry .sample")
+      .first()
+      .evaluate((el) => getComputedStyle(el).transitionDuration),
+    "0s",
+  );
+  assert.deepEqual(failures, []);
+  console.log(
+    "UI passed at " +
+      widths.join(", ") +
+      "px across Content, Design, History, Resumes, New draft and Templates. Checked keyboard, drawer focus, mobile preview, search, dark theme and reduced motion.",
+  );
+} finally {
+  await browser.close();
+}

@@ -1,3 +1,4 @@
+import { layoutPresets } from "../packages/templates/index.mjs";
 const design = {
   font: "Instrument Sans",
   size: 13,
@@ -11,11 +12,13 @@ export const presets = [
   ["Studio", {}],
   ["Editorial", { font: "Source Serif 4", color: "#863735", align: "center" }],
   ["Compact", { font: "Inter", size: 10, gap: 10, color: "#294773" }],
-].map(([name, overrides], i) => ({
-  id: "preset" + i,
-  name,
-  design: { ...design, ...overrides },
-}));
+]
+  .map(([name, overrides], i) => ({
+    id: "preset" + i,
+    name,
+    design: { ...design, ...overrides },
+  }))
+  .concat(layoutPresets);
 export function seed(demo) {
   const state = {
     folders: [{ id: "inbox", name: demo ? "Design roles" : "My resumes" }],

@@ -1,9 +1,11 @@
+import { layoutIds } from "../templates/index.mjs";
 import { z } from "zod";
 
 // This portable profile carries only the global design. Imported document
 // bodies, private content, and TeX instructions never enter the application.
 const marker = "% resume-ai/design-v1 ";
 const profile = z.strictObject({
+  layout: z.enum(layoutIds).optional(),
   font: z.enum(["Instrument Sans", "Inter", "Source Serif 4"]),
   size: z.number().min(8).max(20),
   gap: z.number().min(0).max(40),

@@ -1,6 +1,8 @@
+import { layouts, flows } from "../packages/templates/index.mjs";
+import { seed } from "../server/seed.mjs";
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Minus, Plus } from "lucide-react";
+import { Copy, Minus, Plus } from "lucide-react";
 import { paginate } from "./paginate.mjs";
 import "./preview.css";
 
@@ -62,6 +64,11 @@ function Block({ row, selected, onSelect }) {
     <div
       className={`sheet-block sheet-${type}`}
       data-block-id={id}
+      data-mark={
+        type === "role"
+          ? Array.from(text.split("|")[0].split(",").at(-1).trim())[0]
+          : undefined
+      }
       style={{ ...style, marginTop: before }}
       {...(onSelect && {
         role: "button",
@@ -122,10 +129,136 @@ function splitBlock(element, row, capacity) {
   }
 }
 
+function compose(children, design, photo) {
+  const layout = layouts[design.layout];
+  const regions = layout ? flows(children, layout) : [[], children, []];
+  const groups = regions.map((nodes) => rowsFor(nodes, design));
+  const side = groups[2].length ? layout.side : undefined;
+  const ratio = layout?.ratio ?? 0.34;
+  const small = ratio + "fr",
+    large = 1 - ratio + "fr";
+  const letter = design.paper === "Letter";
+  const width = letter ? 816 : 210 * mm,
+    height = letter ? 1056 : 297 * mm,
+    padding = design.margin * mm;
+  const style = {
+    width,
+    height,
+    padding,
+    "--tone": design.color,
+    "--inset": padding + "px",
+    "--tracks":
+      side === "left"
+        ? small + " " + large
+        : side
+          ? large + " " + small
+          : "1fr",
+  };
+  return {
+    groups,
+    portrait: layout?.photo && groups[0].some((row) => row.type === "header"),
+    photo,
+    style,
+    attributes: {
+      "data-layout": layout?.family,
+      "data-logos": layout?.logos,
+      "data-heading": layout?.heading,
+      "data-side": side,
+      "data-banner": layout?.banner,
+      "data-panel": side && layout.panel,
+      "data-motif": layout?.motif,
+    },
+  };
+}
+
+function Sheet({
+  model,
+  groups,
+  measure,
+  scale,
+  onSelect,
+  onCopyBlock,
+  selectedId,
+  thumbnail,
+}) {
+  const region = (index) =>
+    groups[index].map((row, i) => {
+      const block = (
+        <Block
+          key={row.id}
+          row={thumbnail && !i ? { ...row, before: 0 } : row}
+          selected={selectedId === row.id}
+          onSelect={onSelect}
+        />
+      );
+      if (!onCopyBlock) return block;
+      return (
+        <div className="sheet-action" key={row.id}>
+          {block}
+          <button
+            type="button"
+            className="sheet-copy"
+            aria-label={"Copy block: " + row.text.slice(0, 60)}
+            title="Copy block"
+            onClick={() => onCopyBlock(row.id)}
+          >
+            <Copy size={16} />
+          </button>
+        </div>
+      );
+    });
+  return (
+    <div
+      {...model.attributes}
+      ref={measure}
+      aria-hidden={measure || thumbnail ? true : undefined}
+      className={"resume-sheet" + (measure ? " sheet-probe" : "")}
+      style={{
+        ...model.style,
+        height: measure ? "auto" : model.style.height,
+        transform: scale ? "scale(" + scale + ")" : undefined,
+      }}
+    >
+      <div
+        className="sheet-top"
+        data-portrait={model.portrait && !!groups[0].length}
+      >
+        {region(0)}
+        {model.portrait && !!groups[0].length && (
+          <div className="sheet-portrait" aria-hidden="true">
+            {model.photo ? (
+              <img src={model.photo} alt="" />
+            ) : (
+              model.groups[0]
+                .find((row) => row.type === "header")
+                .text.trim()
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((word) => Array.from(word)[0])
+                .join("")
+            )}
+          </div>
+        )}
+      </div>
+      <div className="sheet-columns">
+        <div className="sheet-main">{region(1)}</div>
+        <div className="sheet-side">{region(2)}</div>
+      </div>
+    </div>
+  );
+}
+
+const example = seed(true).drafts[0].children;
+export function TemplatePreview({ design }) {
+  const model = compose(example, design);
+  return <Sheet model={model} groups={model.groups} thumbnail />;
+}
+
 export default function Preview({
   draft,
   selectedId,
   onSelect,
+  onCopyBlock,
   readonly = false,
 }) {
   const design = {
@@ -139,17 +272,14 @@ export default function Preview({
     ...draft.design,
   };
   const letter = design.paper === "Letter";
-  const width = letter ? 816 : 210 * mm;
-  const height = letter ? 1056 : 297 * mm;
-  const padding = design.margin * mm;
-  const sheet = { width, height, padding };
-  const rows = useMemo(
-    () => rowsFor(draft.children, design),
-    [draft.children, draft.design],
+  const model = useMemo(
+    () => compose(draft.children, design, draft.photo),
+    [draft.children, draft.design, draft.photo],
   );
+  const { width, height, padding } = model.style;
   const probe = useRef(null);
   const viewport = useRef(null);
-  const [pages, setPages] = useState([[]]);
+  const [pages, setPages] = useState([[[], [], []]]);
   const [{ width: viewWidth, height: viewHeight }, setViewport] = useState({
     width: 0,
     height: 0,
@@ -167,17 +297,37 @@ export default function Preview({
   useLayoutEffect(() => {
     const container = probe.current;
     function refresh() {
-      const elements = Array.from(container.children);
-      const measured = rows.map((row, index) => ({
-        ...row,
-        index,
-        height: elements[index].getBoundingClientRect().height,
-      }));
-      setPages(
-        paginate(measured, height - 2 * padding - 1, (row, room) =>
-          splitBlock(elements[row.index], row, room),
-        ),
-      );
+      const [top, columns] = container.children;
+      const full = height - 2 * padding - 2;
+      function flow(region, index, capacity = full) {
+        const elements = Array.from(region.children);
+        const measured = model.groups[index].map((row, i) => ({
+          ...row,
+          index: i,
+          height: elements[i].getBoundingClientRect().height,
+        }));
+        return paginate(
+          measured,
+          full,
+          (row, room) => splitBlock(elements[row.index], row, room),
+          capacity,
+        );
+      }
+      const tops = flow(top, 0);
+      const first =
+        full -
+        Math.max(
+          model.portrait ? 88 : 0,
+          tops.at(-1).reduce((sum, row) => sum + row.before + row.height, 0),
+        ) -
+        (tops.at(-1).length ? 30 : 0);
+      const room = first < full * 0.25 ? 0 : first;
+      const main = flow(columns.children[0], 1, room);
+      const side = flow(columns.children[1], 2, room);
+      const result = tops.slice(0, -1).map((rows) => [rows, [], []]);
+      for (let i = 0; i < Math.max(main.length, side.length); i++)
+        result.push([i ? [] : tops.at(-1), main[i] ?? [], side[i] ?? []]);
+      setPages(result);
     }
     refresh();
     const observer = new ResizeObserver(refresh);
@@ -187,7 +337,7 @@ export default function Preview({
       observer.disconnect();
       document.fonts.removeEventListener("loadingdone", refresh);
     };
-  }, [rows, height, padding]);
+  }, [model, height, padding]);
 
   const fitWidth = (viewWidth - (viewWidth > 600 ? 112 : 32)) / width;
   // Taller screens can show whole pages. Keep short laptop layouts legible.
@@ -198,24 +348,15 @@ export default function Preview({
   const changeZoom = (delta) =>
     setZoom(Math.max(0.2, Math.min(2, +(scale + delta).toFixed(2))));
   const paper = (page, interactive) => (
-    <div
-      className="resume-sheet"
-      style={{
-        ...sheet,
-        transform: interactive ? `scale(${scale})` : undefined,
-      }}
-    >
-      {page.map((row) => (
-        <Block
-          key={row.id}
-          row={row}
-          selected={selectedId === row.id}
-          onSelect={interactive && !readonly ? onSelect : undefined}
-        />
-      ))}
-    </div>
+    <Sheet
+      model={model}
+      groups={page}
+      scale={interactive ? scale : undefined}
+      selectedId={selectedId}
+      onCopyBlock={interactive ? onCopyBlock : undefined}
+      onSelect={interactive && !readonly ? onSelect : undefined}
+    />
   );
-
   return (
     <div className="resume-preview">
       <div
@@ -273,16 +414,7 @@ export default function Preview({
       {createPortal(
         <>
           <style>{`@page {size: ${letter ? "letter" : "A4"}; margin: 0;}`}</style>
-          <div
-            className="resume-sheet sheet-probe"
-            aria-hidden="true"
-            ref={probe}
-            style={{ width, padding }}
-          >
-            {rows.map((row) => (
-              <Block key={row.id} row={row} />
-            ))}
-          </div>
+          <Sheet model={model} groups={model.groups} measure={probe} />
           <div className="paper-output">
             {pages.map((page, i) => (
               <React.Fragment key={i}>{paper(page, false)}</React.Fragment>

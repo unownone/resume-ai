@@ -1,5 +1,9 @@
 # Hosted MCP contract proposal
 
+## Current block sharing
+
+Use Copy block ID from an editor field, a preview or a published page. The value is `resume-ai:v1:<draft|published>:<resumeId>:<revision>:<blockId>`. It contains no user text, secret or permission. With read scope, call block_get with the entire reference, or block_id to generate it. With read and write access, block_propose takes reference, instruction and edits. Only selected visible nodes are eligible. The owner applies or rejects suggestions in History. A stale reference cannot overwrite a newer draft. Unpublishing or replacing the public revision invalidates its published references. The older selection queue is retained for compatibility. The remaining sections document earlier proposals.
+
 A tool client should be able to create, inspect, revise, render and share a resume without driving the website. The React app and MCP adapter call the same domain operations. The storage service never lays out a page.
 
 ## Connection and discovery

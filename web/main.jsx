@@ -1,3 +1,4 @@
+import { blockReference } from "../packages/domain/reference.mjs";
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/instrument-sans";
@@ -37,6 +38,17 @@ function Card({ children }) {
   );
 }
 function Root() {
+  const [notice, showNotice] = useState("");
+  async function copyBlock(id) {
+    const ref = blockReference(state, id, publicPath ? "published" : "draft");
+    try {
+      await navigator.clipboard.writeText(ref);
+      showNotice("Block ID copied");
+      setTimeout(() => showNotice(""), 2400);
+    } catch {
+      window.prompt("Copy this resume block ID", ref);
+    }
+  }
   const [user, setUser] = useState(
     dev ? { name: "Sam Rivera", email: "sam@example.com" } : null,
   );
@@ -150,7 +162,12 @@ function Root() {
           {preview ? "Private preview · " : ""}Revision {state.revision}
           <button onClick={() => window.print()}>Export PDF</button>
         </header>
-        <Preview draft={state} readonly />
+        <Preview draft={state} readonly onCopyBlock={copyBlock} />
+        {notice && (
+          <span className="reader-notice" role="status">
+            {notice}
+          </span>
+        )}
       </main>
     );
   if (consent) {

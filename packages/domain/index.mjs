@@ -41,6 +41,7 @@ export function createDraft({
   folderId,
   children = [],
   design = {},
+  photo,
 }) {
   indexTree(children);
   return structuredClone({
@@ -48,6 +49,7 @@ export function createDraft({
     name: label(name),
     folderId: label(folderId),
     revision: 1,
+    ...(photo ? {photo}:{}),
     children,
     design,
   });

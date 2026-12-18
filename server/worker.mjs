@@ -57,9 +57,11 @@ async function mcp(req, db, origin, local) {
       async (args) => {
         const result = await call(key, args);
         const output =
-          key === "selection_propose"
-            ? { queued: true, requestId: args.requestId }
-            : result;
+          key === "block_propose"
+            ? { requestId: result.requests.at(-1).id, reviewRequired: true }
+            : key === "selection_propose"
+              ? { queued: true, requestId: args.requestId }
+              : result;
         return { content: [{ type: "text", text: JSON.stringify(output) }] };
       },
     );

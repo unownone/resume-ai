@@ -9,11 +9,21 @@ import {
   compareDrafts,
   mergeDrafts,
 } from "../packages/domain/index.mjs";
+import {
+  parseReference,
+  blockReference,
+} from "../packages/domain/reference.mjs";
+import {
+  layouts,
+  layoutIds,
+  layoutPresets,
+} from "../packages/templates/index.mjs";
 import { seed } from "./seed.mjs";
 const id = z.string().regex(/^[\w-]{1,100}$/),
   name = z.string().trim().min(1).max(150),
   revision = z.number().int().positive();
 const style = z.object({
+  layout: z.enum(layoutIds).optional(),
   font: z.enum(["Instrument Sans", "Source Serif 4", "Inter"]),
   size: z.number().min(8).max(20),
   gap: z.number().min(0).max(40),
@@ -79,6 +89,12 @@ export const catalog = {
       folderId: id,
       revision: revision.optional(),
       children,
+      photo: z
+        .string()
+        .max(90000)
+        .regex(/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+=*$/)
+        .nullable()
+        .optional(),
       design: style,
     },
   ),
@@ -114,6 +130,26 @@ export const catalog = {
         .nullable(),
     },
     "publish",
+  ),
+  block_id: schema(
+    "Create a portable reference for a visible node, without sharing its text or creating a request.",
+    { ...head, nodeId: id, state: z.enum(["draft", "published"]) },
+    "read",
+  ),
+  block_get: schema(
+    "Resolve a copied resume-ai:v1 block ID in your workspace. Read only the indicated visible subtree.",
+    { reference: z.string().max(256) },
+    "read",
+  ),
+  block_propose: schema(
+    "Suggest text changes using a copied block ID. Owner approves in History. Does not publish or change the draft.",
+    {
+      reference: z.string().max(256),
+      instruction: z.string().trim().min(1).max(2000),
+      edits: z
+        .array(z.strictObject({ blockId: id, text: z.string().max(10000) }))
+        .min(1),
+    },
   ),
   send_ai: schema(
     "Queue a selection and instruction for the connected agent.",
@@ -177,6 +213,7 @@ export function project(d) {
     id: d.id,
     revision: d.revision,
     design: d.design,
+    ...(d.photo && layouts[d.design.layout]?.photo ? { photo: d.photo } : {}),
     children: visible(d.children),
   };
 }
@@ -215,6 +252,16 @@ export function operations(db, uid, origin, demo = false) {
     }
     const s = JSON.parse(row.data),
       get = (key) => find(s.drafts, key);
+    // Offer new layouts to existing accounts once, preserving edits and deletions.
+    const installed = new Set(
+      s.installedLayouts || s.templates.map((t) => t.id),
+    );
+    for (const template of layoutPresets) {
+      if (!installed.has(template.id))
+        s.templates.push(structuredClone(template));
+      installed.add(template.id);
+    }
+    s.installedLayouts = layoutPresets.map((t) => t.id);
     const current = () => {
       const d = get(a.id);
       if (d.revision !== a.revision)
@@ -274,6 +321,7 @@ export function operations(db, uid, origin, demo = false) {
           const d = current();
           replace(d, {
             ...data,
+            photo: a.photo === undefined ? d.photo : a.photo,
             origin: d.origin,
             revision: d.revision + 1,
             parents: [{ draftId: d.id, revision: d.revision }],
@@ -298,6 +346,7 @@ export function operations(db, uid, origin, demo = false) {
           ...d,
           children: old.children,
           design: old.design,
+          photo: old.photo,
           parents: [{ draftId: d.id, revision: d.revision }],
           revision: d.revision + 1,
         });
@@ -319,6 +368,48 @@ export function operations(db, uid, origin, demo = false) {
         )
           throw Error("Empty the folder first");
         list.splice(list.indexOf(item), 1);
+        break;
+      }
+      case "block_id":
+      case "block_get":
+      case "block_propose": {
+        const target = key === "block_id" ? a : parseReference(a.reference);
+        const d = get(target.id);
+        const published = target.state === "published";
+        if (published && (!d.slug || d.publishedRevision !== target.revision))
+          throw Error("This publication is no longer current");
+        const snapshot = await at(target.id, target.revision);
+        const { node } = selectNode(snapshot, target.nodeId);
+        const reference = blockReference(snapshot, node.id, target.state);
+        if (key === "block_id") return { reference };
+        if (key === "block_get")
+          return {
+            reference,
+            ...target,
+            node,
+            currentRevision: d.revision,
+            preview: published
+              ? origin + "/r/" + d.slug
+              : origin +
+                "/?draft=" +
+                target.id +
+                "&revision=" +
+                target.revision,
+          };
+        if (d.revision !== target.revision)
+          throw Error(
+            "Revision conflict. Copy the current block ID or fork the referenced revision.",
+          );
+        const proposal = proposePatch(selectNode(d, node.id), a.edits);
+        s.requests.push({
+          id: uuid(),
+          draftId: d.id,
+          revision: d.revision,
+          nodeId: node.id,
+          instruction: a.instruction,
+          proposal,
+          reference,
+        });
         break;
       }
       case "send_ai": {

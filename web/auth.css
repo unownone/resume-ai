@@ -70,3 +70,60 @@
     display: none;
   }
 }
+.reader header {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  flex: none;
+}
+.gate {
+  padding-block: 16px;
+}
+.gate article {
+  margin: auto;
+}
+.gate button {
+  margin-block: 4px;
+}
+.gate :focus-visible,
+.reader :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+@media (prefers-color-scheme: dark) {
+  .gate,
+  .reader {
+    --stage: #0c1716;
+    --ink: #edf6f3;
+    --quiet: #afc3be;
+    --accent: #79e6be;
+    --hover: #213732;
+    background: var(--stage);
+    color: var(--ink);
+    color-scheme: dark;
+  }
+  .gate article,
+  .reader header {
+    background: #172624;
+    border-color: #354c48;
+  }
+  .gate strong,
+  .reader strong {
+    color: var(--accent);
+  }
+  .gate button:last-child,
+  .reader header button {
+    color: #0d1c19;
+    background: var(--accent);
+  }
+}
+.reader-notice {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 10px;
+  background: #14352e;
+  color: white;
+  padding: 10px 16px;
+  z-index: 10;
+}

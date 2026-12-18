@@ -5,13 +5,13 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { mkdirSync, appendFileSync } from "node:fs";
-const origin = "http://127.0.0.1:5188",
+const origin = "http://127.0.0.1:5199",
   serverUrl = new URL("/mcp", origin);
 const dir = process.env.DEMO_DIR || "/tmp/resume-take";
 mkdirSync(dir, { recursive: true });
 let info, token, verifier, login;
 const redirectUrl = "http://127.0.0.1:3999/return",
-  scope = "selection";
+  scope = "read write";
 const provider = {
   redirectUrl,
   clientMetadata: {
@@ -54,6 +54,7 @@ const browser = await chromium.launch({
 });
 const size = { width: 1440, height: 960 };
 const ctx = await browser.newContext({
+  permissions: ["clipboard-read", "clipboard-write"],
   viewport: size,
   recordVideo: { dir, size },
 });
@@ -134,19 +135,20 @@ try {
       .filter({ hasText: "Redesigned the intake" })
       .first(),
   );
-  await click(button("Send to AI"));
-  await dialog
-    .locator("textarea")
-    .pressSequentially("Make this shorter. Keep both numbers.", { delay: 45 });
-  await click(button("Send to AI", dialog));
-  const pending = (await call("selection_list")).at(-1);
-  if (!pending.selection.node.text.includes("intake"))
-    throw Error("Selection mismatch");
-  await call("selection_propose", {
-    requestId: pending.id,
+  await click(
+    page
+      .locator(".edit-field.chosen")
+      .getByRole("button", { name: "Copy block ID" }),
+  );
+  const reference = await page.evaluate(() => navigator.clipboard.readText());
+  const { node } = await call("block_get", { reference });
+  if (!node.text.includes("intake")) throw Error("Wrong block");
+  await call("block_propose", {
+    reference,
+    instruction: "Make this shorter. Keep both numbers.",
     edits: [
       {
-        blockId: pending.selection.node.id,
+        blockId: node.id,
         text: "Cut patient registration time from nine minutes to six by simplifying intake.",
       },
     ],
@@ -179,6 +181,11 @@ try {
     .first()
     .waitFor({ state: "attached" });
   await wait(1800);
+  const published = page.locator(".preview-frame .sheet-action").filter({hasText:"Cut patient registration"}).first();
+  await published.hover();
+  await click(published.locator(".sheet-copy"));
+  const publicRef = await page.evaluate(()=>navigator.clipboard.readText());
+  if((await call("block_get",{reference:publicRef})).state!=="published")throw Error("Expected published ID");
   console.log("complete");
 } catch (e) {
   console.log((await page.locator("body").innerText()).slice(0, 800));

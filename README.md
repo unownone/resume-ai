@@ -4,6 +4,8 @@ Create a resume by hand or through a connected agent. Open the same draft from e
 
 **Working local build.** The editor, OAuth MCP service and synthetic demo run locally. Cloud deployment is pending.
 
+[Gallery](https://enhancv.com/resume-templates/) benchmark coverage includes 23 primary examples and 101 category samples, mapped to 25 reusable layout families. These are original variants with Google Fonts, optional cropped portraits and company monograms. Proprietary logos and sample identities are excluded. Three earlier presets remain available.
+
 ## Local development
 
 Use Node 24 and npm. Run `npm ci`, `npm test` and `npm run dev`. Open the loopback URL printed by Vite. The development server uses a shared fictional account and SQLite in local.sqlite. Keep it on localhost. Set RESUME_DB to a fresh file to isolate a demo. Never use real candidate data in this mode.
@@ -12,11 +14,17 @@ The React editor autosaves content, supports keyboard and pointer reorder, templ
 
 ### Reproduce the recording
 
-Start the local demo with a new SQLite path on port 5188. With Chromium and Playwright FFmpeg available, run `node scripts/demo.mjs`. Set CHROME and DEMO_DIR to customize the executable and output. The script uses a real OAuth grant, MCP SDK and a fixed proposed edit against fictional data. Only run in isolated development environments.
+Start the local demo with a new SQLite path on port 5199. With Chromium and Playwright FFmpeg available, run `node scripts/demo.mjs`. Set CHROME and DEMO_DIR to customize the executable and output. The script uses a real OAuth grant, MCP SDK and a fixed proposed edit against fictional data. Only run in isolated development environments.
 
 ### Connect an agent
 
-Configure a Streamable HTTP client for `/mcp` on the app origin. Use OAuth authorization code with S256 PKCE and public client registration. Request `selection` to see all pending selections and propose edits. For the broader workspace request `read`, add `write` for edits and `publish` to share. Agent access lists grants and supports revocation. See [the skill](skills/resume-ai/SKILL.md) and [live tool definitions](server/service.mjs). The proposal workflow uses the user's external agent. There is no bundled LLM. Preview links require the same signed-in account.
+Configure a Streamable HTTP client for `/mcp` on the app origin. Use OAuth authorization code with S256 PKCE and public client registration. Hover or focus a resume block and choose **Copy block ID**. Paste it into your agent with the instruction. Request `read` to resolve the ID and add `write` to return a suggestion for review. Copying does not create a queue entry or grant access. The legacy `selection` scope is limited to existing queued requests. For the broader workspace request `read`, add `write` for edits and `publish` to share. Agent access lists grants and supports revocation. See [the skill](skills/resume-ai/SKILL.md) and [live tool definitions](server/service.mjs). The proposal workflow uses the user's external agent. There is no bundled LLM. Preview links require the same signed-in account.
+
+### Layout verification
+
+See [design system](docs/design/system.md) and [gallery definitions](packages/templates/gallery.mjs). Layouts are independent implementations of the reference families. The benchmark uses synthetic content and checks for missing text, overflow, pagination differences and rendering errors. It does not certify pixel identity or every possible resume.
+
+Run `node scripts/benchmark.mjs` with Chromium and Poppler installed. Set OUTPUT to a directory to keep generated PDFs. For responsive checks start a fresh local Vite demo, then run `BASE_URL=http://127.0.0.1:5173 node scripts/ui-checks.mjs`.
 
 ### Cloudflare staging
 

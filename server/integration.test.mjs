@@ -237,3 +237,81 @@ test("read-only clients cannot escalate via unadvertised tools or a forged web r
   assert.equal((await fetchFn(serverUrl, attempt)).status, 403);
   assert.equal((await fetchFn("/api/public/unauthorized")).status, 404);
 });
+
+test("copied IDs resolve draft and published nodes without creating a queue entry", async (t) => {
+  const fetchFn = harness();
+  const agent = await connect(t, fetchFn, "read write publish");
+  const {
+    drafts: [draft],
+  } = await agent.call("workspace");
+  const { id, revision, name, folderId, children, design } = draft;
+  const node = children[2].children[1];
+  const target = { id, revision, nodeId: node.id };
+  const { reference } = await agent.call("block_id", {
+    ...target,
+    state: "draft",
+  });
+  assert.equal(reference, "resume-ai:v1:draft:" + id + ":1:" + node.id);
+  assert.deepEqual(await agent.call("selection_list"), []);
+  const result = await agent.call("block_get", { reference });
+  assert.equal(result.node.text, node.text);
+  assert.equal(result.node.children.length, 0);
+  assert.equal(result.id, id);
+  assert.equal(
+    (
+      await agent.raw("block_get", {
+        reference: "resume-ai:v1:draft:" + id + ":0:" + node.id,
+      })
+    ).isError,
+    true,
+  );
+  await agent.call("publish", { id, revision, slug: "link" });
+  const pub = (await agent.call("block_id", { ...target, state: "published" }))
+    .reference;
+  const proposal = {
+    reference: pub,
+    instruction: "Shorten",
+    edits: [{ blockId: node.id, text: "Reduced registration time." }],
+  };
+  assert.ok(
+    (
+      await agent.raw("block_propose", {
+        ...proposal,
+        edits: [{ blockId: children[0].id, text: "Wrong" }],
+      })
+    ).isError,
+  );
+  const { requestId } = await agent.call("block_propose", proposal);
+  assert.equal(
+    (await agent.call("block_get", { reference: pub })).node.text,
+    node.text,
+  );
+  const reviewed = await fetchFn(
+    "/api/review_ai",
+    post({ requestId, accept: true }),
+  );
+  assert.equal(reviewed.status, 200);
+  const live = await agent.call("block_get", { reference: pub });
+  assert.equal(live.currentRevision, 2);
+  assert.equal(live.node.text, node.text);
+  assert.equal((await agent.raw("block_propose", proposal)).isError, true);
+  children[2].hidden = true;
+  await agent.call("draft_save", {
+    id,
+    name,
+    folderId,
+    revision: 2,
+    children,
+    design,
+  });
+  assert.equal(
+    (await agent.raw("block_id", { ...target, state: "draft", revision: 3 }))
+      .isError,
+    true,
+  );
+  await agent.call("publish", { id, revision: 3, slug: null });
+  assert.equal(
+    (await agent.raw("block_get", { reference: pub })).isError,
+    true,
+  );
+});
