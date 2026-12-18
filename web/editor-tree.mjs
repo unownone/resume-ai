@@ -23,7 +23,13 @@ export function walkNodes(children = []) {
 }
 
 export function allowedEditorChildren(node) {
-  if (isExperienceSection(node)) return ["experience"];
+  if (isExperienceSection(node)) {
+    const flat = node.children?.some((child) => child.type !== "experience");
+    // Saving mixed flat and canonical children would invalidate a legacy section.
+    // Keep existing flat blocks editable until the user applies a safe grouping.
+    if (flat && node.kind !== "experience") return ["paragraph", "role", "bullet", "subtitle", "contact"];
+    return ["experience"];
+  }
   switch (node.type) {
     case "header":
       return ["subtitle", "contact"];
