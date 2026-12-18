@@ -20,4 +20,13 @@
     },
   ],
   "vars": { "FIREBASE_PROJECT": "jobos-509314" },
+  "previews": {
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "resume-ai-preview",
+        "database_id": "6defa5f4-1ab4-43ff-94e6-467c2c951cf6",
+      },
+    ],
+  },
 }
