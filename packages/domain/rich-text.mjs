@@ -1,0 +1,220 @@
+const markKeys = ["bold", "italic", "underline", "strike"];
+const allowedRunKeys = new Set(["text", "href", ...markKeys]);
+const escapes = new Set(["\\", "*", "_", "~", "+", "[", "]", "(", ")", " ", "<", ">"]);
+const allowedProtocol = /^(https?:\/\/|mailto:|tel:)/i;
+const forbiddenUrlChars = /[\s\u0000-\u001f\u007f-\u009f\\<>"']/u;
+
+export function safeHref(input) {
+  if (typeof input !== "string" || !input || input.length > 2048 ||
+      !allowedProtocol.test(input) || forbiddenUrlChars.test(input) ||
+      /%(?:0[0-9a-f]|1[0-9a-f]|7f)/i.test(input)) return null;
+  try {
+    const url = new URL(input);
+    if (url.username || url.password) return null;
+    if (url.protocol === "http:" || url.protocol === "https:")
+      return url.hostname ? input : null;
+    if (url.protocol === "mailto:") return url.pathname ? input : null;
+    if (url.protocol === "tel:") return /\d/.test(url.pathname) ? input : null;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function sameStyle(a, b) {
+  return a.href === b.href && markKeys.every((key) => a[key] === b[key]);
+}
+
+function pushRun(runs, text, marks) {
+  if (!text) return;
+  const next = { text, ...marks };
+  const previous = runs.at(-1);
+  if (previous && sameStyle(previous, next)) previous.text += text;
+  else runs.push(next);
+}
+
+export function validateRichText(runs, text) {
+  if (!Array.isArray(runs) || runs.length > 4096 ||
+      typeof text !== "string" || text.length > 20000)
+    throw new TypeError("Invalid resume rich text");
+  const result = [];
+  for (const run of runs) {
+    if (!run || typeof run !== "object" || Array.isArray(run) ||
+        typeof run.text !== "string" || !run.text.length || run.text.length > 20000 ||
+        Object.keys(run).some((key) => !allowedRunKeys.has(key)))
+      throw new TypeError("Invalid resume inline run");
+    const marks = {};
+    for (const key of markKeys) {
+      if (!(key in run)) continue;
+      if (typeof run[key] !== "boolean") throw new TypeError("Invalid resume inline mark");
+      if (run[key]) marks[key] = true;
+    }
+    if ("href" in run) {
+      const href = safeHref(run.href);
+      if (!href) throw new TypeError("Unsafe resume link");
+      marks.href = href;
+    }
+    pushRun(result, run.text, marks);
+  }
+  if (result.map((run) => run.text).join("") !== text)
+    throw new TypeError("Rich text does not match the plain resume text");
+  return result;
+}
+
+function unescape(source) {
+  return source.replace(/\\([\\*_~+\[\]() <>])/gu, "$1");
+}
+
+function matchingPairs(source) {
+  const brackets = [];
+  const parens = [];
+  const pairs = new Map();
+  for (let i = 0; i < source.length; i++) {
+    switch (source[i]) {
+      case "\\": i++; break;
+      case "[": brackets.push(i); break;
+      case "(": parens.push(i); break;
+      case "]": if (brackets.length) pairs.set(brackets.pop(), i); break;
+      case ")": if (parens.length) pairs.set(parens.pop(), i); break;
+    }
+  }
+  return pairs;
+}
+
+const markFor = (symbol, length) => ({
+  "*": length === 2 ? "bold" : "italic",
+  "_": length === 2 ? "bold" : "italic",
+  "~": "strike",
+  "+": "underline",
+})[symbol];
+
+// A bounded inline subset, not a general Markdown/HTML renderer. Unmatched
+// markup and unsupported forms remain visible; no raw HTML is ever interpreted.
+export function parseInlineMarkdown(input) {
+  const source = typeof input === "string" ? input : "";
+  if (source.length > 20000) return [{ text: source }];
+  const pairs = matchingPairs(source);
+  function parse(start, end, allowLinks) {
+    const frames = [{ runs: [] }];
+    const flushFrame = (closed) => {
+      const frame = frames.pop();
+      const parent = frames.at(-1).runs;
+      if (!closed) pushRun(parent, frame.symbol.repeat(frame.length), {});
+      for (const { text, ...marks } of frame.runs) {
+        if (closed) marks[markFor(frame.symbol, frame.length)] = true;
+        pushRun(parent, text, marks);
+      }
+    };
+    for (let i = start; i < end; ) {
+      const ch = source[i];
+      const current = frames.at(-1).runs;
+      if (ch === "\\" && i + 1 < end && escapes.has(source[i + 1])) {
+        pushRun(current, source[i + 1], {});
+        i += 2;
+        continue;
+      }
+      if (allowLinks && ch === "[") {
+        const labelEnd = pairs.get(i) ?? -1;
+        if (labelEnd > i + 1 && labelEnd - i <= 4096 && labelEnd + 1 < end && source[labelEnd + 1] === "(") {
+          const hrefEnd = pairs.get(labelEnd + 1) ?? -1;
+          if (hrefEnd >= 0 && hrefEnd < end && hrefEnd - labelEnd <= 4096) {
+            const href = safeHref(unescape(source.slice(labelEnd + 2, hrefEnd)));
+            if (href) {
+              for (const { text, ...marks } of parse(i + 1, labelEnd, false)) {
+                pushRun(current, text, { ...marks, href });
+              }
+              i = hrefEnd + 1;
+              continue;
+            }
+          }
+        }
+      }
+      if ("*_~+".includes(ch)) {
+        let j = i + 1;
+        while (j < end && source[j] === ch) j++;
+        const before = i === start ? "" : source[i - 1];
+        const after = j === end ? "" : source[j];
+        const insideWord =
+          ch === "_" && /[\p{L}\p{N}]/u.test(before) && /[\p{L}\p{N}]/u.test(after);
+        let left = j - i;
+        const canClose = before && (!/\s/u.test(before) || source[i - 2] === "\\");
+        while (!insideWord && canClose && frames.length > 1) {
+          const frame = frames.at(-1);
+          if (frame.symbol !== ch || frame.length > left) break;
+          left -= frame.length;
+          flushFrame(true);
+        }
+        const canOpen = !insideWord && after && !/\s/u.test(after);
+        while (canOpen && left && frames.length < 9) {
+          if ((ch === "~" || ch === "+") && left < 2) break;
+          const length = left >= 2 ? 2 : 1;
+          frames.push({ symbol: ch, length, runs: [] });
+          left -= length;
+        }
+        if (left) pushRun(frames.at(-1).runs, ch.repeat(left), {});
+        i = j;
+        continue;
+      }
+      pushRun(current, ch, {});
+      i++;
+    }
+    while (frames.length > 1) flushFrame(false);
+    return frames[0].runs;
+  }
+  return parse(0, source.length, true);
+}
+
+export function serializeInlineMarkdown(runs) {
+  const units = [];
+  for (let i = 0; i < runs.length; ) {
+    const href = safeHref(runs[i].href);
+    if (!href) {
+      units.push(serializeSpan(runs[i++]));
+      continue;
+    }
+    let label = "";
+    do label += serializeSpan(runs[i++]);
+    while (i < runs.length && safeHref(runs[i].href) === href);
+    units.push("[" + label + "](" + href.replace(/[()]/gu, "\\$&") + ")");
+  }
+  return units.join("");
+}
+
+function serializeSpan(run) {
+  let value = run.text.replace(/[\\*_~+\[\]()]/gu, "\\$&");
+  if (markKeys.some((key) => run[key])) {
+    value = value.replace(/^ +| +$/gu, (spaces) => spaces.replace(/ /gu, "\\ "));
+  }
+  if (run.underline) value = "++" + value + "++";
+  if (run.strike) value = "~~" + value + "~~";
+  if (run.bold && run.italic) value = "***" + value + "***";
+  else if (run.bold) value = "**" + value + "**";
+  else if (run.italic) value = "*" + value + "*";
+  return value;
+}
+
+export function richTextForNode(node) {
+  const text = typeof node?.text === "string" ? node.text : "";
+  if (!Array.isArray(node?.richText)) return parseInlineMarkdown(text);
+  try {
+    return validateRichText(node.richText, text);
+  } catch {
+    // Legacy invalid stored marks can never become interactive or hide text.
+    return text ? [{ text }] : [];
+  }
+}
+
+export const plainInlineText = (runs) => runs.map((run) => run.text).join("");
+
+export function sliceInlineRuns(runs, start, end = Infinity) {
+  const result = [];
+  let offset = 0;
+  for (const { text, ...rest } of runs) {
+    const from = Math.max(0, start - offset);
+    const to = Math.min(text.length, end - offset);
+    if (from < to) pushRun(result, text.slice(from, to), rest);
+    offset += text.length;
+    if (offset >= end) break;
+  }
+  return result;
+}

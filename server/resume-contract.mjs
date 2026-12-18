@@ -1,0 +1,135 @@
+import { z } from "zod";
+
+export const id = z.string().regex(/^[\w-]{1,100}$/);
+const color = z.string().regex(/^#[0-9a-f]{6}$/i);
+const font = z.enum(["Instrument Sans", "Source Serif 4", "Inter"]);
+export const maxNodeDepth = 12;
+
+const typography = z.strictObject({
+  font, size: z.number().min(6).max(60),
+  weight: z.number().min(100).max(900), color,
+  align: z.enum(["left", "center", "right", "justify"]),
+  lineHeight: z.number().min(1).max(3),
+  italic: z.boolean(), underline: z.boolean(), strike: z.boolean(),
+}).partial();
+const listStyle = z.strictObject({
+  marker: z.enum(["bullet", "circle", "square", "dash", "decimal", "none"]),
+  indent: z.number().min(0).max(8), gap: z.number().min(0).max(40), color,
+}).partial();
+const text = z.string().max(10000);
+function safeLink(value) {
+  if (/[\s\\\u0000-\u001f\u007f]/u.test(value)) return false;
+  if (!/^(https?:\/\/|mailto:|tel:)/i.test(value)) return false;
+  try {
+    const link = new URL(value);
+    return link.protocol === "http:" || link.protocol === "https:"
+      ? !!link.hostname && !link.username && !link.password
+      : !!link.pathname;
+  } catch {
+    return false;
+  }
+}
+const richText = z.array(z.strictObject({
+  text,
+  bold: z.boolean().optional(),
+  italic: z.boolean().optional(),
+  underline: z.boolean().optional(),
+  strike: z.boolean().optional(),
+  href: z.string().max(2048).refine(safeLink, "Unsupported link URL.").optional(),
+})).max(1000);
+function verifyText(node, ctx) {
+  if (node.richText !== undefined &&
+      node.richText.map((run) => run.text).join("") !== node.text) {
+    ctx.addIssue({ code: "custom", path: ["richText"],
+      message: "Rich text runs must reproduce the complete plain text." });
+  }
+}
+export const blockEdit = z.strictObject({ blockId: id, text,
+  richText: richText.optional(),
+}).superRefine(verifyText);
+
+// Build a finite recursive schema so MCP clients can inspect the shape with
+// ordinary JSON Schema (without relying on reference resolution).
+export function childrenSchema(style) {
+  const base = {
+    id, text,
+    type: z.enum(["header", "section", "subtitle", "contact", "paragraph",
+      "experience", "role", "list", "bullet"]),
+    kind: z.enum(["experience", "legacy-experience"]).optional(),
+    dates: z.string().max(150).optional(),
+    style: style.partial().optional(),
+    typography: typography.optional(),
+    listStyle: listStyle.optional(),
+    richText: richText.optional(),
+    factId: id.optional(),
+    hidden: z.boolean().optional(),
+  };
+  const node = (depth) => z.strictObject({
+    ...base,
+    children: (depth === maxNodeDepth
+      ? z.array(z.never()).max(0)
+      : z.array(node(depth + 1)).max(100)).optional(),
+  }).superRefine(verifyText);
+  return z.array(node(1)).max(60);
+}
+
+const presentationFields = ["type", "text", "kind", "dates", "style",
+  "typography", "listStyle", "richText"];
+export function projectVisibleNodes(nodes = []) {
+  return nodes.filter((node) => !node.hidden).map((node) => ({
+    id: node.id,
+    ...Object.fromEntries(presentationFields.filter((key) =>
+      node[key] !== undefined).map((key) => [key, node[key]])),
+    children: projectVisibleNodes(node.children),
+  }));
+}
+
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value)
+      .filter(([, field]) => field !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, field]) => [key, canonical(field)]));
+  }
+  return value;
+}
+
+// Content values are intentionally never echoed in verification diagnostics.
+export function verifyTree(expected, actual) {
+  const differences = [];
+  const flatten = (children, result = new Map(), parentId = null) => {
+    children.forEach((node, position) => {
+      if (result.has(node.id)) throw Error("Duplicate block ID in verification tree");
+      result.set(node.id, { node, position, parentId });
+      flatten(node.children ?? [], result, node.id);
+    });
+    return result;
+  };
+  const a = flatten(expected), b = flatten(actual);
+  for (const [id, entry] of a) {
+    const persisted = b.get(id);
+    if (!persisted) {
+      differences.push({ id, issue: "missing" });
+      continue;
+    }
+    if (entry.parentId !== persisted.parentId) {
+      differences.push({ id, issue: "parent" });
+    }
+    if (entry.position !== persisted.position) {
+      differences.push({ id, issue: "order" });
+    }
+    const orderedFields = [...presentationFields, "hidden", "factId"];
+    for (const field of orderedFields) {
+      if (JSON.stringify(canonical(entry.node[field])) !==
+          JSON.stringify(canonical(persisted.node[field]))) {
+        differences.push({ id, issue: "field", field });
+      }
+    }
+  }
+  for (const id of b.keys()) if (!a.has(id)) {
+    differences.push({ id, issue: "unexpected" });
+  }
+  return { matches: differences.length === 0, differenceCount: differences.length,
+    differences: differences.slice(0, 100), expectedCount: a.size, actualCount: b.size };
+}

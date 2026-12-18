@@ -1043,3 +1043,77 @@ textarea {
 .shell .template-list {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 115px), 1fr));
 }
+
+/* Nested outline; markup is stored independently from visual typography. */
+.shell .editor-branch {
+  margin-block: 0.25rem;
+  min-width: 0;
+}
+.shell .editor-branch-toggle {
+  gap: 0.4rem;
+  width: 100%;
+  min-width: 0;
+  padding: 0.35rem;
+  text-align: start;
+  justify-content: flex-start;
+  color: var(--ink);
+  font-weight: 550;
+}
+.shell .editor-branch-toggle > svg {
+  flex: none;
+  color: var(--quiet);
+}
+.shell .editor-branch-body {
+  margin-inline-start: min(0.6rem, 2vw);
+  padding-inline-start: min(0.65rem, 2vw);
+  border-inline-start: 1px solid var(--border);
+}
+.shell :is(.editor-branch-body, .editor-style-grid) input {
+  min-width: 0;
+}
+.shell :is(.editor-add-child, .editor-format-tools) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.55rem;
+}
+.shell .editor-format-tools {
+  margin-block-start: 0.35rem;
+  font-size: 0.8rem;
+}
+.shell .editor-section-name {
+  display: block;
+  max-width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.shell .editor-role-dates,
+.shell .editor-style-grid > label {
+  display: grid;
+  gap: 0.3rem;
+}
+.shell :is(.editor-style, .editor-grouping) {
+  color: var(--quiet);
+  font-size: 0.85rem;
+  margin-block: 0.5rem;
+}
+.shell :is(.editor-style, .editor-grouping) > summary {
+  cursor: pointer;
+}
+.shell .editor-grouping > p {
+  margin-block: 0.4rem;
+}
+.shell .editor-style-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(6.5rem, 100%), 1fr));
+  gap: 0.5rem;
+  margin-block-start: 0.5rem;
+}
+.shell .editor-style-grid :is(select, input:not([type="color"])) {
+  width: 100%;
+  min-width: 0;
+}
+.shell .editor-style-grid input[type="color"] {
+  width: 2rem;
+  padding: 0.15rem;
+}
