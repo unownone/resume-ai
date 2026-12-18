@@ -955,7 +955,11 @@ function Workspace({ state, call, user, logout }) {
         if (!label) return setError("Enter a section name.");
         edit((d) => {
           const node = find(d, item.id);
-          if (isExperienceSection(node)) node.kind = "experience";
+          if (isExperienceSection(node) && node.kind !== "experience") {
+            node.kind = node.children?.some((child) => child.type !== "experience")
+              ? "legacy-experience"
+              : "experience";
+          }
           node.text = label;
           delete node.richText;
         }, item.id);
@@ -1289,10 +1293,12 @@ function Workspace({ state, call, user, logout }) {
                           ? "Conflict · resolve manually"
                           : c.field === "order"
                             ? "Reorder blocks"
-                            : "Replace text"}
+                            : c.local === c.incoming && (c.localRichText || c.incomingRichText)
+                              ? "Update formatting"
+                              : "Replace text"}
                       </span>
-                      <del>{String(c.local)}</del>
-                      <ins>{String(c.incoming)}</ins>
+                      <del>{c.localRichText ? serializeInlineMarkdown(c.localRichText) : String(c.local)}</del>
+                      <ins>{c.incomingRichText ? serializeInlineMarkdown(c.incomingRichText) : String(c.incoming)}</ins>
                     </label>
                   ))}
                   {save("Merge selected blocks")}
