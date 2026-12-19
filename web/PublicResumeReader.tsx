@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { PublicResumeDocument } from "./Preview.tsx";
+import Preview, { PublicResumeDocument } from "./Preview.tsx";
+import ResumePdfExport from "./ResumePdfExport.tsx";
 import { previewData } from "./api-contract.ts";
 import "./public-reader.css";
 
@@ -9,6 +10,7 @@ type ReaderResult = { status: "loading" | "missing" | "unavailable" }
   | { status: "ready"; draft: ReturnType<typeof previewData> };
 
 export default function PublicResumeReader({ slug }: { slug: string }) {
+  const [paperOnPhone, setPaperOnPhone] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<ReaderResult>(() => ({
     status: validSlug.test(slug) ? "loading" : "missing",
@@ -23,7 +25,9 @@ export default function PublicResumeReader({ slug }: { slug: string }) {
     async function load() {
       try {
         const response = await fetch("/api/public/" + encodeURIComponent(slug), {
-          credentials: "omit",
+          // The resume itself is public, but the preview host may require its
+          // same-origin Cloudflare Access cookie before the Worker can serve it.
+          credentials: "same-origin",
           signal: controller.signal,
         });
         if (!active) return;
@@ -77,8 +81,16 @@ export default function PublicResumeReader({ slug }: { slug: string }) {
 
   return (
     <main className="public-reader">
-      <article aria-label="Published resume">
-        <PublicResumeDocument draft={result.draft} />
+      <div className="public-tools" role="group" aria-label="Resume view options">
+        <button type="button" className="reader-layout" aria-pressed={paperOnPhone}
+          onClick={() => setPaperOnPhone((previous) => !previous)}>
+          {paperOnPhone ? "Reading view" : "Page layout"}
+        </button>
+        <ResumePdfExport draft={result.draft} />
+      </div>
+      <article aria-label="Published resume" data-phone-paper={paperOnPhone}>
+        <div className="public-paper"><Preview draft={result.draft} readonly publicPages /></div>
+        <div className="public-flow"><PublicResumeDocument draft={result.draft} /></div>
       </article>
       <footer>
         Build your own at <a href="https://resumes.ikr.one/">resumes.ikr.one</a>
