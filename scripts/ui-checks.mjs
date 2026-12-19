@@ -84,6 +84,13 @@ try {
   await visible(".shell .editor .pane .block");
   await page.evaluate(() => document.fonts.ready);
   await inspect("Content");
+  const checkZoomLabel = async () => {
+    const reset = page.locator('.preview-zoom button[title="Reset zoom"]');
+    const value = (await reset.textContent()).trim();
+    assert.match(value, /^\d+%$/u);
+    assert.equal(await reset.getAttribute("aria-label"), value + " · Reset zoom");
+  };
+  await checkZoomLabel();
   const field = page.locator('.edit-field [data-slot="textarea"]').first();
   await field.focus();
   await page.waitForFunction(() => {
@@ -121,6 +128,7 @@ try {
   await button("Dark mode").focus();
   await page.keyboard.press("Enter");
   await visible(".shell.dark");
+  await checkZoomLabel();
   await inspect("History");
   await page.setViewportSize({ width: 390, height: 844 });
   await button("Preview").click();

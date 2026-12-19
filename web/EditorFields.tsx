@@ -1,15 +1,14 @@
 import {
   Button,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
   Input,
   Label,
   NativeSelect,
   NativeSelectOption,
   Textarea,
 } from "@unownone/destiny";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import type { MouseEvent } from "react";
+import { List, SlidersHorizontal, X } from "lucide-react";
 import {
   parseInlineMarkdown,
   serializeInlineMarkdown,
@@ -154,7 +153,23 @@ interface StyleOverridesProps {
 }
 
 export function StyleOverrides({ node, change }: StyleOverridesProps) {
+  const panelId = useId();
+  const panel = useRef<HTMLDivElement>(null);
   const isList = node.type === "list";
+  const title = isList ? "List style" : "Text style";
+  const Icon = isList ? List : SlidersHorizontal;
+  function position(event: MouseEvent<HTMLButtonElement>) {
+    const element = panel.current;
+    if (!element) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const below = window.innerHeight - rect.bottom - 16;
+    const above = rect.top - 16;
+    const placeAbove = below < 290 && above > below;
+    element.dataset.side = placeAbove ? "above" : "below";
+    element.style.setProperty("--tool-x", rect.left + "px");
+    element.style.setProperty("--tool-y", (placeAbove ? window.innerHeight - rect.top + 6 : rect.bottom + 6) + "px");
+    element.style.setProperty("--tool-room", Math.max(88, placeAbove ? above : below) + "px");
+  }
   const property = isList ? "listStyle" : "typography";
   const value: StyleFields = node[property] ?? {};
   const controls: readonly Control[] = isList ? listControls : textControls;
@@ -165,67 +180,80 @@ export function StyleOverrides({ node, change }: StyleOverridesProps) {
     change(property, Object.keys(updates).length ? updates : undefined);
   }
   return (
-    <Collapsible className="editor-style">
-      <CollapsibleTrigger type="button">{isList ? "List style" : "Text style"}</CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="editor-style-grid">
-          {controls.map((control) => {
-            const { key, label } = control;
-            const field = value[key];
-            return (
-              <Label key={key}>
-                {label}
-                {control.type === "select" || control.type === "toggle" ? (
-                  <NativeSelect
-                    value={field === undefined ? "" : String(field)}
-                    onChange={(event) => {
-                      const selected = event.currentTarget.value;
-                      update(key, selected === "" ? "" : control.type === "toggle" ? selected === "true" : selected);
-                    }}
-                  >
-                    <NativeSelectOption value="">Inherit</NativeSelectOption>
-                    {(control.type === "toggle" ? ["true", "false"] : control.options).map((item) => (
-                      <NativeSelectOption key={item} value={item}>
-                        {item === "true" ? "On" : item === "false" ? "Off" : item}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                ) : control.type === "color" ? (
-                  <span className="row">
-                    <Input
-                      aria-label={label}
-                      type="color"
-                      value={typeof field === "string" ? field : "#000000"}
-                      onChange={(event) => update(key, event.currentTarget.value)}
-                    />
-                    {field && <Button variant="link" type="button" className="link" onClick={() => update(key, "")}>Inherit</Button>}
-                  </span>
-                ) : control.type === "number" ? (
-                  <Input
-                    type="number"
-                    placeholder="Inherit"
-                    min={control.min}
-                    max={control.max}
-                    step={control.step}
-                    key={key + ":" + (field ?? "")}
-                    defaultValue={typeof field === "number" ? field : ""}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") event.currentTarget.blur();
-                    }}
-                    onBlur={(event) => {
-                      const input = event.currentTarget;
-                      const num = input.valueAsNumber;
-                      if (input.value === "" && !input.validity.badInput) update(key, "");
-                      else if (input.validity.valid && Number.isFinite(num)) update(key, num);
-                      else input.value = typeof field === "number" ? String(field) : "";
-                    }}
-                  />
-                ) : null}
-              </Label>
-            );
-          })}
+    <div className="editor-style">
+      <Button variant="ghost" size="sm" type="button" className="editor-style-trigger" popoverTarget={panelId}
+        onClick={position} title={title}>
+        <Icon size={15} aria-hidden="true" />{title}
+      </Button>
+      <div id={panelId} ref={panel} popover="auto" className="editor-style-popover"
+        role="group" aria-label={title}>
+        <div className="editor-style-heading">
+          <strong>{title}</strong>
+          <Button variant="ghost" size="icon" type="button" className="icon" popoverTarget={panelId}
+            popoverTargetAction="hide" aria-label={"Close " + title.toLowerCase()}>
+            <X size={16} aria-hidden="true" />
+          </Button>
         </div>
-      </CollapsibleContent>
-    </Collapsible>
+        <div className="editor-style-grid">
+        {controls.map((control) => {
+          const { key, label } = control;
+          const field = value[key];
+          return (
+            <Label key={key}>
+              {label}
+              {control.type === "select" || control.type === "toggle" ? (
+                <NativeSelect
+                  aria-label={label}
+                  value={field === undefined ? "" : String(field)}
+                  onChange={(event) => {
+                    const selected = event.currentTarget.value;
+                    update(key, selected === "" ? "" : control.type === "toggle" ? selected === "true" : selected);
+                  }}
+                >
+                  <NativeSelectOption value="">Inherit</NativeSelectOption>
+                  {(control.type === "toggle" ? ["true", "false"] : control.options).map((item) => (
+                    <NativeSelectOption key={item} value={item}>
+                      {item === "true" ? "On" : item === "false" ? "Off" : item}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              ) : control.type === "color" ? (
+                <span className="row">
+                  <Input
+                    aria-label={label}
+                    type="color"
+                    value={typeof field === "string" ? field : "#000000"}
+                    onChange={(event) => update(key, event.currentTarget.value)}
+                  />
+                  {field && <Button variant="link" type="button" className="link" onClick={() => update(key, "")}>Inherit</Button>}
+                </span>
+              ) : control.type === "number" ? (
+                <Input
+                  aria-label={label}
+                  type="number"
+                  placeholder="Inherit"
+                  min={control.min}
+                  max={control.max}
+                  step={control.step}
+                  key={key + ":" + (field ?? "")}
+                  defaultValue={typeof field === "number" ? field : ""}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.currentTarget.blur();
+                  }}
+                  onBlur={(event) => {
+                    const input = event.currentTarget;
+                    const num = input.valueAsNumber;
+                    if (input.value === "" && !input.validity.badInput) update(key, "");
+                    else if (input.validity.valid && Number.isFinite(num)) update(key, num);
+                    else input.value = typeof field === "number" ? String(field) : "";
+                  }}
+                />
+              ) : null}
+            </Label>
+          );
+        })}
+        </div>
+      </div>
+    </div>
   );
 }

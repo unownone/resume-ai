@@ -2,7 +2,7 @@ import "@unownone/destiny/style.css";
 import { Alert, AlertDescription, Button, Card as DestinyCard, Spinner } from "@unownone/destiny";
 import { Surface } from "./Surface.tsx";
 import firebaseDefaults from "./firebase-public.json";
-import { configuredAuth, googleSignIn, loginErrorMessage } from "./auth-flow.ts";
+import { configuredAuth, googleSignIn, isCloudflareResumePreview, loginErrorMessage, previewAuthConfig } from "./auth-flow.ts";
 import { blockReference } from "../packages/domain/reference.ts";
 import React, { lazy, Suspense, useState, useEffect, useRef } from "react";
 import type { ReactNode } from "react";
@@ -106,16 +106,20 @@ function Root() {
     if (dev) return;
     document.title = "Resume AI · Workspace";
     const config = import.meta.env.VITE_FIREBASE_CONFIG || (import.meta.env.PROD && JSON.stringify(firebaseDefaults));
-    if (!config) {
+    const cloudflarePreview = isCloudflareResumePreview(window.location.hostname);
+    if (!cloudflarePreview && !config) {
       fail("Firebase configuration is missing.");
       return;
     }
-    Promise.all([import("firebase/app"), import("firebase/auth")])
-      .then(async ([app, f]) => {
-        const sameOrigin = import.meta.env.VITE_FIREBASE_SAME_ORIGIN_AUTH === "1"
+    Promise.all([
+      import("firebase/app"), import("firebase/auth"),
+      cloudflarePreview ? previewAuthConfig() : authOptions(String(config)),
+    ])
+      .then(([app, f, options]) => {
+        const sameOrigin = !cloudflarePreview && import.meta.env.VITE_FIREBASE_SAME_ORIGIN_AUTH === "1"
           && window.location.protocol === "https:";
         const service = f.getAuth(app.initializeApp(
-          configuredAuth(await authOptions(config), window, sameOrigin),
+          configuredAuth(options, window, sameOrigin),
         ));
         const flow = googleSignIn(f, service, window, sameOrigin);
         setAuth({

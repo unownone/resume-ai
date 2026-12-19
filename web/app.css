@@ -1093,20 +1093,8 @@ textarea {
   font-size: 0.85rem;
   margin-block: 0.5rem;
 }
-.shell :is(.editor-style, .editor-grouping) > [data-slot="collapsible-trigger"] {
-  padding-inline: 0;
-  color: var(--quiet);
-}
-.shell [data-slot="collapsible-trigger"]::after {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border: solid currentColor;
-  border-width: 0 1px 1px 0;
-  transform: rotate(45deg);
-}
-.shell [data-slot="collapsible-trigger"][data-state="open"]::after {
-  transform: rotate(225deg);
+.shell .editor-grouping > summary {
+  cursor: pointer;
 }
 .shell .editor-grouping p {
   margin-block: 0.4rem;
@@ -1124,4 +1112,51 @@ textarea {
 .shell .editor-style-grid input[type="color"] {
   width: 2rem;
   padding: 0.15rem;
+}
+
+.shell .editor-style-trigger {
+  min-height: 32px;
+  padding: 4px 9px;
+  color: var(--quiet);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.shell .editor-style-trigger:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.shell .editor-style-popover {
+  --tool-width: min(23rem, calc(100vw - 24px));
+  position: fixed;
+  inset: auto;
+  top: var(--tool-y);
+  left: clamp(12px, var(--tool-x), calc(100vw - var(--tool-width) - 12px));
+  width: var(--tool-width);
+  max-height: var(--tool-room);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 12px;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+.shell .editor-style-popover[data-side="above"] {
+  top: auto;
+  bottom: var(--tool-y);
+}
+.shell .editor-style-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.shell .editor-style-heading .icon {
+  width: 32px;
+  height: 32px;
+}
+@media (max-width: 600px) {
+  .shell .editor-style-trigger { min-height: 44px; }
+  .shell .editor-style-heading .icon { width: 44px; height: 44px; }
 }

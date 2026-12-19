@@ -1,3 +1,25 @@
+import type { FirebaseOptions } from "firebase/app";
+
+export const isCloudflareResumePreview = (hostname: string) =>
+  /^[a-z0-9-]+\.resumes-preview\.ikr\.one$/u.test(hostname);
+
+export async function previewAuthConfig(fetchConfig: typeof fetch = fetch): Promise<FirebaseOptions> {
+  const response = await fetchConfig("/api/auth-config", {
+    credentials: "same-origin",
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw Error("Preview sign-in configuration is unavailable.");
+  const value: unknown = await response.json();
+  if (!value || typeof value !== "object") throw Error("Invalid preview sign-in configuration.");
+  const { apiKey, appId, authDomain, projectId } = value as Record<string, unknown>;
+  if (projectId !== "jobos-staging" || authDomain !== "jobos-staging.firebaseapp.com"
+    || typeof apiKey !== "string" || !apiKey || typeof appId !== "string" || !appId) {
+    throw Error("Preview sign-in must use staging Firebase.");
+  }
+  return { apiKey, appId, authDomain, projectId };
+}
+
 type BrowserLocation = Pick<Location, "protocol" | "host">;
 type RedirectStorage = Pick<Storage, "setItem" | "getItem" | "removeItem">;
 type SignInBrowser = {

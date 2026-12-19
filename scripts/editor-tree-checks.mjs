@@ -15,6 +15,18 @@ try {
   await page.getByText("Alder · Senior designer", { exact: true }).first().waitFor();
   const pane = page.locator(".block-fields").filter({ has: page.getByRole("button", { name: "Rename section", exact: true }) });
   const oldRole = "Senior product designer, Alder | 2022 – Present";
+  const styleTrigger = pane.first().getByRole("button", { name: "Text style", exact: true });
+  await styleTrigger.click();
+  const style = page.getByRole("group", { name: "Text style", exact: true });
+  await style.waitFor();
+  assert.equal(await style.evaluate((el) => el.matches(":popover-open")), true);
+  await style.getByLabel("Font", { exact: true }).selectOption("Inter");
+  await page.keyboard.press("Escape");
+  await style.waitFor({ state: "hidden" });
+  await styleTrigger.click();
+  assert.equal(await style.getByLabel("Font", { exact: true }).inputValue(), "Inter");
+  await style.getByRole("button", { name: "Close text style" }).click();
+  await style.waitFor({ state: "hidden" });
   const managed = pane.first();
   // Renaming a flat legacy section must keep the suggestion and not auto-group.
   await managed.getByRole("button", { name: "Rename section", exact: true }).click();

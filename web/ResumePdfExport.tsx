@@ -1,5 +1,7 @@
 import { Button } from "@unownone/destiny";
 import React, { useEffect, useRef, useState } from "react";
+import { ExternalLink } from "lucide-react";
+import "./pdf-actions.css";
 import type { ReactNode } from "react";
 import type { ResumePdfDraft } from "./resume-pdf.tsx";
 import { resumePdfFilename } from "./pdf-filename.ts";
@@ -75,24 +77,21 @@ export default function ResumePdfExport({
 
   if (file?.draft === draft) {
     return (
-      <Button asChild variant="outline" className={className}>
-        <a
-          href={file.url}
-          download={resumePdfFilename(draft.name)}
-          aria-label="Download PDF"
-          title="Download PDF"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 7,
-            textDecoration: "none",
-          }}
-        >
-          {children}
-          <span>Download PDF</span>
-        </a>
-      </Button>
+      <div className="resume-pdf-actions" role="group" aria-label="Final PDF">
+        <Button asChild variant="outline" className={className}>
+          <a href={file.url} type="application/pdf" target="_blank" rel="noopener"
+           aria-label="View final PDF" aria-description="Opens in a new tab"
+           title="View final PDF in a new tab">
+          <ExternalLink size={16} aria-hidden="true" /><span>View final PDF</span>
+          </a>
+        </Button>
+        <Button asChild variant="outline" className={className}>
+          <a href={file.url} type="application/pdf" download={resumePdfFilename(draft.name)}
+           aria-label="Download PDF" title="Download PDF">
+          {children}<span>Download PDF</span>
+          </a>
+        </Button>
+      </div>
     );
   }
   const label = busy

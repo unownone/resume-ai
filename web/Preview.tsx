@@ -44,6 +44,7 @@ type PreviewProps = {
   onSelect?: BlockHandler;
   onCopyBlock?: BlockHandler;
   readonly?: boolean;
+  publicPages?: boolean;
 };
 
 const mm = 96 / 25.4;
@@ -451,6 +452,7 @@ function Sheet({
   selectedId,
   thumbnail,
   reading = false,
+  headings = reading,
 }: {
   model: ReturnType<typeof compose>;
   groups: Groups;
@@ -461,6 +463,7 @@ function Sheet({
   selectedId?: string | null;
   thumbnail?: boolean;
   reading?: boolean;
+  headings?: boolean;
 }) {
   const region = (index: 0 | 1 | 2) =>
     groups[index].map((row, i) => {
@@ -469,7 +472,7 @@ function Sheet({
           key={row.id}
           row={thumbnail && !i ? { ...row, before: 0 } : row}
           selected={selectedId === row.id}
-          reading={reading}
+          reading={headings}
           onSelect={onSelect}
         />
       );
@@ -561,6 +564,7 @@ export default function Preview({
   onSelect,
   onCopyBlock,
   readonly = false,
+  publicPages = false,
 }: PreviewProps) {
   const design: ResumeDesign = {
     font: "Instrument Sans",
@@ -646,10 +650,10 @@ export default function Preview({
     };
   }, [model, height, padding]);
 
-  const fitWidth = (viewWidth - (viewWidth > 600 ? 112 : 32)) / width;
+  const fitWidth = (viewWidth - (publicPages ? 12 : viewWidth > 600 ? 112 : 32)) / width;
   // Taller screens can show whole pages. Keep short laptop layouts legible.
   const fitHeight =
-    viewWidth > 600 ? Math.max(0.72, (viewHeight - 5) / height) : 1;
+    !publicPages && viewWidth > 600 ? Math.max(0.72, (viewHeight - 5) / height) : 1;
   const fit = Math.min(1, fitHeight, Math.max(0.1, fitWidth));
   const scale = zoom ?? fit;
   const changeZoom = (delta: number) =>
@@ -660,18 +664,19 @@ export default function Preview({
       groups={page}
       scale={interactive ? scale : undefined}
       selectedId={selectedId}
+      headings={publicPages}
       onCopyBlock={interactive ? onCopyBlock : undefined}
       onSelect={interactive && !readonly ? onSelect : undefined}
     />
   );
   return (
-    <div className="resume-preview">
-      <div
+    <div className={publicPages ? "resume-preview public-pages" : "resume-preview"}>
+      {!publicPages && <div
         className="preview-bar"
         style={{ maxWidth: Math.max(width * fit, 340) }}
       >
         <span>
-          {design.paper} &nbsp;/&nbsp; {pages.length}{" "}
+          Layout preview · {design.paper} &nbsp;/&nbsp; {pages.length}{" "}
           {pages.length === 1 ? "page" : "pages"}
         </span>
         <span className="preview-fit" aria-live="polite">
@@ -708,13 +713,15 @@ export default function Preview({
             <Plus size={16} />
           </Button>
         </div>
-      </div>
+      </div>}
       <div className="preview-scroll" ref={viewport}>
         {viewWidth > 0 &&
           pages.map((page, i) => (
             <div
               className="preview-frame"
               key={i}
+              aria-label={publicPages ? "Page " + (i + 1) + " of " + pages.length : undefined}
+              role={publicPages ? "group" : undefined}
               style={{ width: width * scale, height: height * scale }}
             >
               {paper(page, true)}
@@ -725,7 +732,7 @@ export default function Preview({
         <>
           <style>{`@page {size: ${letter ? "letter" : "A4"}; margin: 0;}`}</style>
           <Sheet model={model} groups={model.groups} measure={probe} />
-          <div className="paper-output">
+          <div className="paper-output" aria-hidden="true">
             {pages.map((page, i) => (
               <React.Fragment key={i}>{paper(page, false)}</React.Fragment>
             ))}

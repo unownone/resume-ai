@@ -384,11 +384,6 @@
 [data-banner="true"] .sheet-top .sheet-block:not([data-local-color]) {
   color: white !important;
 }
-[data-banner="true"]
-  .sheet-top
-  .sheet-block:is(:hover, [data-selected="true"]) {
-  color: var(--deep) !important;
-}
 [data-motif="edge"] {
   background: linear-gradient(to right, var(--tone) 10px, white 10px);
 }
@@ -492,12 +487,12 @@
   ) {
   color: white !important;
 }
-[data-panel="true"] .sheet-side .sheet-block:is(:hover, [data-selected="true"]),
-[data-panel="true"]
-  .sheet-side
-  .sheet-block:is(:hover, [data-selected="true"])
-  .sheet-dates {
-  color: var(--deep) !important;
+/* Keep the document's foreground on dark panels. A light fill used to
+   sit behind white headings in the editor, making the selection unreadable. */
+[data-panel="true"] .sheet-side .sheet-block:is(.sheet-selectable:hover, [data-selected="true"]),
+[data-banner="true"] .sheet-top .sheet-block:is(.sheet-selectable:hover, [data-selected="true"]) {
+  background: transparent;
+  box-shadow: 0 0 0 2px #83e2c1;
 }
 [data-layout="stylish"] .sheet-section,
 [data-layout="highPerformer"] .sheet-section {

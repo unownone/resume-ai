@@ -43,6 +43,9 @@ try {
         { id: "pdf-paragraph", type: "paragraph", text: "Built **reliable** pipelines for Café Example. Budget ₹200." },
         { id: "pdf-role", type: "role", text: "Backend Engineer | 2024–Present" },
       ] },
+      { id: "pdf-skills", type: "section", text: "Skills", children: [
+        { id: "pdf-skill", type: "paragraph", text: "Synthetic accessibility engineering" },
+      ] },
       ...Array.from({ length: 24 }, (_, i) => ({
         id: "pdf-long-" + i, type: "paragraph",
         text: Array.from({ length: 10 }, () => "Built accessible reporting tools for synthetic businesses.").join(" ") + (i === 23 ? " Last export sentence." : ""),
@@ -51,11 +54,32 @@ try {
   });
   const draft = saved.drafts.find((item) => item.name === sample);
   await page.goto(new URL("?draft=" + draft.id, origin).href);
+  const darkSample = await api("draft_save", {
+    name: "Fictional Dark Sidebar",
+    folderId: draft.folderId,
+    design: { ...draft.design, layout: "elegant" },
+    children: draft.children.slice(0, 4),
+  });
+  const darkDraft = darkSample.drafts.find((item) => item.name === "Fictional Dark Sidebar");
+  const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await desktop.goto(new URL("?draft=" + darkDraft.id, origin).href);
+  const firstPage = desktop.locator(".preview-frame").first();
+  await firstPage.getByText("Avery Example", { exact: true }).waitFor();
+  await firstPage.getByText("2024–Present", { exact: true }).waitFor();
+  const sidebarTitle = firstPage.locator(".sheet-side .sheet-block").filter({ hasText: "Skills" }).first();
+  await sidebarTitle.click();
+  assert.equal(await sidebarTitle.getAttribute("data-selected"), "true");
+  assert.equal(await sidebarTitle.evaluate((el) => getComputedStyle(el).backgroundColor), "rgba(0, 0, 0, 0)");
+  assert.equal(await sidebarTitle.evaluate((el) => getComputedStyle(el).color), "rgb(255, 255, 255)");
+  await desktop.close();
   await page.getByRole("button", {name: "Export PDF"}).click();
   const link = page.getByRole("link", {name: "Download PDF"});
   await link.waitFor();
   assert.equal(await link.getAttribute("download"), sample + ".pdf");
   assert.match(await link.getAttribute("href"), /^blob:/u);
+  assert.equal(await page.getByRole("link", {name: "View final PDF"}).getAttribute("href"),
+    await link.getAttribute("href"), "Preview must open the exact PDF being downloaded");
+  assert.equal(await page.getByRole("link", {name: "View final PDF"}).getAttribute("target"), "_blank");
   const received = page.waitForEvent("download");
   await link.click();
   const download = await received;
@@ -67,8 +91,10 @@ try {
   assert.match(text, /Built reliable pipelines for Café Example/u);
   assert.match(text, /2024–Present/u);
   assert.match(text, /₹200/u);
+  assert.match(text, /Synthetic accessibility engineering/u);
   assert.match(text, /Last\s+export\s+sentence/u);
   assert.doesNotMatch(text, /\*\*reliable\*\*/u);
+  assert.match(execFileSync("pdfinfo", [path], {encoding:"utf8"}), /^Pages:\s+(?:[2-9]|[1-9]\d+)$/mu);
   const urls = execFileSync("pdfinfo", ["-url", path], {encoding: "utf8"});
   assert.match(urls, /https:\/\/example\.com\/portfolio/u);
   assert.match(urls, /mailto:resume@example\.com/u);
