@@ -18,6 +18,7 @@ import type { KnowledgeFact, ResumeDraft, ResumeDesign, ResumeNodeType } from ".
 import { errorText } from "./api-contract.ts";
 import type { Workspace, WorkspaceGrant } from "./api-contract.ts";
 import type { WorkspaceCall, WorkspaceAction, WorkspaceActionInput, WorkspaceArgs, WorkspaceResult } from "./workspace-actions.ts";
+import { siteRoute, workspacePath } from "./routes.ts";
 import type { WorkspacePage, WorkspaceTab } from "./workspace-state.ts";
 import { deleteTitles, formText, selectedMergeIds } from "./workspace-modal.ts";
 import type { WorkspaceModal, ModalArgs, DeleteCollection, DeleteItem } from "./workspace-modal.ts";
@@ -29,9 +30,17 @@ type WorkspaceProps = {
   user: { uid: string; name: string | null; email: string | null };
   logout?: () => Promise<void>;
   owner: string | null;
+  guest?: {
+    save: (draft: ResumeDraft) => void;
+    signIn: () => void;
+    signInReady: boolean;
+    signInPending: boolean;
+    signInError?: string;
+  };
+  legacyHome?: boolean;
 };
 import { blockReference } from "../packages/domain/reference.ts";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AnimatePresence,
   motion,
@@ -86,6 +95,7 @@ import {
 import { draftInput, field, startContent } from "./workspace-content.ts";
 import { base, defaults, Design, Sample, TemplateBrowser, Thumb } from "./WorkspaceDesign.tsx";
 import { Dialog, Icon, spring } from "./WorkspaceUI.tsx";
+const JobReview = lazy(() => import("./JobReview.tsx"));
 const nav = [
   ["Resumes", FileText],
   ["Knowledge base", BookOpen],
@@ -102,21 +112,25 @@ export default function App(props: WorkspaceProps) {
     </MotionConfig>
   );
 }
-function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
+function Workspace({ state, call, user, logout, owner, guest, legacyHome }: WorkspaceProps) {
   const [shell, setShell] = useState<HTMLDivElement | null>(null);
   const { folders, drafts, facts, templates, requests } = state;
+  const [entry] = useState(() => siteRoute(location));
   const [restored] = useState(() =>
     restoreWorkspaceSession(
       readWorkspaceSession(owner),
       drafts,
       folders,
-      new URLSearchParams(location.search).get("draft"),
+      entry.kind === "workspace" ? entry.draft : undefined,
     ),
   );
   const initial = restored.active;
   const [draftId, setDraftId] = useState(initial?.id),
     [folderId, setFolderId] = useState(restored.folderId);
-  const [page, setPage] = useState(restored.page),
+  const [page, setPage] = useState<WorkspacePage>(
+    restored.pending || legacyHome && location.pathname === "/" && !location.search ? restored.page :
+      entry.kind === "workspace" && (entry.page !== "Editor" || drafts.some((d) => d.id === entry.draft)) ? entry.page : "Resumes",
+  ),
     [tab, setTab] = useState<WorkspaceTab>(restored.tab);
   const [mobilePreview, setMobilePreview] = useState(restored.mobilePreview),
     [drawer, setDrawer] = useState(false);
@@ -133,7 +147,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
       initial?.children[0]?.id,
   );
   const [collapsedGroups, setCollapsedGroups] = useState(() => new Set<string>());
-  const [modal, setModal] = useState<WorkspaceModal | null>(null),
+  const [modal, setModal] = useState<WorkspaceModal | null>(entry.kind === "workspace" && entry.create ? { kind: "New draft" } : null),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [error, setError] = useState("");
@@ -196,8 +210,10 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
     setFolderId(id);
     setFilter("");
     setMobilePreview(false);
-    if (next !== "Editor")
-      window.history.replaceState(null, "", location.pathname);
+    if (next !== "Editor") {
+      const url = workspacePath(next);
+      if (location.pathname !== url || location.search) window.history.pushState(null, "", url);
+    }
   }
   function open(d: ResumeDraft | undefined) {
     if (!d) return;
@@ -208,8 +224,40 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
     setSelected(
       d.children.find((s) => s.text === "Experience")?.id || d.children[0]?.id,
     );
-    window.history.replaceState(null, "", "?draft=" + encodeURIComponent(d.id));
+    const url = workspacePath("Editor", d.id);
+    if (location.pathname !== url || location.search) window.history.pushState(null, "", url);
   }
+  useEffect(() => {
+    const restoreRoute = () => {
+      const route = siteRoute(location);
+      if (route.kind !== "workspace") return;
+      if (dirty) {
+        window.history.pushState(null, "", workspacePath(page, draftId));
+        toast("Wait for this edit to save before leaving.");
+        return;
+      }
+      const target = drafts.find((item) => item.id === route.draft);
+      setPage(route.page === "Editor" && !target ? "Resumes" : route.page);
+      setDrawer(false);
+      setFilter("");
+      setMobilePreview(false);
+      if (target) {
+        setFolderId(target.folderId);
+        setDraftId(target.id);
+        setSelected(target.children[0]?.id);
+        setTab("Content");
+      }
+      setModal(route.create ? { kind: "New draft" } : null);
+    };
+    window.addEventListener("popstate", restoreRoute);
+    return () => window.removeEventListener("popstate", restoreRoute);
+  }, [dirty, page, draftId, drafts]);
+  useEffect(() => {
+    if (entry.kind === "workspace" && entry.draft && location.search
+      && drafts.some((item) => item.id === entry.draft)) {
+      window.history.replaceState(null, "", workspacePath("Editor", entry.draft));
+    }
+  }, [entry, drafts]);
   function edit(fn: (next: ResumeDraft) => void, key?: string) {
     if (!draft) return;
     const next = structuredClone(draft);
@@ -223,14 +271,14 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
   }
   useWorkspaceAutosave({ pending, saving, dragging, saveError, setPending, setSaving, setSaveError, call });
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && (!guest || !drafts.length)) return;
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = true;
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [dirty, Boolean(guest), drafts.length]);
   useEffect(() => {
     setHistory(null);
   }, [draftId]);
@@ -580,6 +628,17 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
               {save("Rename section")}
             </>
           );
+        case "Job review": {
+          const currentDraft = draft?.id === d?.id ? draft : d;
+          if (!currentDraft) return;
+          return <Suspense fallback={<p role="status">Opening job review…</p>}>
+            <JobReview draft={currentDraft} selectBlock={(id) => {
+              close();
+              select(id);
+              setTimeout(() => document.getElementById("field-" + id)?.focus({ preventScroll: true }), 270);
+            }} />
+          </Suspense>;
+        }
         case "Resume settings":
           if (!d) return;
           return (
@@ -596,13 +655,20 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
                 </NativeSelect>
               </Label>
               {save()}
+              <Button variant="ghost" type="button" className="link"
+                onClick={() => show("Job review", { draft: d })}>
+                Review against a job…
+              </Button>
               <Button
                 variant="outline"
                 type="button"
                 className="line"
-                onClick={() => show("Publish resume", { draft: d })}
+                onClick={() => {
+                  if (guest) { close(); guest.save(d); }
+                  else show("Publish resume", { draft: d });
+                }}
               >
-                {d.slug ? "Manage public link" : "Publish resume"}
+                {guest ? "Save to account before publishing" : d.slug ? "Manage public link" : "Publish resume"}
               </Button>
               <Button
                 variant="ghost"
@@ -694,7 +760,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
               <a
                 target="_blank"
                 rel="noreferrer"
-                href={"/?draft=" + d.id + "&revision=" + d.revision}
+                href={workspacePath("Editor", d.id) + "/revisions/" + d.revision}
               >
                 Review the exact revision
               </a>
@@ -811,7 +877,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
     return (
       <Dialog
         key={kind}
-        title={kind}
+        title={kind === "Job review" ? "Review against a job" : kind}
         busy={busy}
         onSubmit={submit}
         close={close}
@@ -826,6 +892,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
     );
   }
   async function copyBlock(id: string) {
+    if (guest) { toast("Save the draft to your account before sharing a block ID."); return; }
     if (dirty) {
       toast("Wait for this edit to save before copying.");
       return;
@@ -1009,6 +1076,9 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
         <span className="grow truncate">
           {user.name || user.email || "Workspace"}
         </span>
+        {guest && <Button variant="ghost" size="sm" type="button"
+          disabled={!guest.signInReady || guest.signInPending}
+          onClick={guest.signIn}>{guest.signInPending ? "Signing in…" : "Sign in"}</Button>}
         {logout && (
           <Icon
             icon={LogOut}
@@ -1038,8 +1108,9 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
             <h1>{resumes ? folder?.name || "Resumes" : page}</h1>
             {resumes && (
               <p className="muted">
+                {guest ? "No account needed. Drafts stay in this tab until you save to your account." : <>
                 {items.length} {items.length === 1 ? "resume" : "resumes"} ·{" "}
-                {items.filter((d) => d.slug).length} published
+                {items.filter((d) => d.slug).length} published</>}
               </p>
             )}
           </div>
@@ -1251,7 +1322,9 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
               <code>block_propose</code>. Review suggestions in History.
             </p>
             <h3>Connected clients</h3>
-            {grants === null ? (
+            {guest ? <Button variant="outline" type="button"
+              disabled={!guest.signInReady || guest.signInPending}
+              onClick={guest.signIn}>{guest.signInPending ? "Signing in…" : "Sign in to manage access"}</Button> : grants === null ? (
               "Loading…"
             ) : grants.length ? (
               grants.map((g) => (
@@ -1313,7 +1386,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
         </div>
         {editor && (
           <Badge variant={saveError ? "destructive" : "secondary"} className="status" role="status">
-            {saveError
+            {guest ? "Guest draft" : saveError
               ? "Unsaved"
               : dirty
                 ? "Saving…"
@@ -1346,9 +1419,9 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
               variant="default"
               className="primary publish"
               disabled={dirty}
-              onClick={() => show("Publish resume", { draft })}
+              onClick={() => guest ? guest.save(draft) : show("Publish resume", { draft })}
             >
-              {draft.slug ? "Manage link" : "Publish"}
+              {guest ? "Save to account" : draft.slug ? "Manage link" : "Publish"}
             </Button>
           </>
         ) : (
@@ -1358,6 +1431,9 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
           </Button>
         )}
       </header>
+      {guest?.signInError && <Alert variant="destructive" className="row wrap snippet">
+        <AlertDescription>{guest.signInError}</AlertDescription>
+      </Alert>}
       {saveError && pending && (
         <Alert variant="destructive" className="row wrap snippet">
           <p className="grow">{saveError} Your edits are still here.</p>
@@ -1492,7 +1568,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
             >
               <Preview
                 draft={draft}
-                onCopyBlock={copyBlock}
+                onCopyBlock={guest ? undefined : copyBlock}
                 selectedId={selected}
                 onSelect={select}
               />

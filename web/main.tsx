@@ -12,6 +12,10 @@ import { consentData, errorText, failureField, isWorkspace, jsonObject, previewD
 import { workspaceResult } from "./workspace-actions.ts";
 import type { WorkspaceAction, WorkspaceArgs, WorkspaceResult } from "./workspace-actions.ts";
 import type { Consent, Workspace } from "./api-contract.ts";
+import { siteRoute, workspacePath } from "./routes.ts";
+import { guestAccountPayload, guestWorkspace, readGuestHandoff, setGuestHandoff } from "./guest-workspace.ts";
+import type { ResumeDraft } from "../packages/domain/types.ts";
+import type { WorkspaceCall } from "./workspace-actions.ts";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/instrument-sans";
 import "@fontsource-variable/source-serif-4";
@@ -22,11 +26,10 @@ import Preview from "./Preview.tsx";
 import "./auth.css";
 import { advanceWorkspace, makeWorkspaceRevalidator } from "./workspace-state.ts";
 const App = lazy(() => import("./App.tsx"));
-const dev = import.meta.env.DEV;
-const query = new URLSearchParams(location.search);
-const publicPath = location.pathname.startsWith("/r/");
-const preview = query.has("revision") && query.has("draft");
-const consent = location.pathname === "/authorize";
+const dev = import.meta.env.DEV && !new URLSearchParams(location.search).has("guest-test");
+const route = siteRoute(location);
+const preview = route.kind === "revision";
+const consent = route.kind === "authorize";
 type Identity = { uid: string | null };
 type Account = { uid: string; name: string | null; email: string | null };
 type SnapshotData =
@@ -73,11 +76,43 @@ function Card({ children }: { children: ReactNode }) {
     </Surface>
   );
 }
+function GuestSignInDialog({ children, close }: { children: ReactNode; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    const opener = document.activeElement;
+    element?.showModal();
+    return () => {
+      element?.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, []);
+  return <dialog ref={dialog} className="guest-signin" aria-label="Save to account"
+    onCancel={(event) => { event.preventDefault(); close(); }}>{children}</dialog>;
+}
 function WorkspaceLoading() {
   return <Surface className="initial-loading" aria-busy="true"><p role="status"><Spinner aria-hidden="true" /> Opening workspace…</p></Surface>;
 }
 function Root() {
   const [notice, showNotice] = useState("");
+  const [carry] = useState(() => route.kind === "workspace" && !dev ? readGuestHandoff() : undefined);
+  const [guest] = useState(() => guestWorkspace(carry));
+  const [guestData, updateGuestData] = useState(guest.read);
+  const [stayGuest, setStayGuest] = useState(Boolean(carry));
+  const [saveIntent, setSaveIntent] = useState<ResumeDraft | null | undefined>(carry);
+  const [showLogin, setShowLogin] = useState(false);
+  const [directSignIn, setDirectSignIn] = useState(false);
+  const [transferError, setTransferError] = useState("");
+  const attempted = useRef<{ draft: ResumeDraft; uid: string } | null>(null);
+  const guestCall: WorkspaceCall = async (key, ...args) => {
+    const result = await guest.call(key, ...args);
+    if (isWorkspace(result)) {
+      setStayGuest(true);
+      updateGuestData(result);
+    }
+    return result;
+  };
+
   async function copyBlock(id: string) {
     if (state?.kind !== "preview") return;
     const ref = blockReference(state.value, id, "draft");
@@ -95,7 +130,7 @@ function Root() {
   const [authenticated, setAuthenticated] = useState(dev);
   const [snapshot, setSnapshot] = useState<{ owner: Identity; value: SnapshotData } | null>(null),
     [error, fail] = useState(""),
-    [auth, setAuth] = useState<{ login: () => Promise<void>; logout: () => Promise<void> } | null>(null);
+    [auth, setAuth] = useState<{ login: (keepInTab?: boolean) => Promise<void>; logout: () => Promise<void> } | null>(null);
   const identity = useRef<Identity>({ uid: dev ? "dev-demo" : null });
   const scope = identity.current;
   const owner = scope.uid;
@@ -123,11 +158,11 @@ function Root() {
         ));
         const flow = googleSignIn(f, service, window, sameOrigin);
         setAuth({
-          login: async () => {
+          login: async (keepInTab = false) => {
             setLoginError("");
             setLoginPending(true);
             try {
-              await flow.login();
+              await (keepInTab ? googleSignIn(f, service, window, false) : flow).login();
             } catch (e) {
               setLoginError(loginErrorMessage(e));
             } finally {
@@ -148,6 +183,7 @@ function Root() {
           }
           setAuthenticated(true);
           setUser(u ? { uid: u.uid, name: u.displayName, email: u.email } : null);
+
         });
       })
       .catch((e) => fail(errorText(e)));
@@ -179,8 +215,8 @@ function Root() {
         let value: SnapshotData;
         if (preview) {
           const payload = jsonObject(await api("/api/resume_preview", {
-                id: query.get("draft"),
-                revision: Number(query.get("revision")),
+                id: route.draft,
+                revision: route.revision,
               }))?.draft;
           const document = previewData(payload);
           value = { kind: "preview", value: document, version: document.revision };
@@ -228,6 +264,88 @@ function Root() {
       window.removeEventListener("online", refresh);
     };
   }, [scope]);
+  useEffect(() => {
+    if (!user || saveIntent !== null) return;
+    setShowLogin(false);
+    setStayGuest(false);
+    setSaveIntent(undefined);
+  }, [user, saveIntent]);
+  useEffect(() => {
+    if (!user || !saveIntent || state?.kind !== "workspace") return;
+    if (attempted.current?.draft === saveIntent && attempted.current.uid === user.uid) return;
+    attempted.current = { draft: saveIntent, uid: user.uid };
+    const folder = state.value.folders[0];
+    if (!folder) { setTransferError("Your account has no destination folder."); return; }
+    const oldIds = new Set(state.value.drafts.map((draft) => draft.id));
+    call("draft_save", guestAccountPayload(saveIntent, folder.id)).then((saved) => {
+      const imported = saved.drafts.find((draft) => !oldIds.has(draft.id));
+      if (!imported) throw Error("The account response did not include the saved draft.");
+      setGuestHandoff(null);
+      window.history.replaceState(null, "", workspacePath("Editor", imported.id));
+      setSaveIntent(undefined);
+      setTransferError("");
+      setShowLogin(false);
+      setStayGuest(false);
+    }).catch((e) => {
+      setGuestHandoff(null);
+      setTransferError(errorText(e));
+      setShowLogin(true);
+    });
+  }, [user, saveIntent, state]);
+  if (route.kind === "workspace" && !dev && (!user || stayGuest || saveIntent)) {
+    function beginSave(draft: ResumeDraft) {
+      setDirectSignIn(false);
+      setStayGuest(true);
+      setSaveIntent(draft);
+      setTransferError("");
+      setShowLogin(true);
+    }
+    function signInFromGuest() {
+      if (user) {
+        setSaveIntent(undefined);
+        setStayGuest(false);
+        return;
+      }
+      if (!auth || loginPending) return;
+      setDirectSignIn(true);
+      setSaveIntent(null);
+      setStayGuest(true);
+      setShowLogin(false);
+      // Start in the original click gesture so Google can open its popup.
+      void auth.login();
+    }
+    const transferring = Boolean(user && saveIntent && !transferError);
+    const dismiss = () => {
+      if (transferring || loginPending) return;
+      setGuestHandoff(null);
+      setSaveIntent(undefined);
+      setShowLogin(false);
+    };
+    return <Suspense fallback={<main className="route-shell" aria-busy="true">
+      <h1>{route.page === "Resumes" ? "Your resumes" : route.page === "Editor" ? "Resume editor" : route.page}</h1>
+      {route.page === "Resumes" && <p>Create and export a resume without an account.</p>}
+    </main>}>
+      <App owner={null} state={guestData} call={guestCall}
+        user={{ uid: "guest", name: "Guest", email: null }}
+        guest={{ save: beginSave, signIn: signInFromGuest, signInReady: Boolean(auth || user),
+          signInPending: loginPending, signInError: directSignIn ? loginError || error
+            : !auth && error ? "Sign-in is unavailable. You can still edit as a guest." : undefined }} />
+      {showLogin && <GuestSignInDialog close={dismiss}>
+        <section>
+          <h2>Save this draft to your account</h2>
+          <p>Your draft stays private. Signing in does not publish it.</p>
+          {user && saveIntent && !transferError && <p role="status">Saving your draft…</p>}
+          {(transferError || loginError || error) && <Alert variant="destructive"><AlertDescription>{transferError || loginError || error}</AlertDescription></Alert>}
+          {!user && <Button disabled={!auth || loginPending} onClick={() => {
+            if (!auth) return;
+            const canResume = saveIntent ? setGuestHandoff(saveIntent) : true;
+            void auth.login(!canResume);
+          }}>{loginPending ? "Connecting…" : "Continue with Google"}</Button>}
+          <Button variant="outline" disabled={transferring || loginPending} onClick={dismiss}>Keep editing as guest</Button>
+        </section>
+      </GuestSignInDialog>}
+    </Suspense>;
+  }
   if (error && !state)
     return (
       <Card>
@@ -245,7 +363,7 @@ function Root() {
           Create, fork and tailor your resumes with a connected agent or by
           hand.
         </p>
-        <Button variant="default" disabled={!auth || loginPending} onClick={auth?.login}>
+        <Button variant="default" disabled={!auth || loginPending} onClick={() => void auth?.login()}>
           {loginPending ? "Connecting…" : "Continue with Google"}
         </Button>
         {loginError && <Alert variant="destructive"><AlertDescription>{loginError}</AlertDescription></Alert>}
@@ -306,9 +424,10 @@ function Root() {
     );
   }
   return <Suspense fallback={<WorkspaceLoading />}>
-    <App key={owner} owner={owner} state={state.value} call={call} user={user} logout={auth?.logout} />
+    <App key={owner} owner={owner} state={state.value} call={call} user={user} logout={auth?.logout} legacyHome={dev} />
   </Suspense>;
 }
 const rootElement = document.querySelector("#root");
 if (!rootElement) throw Error("Missing application mount.");
-createRoot(rootElement).render(publicPath ? <PublicResumeReader slug={location.pathname.slice(3)} /> : <Root />);
+createRoot(rootElement).render(route.kind === "public" ? <PublicResumeReader slug={route.slug} />
+  : route.kind === "missing" ? <Card><h1>Page not found</h1><a href="/">Back to dashboard</a></Card> : <Root />);
