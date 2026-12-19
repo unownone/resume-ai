@@ -16,7 +16,7 @@ The React editor keeps edits in a local working copy until **Save draft** (or Ct
 
 The TypeScript app imports controls and scoped CSS from [@unownone/destiny](https://github.com/unownone/destiny). Use the workspace's existing theme setting or the device theme on standalone screens. Portal content stays under the themed root. The Vite scope boundary excludes `.resume-sheet` so the UI reset cannot restyle authored text, links, template samples or printed pages. Keep document typography and PDF styles independent of the app theme.
 
-This private repository pins Destiny 1.3.1 in `vendor/`. It was built with Node 24 and `npm pack` from the Destiny 1.3.1 source. Its SHA-1 is `150255abd9992248e24d4d29f4fc63bec116b1de`. npm checks SHA-512 via the lockfile. Keep the package private.
+This private repository pins Destiny 1.3.1 in `vendor/`. It was built with Node 24 and `npm pack` from the Destiny 1.3.1 source. Its SHA-1 is `b1460e19890480d67929366567b83134c81c2861`. npm checks SHA-512 via the lockfile. Keep the package private.
 
 For upgrades, authenticate to GitHub Packages with read access outside the repo. Run `npm pack @unownone/destiny@VERSION --registry=https://npm.pkg.github.com --pack-destination vendor`, then `npm install --save-exact ./vendor/unownone-destiny-VERSION.tgz`. Remove the superseded archive and rerun the verification workflow locally. Once all build environments have read access, configure the @unownone scope for GitHub Packages and replace the file dependency with the exact registry version. Never commit tokens.
 
