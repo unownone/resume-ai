@@ -63,7 +63,18 @@ try {
   const bold = article.locator("strong").filter({ hasText: "accessible forms" });
   await bold.waitFor();
   assert.ok(await bold.evaluate((el) => parseFloat(getComputedStyle(el).fontSize) >= 14));
-  assert.equal(await page.getByRole("button").count(), 0);
+  assert.deepEqual(await page.getByRole("button").allTextContents(), ["Page layout", "Export PDF"]);
+  await page.getByRole("button", { name: "Page layout" }).click();
+  await article.getByRole("group", { name: /Page 1 of/ }).waitFor();
+  await page.getByRole("button", { name: "Reading view" }).click();
+  await article.getByRole("heading", { level: 1, name: "Parker Example" }).waitFor();
+  await page.getByRole("button", { name: "Export PDF" }).click();
+  const finalLink = page.getByRole("link", { name: "View final PDF" });
+  const downloadLink = page.getByRole("link", { name: "Download PDF" });
+  await finalLink.waitFor();
+  assert.match(await downloadLink.getAttribute("href"), /^blob:/u);
+  assert.equal(await finalLink.getAttribute("href"), await downloadLink.getAttribute("href"));
+  assert.equal(await finalLink.getAttribute("target"), "_blank");
   assert.equal(await page.getByText(/private preview|revision|workspace/i).count(), 0);
   const footer = page.getByRole("link", { name: "resumes.ikr.one", exact: true });
   assert.equal(await footer.getAttribute("href"), "https://resumes.ikr.one/");
@@ -90,6 +101,21 @@ try {
   await page.getByRole("heading", { level: 1, name: "Parker Example" }).waitFor();
   assert.equal(requests, 2);
   assert.deepEqual(unexpected, []);
+
+  const desktop = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await desktop.route("**/api/public/long-example", (route) => route.fulfill({
+    json: { ...draft, children: [...draft.children, block("projects", "section", "Projects",
+      Array.from({ length: 55 }, (_, index) => block(
+        "project-" + index, "paragraph",
+        "Fictional project " + index + ": improved reliability through routine measurements and tests.",
+      ))) ] },
+  }));
+  await desktop.goto(new URL("/r/long-example", base).href);
+  const desktopArticle = desktop.getByRole("article", { name: "Published resume" });
+  await desktopArticle.getByRole("group", { name: /Page 2 of/ }).waitFor();
+  await desktopArticle.getByRole("group", { name: /Page / }).getByText(/Fictional project 54:/).waitFor();
+  assert.equal(await desktopArticle.getByRole("heading", { level: 1 }).count(), 1);
+  assert.equal(await desktopArticle.locator(".public-flow").isVisible(), false);
   console.log("Public mobile reader: resume-first, readable text, working links, loading, not found, and retry.");
 } finally {
   await browser.close();

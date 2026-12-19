@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
+import { ExternalLink } from "lucide-react";
+import "./pdf-actions.css";
 import type { ReactNode } from "react";
 import type { ResumePdfDraft } from "./resume-pdf.tsx";
 import { resumePdfFilename } from "./pdf-filename.ts";
@@ -63,11 +65,16 @@ export default function ResumePdfExport({ draft, children, className, notify }: 
 
   if (file?.draft === draft) {
     return (
-      <a className={className} href={file.url} download={resumePdfFilename(draft.name)}
-         aria-label="Download PDF" title="Download PDF"
-         style={{display:"inline-flex",alignItems:"center",justifyContent:"center",gap:7,textDecoration:"none"}}>
-        {children}<span>Download PDF</span>
-      </a>
+      <div className="resume-pdf-actions" role="group" aria-label="Final PDF">
+        <a className={className} href={file.url} target="_blank" rel="noopener"
+           aria-label="View final PDF" title="View final PDF">
+          <ExternalLink size={16} aria-hidden="true" /><span>View final PDF</span>
+        </a>
+        <a className={className} href={file.url} download={resumePdfFilename(draft.name)}
+           aria-label="Download PDF" title="Download PDF">
+          {children}<span>Download PDF</span>
+        </a>
+      </div>
     );
   }
   const label = busy ? "Preparing PDF…" : error ? "Retry PDF export" : "Export PDF";

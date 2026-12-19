@@ -56,6 +56,9 @@ try {
   await link.waitFor();
   assert.equal(await link.getAttribute("download"), sample + ".pdf");
   assert.match(await link.getAttribute("href"), /^blob:/u);
+  assert.equal(await page.getByRole("link", {name: "View final PDF"}).getAttribute("href"),
+    await link.getAttribute("href"), "Preview must open the exact PDF being downloaded");
+  assert.equal(await page.getByRole("link", {name: "View final PDF"}).getAttribute("target"), "_blank");
   const received = page.waitForEvent("download");
   await link.click();
   const download = await received;
@@ -69,6 +72,7 @@ try {
   assert.match(text, /₹200/u);
   assert.match(text, /Last\s+export\s+sentence/u);
   assert.doesNotMatch(text, /\*\*reliable\*\*/u);
+  assert.match(execFileSync("pdfinfo", [path], {encoding:"utf8"}), /^Pages:\s+(?:[2-9]|[1-9]\d+)$/mu);
   const urls = execFileSync("pdfinfo", ["-url", path], {encoding: "utf8"});
   assert.match(urls, /https:\/\/example\.com\/portfolio/u);
   assert.match(urls, /mailto:resume@example\.com/u);
