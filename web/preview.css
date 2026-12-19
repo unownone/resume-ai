@@ -23,7 +23,7 @@
   font-variant-numeric: tabular-nums;
 }
 .preview-fit {
-  color: var(--accent, #006b58);
+  color: var(--accent, #184de7);
   font-weight: 620;
 }
 .preview-zoom {
@@ -104,18 +104,18 @@
   border-radius: 2px;
 }
 .sheet-block.sheet-selectable:hover {
-  background: #edf7f3;
-  box-shadow: 0 0 0 4px #edf7f3;
+  background: #edf2ff;
+  box-shadow: 0 0 0 4px #edf2ff;
 }
 .sheet-block[data-selected="true"],
 .sheet-block[data-selected="true"]:hover {
-  background: #dcf3ea;
+  background: #e2eaff;
   box-shadow:
-    0 0 0 4px #dcf3ea,
-    0 0 0 5px #439c7c;
+    0 0 0 4px #e2eaff,
+    0 0 0 5px #6f92f5;
 }
 .sheet-block:focus-visible {
-  outline: 2px solid #006b58;
+  outline: 2px solid #184de7;
 }
 .resume-sheet .sheet-header {
   line-height: 1.12;
@@ -412,8 +412,8 @@
   transform: translateY(-50%);
   right: -33px;
   background: white;
-  color: #125144;
-  border: 1px solid #9cbbb4;
+  color: #184de7;
+  border: 1px solid #9bb4fa;
   border-radius: 6px;
   display: grid;
   place-items: center;

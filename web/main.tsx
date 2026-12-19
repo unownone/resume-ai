@@ -1,3 +1,6 @@
+import "@unownone/destiny/style.css";
+import { Alert, AlertDescription, Button, Card as DestinyCard, Spinner } from "@unownone/destiny";
+import { Surface } from "./Surface.tsx";
 import firebaseDefaults from "./firebase-public.json";
 import { configuredAuth, googleSignIn, loginErrorMessage } from "./auth-flow.ts";
 import { blockReference } from "../packages/domain/reference.ts";
@@ -62,16 +65,16 @@ async function api(path: string, body?: Record<string, unknown> | null, method =
 }
 function Card({ children }: { children: ReactNode }) {
   return (
-    <main className="gate">
-      <article>
+    <Surface className="gate">
+      <DestinyCard>
         <strong>resume.ai</strong>
         {children}
-      </article>
-    </main>
+      </DestinyCard>
+    </Surface>
   );
 }
 function WorkspaceLoading() {
-  return <main className="initial-loading" aria-busy="true"><p role="status">Opening workspace…</p></main>;
+  return <Surface className="initial-loading" aria-busy="true"><p role="status"><Spinner aria-hidden="true" /> Opening workspace…</p></Surface>;
 }
 function Root() {
   const [notice, showNotice] = useState("");
@@ -226,7 +229,7 @@ function Root() {
       <Card>
         <h1>Unable to open</h1>
         <p>{error}</p>
-        <button onClick={() => location.reload()}>Retry</button>
+        <Button variant="default" onClick={() => location.reload()}>Retry</Button>
       </Card>
     );
   if (!authenticated) return <WorkspaceLoading />;
@@ -238,16 +241,16 @@ function Root() {
           Create, fork and tailor your resumes with a connected agent or by
           hand.
         </p>
-        <button disabled={!auth || loginPending} onClick={auth?.login}>
+        <Button variant="default" disabled={!auth || loginPending} onClick={auth?.login}>
           {loginPending ? "Connecting…" : "Continue with Google"}
-        </button>
-        {loginError && <p role="alert">{loginError}</p>}
+        </Button>
+        {loginError && <Alert variant="destructive"><AlertDescription>{loginError}</AlertDescription></Alert>}
       </Card>
     );
   if (!state) return <WorkspaceLoading />;
   if (state.kind === "preview")
     return (
-      <main className="reader">
+      <Surface className="reader">
         <header>
           <strong>resume.ai</strong>
           Private preview · Revision {state.value.revision}
@@ -259,7 +262,7 @@ function Root() {
             {notice}
           </span>
         )}
-      </main>
+      </Surface>
     );
   if (state.kind === "consent") {
     const request = state.value;
@@ -292,9 +295,9 @@ function Root() {
             </li>
           ))}
         </ul>
-        {error && <p role="alert">{error}</p>}
-        <button onClick={() => decide("deny")}>Cancel</button>{" "}
-        <button onClick={() => decide("allow")}>Allow access</button>
+        {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+        <Button variant="secondary" onClick={() => decide("deny")}>Cancel</Button>{" "}
+        <Button variant="default" onClick={() => decide("allow")}>Allow access</Button>
       </Card>
     );
   }

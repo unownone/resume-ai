@@ -1,3 +1,5 @@
+import { Button, Card, Spinner } from "@unownone/destiny";
+import { Surface } from "./Surface.tsx";
 import React, { useEffect, useState } from "react";
 import { PublicResumeDocument } from "./Preview.tsx";
 import { previewData } from "./api-contract.ts";
@@ -5,7 +7,8 @@ import "./public-reader.css";
 
 const validSlug = /^[a-z0-9-]{1,60}$/u;
 
-type ReaderResult = { status: "loading" | "missing" | "unavailable" }
+type ReaderResult =
+  | { status: "loading" | "missing" | "unavailable" }
   | { status: "ready"; draft: ReturnType<typeof previewData> };
 
 export default function PublicResumeReader({ slug }: { slug: string }) {
@@ -22,10 +25,13 @@ export default function PublicResumeReader({ slug }: { slug: string }) {
     let active = true;
     async function load() {
       try {
-        const response = await fetch("/api/public/" + encodeURIComponent(slug), {
-          credentials: "omit",
-          signal: controller.signal,
-        });
+        const response = await fetch(
+          "/api/public/" + encodeURIComponent(slug),
+          {
+            credentials: "omit",
+            signal: controller.signal,
+          },
+        );
         if (!active) return;
         if (response.status === 404) {
           setResult({ status: "missing" });
@@ -50,39 +56,51 @@ export default function PublicResumeReader({ slug }: { slug: string }) {
 
   if (result.status === "loading")
     return (
-      <main className="public-reader" aria-busy="true">
-        <div className="public-message">
-          <p role="status">Loading resume…</p>
-        </div>
-      </main>
+      <Surface className="public-reader" aria-busy="true">
+        <Card className="public-message">
+          <p role="status">
+            <Spinner aria-hidden="true" /> Loading resume…
+          </p>
+        </Card>
+      </Surface>
     );
 
   if (result.status !== "ready") {
     const missing = result.status === "missing";
     return (
-      <main className="public-reader">
-        <div className="public-message">
+      <Surface className="public-reader">
+        <Card className="public-message">
           <h1>{missing ? "Resume not found" : "Couldn’t load this resume"}</h1>
-          <p>{missing ? "This link may have been removed or changed." : "Please try again in a moment."}</p>
+          <p>
+            {missing
+              ? "This link may have been removed or changed."
+              : "Please try again in a moment."}
+          </p>
           {!missing && (
-            <button type="button" onClick={() => {
-              setResult({ status: "loading" });
-              setAttempt((value) => value + 1);
-            }}>Try again</button>
+            <Button
+              variant="default"
+              type="button"
+              onClick={() => {
+                setResult({ status: "loading" });
+                setAttempt((value) => value + 1);
+              }}
+            >
+              Try again
+            </Button>
           )}
-        </div>
-      </main>
+        </Card>
+      </Surface>
     );
   }
 
   return (
-    <main className="public-reader">
+    <Surface className="public-reader">
       <article aria-label="Published resume">
         <PublicResumeDocument draft={result.draft} />
       </article>
       <footer>
         Build your own at <a href="https://resumes.ikr.one/">resumes.ikr.one</a>
       </footer>
-    </main>
+    </Surface>
   );
 }

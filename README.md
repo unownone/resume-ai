@@ -12,6 +12,14 @@ Use Node 24 and npm. Run `npm ci`, `npm test` and `npm run dev`. Open the loopba
 
 The React editor autosaves content, supports keyboard and pointer reorder, templates, knowledge blocks, private forks, history, reviewed MCP edits and named public snapshots. Export PDF prepares a selectable-text PDF locally with clickable links. Once it’s ready, tap Download PDF; no print dialog is used. Published links open a read-only reader without workspace controls. LaTeX import reads only global design metadata exported by this app. LuaLaTeX export requires the named Google Fonts locally.
 
+### Destiny UI
+
+The TypeScript app imports controls and scoped CSS from [@unownone/destiny](https://github.com/unownone/destiny). Use the workspace's existing theme setting or the device theme on standalone screens. Portal content stays under the themed root. The Vite scope boundary excludes `.resume-sheet` so the UI reset cannot restyle authored text, links, template samples or printed pages. Keep document typography and PDF styles independent of the app theme.
+
+This private repository pins the 1.1.0 package in `vendor/` for builds without GitHub Packages access. The archive was built from the clean [v1.1.0 tag](https://github.com/unownone/destiny/tree/v1.1.0) with Node 24, file creation mask 022, `npm ci`, `npm run build` and `npm pack --ignore-scripts`. Its SHA-1 matches the release job's npm shasum (`1b118f32ffe020c6590c127254b7e406e9fa20fa`). npm checks SHA-512 via the lockfile. Keep the package private.
+
+For upgrades, authenticate to GitHub Packages with read access outside the repo. Run `npm pack @unownone/destiny@VERSION --registry=https://npm.pkg.github.com --pack-destination vendor`, then `npm install --save-exact ./vendor/unownone-destiny-VERSION.tgz`. Remove the superseded archive and rerun the verification workflow locally. Once all build environments have read access, configure the @unownone scope for GitHub Packages and replace the file dependency with the exact registry version. Never commit tokens.
+
 ### Reproduce the recording
 
 Start the local demo with a new SQLite path on port 5199. With Chromium and Playwright FFmpeg available, run `node scripts/demo.mjs`. Set CHROME and DEMO_DIR to customize the executable and output. The script uses a real OAuth grant, MCP SDK and a fixed proposed edit against fictional data. Only run in isolated development environments.
@@ -48,6 +56,8 @@ This first build stores JSON in D1 and generates pages on device. There is no pe
 ![Mobile library, quick edit and MCP preview](docs/design/companion.png)
 
 ## Decision log
+
+- **Destiny integration requested** · Port the workspace, authentication, consent and reader controls to Destiny. Keep a single inset field focus indicator and preserve saved document designs. Next milestone is review of the Resume AI PR, including a signed-in staging check before rollout. The MCP tools, validation, scopes and publishing rules remain unchanged.
 
 - **Requested** · React web and mobile web, hosted MCP, Firebase Google sign-in, Google Fonts, structured JSON, LaTeX interchange, PDF export, Cloudflare Workers, D1 and R2. Keep provider details replaceable.
 - **Proposed** · A variation starts independent. A published link pins a snapshot. A copied fact retains provenance and requires an explicit refresh. A single layout engine serves web and MCP.

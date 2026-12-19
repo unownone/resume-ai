@@ -43,6 +43,13 @@ try {
   const title = page.locator(".block-title").getByRole("button", { name: "Professional Journey", exact: true });
   if ((await title.getAttribute("aria-expanded")) === "false") await title.click();
   await page.locator(".resume-sheet").first().getByText("reliable", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Design", exact: true }).click();
+  const size = page.getByRole("slider", { name: "Type size", exact: true }).first();
+  const original = Number(await size.getAttribute("aria-valuenow"));
+  await size.press("ArrowRight");
+  assert.equal(Number(await size.getAttribute("aria-valuenow")), original + 1);
+  await size.press("ArrowLeft");
+  assert.equal(Number(await size.getAttribute("aria-valuenow")), original);
 } finally {
   await browser.close();
 }

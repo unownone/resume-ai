@@ -1,3 +1,13 @@
+import {
+  Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  Input,
+  Label,
+  NativeSelect,
+  NativeSelectOption,
+} from "@unownone/destiny";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { Reorder } from "motion/react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Clipboard, Plus, Trash2 } from "lucide-react";
@@ -54,15 +64,15 @@ export function WorkspaceContent({
       <div key={n.id} className={"edit-field " + (active ? "chosen" : "")} id={n.type === "list" ? props.id : undefined} tabIndex={n.type === "list" ? -1 : undefined}>
 
         <div className="row between">
-          <label htmlFor={n.type === "list" ? undefined : props.id}>
+          <Label htmlFor={n.type === "list" ? undefined : props.id}>
             {textLabel}
             {n.hidden && " · Hidden"}
-          </label>
+          </Label>
           <div className="row controls">
             {n.type === "section" && (
-              <button type="button" className="link" onClick={() => show("Rename section", { item: n })}>
+              <Button variant="link" type="button" className="link" onClick={() => show("Rename section", { item: n })}>
                 Rename section
-              </button>
+              </Button>
             )}
             {!active && !hidden && (
               <Icon icon={Clipboard} label="Copy block ID" disabled={dirty} onClick={() => copyBlock(n.id)} />
@@ -95,9 +105,9 @@ export function WorkspaceContent({
           </div>
         </div>
         {n.type === "section" ? (
-          <button id={props.id} type="button" className="editor-section-name" onClick={() => show("Rename section", { item: n })}>
+          <Button variant="ghost" id={props.id} type="button" className="editor-section-name" onClick={() => show("Rename section", { item: n })}>
             {n.text || "Untitled section"}
-          </button>
+          </Button>
         ) : n.type !== "list" || n.text ? (
           <InlineField
             {...props}
@@ -114,21 +124,22 @@ export function WorkspaceContent({
           />
         ) : null}
         {n.type === "role" && nodePath(draft.children, n.id).at(-2)?.type === "experience" && (
-          <label className="editor-role-dates">
+          <Label className="editor-role-dates">
             Dates
-            <input aria-label="Role dates" maxLength={100} value={n.dates ?? ""} onChange={(event) => change("dates", event.target.value || undefined)} placeholder="Jan 2025 – Present" />
-          </label>
+            <Input aria-label="Role dates" maxLength={100} value={n.dates ?? ""} onChange={(event) => change("dates", event.target.value || undefined)} placeholder="Jan 2025 – Present" />
+          </Label>
         )}
         {active && (
           <>
             <StyleOverrides node={n} change={(property, value) => change(property, value as ResumeNode[typeof property])} />
             <div className="row between field-tools">
               {n.type !== "list" && (
-                <button className="link" disabled={!n.text.trim()} onClick={() => show("Save fact", { text: n.text, category: s.text })}>
+                <Button variant="link" className="link" disabled={!n.text.trim()} onClick={() => show("Save fact", { text: n.text, category: s.text })}>
                   Add to knowledge base
-                </button>
+                </Button>
               )}
-              <button
+              <Button
+                variant="default"
                 className="primary"
                 disabled={dirty || hidden}
                 title="Copy resume, revision and block ID for your agent"
@@ -136,7 +147,7 @@ export function WorkspaceContent({
               >
                 <Clipboard size={14} />
                 Copy block ID
-              </button>
+              </Button>
             </div>
           </>
         )}
@@ -150,21 +161,21 @@ export function WorkspaceContent({
     return (
       <div className="row editor-add-child">
         {allowed.length === 1 ? (
-          <button type="button" className="link" onClick={() => addNode(parent.id, allowed[0])}>
+          <Button variant="link" type="button" className="link" onClick={() => addNode(parent.id, allowed[0])}>
             + Add {itemLabel(allowed[0]).toLowerCase()}
-          </button>
+          </Button>
         ) : (
-          <select aria-label={parent.id === s.id ? "Add item" : "Add item to " + itemLabel(parent.type).toLowerCase()} value="" onChange={(event) => { const type = allowed.find((value) => value === event.target.value); if (type) addNode(parent.id, type); }}>
-            <option value="" disabled>+ Add item</option>
+          <NativeSelect aria-label={parent.id === s.id ? "Add item" : "Add item to " + itemLabel(parent.type).toLowerCase()} value="" onChange={(event) => { const type = allowed.find((value) => value === event.target.value); if (type) addNode(parent.id, type); }}>
+            <NativeSelectOption value="" disabled>+ Add item</NativeSelectOption>
             {allowed.map((type) => (
-              <option key={type} value={type}>{itemLabel(type)}</option>
+              <NativeSelectOption key={type} value={type}>{itemLabel(type)}</NativeSelectOption>
             ))}
-          </select>
+          </NativeSelect>
         )}
         {allowed.includes("bullet") && (
-          <button type="button" className="link" onClick={() => show("Insert fact", { section: parent.id })}>
+          <Button variant="link" type="button" className="link" onClick={() => show("Insert fact", { section: parent.id })}>
             Insert fact
-          </button>
+          </Button>
         )}
       </div>
     );
@@ -179,7 +190,8 @@ export function WorkspaceContent({
       const expanded = !collapsedGroups.has(n.id);
       return (
         <section key={n.id} className="editor-branch">
-          <button
+          <Button
+            variant="ghost"
             type="button"
             className="row editor-branch-toggle"
             aria-expanded={expanded}
@@ -200,7 +212,7 @@ export function WorkspaceContent({
                 ? "Bullet list · " + (n.children?.length ?? 0)
                 : richTextForNode(n).map((run) => run.text).join("") || itemLabel(n.type)}
             </span>
-          </button>
+          </Button>
           <div id={"branch-" + n.id} className="editor-branch-body" hidden={!expanded}>
             {editField(s, n, siblings, i, hidden)}
             {renderBranch(s, n, hidden)}
@@ -225,7 +237,7 @@ export function WorkspaceContent({
               "reorder",
             )
           }
-          className="outline"
+          className="section-outline"
         >
           {draft.children.map((s, i) => (
             <Block
@@ -241,30 +253,33 @@ export function WorkspaceContent({
             >
               {editField(s, s, undefined, undefined, s.hidden)}
               {suggestions.has(s.id) && (
-                <details className="editor-grouping">
-                  <summary>Grouping suggestion</summary>
-                  <p>Group the clearly labeled employers, roles and bullet lists. Unclear blocks stay where they are.</p>
-                  <button
-                    type="button"
-                    className="link"
-                    onClick={() => {
-                      edit((d) => { d.children = normalizeExperienceTree(d.children, { sectionId: s.id }); });
-                      toast("Grouped work experience. Undo to revert.");
-                    }}
-                  >
-                    Apply grouping
-                  </button>
-                </details>
+                <Collapsible className="editor-grouping">
+                  <CollapsibleTrigger type="button">Grouping suggestion</CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <p>Group the clearly labeled employers, roles and bullet lists. Unclear blocks stay where they are.</p>
+                    <Button
+                      variant="link"
+                      type="button"
+                      className="link"
+                      onClick={() => {
+                        edit((d) => { d.children = normalizeExperienceTree(d.children, { sectionId: s.id }); });
+                        toast("Grouped work experience. Undo to revert.");
+                      }}
+                    >
+                      Apply grouping
+                    </Button>
+                  </CollapsibleContent>
+                </Collapsible>
               )}
               {renderBranch(s, s, s.hidden)}
               {addChildControls(s, s)}
             </Block>
           ))}
         </Reorder.Group>
-        <button className="line" onClick={() => show("New section")}>
+        <Button variant="outline" className="line" onClick={() => show("New section")}>
           <Plus size={16} />
           Add section
-        </button>
+        </Button>
       </>
     );
 }

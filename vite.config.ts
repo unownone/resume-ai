@@ -3,6 +3,15 @@ import { handle } from "./server/worker.ts";
 import { database } from "./server/local-db.ts";
 
 export default defineConfig({
+  build: {
+    rolldownOptions: {
+      onwarn(warning, warn) {
+        // This bundle targets browsers only. There are no server components.
+        if (warning.code === "MODULE_LEVEL_DIRECTIVE" && warning.message.includes("use client")) return;
+        warn(warning);
+      },
+    },
+  },
   server: {
     headers: {
       "Content-Security-Policy": "frame-ancestors 'none'",
@@ -10,6 +19,15 @@ export default defineConfig({
     },
   },
   plugins: [{
+    name: "isolate-resume-paper",
+    enforce: "pre",
+    transform(css, id) {
+      // Keep Destiny's reset and utilities outside user-authored documents.
+      if (id.endsWith("/@unownone/destiny/dist/style.css")) {
+        return css.replace("@scope (.destiny) {", "@scope (.destiny) to (.resume-sheet) {");
+      }
+    },
+  }, {
     name: "local",
     configureServer(server) {
       const DB = database(process.env.RESUME_DB || "local.sqlite");

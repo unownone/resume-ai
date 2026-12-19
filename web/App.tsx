@@ -1,3 +1,19 @@
+import {
+  Alert,
+  AlertDescription,
+  Avatar,
+  AvatarFallback,
+  Badge,
+  Button,
+  Checkbox,
+  DestinyPortalProvider,
+  Input,
+  Label,
+  NativeSelect,
+  NativeSelectOption,
+  Textarea,
+  Toggle,
+} from "@unownone/destiny";
 import type { KnowledgeFact, ResumeDraft, ResumeDesign, ResumeNodeType } from "../packages/domain/types.ts";
 import { errorText } from "./api-contract.ts";
 import type { Workspace, WorkspaceGrant } from "./api-contract.ts";
@@ -87,6 +103,7 @@ export default function App(props: WorkspaceProps) {
   );
 }
 function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
+  const [shell, setShell] = useState<HTMLDivElement | null>(null);
   const { folders, drafts, facts, templates, requests } = state;
   const [restored] = useState(() =>
     restoreWorkspaceSession(
@@ -474,9 +491,9 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
     const { kind } = modal,
       d = modalDraft;
     const nameInput = (value = "", placeholder = "") => (
-      <label>
+      <Label>
         Name
-        <input
+        <Input
           name="name"
           required
           maxLength={150}
@@ -484,10 +501,10 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
           defaultValue={value}
           placeholder={placeholder}
         />
-      </label>
+      </Label>
     );
     const save = (label = "Save") => (
-      <button className="primary">{label}</button>
+      <Button variant="default" className="primary">{label}</Button>
     );
     function contents() {
       if (currentModal && "collection" in currentModal)
@@ -499,7 +516,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
                 ? " Text already copied into resumes will stay in place."
                 : ""}
             </p>
-            {save("Confirm deletion")}
+            <Button variant="destructive" type="submit">Confirm deletion</Button>
           </>
         );
       switch (kind) {
@@ -510,14 +527,15 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
             <>
               {nameInput(item?.name, "Design roles")}
               {item && (
-                <button
+                <Button
+                  variant="ghost"
                   type="button"
                   className="danger"
                   disabled={items.length > 0}
                   onClick={() => remove("folders", item)}
                 >
                   Delete empty folder
-                </button>
+                </Button>
               )}
               {save(item ? "Rename" : "Create folder")}
             </>
@@ -567,32 +585,34 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
           return (
             <>
               {nameInput(d.name)}
-              <label>
+              <Label>
                 Folder
-                <select name="folderId" defaultValue={d.folderId}>
+                <NativeSelect name="folderId" defaultValue={d.folderId}>
                   {folders.map((f) => (
-                    <option key={f.id} value={f.id}>
+                    <NativeSelectOption key={f.id} value={f.id}>
                       {f.name}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-                </select>
-              </label>
+                </NativeSelect>
+              </Label>
               {save()}
-              <button
+              <Button
+                variant="outline"
                 type="button"
                 className="line"
                 onClick={() => show("Publish resume", { draft: d })}
               >
                 {d.slug ? "Manage public link" : "Publish resume"}
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
                 type="button"
                 className="danger"
                 disabled={!!d.slug}
                 onClick={() => remove("drafts", d)}
               >
                 {d.slug ? "Unpublish before deleting" : "Delete resume"}
-              </button>
+              </Button>
             </>
           );
         case "Save template":
@@ -609,25 +629,25 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
         case "Save fact":
           return (
             <>
-              <label>
+              <Label>
                 Category
-                <input
+                <Input
                   name="category"
                   data-focus
                   required
                   defaultValue={modal.item?.category || modal.category}
                   placeholder="Research"
                 />
-              </label>
-              <label>
+              </Label>
+              <Label>
                 Fact or story
-                <textarea
+                <Textarea
                   name="text"
                   rows={5}
                   required
                   defaultValue={modal.item?.text || modal.text}
                 />
-              </label>
+              </Label>
               <small>
                 Private to your workspace. Existing resume text stays unchanged.
               </small>
@@ -639,7 +659,8 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
             <>
               {facts.length === 0 && <p>No saved facts yet.</p>}
               {facts.map((f) => (
-                <button
+                <Button
+                  variant="outline"
                   type="button"
                   className="fact-option line"
                   key={f.id}
@@ -650,15 +671,16 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
                 >
                   <strong>{f.category}</strong>
                   {f.text}
-                </button>
+                </Button>
               ))}
-              <button
+              <Button
+                variant="link"
                 type="button"
                 className="link"
                 onClick={() => show("Save fact")}
               >
                 New fact
-              </button>
+              </Button>
             </>
           );
         case "Publish resume":
@@ -676,9 +698,9 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
               >
                 Review the exact revision
               </a>
-              <label>
+              <Label>
                 Public path · /r/
-                <input
+                <Input
                   data-focus
                   name="slug"
                   pattern="[a-z0-9\-]{1,60}"
@@ -691,24 +713,26 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
                       .slice(0, 60)
                   }
                 />
-              </label>
+              </Label>
               {d.slug && (
                 <div className="row between">
                   <a href={"/r/" + d.slug} target="_blank" rel="noreferrer">
                     Published revision {d.publishedRevision}
                   </a>
-                  <button
+                  <Button
+                    variant="link"
                     type="button"
                     className="link"
                     onClick={() => copy(location.origin + "/r/" + d.slug)}
                   >
                     {copied ? "Copied" : "Copy link"}
-                  </button>
+                  </Button>
                 </div>
               )}
               {save(d.slug ? "Replace public version" : "Publish publicly")}
               {d.slug && (
-                <button
+                <Button
+                  variant="ghost"
                   type="button"
                   className="danger"
                   onClick={() =>
@@ -721,7 +745,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
                   }
                 >
                   Unpublish
-                </button>
+                </Button>
               )}
             </>
           );
@@ -758,10 +782,9 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
               ) : (
                 <>
                   {modal.changes.map((c, i) => (
-                    <label className="snippet" key={i}>
+                    <Label className="snippet" key={i}>
                       <span className="row">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           name="merge"
                           value={JSON.stringify(c.blockId)}
                           disabled={c.conflict}
@@ -776,7 +799,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
                       </span>
                       <del>{c.field === "text" && c.localRichText ? serializeInlineMarkdown(c.localRichText) : String(c.local)}</del>
                       <ins>{c.field === "text" && c.incomingRichText ? serializeInlineMarkdown(c.incomingRichText) : String(c.incoming)}</ins>
-                    </label>
+                    </Label>
                   ))}
                   {save("Merge selected blocks")}
                 </>
@@ -795,9 +818,9 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
       >
         {contents()}
         {error && (
-          <p role="alert" className="danger">
+          <Alert variant="destructive"><AlertDescription>
             {error}
-          </p>
+          </AlertDescription></Alert>
         )}
       </Dialog>
     );
@@ -854,7 +877,8 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
             <div className="row">
               {[false, true].map((accept) =>
                 !accept || r.proposal ? (
-                  <button
+                  <Button
+                    variant={accept ? "default" : "outline"}
                     key={String(accept)}
                     disabled={busy || dirty}
                     className={accept ? "primary" : "line"}
@@ -867,7 +891,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
                       : r.proposal
                         ? "Reject"
                         : "Cancel request"}
-                  </button>
+                  </Button>
                 ) : null,
               )}
             </div>
@@ -876,7 +900,8 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
         {drafts
           .filter((d) => d.origin?.draftId === draft.id)
           .map((source) => (
-            <button
+            <Button
+              variant="outline"
               className="line"
               key={source.id}
               disabled={dirty}
@@ -896,7 +921,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
             >
               <GitFork size={15} />
               <span className="truncate">Compare {source.name}</span>
-            </button>
+            </Button>
           ))}
         <h3>Revision {draft.revision} · Current</h3>
         {!history ? (
@@ -907,13 +932,14 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
           history.map((item) => (
             <div className="row between" key={item.revision}>
               Revision {item.revision}
-              <button
+              <Button
+                variant="link"
                 className="link"
                 disabled={dirty}
                 onClick={() => show("Restore revision", { item, draft })}
               >
                 Review & restore
-              </button>
+              </Button>
             </div>
           ))
         )}
@@ -937,7 +963,8 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
       {nav.map(([name, Glyph]) => {
         const active = page === name || (editor && name === "Resumes");
         return (
-          <button
+          <Button
+            variant="ghost"
             key={name}
             aria-current={active ? "page" : undefined}
             className={active ? "current" : ""}
@@ -946,7 +973,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
             {active && <motion.span className="active-bg" layoutId="nav" />}
             <Glyph size={17} />
             <span>{name}</span>
-          </button>
+          </Button>
         );
       })}
       <div className="row between rail-title">
@@ -958,7 +985,8 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
         />
       </div>
       {folders.map((f) => (
-        <button
+        <Button
+          variant="ghost"
           key={f.id}
           className={f.id === folder?.id ? "current" : ""}
           onClick={() => go("Resumes", f.id)}
@@ -969,13 +997,15 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
           <Folder size={15} />
           <span className="truncate grow">{f.name}</span>
           <small>{drafts.filter((d) => d.folderId === f.id).length}</small>
-        </button>
+        </Button>
       ))}
       <div className="grow" style={{ minHeight: 35 }} />
       <div className="row identity">
-        <span className="avatar">
-          {(user.name || user.email || "Me").slice(0, 2).toUpperCase()}
-        </span>
+        <Avatar aria-hidden="true">
+          <AvatarFallback className="avatar">
+            {(user.name || user.email || "Me").slice(0, 2).toUpperCase()}
+          </AvatarFallback>
+        </Avatar>
         <span className="grow truncate">
           {user.name || user.email || "Workspace"}
         </span>
@@ -1016,30 +1046,33 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
           {resumes && (
             <>
               {folder && (
-                <button
+                <Button
+                  variant="outline"
                   className="line"
                   onClick={() => show("Rename folder", { item: folder })}
                 >
                   Folder settings
-                </button>
+                </Button>
               )}
-              <button
+              <Button
+                variant="default"
                 className="primary"
                 onClick={folder ? createDraft : () => show("New folder")}
               >
                 <Plus size={16} />
                 {folder ? "New draft" : "New folder"}
-              </button>
+              </Button>
             </>
           )}
           {knowledge && (
-            <button className="primary" onClick={() => show("Save fact")}>
+            <Button variant="default" className="primary" onClick={() => show("Save fact")}>
               <Plus size={16} />
               New fact
-            </button>
+            </Button>
           )}
           {page === "Templates" && (
-            <button
+            <Button
+              variant="default"
               className="primary"
               onClick={() => {
                 setTemplate(base);
@@ -1047,13 +1080,13 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
               }}
             >
               New template
-            </button>
+            </Button>
           )}
         </div>
         {(resumes || knowledge) && (
-          <label className="search">
+          <Label className="search">
             <Search size={18} />
-            <input
+            <Input
               type="search"
               aria-label="Search"
               placeholder={
@@ -1062,7 +1095,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
-          </label>
+          </Label>
         )}
         {resumes && (
           <>
@@ -1087,7 +1120,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.24, delay: Math.min(i, 5) * 0.038 }}
               >
-                <button className="open-doc" onClick={() => open(d)}>
+                <Button variant="ghost" className="open-doc" onClick={() => open(d)}>
                   <Thumb draft={d} />
                   <span className="grow">
                     <strong>{d.name}</strong>
@@ -1096,18 +1129,19 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
                       {d.origin ? " · Fork" : ""}
                     </small>
                   </span>
-                </button>
+                </Button>
                 <span className={d.slug ? "published" : "muted"}>
                   {d.slug ? "Published" : "Private"}
                 </span>
                 <div className="row">
-                  <button
+                  <Button
+                    variant="outline"
                     className="line"
                     onClick={() => show("Fork resume", { draft: d })}
                   >
                     <GitFork size={16} />
                     Fork resume
-                  </button>
+                  </Button>
                   <Icon
                     icon={Ellipsis}
                     label={"Settings for " + d.name}
@@ -1128,12 +1162,13 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
                   <div className="row between">
                     <strong>{f.category}</strong>
                     <div className="row">
-                      <button
+                      <Button
+                        variant="link"
                         className="link"
                         onClick={() => show("Save fact", { item: f })}
                       >
                         Edit fact
-                      </button>
+                      </Button>
                       <Icon
                         icon={Trash2}
                         label="Remove fact"
@@ -1159,7 +1194,8 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
                 </div>
                 <div className="row wrap">
                   {folder && (
-                    <button
+                    <Button
+                      variant="outline"
                       className="line"
                       onClick={() => {
                         setTemplate(t.design);
@@ -1167,9 +1203,10 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
                       }}
                     >
                       Use template
-                    </button>
+                    </Button>
                   )}
-                  <button
+                  <Button
+                    variant="link"
                     className="link"
                     onClick={() => {
                       setTemplate(t.design);
@@ -1179,7 +1216,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
                     }}
                   >
                     {t.id?.startsWith("preset") ? "Customize copy" : "Edit"}
-                  </button>
+                  </Button>
                   {t.id && !t.id.startsWith("preset") && (
                     <Icon
                       icon={Trash2}
@@ -1201,10 +1238,10 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
             </p>
             <div className="row wrap snippet">
               <code>{endpoint}</code>
-              <button className="link" onClick={() => copy(endpoint)}>
+              <Button variant="link" className="link" onClick={() => copy(endpoint)}>
                 <Clipboard size={15} />
                 Copy address
-              </button>
+              </Button>
             </div>
             <h3>Share a block with your agent</h3>
             <p>
@@ -1226,12 +1263,13 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
                       Expires {new Date(g.expires_at * 1000).toLocaleString()}
                     </small>
                   </div>
-                  <button
+                  <Button
+                    variant="outline"
                     className="line"
                     onClick={() => show("Revoke access", { item: g })}
                   >
                     Revoke
-                  </button>
+                  </Button>
                 </div>
               ))
             ) : (
@@ -1243,7 +1281,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
     );
   }
   return (
-    <div className={"shell " + (dark ? "dark" : "light")}>
+    <div ref={setShell} className={"destiny shell " + (dark ? "dark" : "light")}>
       <header className="top" inert={drawer}>
         <Icon
           icon={Menu}
@@ -1251,35 +1289,36 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
           className="icon menu"
           onClick={() => setDrawer(true)}
         />
-        <button className="word" onClick={() => go("Resumes")}>
+        <Button variant="ghost" className="word" onClick={() => go("Resumes")}>
           resume.ai
-        </button>
+        </Button>
         <div className="row grow">
-          <button className="crumb" onClick={() => go("Resumes")}>
+          <Button variant="ghost" className="crumb" onClick={() => go("Resumes")}>
             <span className="truncate">{folder?.name || "Resumes"}</span>
-          </button>
+          </Button>
           {editor && (
             <>
               <ChevronRight className="crumb-sep" size={14} />
-              <button
+              <Button
+                variant="ghost"
                 className="name"
                 disabled={dirty}
                 onClick={() => show("Resume settings", { draft })}
               >
                 <span className="truncate">{draft.name}</span>
                 <ChevronDown size={15} />
-              </button>
+              </Button>
             </>
           )}
         </div>
         {editor && (
-          <span className="status" role="status">
+          <Badge variant={saveError ? "destructive" : "secondary"} className="status" role="status">
             {saveError
               ? "Unsaved"
               : dirty
                 ? "Saving…"
                 : "Saved · Rev " + draft.revision}
-          </span>
+          </Badge>
         )}
         <Icon
           icon={dark ? Sun : Moon}
@@ -1291,37 +1330,40 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
         />
         {editor ? (
           <>
-            <button
+            <Button
+              variant="outline"
               className="line fork"
               disabled={dirty}
               onClick={() => show("Fork resume", { draft })}
             >
               <GitFork size={16} />
               Fork resume
-            </button>
+            </Button>
             <ResumePdfExport draft={draft} className="line export" notify={toast}>
               <FileDown size={16} />
             </ResumePdfExport>
-            <button
+            <Button
+              variant="default"
               className="primary publish"
               disabled={dirty}
               onClick={() => show("Publish resume", { draft })}
             >
               {draft.slug ? "Manage link" : "Publish"}
-            </button>
+            </Button>
           </>
         ) : (
-          <button className="line" onClick={() => show("New folder")}>
+          <Button variant="outline" className="line" onClick={() => show("New folder")}>
             <Plus size={16} />
             New folder
-          </button>
+          </Button>
         )}
       </header>
       {saveError && pending && (
-        <div className="row wrap snippet" role="alert">
+        <Alert variant="destructive" className="row wrap snippet">
           <p className="grow">{saveError} Your edits are still here.</p>
-          <button onClick={() => setSaveError("")}>Retry</button>
-          <button
+          <Button variant="ghost" onClick={() => setSaveError("")}>Retry</Button>
+          <Button
+            variant="ghost"
             onClick={() =>
               act(
                 "draft_save",
@@ -1341,8 +1383,9 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
             }
           >
             Save a copy
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="ghost"
             onClick={() => {
               setPending(null);
               setSaveError("");
@@ -1350,12 +1393,13 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
             }}
           >
             Discard local edits
-          </button>
-        </div>
+          </Button>
+        </Alert>
       )}
       <div className="workspace">
         {drawer && (
-          <button
+          <Button
+            variant="ghost"
             aria-label="Dismiss"
             className="shade"
             tabIndex={-1}
@@ -1371,31 +1415,32 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
           >
             <div className="phone mobile-tabs">
               {["Edit", "Preview"].map((x, i) => (
-                <button
+                <Toggle
                   key={x}
-                  aria-pressed={mobilePreview === !!i}
+                  pressed={mobilePreview === !!i}
                   className={mobilePreview === !!i ? "current" : ""}
-                  onClick={() => setMobilePreview(!!i)}
+                  onPressedChange={() => setMobilePreview(!!i)}
                 >
                   {x}
-                </button>
+                </Toggle>
               ))}
-              <button
+              <Button
+                variant="ghost"
                 onClick={() => show("Fork resume", { draft })}
                 disabled={dirty}
               >
                 <GitFork size={15} />
                 Fork
-              </button>
+              </Button>
             </div>
             <div className="inspector">
               <div className="tabs row">
                 {(["Content", "Design", "History"] as const).map((k) => (
-                  <button
+                  <Toggle
                     key={k}
-                    aria-pressed={tab === k}
+                    pressed={tab === k}
                     className={tab === k ? "active" : ""}
-                    onClick={() => setTab(k)}
+                    onPressedChange={() => setTab(k)}
                   >
                     {k}
                     {k === "History" &&
@@ -1404,7 +1449,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
                     {tab === k && (
                       <motion.span className="underline" layoutId="tab" />
                     )}
-                  </button>
+                  </Toggle>
                 ))}
                 <Icon
                   icon={Undo2}
@@ -1457,7 +1502,7 @@ function Workspace({ state, call, user, logout, owner }: WorkspaceProps) {
           manager()
         )}
       </div>
-      {renderDialog()}
+      <DestinyPortalProvider value={shell ?? undefined}>{renderDialog()}</DestinyPortalProvider>
       <AnimatePresence>
         {message && (
           <motion.div

@@ -1,14 +1,38 @@
-import { useEffect, useRef } from "react";
-import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react";
+import {
+  Button,
+  Dialog as DestinyDialog,
+  DialogContent,
+  DialogTitle,
+  FieldSet,
+} from "@unownone/destiny";
+import { useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import {
+  AnimatePresence,
+  motion,
+  Reorder,
+  useDragControls,
+} from "motion/react";
 import type { Transition } from "motion/react";
 import { ArrowDown, ArrowUp, ChevronDown, GripVertical, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
-export const spring = { type: "spring", stiffness: 390, damping: 36 } satisfies Transition;
-export function Icon({ icon: Glyph, label, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: LucideIcon; label: string }) {
+export const spring = {
+  type: "spring",
+  stiffness: 390,
+  damping: 36,
+} satisfies Transition;
+export function Icon({
+  icon: Glyph,
+  label,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  icon: LucideIcon;
+  label: string;
+}) {
   return (
-    <button
+    <Button
+      variant="ghost"
+      size="icon"
       type="button"
       className="icon"
       aria-label={label}
@@ -16,48 +40,73 @@ export function Icon({ icon: Glyph, label, ...rest }: ButtonHTMLAttributes<HTMLB
       {...rest}
     >
       <Glyph size={17} />
-    </button>
+    </Button>
   );
 }
-export function Dialog({ title, close, onSubmit, children, busy }: { title: string; close: () => void; onSubmit: (data: FormData) => void; children: ReactNode; busy: boolean }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.showModal();
-    el.querySelector<HTMLElement>("[data-focus]")?.focus();
-    return () => el.close();
-  }, []);
+export function Dialog({
+  title,
+  close,
+  onSubmit,
+  children,
+  busy,
+}: {
+  title: string;
+  close: () => void;
+  onSubmit: (data: FormData) => void;
+  children: ReactNode;
+  busy: boolean;
+}) {
+  const opener = useRef<HTMLElement | null>(null);
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby="dialog-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
-      }}
-      onClick={(e) => {
-        if (e.target === ref.current) close();
+    <DestinyDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
       }}
     >
-      <motion.form
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={spring}
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!busy) onSubmit(new FormData(e.currentTarget));
+      <DialogContent
+        showCloseButton={false}
+        aria-describedby={undefined}
+        onOpenAutoFocus={(event) => {
+          opener.current =
+            document.activeElement instanceof HTMLElement
+              ? document.activeElement
+              : null;
+          const field = (
+            event.target as HTMLElement
+          ).querySelector<HTMLElement>("[data-focus]");
+          if (field) {
+            event.preventDefault();
+            field.focus();
+          }
+        }}
+        onCloseAutoFocus={(event) => {
+          // Dialogs are opened programmatically from multiple locations.
+          if (opener.current?.isConnected) {
+            event.preventDefault();
+            opener.current.focus();
+          }
         }}
       >
-        <div className="row between">
-          <h2 id="dialog-title">{title}</h2>
-          <Icon icon={X} label="Close" onClick={close} />
-        </div>
-        <fieldset disabled={busy} className="stack">
-          {children}
-        </fieldset>
-      </motion.form>
-    </dialog>
+        <motion.form
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={spring}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!busy) onSubmit(new FormData(e.currentTarget));
+          }}
+        >
+          <div className="row between">
+            <DialogTitle>{title}</DialogTitle>
+            <Icon icon={X} label="Close" onClick={close} />
+          </div>
+          <FieldSet disabled={busy} className="stack">
+            {children}
+          </FieldSet>
+        </motion.form>
+      </DialogContent>
+    </DestinyDialog>
   );
 }
 export function Block({
@@ -70,7 +119,17 @@ export function Block({
   first,
   last,
   dragging,
-}: { id: string; label: string; open: boolean; toggle: () => void; children: ReactNode; move: (delta: number) => void; first: boolean; last: boolean; dragging: (active: boolean) => void }) {
+}: {
+  id: string;
+  label: string;
+  open: boolean;
+  toggle: () => void;
+  children: ReactNode;
+  move: (delta: number) => void;
+  first: boolean;
+  last: boolean;
+  dragging: (active: boolean) => void;
+}) {
   const controls = useDragControls();
   return (
     <Reorder.Item
@@ -97,12 +156,17 @@ export function Block({
             }
           }}
         />
-        <button aria-expanded={open} className="grow between" onClick={toggle}>
+        <Button
+          variant="ghost"
+          aria-expanded={open}
+          className="grow between"
+          onClick={toggle}
+        >
           <span className="truncate">{label}</span>
           <motion.span animate={{ rotate: open ? 180 : 0 }} transition={spring}>
             <ChevronDown size={16} />
           </motion.span>
-        </button>
+        </Button>
       </div>
       <AnimatePresence initial={false}>
         {open && (

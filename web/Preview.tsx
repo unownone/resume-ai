@@ -1,3 +1,4 @@
+import { Button } from "@unownone/destiny";
 import { layouts, flows } from "../packages/templates/index.ts";
 import {
   plainInlineText,
@@ -476,7 +477,8 @@ function Sheet({
       return (
         <div className="sheet-action" key={row.id}>
           {block}
-          <button
+          <Button
+            variant="ghost"
             type="button"
             className="sheet-copy"
             aria-label={"Copy block: " + row.text.slice(0, 60)}
@@ -484,7 +486,7 @@ function Sheet({
             onClick={() => onCopyBlock(row.id)}
           >
             <Copy size={16} />
-          </button>
+          </Button>
         </div>
       );
     });
@@ -678,30 +680,33 @@ export default function Preview({
             : "Flows to page " + pages.length}
         </span>
         <div className="preview-zoom">
-          <button
+          <Button
+            variant="ghost"
             type="button"
             aria-label="Zoom out"
             disabled={scale <= 0.2}
             onClick={() => changeZoom(-0.1)}
           >
             <Minus size={16} />
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="ghost"
             type="button"
             title="Reset zoom"
-            aria-label="Reset zoom"
+            aria-label={`${Math.round(scale * 100)}% · Reset zoom`}
             onClick={() => setZoom(null)}
           >
             {Math.round(scale * 100)}%
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="ghost"
             type="button"
             aria-label="Zoom in"
             disabled={scale >= 2}
             onClick={() => changeZoom(0.1)}
           >
             <Plus size={16} />
-          </button>
+          </Button>
         </div>
       </div>
       <div className="preview-scroll" ref={viewport}>

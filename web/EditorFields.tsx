@@ -1,3 +1,14 @@
+import {
+  Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  Input,
+  Label,
+  NativeSelect,
+  NativeSelectOption,
+  Textarea,
+} from "@unownone/destiny";
 import { useRef, useState } from "react";
 import {
   parseInlineMarkdown,
@@ -82,11 +93,12 @@ export function InlineField({
   };
   return (
     <>
-      {multiline ? <textarea {...control} rows={rows} /> : <input {...control} />}
+      {multiline ? <Textarea {...control} rows={rows} /> : <Input {...control} />}
       {active && (
         <div className="editor-format-tools" aria-label="Inline formatting">
           {marks.map(([mark, label]) => (
-            <button
+            <Button
+              variant="link"
               type="button"
               className="link"
               key={mark}
@@ -95,7 +107,7 @@ export function InlineField({
               onClick={() => decorate(mark)}
             >
               {label}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -153,65 +165,67 @@ export function StyleOverrides({ node, change }: StyleOverridesProps) {
     change(property, Object.keys(updates).length ? updates : undefined);
   }
   return (
-    <details className="editor-style">
-      <summary>{isList ? "List style" : "Text style"}</summary>
-      <div className="editor-style-grid">
-        {controls.map((control) => {
-          const { key, label } = control;
-          const field = value[key];
-          return (
-            <label key={key}>
-              {label}
-              {control.type === "select" || control.type === "toggle" ? (
-                <select
-                  value={field === undefined ? "" : String(field)}
-                  onChange={(event) => {
-                    const selected = event.currentTarget.value;
-                    update(key, selected === "" ? "" : control.type === "toggle" ? selected === "true" : selected);
-                  }}
-                >
-                  <option value="">Inherit</option>
-                  {(control.type === "toggle" ? ["true", "false"] : control.options).map((item) => (
-                    <option key={item} value={item}>
-                      {item === "true" ? "On" : item === "false" ? "Off" : item}
-                    </option>
-                  ))}
-                </select>
-              ) : control.type === "color" ? (
-                <span className="row">
-                  <input
-                    aria-label={label}
-                    type="color"
-                    value={typeof field === "string" ? field : "#000000"}
-                    onChange={(event) => update(key, event.currentTarget.value)}
+    <Collapsible className="editor-style">
+      <CollapsibleTrigger type="button">{isList ? "List style" : "Text style"}</CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="editor-style-grid">
+          {controls.map((control) => {
+            const { key, label } = control;
+            const field = value[key];
+            return (
+              <Label key={key}>
+                {label}
+                {control.type === "select" || control.type === "toggle" ? (
+                  <NativeSelect
+                    value={field === undefined ? "" : String(field)}
+                    onChange={(event) => {
+                      const selected = event.currentTarget.value;
+                      update(key, selected === "" ? "" : control.type === "toggle" ? selected === "true" : selected);
+                    }}
+                  >
+                    <NativeSelectOption value="">Inherit</NativeSelectOption>
+                    {(control.type === "toggle" ? ["true", "false"] : control.options).map((item) => (
+                      <NativeSelectOption key={item} value={item}>
+                        {item === "true" ? "On" : item === "false" ? "Off" : item}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                ) : control.type === "color" ? (
+                  <span className="row">
+                    <Input
+                      aria-label={label}
+                      type="color"
+                      value={typeof field === "string" ? field : "#000000"}
+                      onChange={(event) => update(key, event.currentTarget.value)}
+                    />
+                    {field && <Button variant="link" type="button" className="link" onClick={() => update(key, "")}>Inherit</Button>}
+                  </span>
+                ) : control.type === "number" ? (
+                  <Input
+                    type="number"
+                    placeholder="Inherit"
+                    min={control.min}
+                    max={control.max}
+                    step={control.step}
+                    key={key + ":" + (field ?? "")}
+                    defaultValue={typeof field === "number" ? field : ""}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") event.currentTarget.blur();
+                    }}
+                    onBlur={(event) => {
+                      const input = event.currentTarget;
+                      const num = input.valueAsNumber;
+                      if (input.value === "" && !input.validity.badInput) update(key, "");
+                      else if (input.validity.valid && Number.isFinite(num)) update(key, num);
+                      else input.value = typeof field === "number" ? String(field) : "";
+                    }}
                   />
-                  {field && <button type="button" className="link" onClick={() => update(key, "")}>Inherit</button>}
-                </span>
-              ) : control.type === "number" ? (
-                <input
-                  type="number"
-                  placeholder="Inherit"
-                  min={control.min}
-                  max={control.max}
-                  step={control.step}
-                  key={key + ":" + (field ?? "")}
-                  defaultValue={typeof field === "number" ? field : ""}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") event.currentTarget.blur();
-                  }}
-                  onBlur={(event) => {
-                    const input = event.currentTarget;
-                    const num = input.valueAsNumber;
-                    if (input.value === "" && !input.validity.badInput) update(key, "");
-                    else if (input.validity.valid && Number.isFinite(num)) update(key, num);
-                    else input.value = typeof field === "number" ? String(field) : "";
-                  }}
-                />
-              ) : null}
-            </label>
-          );
-        })}
-      </div>
-    </details>
+                ) : null}
+              </Label>
+            );
+          })}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

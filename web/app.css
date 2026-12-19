@@ -18,20 +18,19 @@ select,
 textarea {
   -webkit-tap-highlight-color: transparent;
 }
-.shell {
-  --bg: #fff;
-  --nav: #f6f8f7;
-  --stage: #edf1ef;
-  --ink: #172c29;
-  --quiet: #536663;
-  --border: #dbe2df;
-  --accent: #006b58;
-  --tint: #e4f4ed;
-  --strong: #fff;
-  --danger: #a92f33;
-  --hover: #f0f4f2;
-  --shadow: 0 18px 64px #0c252728;
-  --control: 8px;
+.destiny.shell {
+  --bg: var(--background);
+  --nav: color-mix(in srgb, var(--secondary) 55%, var(--background));
+  --stage: var(--secondary);
+  --ink: var(--foreground);
+  --quiet: var(--muted-foreground);
+  --accent: var(--primary);
+  --tint: color-mix(in srgb, var(--primary) 11%, var(--background));
+  --strong: var(--primary-foreground);
+  --danger: var(--destructive);
+  --hover: var(--secondary);
+  --shadow: 0 18px 64px #191a1d28;
+  --control: var(--radius);
   --surface-ease: 180ms ease-out;
   --top: 72px;
   --rail: clamp(210px, 17vw, 260px);
@@ -49,21 +48,10 @@ textarea {
   color-scheme: light;
 }
 .shell.dark {
-  --bg: #172624;
-  --nav: #111f1e;
-  --stage: #0c1716;
-  --ink: #edf6f3;
-  --quiet: #afc3be;
-  --border: #354c48;
-  --accent: #79e6be;
-  --tint: #1d443b;
-  --strong: #0d1c19;
-  --danger: #ffada6;
-  --hover: #213732;
   --shadow: 0 18px 64px #0005;
   color-scheme: dark;
 }
-.shell :is(button, a, input, textarea, select):focus-visible {
+.shell :is(button, a):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -81,7 +69,9 @@ textarea {
     transform 0.15s;
   touch-action: manipulation;
 }
-.shell button {
+.shell button:where(:not([role="checkbox"], [data-variant="destructive"])) {
+  height: auto;
+  flex-shrink: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -99,7 +89,7 @@ textarea {
   flex: none;
   stroke-width: 1.8;
 }
-.shell button:hover:not(:disabled) {
+.shell button:where(:not([role="checkbox"], [data-variant="destructive"])):hover:not(:disabled) {
   background: var(--hover);
 }
 .shell button:active:not(:disabled) {
@@ -147,12 +137,20 @@ textarea {
   ) {
   width: 100%;
   min-width: 0;
-  background: var(--nav);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  padding: 10px 12px;
+  height: auto;
+  background: var(--bg);
+  border: 1px solid var(--input);
+  border-radius: var(--control);
+  padding: 9px 12px;
   font-size: 16px;
   line-height: 1.5;
+}
+.shell [data-slot="native-select-wrapper"] {
+  width: 100%;
+  min-width: 0;
+}
+.shell select[data-slot] {
+  padding-inline-end: 34px;
 }
 .shell :is(input, textarea, select):focus {
   border-color: var(--accent);
@@ -259,8 +257,7 @@ textarea {
   min-width: 0;
 }
 .shell .status {
-  font-size: 14px;
-  color: var(--quiet);
+  font-size: var(--type-meta);
   white-space: nowrap;
 }
 .shell .workspace {
@@ -324,6 +321,10 @@ textarea {
   border-top: 1px solid var(--border);
   padding: 16px 5px 0;
   margin-top: auto;
+}
+.shell [data-slot="avatar"] {
+  width: 34px;
+  height: 34px;
 }
 .shell .avatar {
   background: var(--ink);
@@ -402,7 +403,7 @@ textarea {
 .shell .pane > * {
   flex-shrink: 0;
 }
-.shell .outline {
+.shell .section-outline {
   list-style: none;
   padding: 0;
   margin: 0;
@@ -475,8 +476,6 @@ textarea {
 }
 .shell .edit-field.chosen :is(input, textarea) {
   border-color: var(--accent);
-  outline: none;
-  box-shadow: 0 0 0 2px var(--tint);
 }
 .shell .edit-field .controls {
   gap: 1px;
@@ -494,8 +493,8 @@ textarea {
 .shell .field-tools .primary {
   padding-inline: 11px;
 }
-.shell input[type="range"] {
-  width: 100%;
+.shell [data-slot="slider"] {
+  min-height: 28px;
   margin: 4px 0;
 }
 .shell input[type="color"] {
@@ -504,6 +503,7 @@ textarea {
 }
 .shell .template-list {
   display: grid;
+  grid-auto-rows: max-content;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 126px), 1fr));
   gap: 8px;
   position: relative;
@@ -620,7 +620,7 @@ textarea {
   color: var(--danger);
   text-decoration: line-through;
 }
-.shell dialog {
+.shell [role="dialog"] {
   width: min(490px, calc(100% - 24px));
   max-height: 90dvh;
   overflow: auto;
@@ -631,7 +631,7 @@ textarea {
   border-radius: 15px;
   padding: 0;
 }
-.shell dialog form {
+.shell [role="dialog"] form {
   padding: 25px;
   display: grid;
   gap: 20px;
@@ -641,8 +641,8 @@ textarea {
   padding: 0;
   margin: 0;
 }
-.shell dialog::backdrop {
-  background: #0b242a60;
+.shell [data-slot="dialog-overlay"] {
+  background: #10121b66;
   backdrop-filter: blur(4px);
 }
 .shell .fact-option {
@@ -845,7 +845,7 @@ textarea {
     padding-inline: 8px;
     gap: 4px;
   }
-  .shell button,
+  .shell button:where(:not([role="checkbox"])),
   .shell .top .icon,
   .shell .pane button.icon,
   .shell .field-tools button,
@@ -939,7 +939,7 @@ textarea {
   .shell .toast {
     width: max-content;
   }
-  .shell dialog form {
+  .shell [role="dialog"] form {
     padding: 20px;
   }
 }
@@ -951,18 +951,18 @@ textarea {
     border-color var(--surface-ease),
     color var(--surface-ease);
 }
-.shell :is(.entry, .snippet, dialog, .manager-heading, .doc-grid) {
+.shell :is(.entry, .snippet, [role="dialog"], .manager-heading, .doc-grid) {
   overflow-wrap: anywhere;
 }
-.shell :is(.entry, .snippet, .manager-heading, dialog) .row > *,
+.shell :is(.entry, .snippet, .manager-heading, [role="dialog"]) .row > *,
 .shell .entry > *,
 .shell .doc-grid > * {
   min-width: 0;
 }
-.shell :is(.entry, dialog fieldset, .snippet) > .row.between {
+.shell :is(.entry, [role="dialog"] fieldset, .snippet) > .row.between {
   flex-wrap: wrap;
 }
-.shell dialog form {
+.shell [role="dialog"] form {
   grid-template-columns: minmax(0, 1fr);
 }
 .shell .edit-field .controls {
@@ -982,10 +982,6 @@ textarea {
 }
 .shell .tabs {
   gap: clamp(12px, 4vw, 24px);
-}
-.shell .edit-field textarea:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 @media (max-width: 400px) {
   .shell .tabs {
@@ -1097,10 +1093,22 @@ textarea {
   font-size: 0.85rem;
   margin-block: 0.5rem;
 }
-.shell :is(.editor-style, .editor-grouping) > summary {
-  cursor: pointer;
+.shell :is(.editor-style, .editor-grouping) > [data-slot="collapsible-trigger"] {
+  padding-inline: 0;
+  color: var(--quiet);
 }
-.shell .editor-grouping > p {
+.shell [data-slot="collapsible-trigger"]::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+.shell [data-slot="collapsible-trigger"][data-state="open"]::after {
+  transform: rotate(225deg);
+}
+.shell .editor-grouping p {
   margin-block: 0.4rem;
 }
 .shell .editor-style-grid {
