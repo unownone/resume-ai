@@ -1,11 +1,11 @@
-.public-reader {
+.destiny.public-reader {
   --public-resume-inset: clamp(18px, 5.5vw, 56px);
   min-height: 100vh;
   min-height: 100dvh;
   padding: clamp(12px, 4vw, 36px) clamp(0px, 2vw, 24px) 0;
-  background: #f4f6f5;
-  color: #172c29;
-  color-scheme: light;
+  background: var(--secondary);
+  color: var(--foreground);
+
   font: 500 16px/1.5 "Instrument Sans Variable", sans-serif;
 }
 .public-reader .public-flow > .resume-sheet {
@@ -17,11 +17,10 @@
   padding: 18px 12px max(22px, env(safe-area-inset-bottom));
   text-align: center;
   font-size: 13px;
-  color: #455b57;
+  color: var(--muted-foreground);
 }
-.public-reader footer a,
-.public-message button {
-  color: #006b58;
+.public-reader footer a {
+  color: var(--primary);
 }
 .public-reader :is(a, button):focus-visible {
   outline: 2px solid currentColor;
@@ -33,23 +32,15 @@
   min-height: min(360px, 65vh);
   padding: var(--public-resume-inset);
   margin-inline: auto;
-  background: #fff;
+  background: var(--background);
 }
 .public-message h1 {
   font-size: clamp(22px, 5vw, 32px);
   line-height: 1.15;
 }
-.public-message button {
-  min-height: 44px;
-  font: inherit;
-  border: 1px solid #a9c3ba;
-  border-radius: 8px;
-  background: #f1f7f4;
-  padding: 8px 16px;
-  cursor: pointer;
-}
+.public-message { align-items: flex-start; gap: 16px; }
 @media (max-width: 600px) {
-  .public-reader { padding: 0; }
+  .destiny.public-reader { padding: 0; }
   .public-reader .public-flow .resume-sheet .sheet-block {
     font-size: max(14px, var(--public-row-size)) !important;
   }
@@ -66,11 +57,6 @@
   .public-reader .public-flow .sheet-dates { max-width: 100%; }
   .public-reader .public-flow [data-panel="true"] .sheet-side::before { inset: -4px -8px; }
 }
-@media (prefers-color-scheme: dark) {
-  .public-reader { background: #0c1716; }
-  .public-reader footer { color: #afc3be; }
-  .public-reader footer a { color: #79e6be; }
-}
 
 .public-tools {
   display: flex;
@@ -83,16 +69,7 @@
   padding-inline: 6px;
 }
 .public-tools :is(button, a) {
-  display: inline-flex;
-  align-items: center;
   min-height: 44px;
-  padding: 0 10px;
-  border: 1px solid #a9c3ba;
-  border-radius: 7px;
-  background: #fff;
-  color: #064d40;
-  font: inherit;
-  font-size: 13px;
 }
 .public-tools .reader-layout, .public-flow { display: none; }
 .public-pages { height: auto; background: transparent; }

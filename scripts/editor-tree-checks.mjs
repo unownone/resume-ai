@@ -41,7 +41,12 @@ try {
   await employer.waitFor();
   assert.equal(await employer.getAttribute("aria-expanded"), "true");
   const branch = employer.locator("..");
+  const savedBullet = page.waitForResponse((response) =>
+    response.url().endsWith("/api/draft_save") && response.ok() &&
+    response.request().postData()?.includes("Built reliable workflows."),
+  );
   await branch.getByRole("textbox", { name: "Bullet", exact: true }).first().fill("Built **reliable** workflows.");
+  await savedBullet;
   const save = page.getByText(/^Saved.*Rev/).first();
   await save.waitFor();
   await managed.getByRole("button", { name: "Rename section", exact: true }).click();
@@ -55,6 +60,13 @@ try {
   const title = page.locator(".block-title").getByRole("button", { name: "Professional Journey", exact: true });
   if ((await title.getAttribute("aria-expanded")) === "false") await title.click();
   await page.locator(".resume-sheet").first().getByText("reliable", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Design", exact: true }).click();
+  const size = page.getByRole("slider", { name: "Type size", exact: true }).first();
+  const original = Number(await size.getAttribute("aria-valuenow"));
+  await size.press("ArrowRight");
+  assert.equal(Number(await size.getAttribute("aria-valuenow")), original + 1);
+  await size.press("ArrowLeft");
+  assert.equal(Number(await size.getAttribute("aria-valuenow")), original);
 } finally {
   await browser.close();
 }

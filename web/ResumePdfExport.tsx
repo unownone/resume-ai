@@ -1,3 +1,4 @@
+import { Button } from "@unownone/destiny";
 import React, { useEffect, useRef, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import "./pdf-actions.css";
@@ -7,13 +8,21 @@ import { resumePdfFilename } from "./pdf-filename.ts";
 
 /** Prepare a real PDF locally. The final download is an explicit user tap,
  * so Safari need not retain transient user activation through rendering. */
-export default function ResumePdfExport({ draft, children, className, notify }: {
+export default function ResumePdfExport({
+  draft,
+  children,
+  className,
+  notify,
+}: {
   draft: ResumePdfDraft;
   children?: ReactNode;
   className?: string;
   notify?: (message: string) => void;
 }) {
-  const [file, setFile] = useState<{ url: string; draft: ResumePdfDraft } | null>(null);
+  const [file, setFile] = useState<{
+    url: string;
+    draft: ResumePdfDraft;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const alive = useRef(true);
@@ -44,8 +53,11 @@ export default function ResumePdfExport({ draft, children, className, notify }: 
     try {
       const { resumePdfBlob } = await import("./resume-pdf.tsx");
       const blob = await resumePdfBlob(draft);
-      if (blob.type !== "application/pdf" || blob.size < 10 ||
-          await blob.slice(0, 5).text() !== "%PDF-") {
+      if (
+        blob.type !== "application/pdf" ||
+        blob.size < 10 ||
+        (await blob.slice(0, 5).text()) !== "%PDF-"
+      ) {
         throw new Error("Invalid PDF");
       }
       if (!alive.current || current.current !== draft) return;
@@ -66,24 +78,40 @@ export default function ResumePdfExport({ draft, children, className, notify }: 
   if (file?.draft === draft) {
     return (
       <div className="resume-pdf-actions" role="group" aria-label="Final PDF">
-        <a className={className} href={file.url} type="application/pdf" target="_blank" rel="noopener"
+        <Button asChild variant="outline" className={className}>
+          <a href={file.url} type="application/pdf" target="_blank" rel="noopener"
            aria-label="View final PDF" aria-description="Opens in a new tab"
            title="View final PDF in a new tab">
           <ExternalLink size={16} aria-hidden="true" /><span>View final PDF</span>
-        </a>
-        <a className={className} href={file.url} type="application/pdf" download={resumePdfFilename(draft.name)}
+          </a>
+        </Button>
+        <Button asChild variant="outline" className={className}>
+          <a href={file.url} type="application/pdf" download={resumePdfFilename(draft.name)}
            aria-label="Download PDF" title="Download PDF">
           {children}<span>Download PDF</span>
-        </a>
+          </a>
+        </Button>
       </div>
     );
   }
-  const label = busy ? "Preparing PDF…" : error ? "Retry PDF export" : "Export PDF";
+  const label = busy
+    ? "Preparing PDF…"
+    : error
+      ? "Retry PDF export"
+      : "Export PDF";
   return (
-    <button type="button" className={className} aria-label={label} title={label}
-      disabled={busy} aria-busy={busy} onClick={prepare}>
-      {children}<span>{label}</span>
-    </button>
+    <Button
+      variant="outline"
+      type="button"
+      className={className}
+      aria-label={label}
+      title={label}
+      disabled={busy}
+      aria-busy={busy}
+      onClick={prepare}
+    >
+      {children}
+      <span>{label}</span>
+    </Button>
   );
 }
-

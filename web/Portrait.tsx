@@ -1,3 +1,4 @@
+import { Alert, AlertDescription, Button, Input } from "@unownone/destiny";
 import React, { useState } from "react";
 import { layouts } from "../packages/templates/index.ts";
 import type { ResumeDraft } from "../packages/domain/types.ts";
@@ -55,14 +56,15 @@ export default function Portrait({ draft, change }: PortraitProps) {
               alt="Resume portrait"
               src={draft.photo}
             />
-            <button
+            <Button
+              variant="link"
               className="link"
               type="button"
               disabled={busy}
               onClick={() => change(null)}
             >
               Remove
-            </button>
+            </Button>
           </>
         )}
       </div>
@@ -72,7 +74,7 @@ export default function Portrait({ draft, change }: PortraitProps) {
           : "Choose a photo layout to show a portrait."}{" "}
         Images are cropped to a square on your device.
       </small>
-      <input
+      <Input
         type="file"
         aria-label="Upload portrait"
         accept="image/jpeg,image/png,image/webp"
@@ -92,7 +94,7 @@ export default function Portrait({ draft, change }: PortraitProps) {
           }
         }}
       />
-      {error && <small role="alert">{error}</small>}
+      {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
     </div>
   );
 }

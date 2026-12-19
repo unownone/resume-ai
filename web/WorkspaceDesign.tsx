@@ -1,3 +1,4 @@
+import { Button, Input, Label, NativeSelect, NativeSelectOption, Slider } from "@unownone/destiny";
 import React, { useState } from "react";
 import { Check, Search } from "lucide-react";
 import { TemplatePreview } from "./Preview.tsx";
@@ -47,9 +48,9 @@ const designKeys = Object.keys(base) as (keyof ResumeDesign)[];
 export function Design({ value, change }: { value: Partial<ResumeDesign>; change: (patch: Partial<ResumeDesign>) => void }) {
   return (
     <div className="stack">
-      <label>
+      <Label>
         Google font
-        <select
+        <NativeSelect
           value={value.font}
           onChange={(e) => {
             const font = FONTS.find((f) => f === e.target.value);
@@ -57,39 +58,39 @@ export function Design({ value, change }: { value: Partial<ResumeDesign>; change
           }}
         >
           {FONTS.map((f) => (
-            <option key={f}>{f}</option>
+            <NativeSelectOption key={f}>{f}</NativeSelectOption>
           ))}
-        </select>
-      </label>
+        </NativeSelect>
+      </Label>
       {([
         ["size", "Type size", 8, 20, "pt"],
         ["gap", "Section gap", 0, 40, "pt"],
         ["margin", "Margins", 6, 35, "mm"],
       ] as const).map(([k, name, min, max, unit]) => (
-        <label key={k}>
+        <Label key={k}>
           <span className="row between">
             {name}
             <strong>
-              {value[k]} {unit}
+              {value[k] ?? base[k]} {unit}
             </strong>
           </span>
-          <input
-            type="range"
+          <Slider
+            aria-label={name}
             min={min}
             max={max}
-            value={value[k]}
-            onChange={(e) => change({ [k]: +e.target.value })}
+            value={[value[k] ?? base[k]]}
+            onValueChange={([next]) => change({ [k]: next })}
           />
-        </label>
+        </Label>
       ))}
       <div className="row">
         {([
           ["paper", "Paper", ["A4", "Letter"]],
           ["align", "Heading", ["left", "center"]],
         ] as const).map(([k, name, values]) => (
-          <label className="grow" key={k}>
+          <Label className="grow" key={k}>
             {name}
-            <select
+            <NativeSelect
               value={value[k]}
               onChange={(e) => {
                 const selected = values.find((v) => v === e.target.value);
@@ -97,22 +98,22 @@ export function Design({ value, change }: { value: Partial<ResumeDesign>; change
               }}
             >
               {values.map((x) => (
-                <option key={x} value={x}>
+                <NativeSelectOption key={x} value={x}>
                   {title(x)}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
-          </label>
+            </NativeSelect>
+          </Label>
         ))}
       </div>
-      <label>
+      <Label>
         Accent color
-        <input
+        <Input
           type="color"
           value={value.color}
           onChange={(e) => change({ color: e.target.value })}
         />
-      </label>
+      </Label>
     </div>
   );
 }
@@ -129,7 +130,8 @@ export const Sample = React.memo(function Sample({ design }: { design: ResumeDes
 function Template({ item, apply, active }: { item: TemplateChoice; apply: () => void; active: boolean }) {
   const { design: t } = item;
   return (
-    <button
+    <Button
+      variant="outline"
       type="button"
       ref={(button) => {
         const list = button?.parentElement;
@@ -145,7 +147,7 @@ function Template({ item, apply, active }: { item: TemplateChoice; apply: () => 
       <Sample design={t} />
       {item.name}
       {active && <Check size={15} />}
-    </button>
+    </Button>
   );
 }
 type TemplateBrowserProps = { library: TemplateChoice[] } & (
@@ -169,9 +171,9 @@ export function TemplateBrowser({ library, value, change, children }: TemplateBr
   const current = Math.max(0, Math.min(page, pages - 1));
   return (
     <div className="stack template-browser">
-      <label className="search">
+      <Label className="search">
         <Search size={18} />
-        <input
+        <Input
           type="search"
           aria-label="Find a template"
           placeholder="Find a template"
@@ -184,31 +186,33 @@ export function TemplateBrowser({ library, value, change, children }: TemplateBr
             setPage(0);
           }}
         />
-      </label>
+      </Label>
       {pages > 0 ? (
         <>
           <div className="row between template-pages">
-            <button
+            <Button
+              variant="link"
               type="button"
               className="link"
               disabled={!current}
               onClick={() => setPage(current - 1)}
             >
               Previous
-            </button>
+            </Button>
             <small aria-live="polite">
               {current * size + 1}–
               {Math.min((current + 1) * size, results.length)} of{" "}
               {results.length}
             </small>
-            <button
+            <Button
+              variant="link"
               type="button"
               className="link"
               disabled={current + 1 >= pages}
               onClick={() => setPage(current + 1)}
             >
               Next
-            </button>
+            </Button>
           </div>
           <div
             className={value ? "template-list" : "gallery"}

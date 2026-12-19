@@ -32,7 +32,7 @@ try {
         );
         const issues = [];
         for (const e of document.querySelectorAll(
-          "html,.top,.tabs,.pane,.manage,.template,.template-list,.block-fields,.mobile-tabs,.preview-bar,dialog,.doc-grid,.gallery,.template-entry",
+          "html,.top,.tabs,.pane,.manage,.template,.template-list,.block-fields,.mobile-tabs,.preview-bar,[role=dialog],.doc-grid,.gallery,.template-entry",
         )) {
           if (e.clientWidth && e.scrollWidth > e.clientWidth + 1)
             issues.push(
@@ -42,6 +42,11 @@ try {
                 ">" +
                 e.clientWidth,
             );
+        }
+        for (const tile of document.querySelectorAll(".template-list .template")) {
+          const next = tile.nextElementSibling;
+          if (next && next.offsetTop > tile.offsetTop && next.offsetTop < tile.offsetTop + tile.offsetHeight)
+            issues.push("overlapping template rows");
         }
         for (const sample of document.querySelectorAll(".sample")) {
           const box = sample.getBoundingClientRect(),
@@ -79,6 +84,19 @@ try {
   await visible(".shell .editor .pane .block");
   await page.evaluate(() => document.fonts.ready);
   await inspect("Content");
+  const checkZoomLabel = async () => {
+    const reset = page.locator('.preview-zoom button[title="Reset zoom"]');
+    const value = (await reset.textContent()).trim();
+    assert.match(value, /^\d+%$/u);
+    assert.equal(await reset.getAttribute("aria-label"), value + " · Reset zoom");
+  };
+  await checkZoomLabel();
+  const field = page.locator('.edit-field [data-slot="textarea"]').first();
+  await field.focus();
+  await page.waitForFunction(() => {
+    const style = getComputedStyle(document.activeElement);
+    return style.outlineStyle === "none" && style.boxShadow.includes("inset") && !style.boxShadow.includes("),");
+  });
   const inactive = page.locator(".edit-field:not(.chosen)").first();
   await inactive.hover();
   await inactive.getByRole("button", { name: "Copy block ID" }).click();
@@ -110,6 +128,7 @@ try {
   await button("Dark mode").focus();
   await page.keyboard.press("Enter");
   await visible(".shell.dark");
+  await checkZoomLabel();
   await inspect("History");
   await page.setViewportSize({ width: 390, height: 844 });
   await button("Preview").click();
@@ -133,10 +152,11 @@ try {
   await search.fill("");
   await inspect("Resumes");
   await button("New draft").click();
-  await visible("dialog .template");
+  await visible("[role=dialog] .template");
   await inspect("New draft");
   await page.keyboard.press("Escape");
-  await page.locator("dialog").waitFor({ state: "detached" });
+  await page.locator("[role=dialog]").waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "New draft");
   await button("Templates").click();
   await visible(".gallery .sample");
   await inspect("Gallery");

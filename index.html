@@ -6,25 +6,28 @@
   <title>Resume AI</title>
   <style>
     body { margin: 0; }
+    .route-shell { box-sizing: border-box; max-width: 56rem; margin: auto; padding: clamp(20px, 5vw, 56px); font: 16px/1.55 system-ui, sans-serif; overflow-wrap: anywhere; }
+    .route-shell footer { margin-top: 2rem; }
+    @media (prefers-color-scheme: dark) { html { color-scheme: dark; } }
     .initial-loading {
       min-height: 100vh;
       min-height: 100dvh;
       display: grid;
       place-items: center;
-      background: #f4f6f5;
-      color: #455b57;
+      background: #faf8f1;
+      color: #53545a;
       font: 500 16px/1.5 system-ui, sans-serif;
     }
     @media (prefers-color-scheme: dark) {
-      .initial-loading { background: #0c1716; color: #afc3be; }
+      .initial-loading { background: #15171c; color: #c2c5ce; }
     }
   </style>
 </head>
 <body>
   <div id="root">
-    <main class="initial-loading" aria-busy="true"><p role="status">Loading…</p></main>
+    <!-- route:start --><main class="route-shell"><h1>Resume AI</h1><p>Opening dashboard…</p></main><!-- route:end -->
   </div>
-  <noscript>This page needs JavaScript to display the resume.</noscript>
+  <noscript>Editing and PDF export need JavaScript.</noscript>
   <script type="module" src="/web/main.tsx"></script>
 </body>
 </html>

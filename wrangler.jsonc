@@ -6,10 +6,12 @@
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "dist",
-    "not_found_handling": "single-page-application",
+    "binding": "ASSETS",
+    "not_found_handling": "none",
     "run_worker_first": [
       "/api/*", "/oauth/*", "/.well-known/*", "/mcp",
       "/__/auth/*", "/__/firebase/init.json",
+      "/", "/index.html", "/resumes", "/resumes/*", "/templates", "/knowledge", "/connect", "/authorize", "/r/*",
     ],
   },
   "d1_databases": [

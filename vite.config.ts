@@ -1,8 +1,20 @@
+import { readFile } from "node:fs/promises";
+import { sitePage } from "./server/pages.ts";
+import { siteRoute } from "./web/routes.ts";
 import { defineConfig } from "vite";
 import { handle } from "./server/worker.ts";
 import { database } from "./server/local-db.ts";
 
 export default defineConfig({
+  build: {
+    rolldownOptions: {
+      onwarn(warning, warn) {
+        // This bundle targets browsers only. There are no server components.
+        if (warning.code === "MODULE_LEVEL_DIRECTIVE" && warning.message.includes("use client")) return;
+        warn(warning);
+      },
+    },
+  },
   server: {
     headers: {
       "Content-Security-Policy": "frame-ancestors 'none'",
@@ -10,13 +22,38 @@ export default defineConfig({
     },
   },
   plugins: [{
+    name: "isolate-resume-paper",
+    enforce: "pre",
+    transform(css, id) {
+      // Keep Destiny's reset and utilities outside user-authored documents.
+      if (id.endsWith("/@unownone/destiny/dist/style.css")) {
+        return css.replace("@scope (.destiny) {", "@scope (.destiny) to (.resume-sheet) {");
+      }
+    },
+  }, {
     name: "local",
     configureServer(server) {
       const DB = database(process.env.RESUME_DB || "local.sqlite");
       server.middlewares.use(async (req, res, next) => {
         const path = req.url;
-        if (!path || !/^\/(api\/|oauth\/|\.well-known\/|mcp$)/.test(path))
-          return next();
+        if (!path) return next();
+        if (!/^\/(api\/|oauth\/|\.well-known\/|mcp$)/.test(path)) {
+          const url = new URL("http://" + req.headers.host + path);
+          if (siteRoute(url).kind === "missing" && (/\.[a-z0-9]+$/iu.test(url.pathname) ||
+            /^\/(?:@|web\/|node_modules\/)/u.test(url.pathname))) return next();
+          if (req.method !== "GET" && req.method !== "HEAD") return next();
+          try {
+            const result = await sitePage(new Request(url, { method: req.method }), async () =>
+              server.transformIndexHtml(path, await readFile(new URL("./index.html", import.meta.url), "utf8")),
+            async (slug) => {
+              const response = await handle(new Request(new URL("/api/public/" + slug, url)), { DB }, true);
+              return response.ok ? response.json() : undefined;
+            });
+            res.writeHead(result.status, Object.fromEntries(result.headers));
+            res.end(Buffer.from(await result.arrayBuffer()));
+          } catch (error) { next(error); }
+          return;
+        }
         try {
           const chunks: Buffer[] = [];
           for await (const chunk of req) {

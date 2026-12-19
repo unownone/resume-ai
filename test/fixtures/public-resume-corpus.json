@@ -1,0 +1,94 @@
+{
+  "policy": "URLs, page ranges and hashes only. Downloaded and isolated copies remain local; no reuse permission is assumed.",
+  "samples": [
+    {
+      "id": "hes-educator-8y",
+      "publisher": "Harvard Extension School / Mignone Center for Career Success",
+      "url": "https://cdn-careerservices.fas.harvard.edu/wp-content/uploads/sites/161/2026/02/HES-Resume-samples-combined.pdf",
+      "file": "HES-Resume-samples-combined.pdf",
+      "pages": [
+        2,
+        3
+      ],
+      "experience": "8+ years (educator / training)",
+      "omitLines": [
+        "^Sample Resume(?: \\(page [12]\\))?$",
+        "^First Name Last Name Resume, p\\. 2$"
+      ]
+    },
+    {
+      "id": "hes-finance-10y",
+      "publisher": "Harvard Extension School / Mignone Center for Career Success",
+      "url": "https://cdn-careerservices.fas.harvard.edu/wp-content/uploads/sites/161/2026/02/HES-Resume-samples-combined.pdf",
+      "file": "HES-Resume-samples-combined.pdf",
+      "pages": [
+        7,
+        8
+      ],
+      "experience": "10+ years (finance)",
+      "omitLines": [
+        "^Sample Resume(?: \\(page [12]\\))?$"
+      ]
+    },
+    {
+      "id": "ey-accounting-9y",
+      "publisher": "EY Career Center",
+      "url": "https://cdn.eycareercenter.com/Resume-Samples.pdf",
+      "file": "EY-Resume-Samples.pdf",
+      "pages": [
+        3,
+        4
+      ],
+      "experience": "9 years (public accounting/advisory)",
+      "omitLines": []
+    },
+    {
+      "id": "nmsu-marketing-5y",
+      "publisher": "New Mexico State University Career Studio",
+      "url": "https://careerstudio.nmsu.edu/career-development-resources/career-development-assists/experienced-graduate-resume-2025.pdf",
+      "file": "NMSU-Experienced-Graduate.pdf",
+      "pages": [
+        1,
+        1
+      ],
+      "experience": "5 years (marketing/content)",
+      "omitLines": [
+        "^Experienced Graduate RÉSUMÉ Sample$",
+        "^Pro Tip:",
+        "^For a\\s+review"
+      ]
+    },
+    {
+      "id": "nydol-design-5y",
+      "publisher": "New York State Department of Labor",
+      "url": "https://dol.ny.gov/system/files/documents/2024/07/p677.pdf",
+      "file": "NYDOL-Resume-Guide.pdf",
+      "pages": [
+        35,
+        35
+      ],
+      "experience": "5+ years (graphic design); includes a sidebar",
+      "omitLines": [
+        "^SAMPLE 13.*",
+        "^As a Graphic Designer.*",
+        "^35$",
+        "^31$",
+        "^layout accompanied by simple graphics",
+        "^layout accompanied by simple graphics"
+      ],
+      "sidebarBoundaryFraction": 0.35
+    },
+    {
+      "id": "uga-marketing-research-4y",
+      "publisher": "University of Georgia Career Center",
+      "url": "https://career.uga.edu/uploads/documents/Alumni_Resume_and_Cover_Letter_Example_Packet.pdf",
+      "file": "UGA-Alumni-Resume-Examples.pdf",
+      "pages": [
+        4,
+        4
+      ],
+      "experience": "4+ years (television audience/marketing research; open-ended role)",
+      "omitLines": []
+    }
+  ]
+}

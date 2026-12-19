@@ -1,8 +1,9 @@
+import { Button, Input, Label, Slider } from "@unownone/destiny";
 import type { ResumeDesign, ResumeDraft, ResumeNode } from "../packages/domain/types.ts";
 import { errorText } from "./api-contract.ts";
 import { nodePath } from "./editor-tree.ts";
 import Portrait from "./Portrait.tsx";
-import { Design, TemplateBrowser } from "./WorkspaceDesign.tsx";
+import { base, Design, TemplateBrowser } from "./WorkspaceDesign.tsx";
 
 export default function WorkspaceDesignPane({ draft, node, section, library, edit, saveTemplate, toast }: {
   draft: ResumeDraft;
@@ -39,13 +40,15 @@ export default function WorkspaceDesignPane({ draft, node, section, library, edi
             edit((d) => Object.assign(d.design, patch), "design")
           }
         />
-        <button
+        <Button
+          variant="outline"
           className="line"
           onClick={saveTemplate}
         >
           Save as new template
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="outline"
           className="line"
           onClick={async () => {
             const { latex } = await import("../packages/latex/index.ts");
@@ -59,10 +62,10 @@ export default function WorkspaceDesignPane({ draft, node, section, library, edi
           }}
         >
           Export LaTeX
-        </button>
-        <label>
+        </Button>
+        <Label>
           Import design from a Resume AI .tex file
-          <input
+          <Input
             type="file"
             accept=".tex"
             onChange={async (e) => {
@@ -80,21 +83,18 @@ export default function WorkspaceDesignPane({ draft, node, section, library, edi
               }
             }}
           />
-        </label>
+        </Label>
         {node && (
           <div className="snippet stack">
             <h3 className="truncate">Override · {node.text || node.type}</h3>
-            <label>
+            <Label>
               Type size
-              <input
-                type="range"
-                min="8"
-                max="20"
-                value={
-                  node.style?.size ?? section?.style?.size ?? draft.design.size
-                }
-                onChange={(e) => {
-                  const size = Number(e.currentTarget.value);
+              <Slider
+                aria-label="Type size"
+                min={8}
+                max={20}
+                value={[node.style?.size ?? section?.style?.size ?? draft.design.size ?? base.size]}
+                onValueChange={([size]) => {
                   edit((d) => {
                     const x = nodePath(d.children, node.id).at(-1);
                     if (!x) return;
@@ -102,9 +102,10 @@ export default function WorkspaceDesignPane({ draft, node, section, library, edi
                   }, "size");
                 }}
               />
-              {node.style?.size ?? section?.style?.size ?? draft.design.size} pt
-            </label>
-            <button
+              {node.style?.size ?? section?.style?.size ?? draft.design.size ?? base.size} pt
+            </Label>
+            <Button
+              variant="outline"
               className="line"
               onClick={() => edit((d) => {
                 const selected = nodePath(d.children, node.id).at(-1);
@@ -112,7 +113,7 @@ export default function WorkspaceDesignPane({ draft, node, section, library, edi
               })}
             >
               Reset override
-            </button>
+            </Button>
           </div>
         )}
       </>

@@ -1,7 +1,12 @@
-.gate,
-.reader {
-  background: #edf3f1;
-  color: #172c29;
+.destiny.gate,
+.destiny.reader {
+  --stage: var(--secondary);
+  --ink: var(--foreground);
+  --quiet: var(--muted-foreground);
+  --accent: var(--primary);
+  --hover: var(--background);
+  background: var(--stage);
+  color: var(--ink);
   font:
     500 16px/1.5 "Instrument Sans Variable",
     sans-serif;
@@ -10,19 +15,20 @@
   place-items: center;
   overflow: auto;
 }
-.gate article {
+.gate [data-slot="card"] {
   box-sizing: border-box;
-  background: white;
-  border: 1px solid #d2e4de;
+  background: var(--background);
+  border: 1px solid var(--border);
   padding: clamp(20px, 5vw, 44px);
   width: min(92vw, 470px);
   overflow-wrap: anywhere;
-  border-radius: 20px;
+  margin: auto;
+  border-radius: var(--radius);
   box-shadow: 0 12px 50px #193b2910;
 }
 .gate strong,
 .reader strong {
-  color: #006b58;
+  color: var(--primary);
   font-size: 23px;
   letter-spacing: -1px;
 }
@@ -33,24 +39,7 @@
 .gate li {
   margin-bottom: 8px;
 }
-.gate button,
-.reader button {
-  cursor: pointer;
-}
-.gate button,
-.reader header button {
-  background: #006b58;
-  color: white;
-  border: 0;
-  border-radius: 9px;
-  font-weight: 600;
-  padding: 11px 17px;
-}
-.gate button:not(:last-child) {
-  background: #eef3f2;
-  color: #1f4338;
-}
-.reader {
+.destiny.reader {
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -61,13 +50,13 @@
   align-items: center;
   gap: 20px;
   padding: 12px 3%;
-  background: white;
+  background: var(--background);
 }
-.reader header button {
+.reader header [data-slot="button"] {
   margin-left: auto;
 }
 @media print {
-  .reader {
+  .destiny.reader {
     display: none;
   }
 }
@@ -79,43 +68,9 @@
 .gate {
   padding-block: 16px;
 }
-.gate article {
-  margin: auto;
-}
+
 .gate button {
   margin-block: 4px;
-}
-.gate :focus-visible,
-.reader :focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 3px;
-}
-@media (prefers-color-scheme: dark) {
-  .gate,
-  .reader {
-    --stage: #0c1716;
-    --ink: #edf6f3;
-    --quiet: #afc3be;
-    --accent: #79e6be;
-    --hover: #213732;
-    background: var(--stage);
-    color: var(--ink);
-    color-scheme: dark;
-  }
-  .gate article,
-  .reader header {
-    background: #172624;
-    border-color: #354c48;
-  }
-  .gate strong,
-  .reader strong {
-    color: var(--accent);
-  }
-  .gate button:last-child,
-  .reader header button {
-    color: #0d1c19;
-    background: var(--accent);
-  }
 }
 .reader-notice {
   position: fixed;
@@ -123,8 +78,30 @@
   left: 50%;
   transform: translateX(-50%);
   border-radius: 10px;
-  background: #14352e;
-  color: white;
+  background: var(--foreground);
+  color: var(--background);
   padding: 10px 16px;
   z-index: 10;
 }
+.initial-loading [role="status"],
+.public-message [role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.gate h1, .public-message h1 { font-weight: 700; }
+.gate li { list-style: disc inside; }
+
+.guest-signin {
+  box-sizing: border-box;
+  width: min(calc(100% - 32px), 27rem);
+  max-height: calc(100dvh - 36px);
+  overflow: auto;
+  border: 1px solid #8887;
+  border-radius: 12px;
+  padding: 20px;
+  background: Canvas;
+  color: CanvasText;
+}
+.guest-signin::backdrop { background: #13161ab3; }
+.guest-signin button { margin: 6px 8px 0 0; }

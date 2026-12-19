@@ -1,3 +1,11 @@
+import {
+  Button,
+  Input,
+  Label,
+  NativeSelect,
+  NativeSelectOption,
+  Textarea,
+} from "@unownone/destiny";
 import { useId, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { List, SlidersHorizontal, X } from "lucide-react";
@@ -84,11 +92,12 @@ export function InlineField({
   };
   return (
     <>
-      {multiline ? <textarea {...control} rows={rows} /> : <input {...control} />}
+      {multiline ? <Textarea {...control} rows={rows} /> : <Input {...control} />}
       {active && (
         <div className="editor-format-tools" aria-label="Inline formatting">
           {marks.map(([mark, label]) => (
-            <button
+            <Button
+              variant="link"
               type="button"
               className="link"
               key={mark}
@@ -97,7 +106,7 @@ export function InlineField({
               onClick={() => decorate(mark)}
             >
               {label}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -172,28 +181,28 @@ export function StyleOverrides({ node, change }: StyleOverridesProps) {
   }
   return (
     <div className="editor-style">
-      <button type="button" className="editor-style-trigger" popoverTarget={panelId}
+      <Button variant="ghost" size="sm" type="button" className="editor-style-trigger" popoverTarget={panelId}
         onClick={position} title={title}>
         <Icon size={15} aria-hidden="true" />{title}
-      </button>
+      </Button>
       <div id={panelId} ref={panel} popover="auto" className="editor-style-popover"
         role="group" aria-label={title}>
         <div className="editor-style-heading">
           <strong>{title}</strong>
-          <button type="button" className="icon" popoverTarget={panelId}
+          <Button variant="ghost" size="icon" type="button" className="icon" popoverTarget={panelId}
             popoverTargetAction="hide" aria-label={"Close " + title.toLowerCase()}>
             <X size={16} aria-hidden="true" />
-          </button>
+          </Button>
         </div>
         <div className="editor-style-grid">
         {controls.map((control) => {
           const { key, label } = control;
           const field = value[key];
           return (
-            <label key={key}>
+            <Label key={key}>
               {label}
               {control.type === "select" || control.type === "toggle" ? (
-                <select
+                <NativeSelect
                   aria-label={label}
                   value={field === undefined ? "" : String(field)}
                   onChange={(event) => {
@@ -201,25 +210,25 @@ export function StyleOverrides({ node, change }: StyleOverridesProps) {
                     update(key, selected === "" ? "" : control.type === "toggle" ? selected === "true" : selected);
                   }}
                 >
-                  <option value="">Inherit</option>
+                  <NativeSelectOption value="">Inherit</NativeSelectOption>
                   {(control.type === "toggle" ? ["true", "false"] : control.options).map((item) => (
-                    <option key={item} value={item}>
+                    <NativeSelectOption key={item} value={item}>
                       {item === "true" ? "On" : item === "false" ? "Off" : item}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-                </select>
+                </NativeSelect>
               ) : control.type === "color" ? (
                 <span className="row">
-                  <input
+                  <Input
                     aria-label={label}
                     type="color"
                     value={typeof field === "string" ? field : "#000000"}
                     onChange={(event) => update(key, event.currentTarget.value)}
                   />
-                  {field && <button type="button" className="link" onClick={() => update(key, "")}>Inherit</button>}
+                  {field && <Button variant="link" type="button" className="link" onClick={() => update(key, "")}>Inherit</Button>}
                 </span>
               ) : control.type === "number" ? (
-                <input
+                <Input
                   aria-label={label}
                   type="number"
                   placeholder="Inherit"
@@ -240,7 +249,7 @@ export function StyleOverrides({ node, change }: StyleOverridesProps) {
                   }}
                 />
               ) : null}
-            </label>
+            </Label>
           );
         })}
         </div>

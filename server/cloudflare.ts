@@ -1,3 +1,5 @@
+import { sitePage } from "./pages.ts";
+import { siteRoute } from "../web/routes.ts";
 import { handle } from "./worker.ts";
 import { firebaseAuthHelper } from "./firebase-auth-helper.ts";
 import workspace from "./schema.sql";
@@ -27,10 +29,27 @@ async function initialize(db: WorkerDatabase): Promise<void> {
 }
 
 export default {
-  async fetch(req: Request, env: WorkerEnvironment<WorkerDatabase>): Promise<Response> {
+  async fetch(req: Request, env: WorkerEnvironment<WorkerDatabase> & { ASSETS: { fetch(request: Request): Promise<Response> } }): Promise<Response> {
     const auth = await firebaseAuthHelper(req, env.FIREBASE_PROJECT);
     if (auth) return auth;
-    if (!ready) await initialize(env.DB);
-    return handle(req, env);
+    const url = new URL(req.url);
+    if (/^\/(?:api(?:\/|$)|oauth\/|\.well-known\/|mcp$)/u.test(url.pathname)) {
+      if (!ready) await initialize(env.DB);
+      return handle(req, env);
+    }
+    const route = siteRoute(url);
+    if (route.kind === "missing" && /\.[A-Za-z0-9]+$/u.test(url.pathname) && url.pathname !== "/index.html") {
+      return env.ASSETS.fetch(req);
+    }
+    if (url.pathname === "/index.html") return Response.redirect(new URL("/", url));
+    return sitePage(req, async () => {
+      const template = await env.ASSETS.fetch(new Request(new URL("/", url)));
+      if (!template.ok) throw Error("App shell asset unavailable.");
+      return template.text();
+    }, async (slug) => {
+      if (!ready) await initialize(env.DB);
+      const response = await handle(new Request(new URL("/api/public/" + slug, url)), env);
+      return response.ok ? response.json() : undefined;
+    });
   },
 };
