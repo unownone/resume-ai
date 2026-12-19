@@ -8,8 +8,7 @@
   background: var(--stage);
   color: var(--ink);
   font:
-    500 16px/1.5 "Instrument Sans Variable",
-    sans-serif;
+    500 16px/1.5 var(--ui-face, "Space Grotesk Variable", sans-serif);
   height: 100dvh;
   display: grid;
   place-items: center;

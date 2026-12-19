@@ -1746,9 +1746,6 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                     {k === "History" &&
                       openRequests.length > 0 &&
                       " (" + openRequests.length + ")"}
-                    {tab === k && (
-                      <motion.span className="underline" layoutId="tab" />
-                    )}
                   </Toggle>
                 ))}
                 <div className="row edit-history" role="group" aria-label="Edit history">

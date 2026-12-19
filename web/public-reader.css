@@ -6,7 +6,7 @@
   background: var(--secondary);
   color: var(--foreground);
 
-  font: 500 16px/1.5 "Instrument Sans Variable", sans-serif;
+  font: 500 16px/1.5 var(--ui-face, "Space Grotesk Variable", sans-serif);
 }
 .public-reader .public-flow > .resume-sheet {
   margin-inline: auto;

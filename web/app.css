@@ -38,10 +38,7 @@ textarea {
   background: var(--bg);
   color: var(--ink);
   font:
-    500 15px/1.44 "Instrument Sans Variable",
-    "Instrument Sans",
-    Arial,
-    sans-serif;
+    500 15px/1.44 var(--ui-face, "Space Grotesk Variable", sans-serif);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -109,7 +106,7 @@ textarea {
 }
 .shell .primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent), var(--ink) 15%);
-  box-shadow: 0 3px 10px #00574319;
+  box-shadow: var(--action-depth);
 }
 .shell .icon {
   width: 34px;
@@ -138,7 +135,7 @@ textarea {
   min-width: 0;
   height: auto;
   background: var(--bg);
-  border: 1px solid var(--input);
+  border: 1px solid var(--ink);
   border-radius: var(--control);
   padding: 9px 12px;
   font-size: 16px;
@@ -386,37 +383,28 @@ textarea {
   min-width: 0;
   min-height: 0;
 }
-.shell .tabs {
+.shell .tabs.row {
   border-bottom: 1px solid var(--border);
-  padding: 0 24px;
-  gap: 25px;
+  padding: 12px clamp(8px, 2vw, 20px);
+  gap: 0;
   flex: none;
 }
-.shell .tabs button:not(.icon) {
-  position: relative;
-  padding: 0;
+.shell .tabs > button:not(.icon) {
+  padding: 0 4px;
+  flex: 1;
+  min-height: 44px;
+  border: 1px solid var(--ink);
   border-radius: 0;
-  min-height: 70px;
-  color: var(--quiet);
-  font-size: 16px;
+  font-size: clamp(13px, 3.7vw, 15px);
+  font-weight: 650;
 }
-.shell .tabs button.active {
-  color: var(--accent);
-}
-.shell .tabs button:not(.icon):hover {
-  background: none;
-  color: var(--accent);
-}
-.shell .tabs .icon {
-  margin-left: auto;
-  color: var(--accent);
-}
-.shell .underline {
-  position: absolute;
-  inset: auto 0 -1px;
-  height: 3px;
+.shell .tabs > button + button:not(.icon) { border-left: 0; }
+.shell .tabs > button.active:not(.icon) {
+  color: var(--strong);
   background: var(--accent);
 }
+.shell .tabs .edit-history { padding-left: 5px; }
+.shell .tabs .icon { color: var(--accent); }
 .shell .pane {
   padding: 23px 22px 64px;
   overflow: auto;
@@ -486,7 +474,11 @@ textarea {
   min-width: 0;
 }
 .shell .edit-field label {
-  color: var(--quiet);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .05em;
+  text-transform: uppercase;
 }
 .shell .edit-field.chosen label {
   color: var(--accent);
@@ -851,7 +843,6 @@ textarea {
     padding-inline: 14px;
   }
   .shell .tabs {
-    gap: 19px;
     padding-inline: 16px;
   }
   .shell .block-fields {

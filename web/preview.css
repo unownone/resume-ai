@@ -9,9 +9,7 @@
   color: var(--ink, #172c29);
   container-type: inline-size;
   font:
-    550 15px/1.4 "Instrument Sans Variable",
-    "Instrument Sans",
-    sans-serif;
+    550 15px/1.4 var(--ui-face, "Space Grotesk Variable", sans-serif);
 }
 .preview-bar {
   width: calc(100% - 32px);
