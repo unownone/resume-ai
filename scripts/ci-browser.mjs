@@ -10,7 +10,7 @@ const port = Number(process.env.RESUME_TEST_PORT || 5253);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Invalid local browser test port");
 const checks = process.argv.slice(2);
 const suites = checks.length ? checks : [
-  "ui-checks", "editor-tree-checks", "workspace-state-checks", "fidelity-checks", "rich-text-check", "public-reader-checks", "real-pdf-check", "guest-route-checks", "guest-signin-checks",
+  "ui-checks", "scheme-checks", "editor-tree-checks", "workspace-state-checks", "fidelity-checks", "rich-text-check", "public-reader-checks", "real-pdf-check", "guest-route-checks", "guest-signin-checks",
 ];
 for (const check of suites) {
   if (!/^[a-z-]+$/.test(check)) throw new Error("Invalid check name");

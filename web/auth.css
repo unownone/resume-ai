@@ -24,7 +24,7 @@
   overflow-wrap: anywhere;
   margin: auto;
   border-radius: var(--radius);
-  box-shadow: 0 12px 50px #193b2910;
+  box-shadow: var(--elevation);
 }
 .gate strong,
 .reader strong {
@@ -92,16 +92,17 @@
 .gate h1, .public-message h1 { font-weight: 700; }
 .gate li { list-style: disc inside; }
 
-.guest-signin {
+.destiny.guest-signin {
+  margin: auto;
   box-sizing: border-box;
   width: min(calc(100% - 32px), 27rem);
   max-height: calc(100dvh - 36px);
   overflow: auto;
-  border: 1px solid #8887;
-  border-radius: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   padding: 20px;
-  background: Canvas;
-  color: CanvasText;
+  background: var(--background);
+  color: var(--foreground);
 }
 .guest-signin::backdrop { background: #13161ab3; }
 .guest-signin button { margin: 6px 8px 0 0; }
