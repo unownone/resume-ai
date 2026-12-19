@@ -1,0 +1,20 @@
+.brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  color: inherit;
+  font-weight: 680;
+  letter-spacing: -0.045em;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.brand-mark { display: block; width: 27px; height: 27px; flex: none; }
+.brand-name { font-size: 18px; }
+.top .brand-lockup { gap: 8px; }
+.top .brand-mark { width: 24px; height: 24px; }
+.reader .brand-mark { width: 28px; height: 28px; }
+.gate .brand-lockup { margin-bottom: 16px; }
+.gate .brand-mark { width: 34px; height: 34px; }
+.gate .brand-name, .reader .brand-name { font-size: 23px; letter-spacing: -1px; }

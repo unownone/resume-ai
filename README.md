@@ -16,7 +16,7 @@ The React editor keeps edits in a local working copy until **Save draft** (or Ct
 
 The TypeScript app imports controls and scoped CSS from [@unownone/destiny](https://github.com/unownone/destiny). Use the workspace's existing theme setting or the device theme on standalone screens. Portal content stays under the themed root. The Vite scope boundary excludes `.resume-sheet` so the UI reset cannot restyle authored text, links, template samples or printed pages. Keep document typography and PDF styles independent of the app theme.
 
-This private repository pins the 1.1.0 package in `vendor/` for builds without GitHub Packages access. The archive was built from the clean [v1.1.0 tag](https://github.com/unownone/destiny/tree/v1.1.0) with Node 24, file creation mask 022, `npm ci`, `npm run build` and `npm pack --ignore-scripts`. Its SHA-1 matches the release job's npm shasum (`1b118f32ffe020c6590c127254b7e406e9fa20fa`). npm checks SHA-512 via the lockfile. Keep the package private.
+This private repository pins Destiny 1.2.0 in `vendor/`. It was built with Node 24 and `npm pack` from the sibling Destiny checkout. Its SHA-1 is `ff100302afce8dce67c8bd636781b6ebff560254`. npm checks SHA-512 via the lockfile. Keep the package private.
 
 For upgrades, authenticate to GitHub Packages with read access outside the repo. Run `npm pack @unownone/destiny@VERSION --registry=https://npm.pkg.github.com --pack-destination vendor`, then `npm install --save-exact ./vendor/unownone-destiny-VERSION.tgz`. Remove the superseded archive and rerun the verification workflow locally. Once all build environments have read access, configure the @unownone scope for GitHub Packages and replace the file dependency with the exact registry version. Never commit tokens.
 
@@ -72,3 +72,7 @@ This first build stores JSON in D1 and generates pages on device. There is no pe
 ### TypeScript development
 
 Node 24 runs erasable TypeScript directly. Runtime internal imports use explicit `.ts` or `.tsx` paths; Vite handles JSX. Run `npm run typecheck` as well as the existing runtime and browser suites. The shared domain, Worker/MCP service, browser entry and helpers are strictly checked. Some workspace orchestration remains in `web/App.jsx`; synthetic JavaScript tests still exercise untyped runtime inputs.
+
+## Appearance decision
+
+The requested adaptive theme update defaults to Grove. Open Settings above the profile to choose theme, scheme and density. The header toggles light and dark mode. Reset restores System, Grove and Comfortable. Preferences stay on this device and do not enter draft or MCP data. The folded document and check mark identify the app. Run `npm run test:browser -- scheme-checks` for the isolation check. The settings flow was approved for release.

@@ -24,7 +24,10 @@ import PublicResumeReader from "./PublicResumeReader.tsx";
 import ResumePdfExport from "./ResumePdfExport.tsx";
 import Preview from "./Preview.tsx";
 import "./auth.css";
-import { advanceWorkspace, makeWorkspaceRevalidator } from "./workspace-state.ts";
+import "./logo.css";
+import Logo from "./Logo.tsx";
+import { preferredScheme } from "./appearance.ts";
+import { readPreference, advanceWorkspace, makeWorkspaceRevalidator } from "./workspace-state.ts";
 const App = lazy(() => import("./App.tsx"));
 const dev = import.meta.env.DEV && !new URLSearchParams(location.search).has("guest-test");
 const route = siteRoute(location);
@@ -70,7 +73,7 @@ function Card({ children }: { children: ReactNode }) {
   return (
     <Surface className="gate">
       <DestinyCard>
-        <strong>resume.ai</strong>
+        <Logo />
         {children}
       </DestinyCard>
     </Surface>
@@ -87,7 +90,9 @@ function GuestSignInDialog({ children, close }: { children: ReactNode; close: ()
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, []);
-  return <dialog ref={dialog} className="guest-signin" aria-label="Save to account"
+  const mode = readPreference("resume-theme");
+  const dark = mode === "dark" || (mode !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  return <dialog ref={dialog} data-scheme={preferredScheme()} className={`destiny guest-signin ${dark ? "dark" : "light"}`} aria-label="Save to account"
     onCancel={(event) => { event.preventDefault(); close(); }}>{children}</dialog>;
 }
 function WorkspaceLoading() {
@@ -332,6 +337,7 @@ function Root() {
             : !auth && error ? "Sign-in is unavailable. You can still edit as a guest." : undefined }} />
       {showLogin && <GuestSignInDialog close={dismiss}>
         <section>
+          <Logo />
           <h2>Save this draft to your account</h2>
           <p>Your draft stays private. Signing in does not publish it.</p>
           {user && saveIntent && !transferError && <p role="status">Saving your draft…</p>}
@@ -374,7 +380,7 @@ function Root() {
     return (
       <Surface className="reader">
         <header>
-          <strong>resume.ai</strong>
+          <Logo />
           Private preview · Revision {state.value.revision}
           <ResumePdfExport draft={state.value} />
         </header>

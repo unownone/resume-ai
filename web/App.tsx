@@ -7,6 +7,8 @@ import {
   Button,
   Checkbox,
   DestinyPortalProvider,
+  AppearancePanel,
+  type Appearance,
   Input,
   Label,
   NativeSelect,
@@ -24,6 +26,8 @@ import { deleteTitles, formText, selectedMergeIds } from "./workspace-modal.ts";
 import type { WorkspaceModal, ModalArgs, DeleteCollection, DeleteItem } from "./workspace-modal.ts";
 import { copyDraftBody, sameEditableDraft } from "./editor-buffer.ts";
 import { WorkspaceContent } from "./WorkspaceContent.tsx";
+import { preferredScheme } from "./appearance.ts";
+import Logo from "./Logo.tsx";
 type WorkspaceProps = {
   state: Workspace;
   call: WorkspaceCall;
@@ -60,6 +64,7 @@ import {
   History,
   Link2,
   LogOut,
+  Settings,
   Menu,
   Moon,
   PanelsTopLeft,
@@ -137,13 +142,30 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
     [tab, setTab] = useState<WorkspaceTab>(restored.tab);
   const [mobilePreview, setMobilePreview] = useState(restored.mobilePreview),
     [drawer, setDrawer] = useState(false);
-  const [dark, setDark] = useState(
-    () =>
-      (readPreference("resume-theme") ??
-        (matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light")) === "dark",
-  );
+  const settings = useRef<HTMLDialogElement>(null);
+  const [appearance, setAppearance] = useState<Appearance>(() => {
+    const mode = readPreference("resume-theme");
+    return {
+      mode: mode === "dark" || mode === "light" ? mode : "system",
+      scheme: preferredScheme(),
+      density: readPreference("resume-density") === "compact" ? "compact" : "comfortable",
+    };
+  });
+  const [systemDark, setSystemDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
+  useEffect(() => {
+    const media = matchMedia("(prefers-color-scheme: dark)");
+    const sync = () => setSystemDark(media.matches);
+    media.addEventListener("change", sync);
+    sync();
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  const dark = appearance.mode === "system" ? systemDark : appearance.mode === "dark";
+  function changeAppearance(next: Appearance) {
+    setAppearance(next);
+    writePreference("resume-theme", next.mode);
+    writePreference("destiny-scheme", next.scheme);
+    writePreference("resume-density", next.density);
+  }
   const [selected, setSelected] = useState(() =>
     find(restored.pending ?? initial, restored.selected)?.id ||
       initial?.children.find((n) => n.text === "Experience")?.id ||
@@ -392,7 +414,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
     wide.addEventListener("change", close);
     document.querySelector<HTMLElement>(".rail.visible .phone")?.focus();
     const fn = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
+      if (e.key === "Escape" && !settings.current?.open) close();
     };
     document.addEventListener("keydown", fn);
     return () => {
@@ -1207,6 +1229,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
         </Button>
       ))}
       <div className="grow" style={{ minHeight: 35 }} />
+      <Button variant="ghost" aria-haspopup="dialog" onClick={() => settings.current?.showModal()}>
+        <Settings size={16} /> Settings
+      </Button>
       <div className="row identity">
         <Avatar aria-hidden="true">
           <AvatarFallback className="avatar">
@@ -1496,7 +1521,17 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
     );
   }
   return (
-    <div ref={setShell} className={"destiny shell " + (dark ? "dark" : "light")}>
+    <div data-scheme={appearance.scheme} data-density={appearance.density} ref={setShell} className={"destiny shell " + (dark ? "dark" : "light")}>
+      <dialog className="appearance-dialog" ref={settings} aria-labelledby="appearance-title">
+        <div className="row between">
+          <h2 id="appearance-title">Settings</h2>
+          <Icon icon={X} label="Close settings" onClick={() => settings.current?.close()} />
+        </div>
+        <h3>Appearance</h3>
+        <p>Saved on this device. Your résumé and PDF keep their own design.</p>
+        <AppearancePanel value={appearance} dark={dark} onChange={changeAppearance}
+          defaults={{ scheme: "grove", mode: "system", density: "comfortable" }} />
+      </dialog>
       <header className="top" inert={drawer}>
         <Icon
           icon={Menu}
@@ -1505,7 +1540,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
           onClick={() => setDrawer(true)}
         />
         <Button variant="ghost" className="word" onClick={() => go("Resumes")}>
-          resume.ai
+          <Logo />
         </Button>
         <div className="row grow">
           <Button variant="ghost" className="crumb" onClick={() => go("Resumes")}>
@@ -1535,8 +1570,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
           icon={dark ? Sun : Moon}
           label={dark ? "Light mode" : "Dark mode"}
           onClick={() => {
-            setDark(!dark);
-            writePreference("resume-theme", dark ? "light" : "dark");
+            changeAppearance({ ...appearance, mode: dark ? "light" : "dark" });
           }}
         />
         {editor ? (
