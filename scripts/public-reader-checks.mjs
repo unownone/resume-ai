@@ -40,10 +40,12 @@ try {
     if (/\/(api\/workspace|api\/resume_preview|oauth\/|firebase\/auth)/u.test(request.url()))
       unexpected.push(request.url());
   });
+  await page.context().addCookies([{ name: "preview_access_fixture", value: "access-test", url: base.origin }]);
   let release;
   const paused = new Promise((resolve) => { release = resolve; });
   await page.route("**/api/public/example", async (route) => {
     await paused;
+    assert.match((await route.request().allHeaders()).cookie ?? "", /preview_access_fixture=access-test/u);
     await route.fulfill({ json: draft });
   });
   try {

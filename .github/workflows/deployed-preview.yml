@@ -1,0 +1,33 @@
+name: Deployed Cloudflare preview smoke
+on:
+  workflow_dispatch:
+    inputs:
+      preview_url:
+        description: Deployed https://DEPLOYMENT.resumes-preview.ikr.one origin
+        required: true
+        type: string
+      fixture_slug:
+        description: Optional already-published synthetic resume slug
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/deployed-preview-checks.mjs
+        env:
+          PREVIEW_URL: ${{ inputs.preview_url }}
+          PREVIEW_FIXTURE_SLUG: ${{ inputs.fixture_slug }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.RESUME_PREVIEW_CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.RESUME_PREVIEW_CF_ACCESS_CLIENT_SECRET }}

@@ -1,4 +1,6 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import type { MouseEvent } from "react";
+import { List, SlidersHorizontal, X } from "lucide-react";
 import {
   parseInlineMarkdown,
   serializeInlineMarkdown,
@@ -142,7 +144,23 @@ interface StyleOverridesProps {
 }
 
 export function StyleOverrides({ node, change }: StyleOverridesProps) {
+  const panelId = useId();
+  const panel = useRef<HTMLDivElement>(null);
   const isList = node.type === "list";
+  const title = isList ? "List style" : "Text style";
+  const Icon = isList ? List : SlidersHorizontal;
+  function position(event: MouseEvent<HTMLButtonElement>) {
+    const element = panel.current;
+    if (!element) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const below = window.innerHeight - rect.bottom - 16;
+    const above = rect.top - 16;
+    const placeAbove = below < 290 && above > below;
+    element.dataset.side = placeAbove ? "above" : "below";
+    element.style.setProperty("--tool-x", rect.left + "px");
+    element.style.setProperty("--tool-y", (placeAbove ? window.innerHeight - rect.top + 6 : rect.bottom + 6) + "px");
+    element.style.setProperty("--tool-room", Math.max(88, placeAbove ? above : below) + "px");
+  }
   const property = isList ? "listStyle" : "typography";
   const value: StyleFields = node[property] ?? {};
   const controls: readonly Control[] = isList ? listControls : textControls;
@@ -153,9 +171,21 @@ export function StyleOverrides({ node, change }: StyleOverridesProps) {
     change(property, Object.keys(updates).length ? updates : undefined);
   }
   return (
-    <details className="editor-style">
-      <summary>{isList ? "List style" : "Text style"}</summary>
-      <div className="editor-style-grid">
+    <div className="editor-style">
+      <button type="button" className="editor-style-trigger" popoverTarget={panelId}
+        onClick={position} title={title}>
+        <Icon size={15} aria-hidden="true" />{title}
+      </button>
+      <div id={panelId} ref={panel} popover="auto" className="editor-style-popover"
+        role="group" aria-label={title}>
+        <div className="editor-style-heading">
+          <strong>{title}</strong>
+          <button type="button" className="icon" popoverTarget={panelId}
+            popoverTargetAction="hide" aria-label={"Close " + title.toLowerCase()}>
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="editor-style-grid">
         {controls.map((control) => {
           const { key, label } = control;
           const field = value[key];
@@ -164,6 +194,7 @@ export function StyleOverrides({ node, change }: StyleOverridesProps) {
               {label}
               {control.type === "select" || control.type === "toggle" ? (
                 <select
+                  aria-label={label}
                   value={field === undefined ? "" : String(field)}
                   onChange={(event) => {
                     const selected = event.currentTarget.value;
@@ -189,6 +220,7 @@ export function StyleOverrides({ node, change }: StyleOverridesProps) {
                 </span>
               ) : control.type === "number" ? (
                 <input
+                  aria-label={label}
                   type="number"
                   placeholder="Inherit"
                   min={control.min}
@@ -211,7 +243,8 @@ export function StyleOverrides({ node, change }: StyleOverridesProps) {
             </label>
           );
         })}
+        </div>
       </div>
-    </details>
+    </div>
   );
 }

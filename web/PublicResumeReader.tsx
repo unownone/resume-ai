@@ -25,7 +25,9 @@ export default function PublicResumeReader({ slug }: { slug: string }) {
     async function load() {
       try {
         const response = await fetch("/api/public/" + encodeURIComponent(slug), {
-          credentials: "omit",
+          // The resume itself is public, but the preview host may require its
+          // same-origin Cloudflare Access cookie before the Worker can serve it.
+          credentials: "same-origin",
           signal: controller.signal,
         });
         if (!active) return;
