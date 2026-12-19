@@ -10,6 +10,10 @@ type WorkspaceView = {
   selected?: string;
   folderId?: string;
   mobilePreview?: boolean;
+  collapsedGroups?: string[];
+  zoom?: number;
+  filter?: string;
+  paneScroll?: Partial<Record<WorkspaceTab, number>>;
 };
 export type WorkspaceSession = { view?: WorkspaceView; draft?: unknown };
 export type WorkspaceBuffer = { view: WorkspaceView; draft?: ResumeDraft | null };
@@ -29,6 +33,13 @@ function isPage(value: unknown): value is WorkspacePage {
 function readView(value: unknown): WorkspaceView | undefined {
   const view = recordOf(value);
   if (!view) return;
+  const rawScroll = recordOf(view.paneScroll);
+  const paneScroll: WorkspaceView["paneScroll"] = {};
+  for (const tab of sectionKeys) {
+    const offset = rawScroll?.[tab];
+    if (isTab(tab) && typeof offset === "number" && Number.isFinite(offset) && offset >= 0 && offset <= 500_000)
+      paneScroll[tab] = offset;
+  }
   return {
     page: isPage(view.page) ? view.page : undefined,
     tab: isTab(view.tab) ? view.tab : undefined,
@@ -36,6 +47,11 @@ function readView(value: unknown): WorkspaceView | undefined {
     selected: stringValue(view.selected),
     folderId: stringValue(view.folderId),
     mobilePreview: view.mobilePreview === true,
+    collapsedGroups: Array.isArray(view.collapsedGroups)
+      ? view.collapsedGroups.filter((id): id is string => typeof id === "string" && id.length <= 150).slice(0, 200) : [],
+    zoom: typeof view.zoom === "number" && view.zoom >= 0.2 && view.zoom <= 2 ? view.zoom : undefined,
+    paneScroll,
+    filter: typeof view.filter === "string" ? view.filter.slice(0, 256) : undefined,
   };
 }
 function isBufferedDraft(value: unknown): value is ResumeDraft {
@@ -124,6 +140,10 @@ export function restoreWorkspaceSession(
     tab: same && isTab(view.tab) ? view.tab : "Content",
     selected,
     mobilePreview: !!(same && view.mobilePreview),
+    collapsedGroups: same ? view.collapsedGroups ?? [] : [],
+    zoom: same ? view.zoom ?? null : null,
+    paneScroll: same ? view.paneScroll ?? {} : {},
+    filter: page === view.page ? view.filter ?? "" : "",
     pending: recoverable,
     conflict: !!(recoverable && recoverable.revision !== bufferedServer?.revision),
   };

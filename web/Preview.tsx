@@ -52,6 +52,8 @@ type PreviewProps = {
   onCopyBlock?: BlockHandler;
   readonly?: boolean;
   publicPages?: boolean;
+  zoomOverride?: number | null;
+  onZoomChange?: (zoom: number | null) => void;
 };
 
 const mm = 96 / 25.4;
@@ -606,6 +608,8 @@ export default function Preview({
   onCopyBlock,
   readonly = false,
   publicPages = false,
+  zoomOverride,
+  onZoomChange,
 }: PreviewProps) {
   const design: ResumeDesign = {
     font: "Instrument Sans",
@@ -634,13 +638,20 @@ export default function Preview({
     width: 0,
     height: 0,
   });
-  const [zoom, setZoom] = useState<number | null>(null);
+  const [localZoom, setLocalZoom] = useState<number | null>(null);
+  const zoom = zoomOverride === undefined ? localZoom : zoomOverride;
+  const setZoom = onZoomChange ?? setLocalZoom;
 
   useLayoutEffect(() => {
-    const observer = new ResizeObserver(([entry]) =>
-      setViewport(entry.contentRect),
-    );
-    if (viewport.current) observer.observe(viewport.current);
+    const element = viewport.current as HTMLDivElement | null;
+    if (!element) return;
+    const setSize = ({ width, height }: { width: number; height: number }) => {
+      if (!width) return; // Don't clear the last painted pages when the mobile panel is hidden.
+      setViewport((before) => before.width === width && before.height === height ? before : { width, height });
+    };
+    setSize({ width: element.clientWidth, height: element.clientHeight });
+    const observer = new ResizeObserver(([entry]) => setSize(entry.contentRect));
+    observer.observe(element);
     return () => observer.disconnect();
   }, []);
 

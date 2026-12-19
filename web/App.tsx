@@ -26,6 +26,7 @@ import { deleteTitles, formText, selectedMergeIds } from "./workspace-modal.ts";
 import type { WorkspaceModal, ModalArgs, DeleteCollection, DeleteItem } from "./workspace-modal.ts";
 import { copyDraftBody, sameEditableDraft } from "./editor-buffer.ts";
 import { WorkspaceContent } from "./WorkspaceContent.tsx";
+import { createEditorStore } from "./workspace-redux.ts";
 import { preferredScheme } from "./appearance.ts";
 import Logo from "./Logo.tsx";
 type WorkspaceProps = {
@@ -42,9 +43,10 @@ type WorkspaceProps = {
     signInError?: string;
   };
   legacyHome?: boolean;
+  syncWarning?: string;
 };
 import { blockReference } from "../packages/domain/reference.ts";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from "react";
 import {
   AnimatePresence,
   motion,
@@ -120,7 +122,7 @@ export default function App(props: WorkspaceProps) {
     </MotionConfig>
   );
 }
-function Workspace({ state, call, user, logout, owner, guest, legacyHome }: WorkspaceProps) {
+function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWarning }: WorkspaceProps) {
   const [shell, setShell] = useState<HTMLDivElement | null>(null);
   const { folders, drafts, facts, templates, requests } = state;
   const [entry] = useState(() => siteRoute(location));
@@ -133,15 +135,41 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
     ),
   );
   const initial = restored.active;
-  const [draftId, setDraftId] = useState(initial?.id),
-    [folderId, setFolderId] = useState(restored.folderId);
-  const [page, setPage] = useState<WorkspacePage>(
-    restored.pending || legacyHome && location.pathname === "/" && !location.search ? restored.page :
-      entry.kind === "workspace" && (entry.page !== "Editor" || drafts.some((d) => d.id === entry.draft)) ? entry.page : "Resumes",
-  ),
-    [tab, setTab] = useState<WorkspaceTab>(restored.tab);
-  const [mobilePreview, setMobilePreview] = useState(restored.mobilePreview),
-    [drawer, setDrawer] = useState(false);
+  const [editorStore] = useState(() => createEditorStore({
+    draftId: initial?.id,
+    folderId: restored.folderId,
+    page: (restored.pending || legacyHome && location.pathname === "/" && !location.search ? restored.page :
+      entry.kind === "workspace" && (entry.page !== "Editor" || drafts.some((d) => d.id === entry.draft)) ? entry.page : "Resumes") as WorkspacePage,
+    tab: restored.tab as WorkspaceTab,
+    mobilePreview: restored.mobilePreview,
+    selected: find(restored.pending ?? initial, restored.selected)?.id ||
+      initial?.children.find((node) => node.text === "Experience")?.id || initial?.children[0]?.id,
+    collapsed: restored.collapsedGroups,
+    zoom: restored.zoom,
+    filter: restored.filter,
+    pending: restored.pending,
+  }));
+  const view = useSyncExternalStore(editorStore.subscribe, editorStore.getState);
+  const { draftId, folderId, page, tab, mobilePreview, selected, filter, pending, zoom } = view;
+  const setDraftId = (id: typeof draftId) => editorStore.change("draftId", id);
+  const setFolderId = (id: typeof folderId) => editorStore.change("folderId", id);
+  const setPage = (next: WorkspacePage) => editorStore.change("page", next);
+  const setTab = (next: WorkspaceTab) => editorStore.change("tab", next);
+  const setMobilePreview = (next: boolean) => editorStore.change("mobilePreview", next);
+  const setSelected = (id: typeof selected) => editorStore.change("selected", id);
+  const setFilter = (value: string) => editorStore.change("filter", value);
+  type Buffer = typeof pending;
+  const setPending = useCallback((input: Buffer | ((previous: Buffer) => Buffer)) =>
+    editorStore.change("pending", input), [editorStore]);
+  const collapsedGroups = useMemo(() => new Set(view.collapsed), [view.collapsed]);
+  function setCollapsedGroups(input: Set<string> | ((previous: Set<string>) => Set<string>)) {
+    editorStore.change("collapsed", previous => {
+      const next = typeof input === "function" ? input(new Set(previous)) : input;
+      const ids = [...next];
+      return ids.length === previous.length && ids.every((id, i) => id === previous[i]) ? previous : ids;
+    });
+  }
+  const [drawer, setDrawer] = useState(false);
   const settings = useRef<HTMLDialogElement>(null);
   const [appearance, setAppearance] = useState<Appearance>(() => {
     const mode = readPreference("resume-theme");
@@ -166,22 +194,14 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
     writePreference("destiny-scheme", next.scheme);
     writePreference("resume-density", next.density);
   }
-  const [selected, setSelected] = useState(() =>
-    find(restored.pending ?? initial, restored.selected)?.id ||
-      initial?.children.find((n) => n.text === "Experience")?.id ||
-      initial?.children[0]?.id,
-  );
-  const [collapsedGroups, setCollapsedGroups] = useState(() => new Set<string>());
   const [modal, setModal] = useState<WorkspaceModal | null>(entry.kind === "workspace" && entry.create ? { kind: "New draft" } : null),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [error, setError] = useState("");
-  const [filter, setFilter] = useState(""),
-    [template, setTemplate] = useState<Partial<ResumeDesign>>(base),
+  const [template, setTemplate] = useState<Partial<ResumeDesign>>(base),
     [history, setHistory] = useState<WorkspaceResult<"history"> | null>(null),
     [grants, setGrants] = useState<WorkspaceGrant[] | null>(null);
-  const [pending, setPending] = useState(restored.pending),
-    [saving, setSaving] = useState(false),
+  const [saving, setSaving] = useState(false),
     [saveError, setSaveError] = useState(
       restored.conflict ? "A newer revision was saved while this tab was away." : "",
     ),
@@ -204,12 +224,36 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
     previousEdit = useRef<{ key?: string; time: number }>({ time: 0 }),
     messages = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const dirty = !!pending || saving;
-  useLayoutEffect(() => {
+  // Scroll is deliberately kept outside the high-frequency Redux render path.
+  // The same-tab recovery snapshot still includes the last offset on each tab.
+  const scroll = useRef<Partial<Record<WorkspaceTab, number>>>(restored.paneScroll);
+  const activePane = useRef<{ draftId?: string; tab: WorkspaceTab }>({ draftId, tab });
+  const persist = useCallback(() => {
+    const v = editorStore.getState();
     writeWorkspaceSession(owner, {
-      view: { draftId, folderId, page, tab, selected, mobilePreview },
-      draft: pending ? draftInput(pending) : null,
+      view: { draftId: v.draftId, folderId: v.folderId, page: v.page, tab: v.tab, selected: v.selected,
+        mobilePreview: v.mobilePreview, collapsedGroups: v.collapsed, zoom: v.zoom ?? undefined, filter: v.filter, paneScroll: scroll.current },
+      draft: v.pending ? draftInput(v.pending) : null,
     });
-  }, [owner, draftId, folderId, page, tab, selected, mobilePreview, pending]);
+  }, [editorStore, owner]);
+  useLayoutEffect(() => {
+    const before = activePane.current;
+    if (before.draftId !== draftId) {
+      scroll.current = {};
+    }
+    activePane.current = { draftId, tab };
+    if (pane.current) pane.current.scrollTop = scroll.current[tab] ?? 0;
+  }, [draftId, tab, Boolean(editor), mobilePreview]);
+  useLayoutEffect(() => { persist(); }, [persist, view]);
+  useEffect(() => {
+    window.addEventListener("pagehide", persist);
+    return () => window.removeEventListener("pagehide", persist);
+  }, [persist]);
+  function rememberScroll(event: React.UIEvent<HTMLDivElement>) {
+    if (activePane.current.tab !== tab || activePane.current.draftId !== draftId) return;
+    // Session recovery for scroll alone is flushed on navigation or pagehide.
+    scroll.current[tab] = Math.max(0, event.currentTarget.scrollTop);
+  }
   function toast(s: string) {
     clearTimeout(messages.current);
     setMessage(s);
@@ -233,10 +277,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
       return false;
     }
     setDrawer(false);
-    setPage(next);
-    setFolderId(id);
-    setFilter("");
-    setMobilePreview(false);
+    editorStore.patch({ page: next, folderId: id, filter: "", mobilePreview: false });
     if (next !== "Editor") {
       const url = workspacePath(next);
       if (location.pathname !== url || location.search) window.history.pushState(null, "", url);
@@ -251,12 +292,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
   function open(d: ResumeDraft | undefined) {
     if (!d) return;
     if (!go("Editor", d.folderId)) return;
-    setDraftId(d.id);
+    editorStore.patch({ draftId: d.id, tab: "Content", collapsed: [], zoom: null,
+      selected: d.children.find((item) => item.text === "Experience")?.id || d.children[0]?.id });
     resetEditHistory();
-    setTab("Content");
-    setSelected(
-      d.children.find((s) => s.text === "Experience")?.id || d.children[0]?.id,
-    );
     const url = workspacePath("Editor", d.id);
     if (location.pathname !== url || location.search) window.history.pushState(null, "", url);
   }
@@ -275,11 +313,11 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
       setFilter("");
       setMobilePreview(false);
       if (target) {
-        if (target.id !== draftId) resetEditHistory();
-        setFolderId(target.folderId);
-        setDraftId(target.id);
-        setSelected(target.children[0]?.id);
-        setTab("Content");
+        if (target.id !== draftId) {
+          editorStore.patch({ folderId: target.folderId, draftId: target.id, selected: target.children[0]?.id,
+            tab: "Content", collapsed: [], zoom: null });
+          resetEditHistory();
+        }
       }
       setModal(route.create ? { kind: "New draft" } : null);
     };
@@ -287,10 +325,16 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
     return () => window.removeEventListener("popstate", restoreRoute);
   }, [dirty, page, draftId, drafts]);
   useEffect(() => {
-    if (entry.kind === "workspace" && entry.draft && location.search
-      && drafts.some((item) => item.id === entry.draft)) {
-      window.history.replaceState(null, "", workspacePath("Editor", entry.draft));
-    }
+    if (entry.kind !== "workspace" || !entry.draft || !drafts.some((item) => item.id === entry.draft)) return;
+    // Only rewrite the old ?draft= route. Explicit paths keep their query
+    // options intact across reload instead of changing the boot path.
+    if (location.pathname !== "/" && location.pathname !== "/resumes") return;
+    const params = new URLSearchParams(location.search);
+    if (!params.has("draft")) return;
+    params.delete("draft");
+    params.delete("revision");
+    const query = params.toString();
+    window.history.replaceState(null, "", workspacePath("Editor", entry.draft) + (query ? "?" + query : "") + location.hash);
   }, [entry, drafts]);
   function stage(next: ResumeDraft) {
     // Only clear the buffer when its contents match the same base revision.
@@ -1265,8 +1309,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
         key={page + folder?.id}
         className="manage"
         inert={drawer}
-        initial={{ opacity: 0, y: 9 }}
-        animate={{ opacity: 1, y: 0 }}
+        initial={false}
       >
         <div className="row wrap between manager-heading">
           <div className="grow">
@@ -1717,8 +1760,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
                 className="pane stack"
                 key={tab}
                 ref={pane}
-                initial={{ opacity: 0, x: -6 }}
-                animate={{ opacity: 1, x: 0 }}
+                initial={false}
+                onScroll={rememberScroll}
               >
                 {tab === "Content"
                   ? content()
@@ -1733,11 +1776,10 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
             </div>
             <motion.div
               className="canvas"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={false}
             >
               <Preview
-                draft={draft}
+                draft={draft} zoomOverride={zoom} onZoomChange={(next) => editorStore.change("zoom", next)}
                 onCopyBlock={guest ? undefined : copyBlock}
                 selectedId={selected}
                 onSelect={select}
@@ -1749,6 +1791,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
         )}
       </div>
       <DestinyPortalProvider value={shell ?? undefined}>{renderDialog()}</DestinyPortalProvider>
+      {syncWarning && !message && <div className="toast sync-warning" role="status">
+        Couldn’t refresh. Your workspace is still open.
+      </div>}
       <AnimatePresence>
         {message && (
           <motion.div

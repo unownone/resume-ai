@@ -4,14 +4,14 @@ import { Surface } from "./Surface.tsx";
 import firebaseDefaults from "./firebase-public.json";
 import { configuredAuth, googleSignIn, isCloudflareResumePreview, loginErrorMessage, previewAuthConfig } from "./auth-flow.ts";
 import { blockReference } from "../packages/domain/reference.ts";
-import React, { lazy, Suspense, useState, useEffect, useRef } from "react";
+import React, { lazy, Suspense, useState, useEffect, useRef, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import type { User } from "firebase/auth";
 import type { FirebaseOptions } from "firebase/app";
 import { consentData, errorText, failureField, isWorkspace, jsonObject, previewData, requiredString, workspaceData } from "./api-contract.ts";
 import { workspaceResult } from "./workspace-actions.ts";
 import type { WorkspaceAction, WorkspaceArgs, WorkspaceResult } from "./workspace-actions.ts";
-import type { Consent, Workspace } from "./api-contract.ts";
+
 import { siteRoute, workspacePath } from "./routes.ts";
 import { guestAccountPayload, guestWorkspace, readGuestHandoff, setGuestHandoff } from "./guest-workspace.ts";
 import type { ResumeDraft } from "../packages/domain/types.ts";
@@ -27,18 +27,15 @@ import "./auth.css";
 import "./logo.css";
 import Logo from "./Logo.tsx";
 import { preferredScheme } from "./appearance.ts";
-import { readPreference, advanceWorkspace, makeWorkspaceRevalidator } from "./workspace-state.ts";
+import { readPreference, makeWorkspaceRevalidator } from "./workspace-state.ts";
+import { createWorkspaceInbox, type WorkspaceSnapshot } from "./workspace-redux.ts";
 const App = lazy(() => import("./App.tsx"));
 const dev = import.meta.env.DEV && !new URLSearchParams(location.search).has("guest-test");
 const route = siteRoute(location);
 const preview = route.kind === "revision";
 const consent = route.kind === "authorize";
-type Identity = { uid: string | null };
+type Identity = { uid: string | null; generation: number };
 type Account = { uid: string; name: string | null; email: string | null };
-type SnapshotData =
-  | { kind: "workspace"; value: Workspace; version: number }
-  | { kind: "preview"; value: ReturnType<typeof previewData>; version: number }
-  | { kind: "consent"; value: Consent; version: 0 };
 let session: User | null = null;
 async function authOptions(raw: string): Promise<FirebaseOptions> {
   const input: unknown = JSON.parse(raw);
@@ -133,22 +130,31 @@ function Root() {
     dev ? { uid: "dev-demo", name: "Sam Rivera", email: "sam@example.com" } : null,
   );
   const [authenticated, setAuthenticated] = useState(dev);
-  const [snapshot, setSnapshot] = useState<{ owner: Identity; value: SnapshotData } | null>(null),
-    [error, fail] = useState(""),
+  const [inbox] = useState(() => createWorkspaceInbox(dev ? "dev-demo" : null));
+  const { snapshot: state } = useSyncExternalStore(inbox.subscribe, inbox.getState);
+  const [error, fail] = useState(""),
     [auth, setAuth] = useState<{ login: (keepInTab?: boolean) => Promise<void>; logout: () => Promise<void> } | null>(null);
-  const identity = useRef<Identity>({ uid: dev ? "dev-demo" : null });
+  const identity = useRef<Identity>({ uid: dev ? "dev-demo" : null, generation: 0 });
   const scope = identity.current;
   const owner = scope.uid;
-  const state = snapshot?.owner === scope ? snapshot.value : null;
+  function switchIdentity(uid: string | null) {
+    if (identity.current.uid === uid) return;
+    identity.current = { uid, generation: identity.current.generation + 1 };
+    inbox.dispatch({ type: "workspace/identity", owner: uid, generation: identity.current.generation });
+    fail("");
+  }
   const [loginError, setLoginError] = useState("");
   const [loginPending, setLoginPending] = useState(false);
   useEffect(() => {
     if (dev) return;
+    let live = true;
+    let unsubscribe: (() => void) | undefined;
     document.title = "Resume AI · Workspace";
     const config = import.meta.env.VITE_FIREBASE_CONFIG || (import.meta.env.PROD && JSON.stringify(firebaseDefaults));
     const cloudflarePreview = isCloudflareResumePreview(window.location.hostname);
     if (!cloudflarePreview && !config) {
       fail("Firebase configuration is missing.");
+      setAuthenticated(true);
       return;
     }
     Promise.all([
@@ -156,6 +162,7 @@ function Root() {
       cloudflarePreview ? previewAuthConfig() : authOptions(String(config)),
     ])
       .then(([app, f, options]) => {
+        if (!live) return;
         const sameOrigin = !cloudflarePreview && import.meta.env.VITE_FIREBASE_SAME_ORIGIN_AUTH === "1"
           && window.location.protocol === "https:";
         const service = f.getAuth(app.initializeApp(
@@ -177,27 +184,28 @@ function Root() {
           logout: () => f.signOut(service),
         });
         // Firebase owns the callback, CSRF checks, and provider credentials.
-        flow.completeRedirect().catch((e) => setLoginError(loginErrorMessage(e)));
-        f.onAuthStateChanged(service, (u) => {
+        flow.completeRedirect().catch((e) => { if (live) setLoginError(loginErrorMessage(e)); });
+        unsubscribe = f.onAuthStateChanged(service, (u) => {
+          if (!live) return;
           session = u;
-          const uid = u?.uid ?? null;
-          if (identity.current.uid !== uid) {
-            identity.current = { uid };
-            setSnapshot(null);
-            fail("");
-          }
-          setAuthenticated(true);
+          switchIdentity(u?.uid ?? null);
           setUser(u ? { uid: u.uid, name: u.displayName, email: u.email } : null);
-
+          setAuthenticated(true);
+        }, (e) => {
+          if (!live) return;
+          // Don't evict an established workspace for a transient observer error.
+          fail(errorText(e));
+          setAuthenticated(true);
         });
       })
-      .catch((e) => fail(errorText(e)));
+      .catch((e) => {
+        if (live) { fail(errorText(e)); setAuthenticated(true); }
+      });
+    return () => { live = false; unsubscribe?.(); };
   }, []);
-  const update = (s: SnapshotData, expected: Identity) => {
-    if (identity.current === expected)
-      setSnapshot((before) =>
-        identity.current === expected ? advanceWorkspace(before, s, expected) : before,
-      );
+  const update = (snapshot: WorkspaceSnapshot, expected: Identity) => {
+    if (identity.current === expected && expected.uid)
+      inbox.dispatch({ type: "workspace/snapshot", owner: expected.uid, generation: expected.generation, snapshot });
   };
   async function call<K extends WorkspaceAction>(key: K, ...[args]: WorkspaceArgs<K>): Promise<WorkspaceResult<K>> {
     if (identity.current !== scope) throw Error("Account changed; please try again.");
@@ -217,7 +225,7 @@ function Root() {
     const current = () => live && identity.current === expected;
     const load = async () => {
       try {
-        let value: SnapshotData;
+        let value: WorkspaceSnapshot;
         if (preview) {
           const payload = jsonObject(await api("/api/resume_preview", {
                 id: route.draft,
@@ -239,9 +247,8 @@ function Root() {
         if (!current()) return;
         // Don't evict visible edits for an offline or interrupted refresh.
         if ((failureField(e, "status") === 401 || ["auth/user-token-expired", "auth/user-disabled", "auth/invalid-user-token"].includes(String(failureField(e, "code"))))) {
-          identity.current = { uid: null };
           session = null;
-          setSnapshot(null);
+          switchIdentity(null);
           setUser(null);
           fail("");
           // Firebase's observer will also report null when sign-out completes.
@@ -297,6 +304,9 @@ function Root() {
       setShowLogin(true);
     });
   }, [user, saveIntent, state]);
+  // Keep one stable shell during Firebase's initial account check. Previously we
+  // mounted a guest workspace first and replaced it when a session restored.
+  if (!authenticated) return <WorkspaceLoading />;
   if (route.kind === "workspace" && !dev && (!user || stayGuest || saveIntent)) {
     function beginSave(draft: ResumeDraft) {
       setDirectSignIn(false);
@@ -360,7 +370,6 @@ function Root() {
         <Button variant="default" onClick={() => location.reload()}>Retry</Button>
       </Card>
     );
-  if (!authenticated) return <WorkspaceLoading />;
   if (!user)
     return (
       <Card>
@@ -430,7 +439,7 @@ function Root() {
     );
   }
   return <Suspense fallback={<WorkspaceLoading />}>
-    <App key={owner} owner={owner} state={state.value} call={call} user={user} logout={auth?.logout} legacyHome={dev} />
+    <App key={owner} owner={owner} state={state.value} call={call} user={user} logout={auth?.logout} legacyHome={dev} syncWarning={error || undefined} />
   </Suspense>;
 }
 const rootElement = document.querySelector("#root");

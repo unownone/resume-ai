@@ -76,3 +76,12 @@ Node 24 runs erasable TypeScript directly. Runtime internal imports use explicit
 ## Appearance decision
 
 The requested adaptive theme update defaults to Grove. Open Settings above the profile to choose theme, scheme and density. The header toggles light and dark mode. Reset restores System, Grove and Comfortable. Preferences stay on this device and do not enter draft or MCP data. The folded document and check mark identify the app. Run `npm run test:browser -- scheme-checks` for the isolation check. The settings flow was approved for release.
+
+### Workspace state
+
+The editor uses Redux for owner-scoped server snapshots and its working view. A
+background refresh keeps the mounted workspace, rejects older revisions and
+reuses unchanged draft rows. The editor keeps its tab, zoom, open blocks and
+unsaved buffer across same-tab reloads where browser storage is available.
+Firebase retains ownership of sign-in and tokens; no credential or full server
+snapshot is persisted by Redux. A guest workspace stays in memory.
