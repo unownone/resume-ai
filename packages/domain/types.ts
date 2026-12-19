@@ -43,12 +43,16 @@ export interface Typography {
   color?: ColorHex;
   align?: "left" | "center" | "right" | "justify";
   lineHeight?: number;
+  /** Tracking in physical points; inherits like other text properties. */
+  letterSpacing?: number;
+  /** Local spacing before a block in points; never inherited by descendants. */
+  spaceBefore?: number;
   italic?: boolean;
   underline?: boolean;
   strike?: boolean;
 }
-/** First semantic token; uses the role family until font references are available. */
-export type DateTypography = Pick<Typography, "size" | "italic">;
+/** Role dates inherit the role font unless an independent family is set. */
+export type DateTypography = Pick<Typography, "font" | "size" | "italic">;
 export interface ListStyle {
   marker?: "bullet" | "circle" | "square" | "dash" | "decimal" | "none";
   indent?: number;
@@ -63,6 +67,8 @@ export interface ResumeNode {
   children?: ResumeNode[];
   kind?: ExperienceKind;
   dates?: string;
+  /** Explicit boundary before a top-level section in a one-column layout. */
+  pageBreakBefore?: boolean;
   richText?: RichTextRun[];
   typography?: Typography;
   listStyle?: ListStyle;

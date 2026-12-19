@@ -108,7 +108,7 @@ export function ResumePdfDocument({ draft, pages, remote = new Map() }: { draft:
 const registeredRemote = new Set<string>();
 
 export async function resumePdfBlob(draft: ResumePdfDraft): Promise<Blob> {
-  const names = usedRemoteFamilies(draft.design.font, draft.children);
+  const names = usedRemoteFamilies(draft.design.font, draft.children, draft.design.typography?.date?.font);
   const unsupported = names.find((name) => !pdfSupportedFamily(name));
   if (unsupported) throw new Error(unsupported + " is a color font. Choose a different Google font to export a PDF.");
   const families = await Promise.all(names.map(prepareRemoteFont));

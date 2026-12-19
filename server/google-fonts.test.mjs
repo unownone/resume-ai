@@ -68,3 +68,30 @@ test("font route blocks arbitrary families/forwarding and reports upstream failu
   const overLimit = await serveGoogleFont(familyRequest("Roboto"), async () => new Response("x".repeat(97000)));
   assert.equal(overLimit.status, 502);
 });
+
+test("remote date family is loaded for visible rendered dates only", () => {
+  const role = { id: "date", type: "role", text: "Synthetic Engineer", dates: "2020–2025" };
+  const legacy = { id: "legacy", type: "role", text: "Synthetic Engineer | 2020–2025" };
+  assert.deepEqual(usedRemoteFamilies("Inter", [role], "Roboto"), ["Roboto"]);
+  assert.deepEqual(usedRemoteFamilies("Inter", [legacy], "Roboto"), ["Roboto"]);
+  assert.deepEqual(usedRemoteFamilies("Inter", [{ ...role, hidden: true }], "Roboto"), []);
+  assert.deepEqual(usedRemoteFamilies("Inter", [{ ...role, dates: undefined }], "Roboto"), []);
+});
+
+test("pinned whole Noto Sans and Space Grotesk remain available when Google CSS is down", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { createHash } = await import("node:crypto");
+  const { default: manifest } = await import("../packages/fonts/pinned.json", { with: { type: "json" } });
+  assert.deepEqual(Object.keys(manifest), ["Noto Sans", "Space Grotesk"]);
+  for (const [family, pinned] of Object.entries(manifest)) {
+    const response = await serveGoogleFont(familyRequest(family), () => assert.fail("No upstream request expected"));
+    assert.equal(response.status, 200);
+    const { faces } = await response.json();
+    assert.equal(faces.length, family === "Noto Sans" ? 18 : 5);
+    for (const [index, { src }] of faces.entries()) {
+      assert.match(src, /^\/fonts\/pinned\/[-\da-z]+\.woff$/);
+      const bytes = await readFile(new URL("../public" + src, import.meta.url));
+      assert.equal(createHash("sha256").update(bytes).digest("hex"), pinned[index].sha256);
+    }
+  }
+});

@@ -38,7 +38,9 @@ function FamilySample({ family }: { family: string }) {
 
 export default function GoogleFontPicker({
   value, onChange, inherit = false, sample = !inherit,
-}: { value?: string; onChange: (font: string) => void; inherit?: boolean; sample?: boolean }) {
+  label = inherit ? "Font" : "Google font", searchLabel = "Search Google Fonts", inheritLabel = "Inherit",
+}: { value?: string; onChange: (font: string) => void; inherit?: boolean; sample?: boolean;
+  label?: string; searchLabel?: string; inheritLabel?: string }) {
   const note = useId();
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
@@ -58,20 +60,20 @@ export default function GoogleFontPicker({
   const fonts = selected && !visible.includes(selected) ? [selected, ...visible] : visible;
   return <div className="stack google-font-picker" style={inherit ? { gridColumn: "1 / -1" } : undefined}>
     <Label>
-      Search Google Fonts
-      <Input type="search" aria-label="Search Google Fonts" placeholder="Search by family name"
+      {searchLabel}
+      <Input type="search" aria-label={searchLabel} placeholder="Search by family name"
         value={query} onChange={(event) => { setQuery(event.currentTarget.value); setPage(0); }} />
     </Label>
     <Label>
-      {inherit ? "Font" : "Google font"}
-      <NativeSelect aria-label={inherit ? "Font" : "Google font"} aria-describedby={note} value={selected}
+      {label}
+      <NativeSelect aria-label={label} aria-describedby={note} value={selected}
         onChange={(event) => {
           const next = event.currentTarget.value;
           if (isResumeFont(next) || (inherit && next === "")) {
             onChange(next); setQuery(""); setShowAll(false); setPage(0);
           }
         }}>
-        {inherit && <NativeSelectOption value="">Inherit</NativeSelectOption>}
+        {inherit && <NativeSelectOption value="">{inheritLabel}</NativeSelectOption>}
         {fonts.map((family) => <NativeSelectOption value={family} key={family} disabled={!isResumeFont(family)}>{family}</NativeSelectOption>)}
       </NativeSelect>
     </Label>

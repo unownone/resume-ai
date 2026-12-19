@@ -157,6 +157,11 @@ export function Design({ value, change }: { value: Partial<ResumeDesign>; change
               </NativeSelect>
             </Label>
           </div>
+          <GoogleFontPicker inherit label="Date font" searchLabel="Search date fonts"
+            inheritLabel="Inherit role font" value={value.typography?.date?.font}
+            onChange={(font) => change({ typography: {
+              ...value.typography, date: { ...value.typography?.date, font: font || undefined },
+            } })} />
         </CollapsibleContent>
       </Collapsible>
       <div className="row">
@@ -234,6 +239,7 @@ export function TemplateBrowser({ library, value, change, children }: TemplateBr
   const matches = (t: TemplateChoice) =>
     value !== undefined &&
     value.layout === t.design.layout &&
+    value.typography?.date?.font === t.design.typography?.date?.font &&
     value.typography?.date?.size === t.design.typography?.date?.size &&
     value.typography?.date?.italic === t.design.typography?.date?.italic &&
     designKeys.every((k) => value[k] === t.design[k]);

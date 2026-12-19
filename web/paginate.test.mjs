@@ -65,3 +65,22 @@ test("the beginning of an oversized paragraph fits below a heading", () => {
     [[10, 85], [65]],
   );
 });
+
+test("fortifies an explicit page boundary without dragging a previous keep-with-next row across it", () => {
+  const rows = [
+    { ...block(72), id: "previous-content" },
+    { ...block(12, true), id: "previous-final-row" },
+    { ...block(12, true), id: "next-heading", pageBreakBefore: true },
+    { ...block(15), id: "next-content" },
+  ];
+  assert.deepEqual(paginate(rows, 100).map((p) => p.map((r) => r.id)), [
+    ["previous-content", "previous-final-row"],
+    ["next-heading", "next-content"],
+  ]);
+});
+
+test("a break before the first row does not manufacture an empty page", () => {
+  const rows = [{ ...block(20), pageBreakBefore: true }, block(30)];
+  assert.equal(paginate(rows, 100).length, 1);
+  assert.equal(paginate(rows, 100, undefined, 75).length, 1);
+});

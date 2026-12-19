@@ -2,6 +2,7 @@ export type PageRow = {
   height: number;
   before: number;
   keep?: boolean;
+  pageBreakBefore?: boolean;
   text?: string;
 };
 type SplitRow<Row> = (row: Row, limit: number) => readonly (Row | undefined)[];
@@ -23,6 +24,7 @@ export function paginate<Row extends PageRow>(
   };
   for (let index = 0; index < rows.length; index++) {
     let row = rows[index];
+    if (row.pageBreakBefore && page.length) nextPage();
     if (
       capacity < full &&
       (capacity === 0 || (row.height > capacity && row.height <= full))
@@ -32,6 +34,7 @@ export function paginate<Row extends PageRow>(
     let group = row.height;
     for (let i = index; rows[i].keep && rows[i + 1]; i++) {
       const following = rows[i + 1];
+      if (following.pageBreakBefore) break;
       if (group + following.before + following.height > capacity) {
         // Leave room for the first lines of a very long paragraph.
         if (following.height > capacity)

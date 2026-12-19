@@ -41,3 +41,18 @@ test("semantic date typography round-trips fractional values and an explicit upr
   const bad = { ...style, typography: { date: { size: 10.91, font: "Unresolved token" } } };
   assert.equal(catalog.draft_save.inputSchema.safeParse({ ...input, design: bad }).success, false);
 });
+
+test("a valid date family round-trips independently of the role title font", () => {
+  const style = { ...design, typography: { date: { font: "Noto Sans", size: 10.91, italic: true } } };
+  const role = {
+    id: "split-family", type: "role", text: "Fictional Engineer", dates: "2020–2025",
+    typography: { font: "Space Grotesk" },
+  };
+  const input = { name: "Synthetic", folderId: "design-folder", children: [role], design: style };
+  assert.deepEqual(catalog.draft_save.inputSchema.parse(input).design, style);
+  const exportSource = latex({ design: style, children: [role] });
+  assert.deepEqual(importTemplate(exportSource), style);
+  assert.match(exportSource, /Inter, Noto Sans, Space Grotesk/u);
+  assert.match(exportSource, /\\fontspec\{Space Grotesk\}[^\n]+\n[^\n]+\nFictional Engineer/u);
+  assert.match(exportSource, /\\hfill \{\\fontspec\{Noto Sans\}\\fontseries\{m\}\\fontshape\{it\}/u);
+});

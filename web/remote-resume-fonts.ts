@@ -1,5 +1,8 @@
+import { pinnedGoogleFaces } from "../packages/fonts/pinned.ts";
 import { defaultFontName, getGoogleFont, isBundledFont, isResumeFont, safeGoogleFontSource } from "../packages/fonts/catalog.ts";
 import type { GoogleFontFace } from "../packages/fonts/catalog.ts";
+import { plainInlineText, richTextForNode } from "../packages/domain/rich-text.ts";
+import { roleParts } from "../packages/domain/role-parts.ts";
 import type { ResumeNode } from "../packages/domain/types.ts";
 
 export type RemoteResumeFont = { name: string; faces: GoogleFontFace[] };
@@ -13,7 +16,7 @@ export function resumeCssFont(family: string): string {
     : '"' + cssName + '", "Inter Resume", ' + (name === "Source Serif 4" ? "serif" : "sans-serif");
 }
 
-export function usedRemoteFamilies(family: string | undefined, nodes: readonly ResumeNode[]): string[] {
+export function usedRemoteFamilies(family: string | undefined, nodes: readonly ResumeNode[], dateFont?: string): string[] {
   const names = new Set<string>();
   function add(name: unknown) {
     if (isResumeFont(name) && !isBundledFont(name)) names.add(name);
@@ -23,17 +26,23 @@ export function usedRemoteFamilies(family: string | undefined, nodes: readonly R
     if (node.hidden) return;
     add(node.style?.font);
     add(node.typography?.font);
+    if (dateFont && !names.has(dateFont) && node.type === "role") {
+      const runs = richTextForNode(node);
+      const text = plainInlineText(runs);
+      if (text.trim() && roleParts(text, runs, node.dates).dates.length) add(dateFont);
+    }
     node.children?.forEach(visit);
   }
   nodes.forEach(visit);
   return [...names];
 }
 
-function isFace(input: unknown): input is GoogleFontFace {
+function isFace(input: unknown, family: string): input is GoogleFontFace {
   if (!input || typeof input !== "object") return false;
   const { style, weight, src } = input as Partial<GoogleFontFace>;
   return (style === "normal" || style === "italic") && typeof weight === "number" &&
-    weight >= 100 && weight <= 900 && weight % 100 === 0 && safeGoogleFontSource(src);
+    weight >= 100 && weight <= 900 && weight % 100 === 0 && (safeGoogleFontSource(src) ||
+      pinnedGoogleFaces(family).some((face) => face.src === src && face.style === style && face.weight === weight));
 }
 
 export async function prepareRemoteFont(name: string): Promise<RemoteResumeFont> {
@@ -47,8 +56,9 @@ export async function prepareRemoteFont(name: string): Promise<RemoteResumeFont>
       });
       if (!response.ok) throw new Error("Could not load " + name + ".");
       const { faces }: { faces?: unknown } = await response.json();
-      if (!Array.isArray(faces) || !faces.length || faces.length > 18 || !faces.every(isFace))
+      if (!Array.isArray(faces) || !faces.length || faces.length > 18 || !faces.every((face) => isFace(face, name)))
         throw new Error("Could not load " + name + ".");
+      for (const face of faces) if (face.src.startsWith("/")) face.src = new URL(face.src, location.origin).href;
       const upright = faces.filter((f) => f.style === "normal");
       const italic = faces.filter((f) => f.style === "italic");
       // If the family has only one style use it for both, with no browser-only

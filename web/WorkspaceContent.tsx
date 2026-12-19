@@ -12,6 +12,7 @@ import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { Reorder } from "motion/react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Clipboard, Plus, Trash2 } from "lucide-react";
 import { experienceGroupingSuggestions, normalizeExperienceTree } from "../packages/domain/experience.ts";
+import { layouts } from "../packages/templates/index.ts";
 import { richTextForNode } from "../packages/domain/rich-text.ts";
 import type { ResumeDraft, ResumeNode, ResumeNodeType } from "../packages/domain/types.ts";
 import { InlineField, StyleOverrides } from "./EditorFields.tsx";
@@ -53,7 +54,7 @@ export function WorkspaceContent({
       placeholder: n.type === "role" ? "Software Engineer" : "Add " + textLabel.toLowerCase(),
       onFocus: () => setSelected(n.id),
     };
-    function change<K extends 'dates' | 'listStyle' | 'typography'>(key: K, value: ResumeNode[K]) {
+    function change<K extends 'dates' | 'listStyle' | 'typography' | 'pageBreakBefore'>(key: K, value: ResumeNode[K]) {
       edit((d) => {
         const node = find(d, n.id);
         if (!node) return;
@@ -124,6 +125,17 @@ export function WorkspaceContent({
             }, n.id)}
           />
         ) : null}
+        {n.type === "section" && draft.children.some((root) => root.id === n.id) && (
+          <div className="row wrap">
+            <Button type="button" variant="outline" aria-pressed={!!n.pageBreakBefore}
+              disabled={!!draft.design.layout && !!layouts[draft.design.layout]?.side && !n.pageBreakBefore}
+              onClick={() => change("pageBreakBefore", n.pageBreakBefore ? undefined : true)}>
+              Start on a new page
+            </Button>
+            {draft.design.layout && layouts[draft.design.layout]?.side &&
+              <small className="muted">Page breaks apply in one-column layouts.</small>}
+          </div>
+        )}
         {n.type === "role" && nodePath(draft.children, n.id).at(-2)?.type === "experience" && (
           <Label className="editor-role-dates">
             Dates
