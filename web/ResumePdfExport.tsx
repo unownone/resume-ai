@@ -66,11 +66,12 @@ export default function ResumePdfExport({ draft, children, className, notify }: 
   if (file?.draft === draft) {
     return (
       <div className="resume-pdf-actions" role="group" aria-label="Final PDF">
-        <a className={className} href={file.url} target="_blank" rel="noopener"
-           aria-label="View final PDF" title="View final PDF">
+        <a className={className} href={file.url} type="application/pdf" target="_blank" rel="noopener"
+           aria-label="View final PDF" aria-description="Opens in a new tab"
+           title="View final PDF in a new tab">
           <ExternalLink size={16} aria-hidden="true" /><span>View final PDF</span>
         </a>
-        <a className={className} href={file.url} download={resumePdfFilename(draft.name)}
+        <a className={className} href={file.url} type="application/pdf" download={resumePdfFilename(draft.name)}
            aria-label="Download PDF" title="Download PDF">
           {children}<span>Download PDF</span>
         </a>
