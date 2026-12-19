@@ -10,9 +10,9 @@ test("per-block tracking and spacing are bounded without losing fractional and z
   const withStyle = (typography) => ({ ...base, children: [{
     id: "synthetic", type: "paragraph", text: "Spacing probe", typography,
   }] });
-  const typography = { letterSpacing: -.07, spaceBefore: 0 };
+  const typography = { letterSpacing: -.07, spaceBefore: 0, tabWidth: 96.5 };
   assert.deepEqual(schema.parse(withStyle(typography)).children[0].typography, typography);
-  for (const invalid of [{ letterSpacing: -2.1 }, { letterSpacing: 6.1 }, { spaceBefore: -.1 }, { spaceBefore: 80.1 }])
+  for (const invalid of [{ letterSpacing: -2.1 }, { letterSpacing: 6.1 }, { spaceBefore: -.1 }, { spaceBefore: 80.1 }, { tabWidth: 11.9 }, { tabWidth: 240.1 }])
     assert.equal(schema.safeParse(withStyle(invalid)).success, false);
 });
 

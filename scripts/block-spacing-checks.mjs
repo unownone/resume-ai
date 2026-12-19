@@ -16,10 +16,12 @@ const name = "Spacing fixture";
 const design = { font: "Inter", size: 10, gap: 8, margin: 9, align: "left", color: "#004436", paper: "A4" };
 const children = [{ id: "spacing-name", type: "header", text: "Fictional Applicant" }, {
   id: "spacing-header", type: "section", text: "Fictional section",
-  typography: { letterSpacing: -.07, spaceBefore: 0 },
+  typography: { letterSpacing: -.07, spaceBefore: 0, tabWidth: 96.5 },
   children: [
     { id: "spacing-child", type: "paragraph", text: "Inherits only tracking" },
     { id: "spacing-override", type: "paragraph", text: "Explicit second value", typography: { letterSpacing: .16, spaceBefore: 4.5 } },
+    { id: "tab-short", type: "paragraph", text: "Tool\tAlpha" },
+    { id: "tab-wide", type: "paragraph", text: "Longer label\tBeta" },
   ],
 }];
 const result = await api("draft_save", { name, folderId: ws.folders[0].id, design, children });
@@ -47,5 +49,11 @@ try {
   const probe = runs.find((run) => run.text === "Explicit second value");
   assert(probe, "Selectable PDF plan text missing");
   near(probe.spacing, .16);
+  const alpha = runs.find((run) => run.text === "Alpha");
+  const beta = runs.find((run) => run.text === "Beta");
+  const label = runs.find((run) => run.text === "Tool");
+  assert(alpha && beta && label, "Tabs must preserve separate text at the measured origins");
+  near(alpha.x, beta.x, .08);
+  near(alpha.x - label.x, 96.5, .08);
   console.log("Editable tracking is inherited; spacing before stays local and the PDF plan keeps tracking.");
 } finally { await browser.close(); }

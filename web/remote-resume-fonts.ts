@@ -2,7 +2,7 @@ import { pinnedGoogleFaces } from "../packages/fonts/pinned.ts";
 import { defaultFontName, getGoogleFont, isBundledFont, isResumeFont, safeGoogleFontSource } from "../packages/fonts/catalog.ts";
 import type { GoogleFontFace } from "../packages/fonts/catalog.ts";
 import { plainInlineText, richTextForNode } from "../packages/domain/rich-text.ts";
-import { roleParts } from "../packages/domain/role-parts.ts";
+import { roleParts, supportsDateRow } from "../packages/domain/role-parts.ts";
 import type { ResumeNode } from "../packages/domain/types.ts";
 
 export type RemoteResumeFont = { name: string; faces: GoogleFontFace[] };
@@ -12,8 +12,10 @@ const colorSheets = new Map<string, Promise<void>>();
 export function resumeCssFont(family: string): string {
   const name = isResumeFont(family) ? family : defaultFontName;
   const cssName = getGoogleFont(name)?.color ? name : name + " Resume";
-  return name === "Inter" ? '"Inter Resume", Inter, sans-serif'
-    : '"' + cssName + '", "Inter Resume", ' + (name === "Source Serif 4" ? "serif" : "sans-serif");
+  const families = name === "Inter" ? ['"Inter Resume"', '"Source Serif 4 Resume"']
+    : name === "Source Serif 4" ? ['"' + cssName + '"', '"Inter Resume"']
+      : ['"' + cssName + '"', '"Inter Resume"', '"Source Serif 4 Resume"'];
+  return [...families, name === "Source Serif 4" ? "serif" : "sans-serif"].join(", ");
 }
 
 export function usedRemoteFamilies(family: string | undefined, nodes: readonly ResumeNode[], dateFont?: string): string[] {
@@ -26,7 +28,7 @@ export function usedRemoteFamilies(family: string | undefined, nodes: readonly R
     if (node.hidden) return;
     add(node.style?.font);
     add(node.typography?.font);
-    if (dateFont && !names.has(dateFont) && node.type === "role") {
+    if (dateFont && !names.has(dateFont) && supportsDateRow(node.type)) {
       const runs = richTextForNode(node);
       const text = plainInlineText(runs);
       if (text.trim() && roleParts(text, runs, node.dates).dates.length) add(dateFont);

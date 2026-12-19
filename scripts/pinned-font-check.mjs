@@ -22,7 +22,7 @@ try {
     design: { ...workspace.templates[0].design, font: "Noto Sans" },
     children: [
       { id:"header", type:"header", text:"Pinned Heading", typography:{ font:"Space Grotesk", weight:700 } },
-      { id:"body", type:"paragraph", text:"Fictional example body", typography:{ weight:400 } },
+      { id:"body", type:"paragraph", text:"Fictional example body: north∕south", typography:{ weight:400 } },
       { id:"date", type:"paragraph", text:"Fictional italic date", typography:{ weight:400, italic:true } },
     ],
   });
@@ -43,7 +43,8 @@ try {
   assert.match(fonts, /SpaceGrotesk.*Bold/u, fonts);
   assert.match(fonts, /NotoSans.*Regular/u, fonts);
   assert.match(fonts, /NotoSans.*Italic/u, fonts);
+  assert.match(fonts, /SourceSerif4/u, "The division slash needs a real embedded fallback glyph.");
   const content = execFileSync("pdftotext", [file, "-"], { encoding:"utf8" });
-  for (const line of ["Pinned Heading","Fictional example body","Fictional italic date"]) assert.ok(content.includes(line), content);
+  for (const line of ["Pinned Heading","Fictional example body: north∕south","Fictional italic date"]) assert.ok(content.includes(line), content);
   console.log("Pinned browser preview and PDF embed Noto Sans Regular/Italic and Space Grotesk Bold with Google blocked.");
 } finally { await browser.close(); rmSync(dir,{recursive:true,force:true}); }

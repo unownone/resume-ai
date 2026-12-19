@@ -127,13 +127,13 @@
   padding-bottom: 0.95em;
   border-bottom: 1px solid #445450;
 }
-.resume-sheet .sheet-role {
+.resume-sheet :is(.sheet-role, [data-dated-row]) {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 1em;
 }
-.sheet-role > span {
+:is(.sheet-role, [data-dated-row]) > span {
   min-width: 0;
 }
 .sheet-dates {
@@ -246,7 +246,7 @@
 [data-side="left"] .sheet-main {
   grid-area: 1/2;
 }
-[data-side] .sheet-role {
+[data-side] :is(.sheet-role, [data-dated-row]) {
   display: block;
 }
 [data-side] .sheet-dates {

@@ -60,3 +60,7 @@ local space before a block. Letter spacing inherits; space before does
 not. Clearing either field restores its previous default or inheritance.
 The test suite checks preview styling and the PDF text plan, and verifies
 the exact pinned faces inside a selectable PDF with Google blocked.
+
+An optional **Tab stop width** sets physical editor/PDF column spacing
+for text that already contains a tab. The renderer keeps text selectable
+and uses the measured second-column origin; spaces are not treated as tabs.

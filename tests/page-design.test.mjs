@@ -56,3 +56,15 @@ test("a valid date family round-trips independently of the role title font", () 
   assert.match(exportSource, /\\fontspec\{Space Grotesk\}[^\n]+\n[^\n]+\nFictional Engineer/u);
   assert.match(exportSource, /\\hfill \{\\fontspec\{Noto Sans\}\\fontseries\{m\}\\fontshape\{it\}/u);
 });
+
+
+test("LaTeX keeps canonical employer and legacy subtitle dates separate without splitting project text", () => {
+  const source = latex({ design, children: [
+    { id: "company", type: "experience", text: "Example Employer", dates: "2024–Present" },
+    { id: "older", type: "subtitle", text: "Earlier Employer | Apr 2018 – Jul 2020" },
+    { id: "project", type: "subtitle", text: "Example Project | Documentation" },
+  ] });
+  assert.match(source, /Example Employer\\hfill [^\n]+2024–Present/u);
+  assert.match(source, /Earlier Employer\\hfill [^\n]+Apr 2018 – Jul 2020/u);
+  assert.match(source, /Example Project \| Documentation/u);
+});

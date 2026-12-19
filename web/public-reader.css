@@ -53,9 +53,24 @@
   }
   .public-reader .public-flow [data-side="left"] :is(.sheet-main, .sheet-side) { grid-area: auto; }
   .public-reader .public-flow .resume-sheet .sheet-side:empty { display: none; }
-  .public-reader .public-flow .sheet-role { flex-wrap: wrap; gap: 0 0.5em; }
-  .public-reader .public-flow .sheet-dates { max-width: 100%; }
+  .public-reader .public-flow [data-dated-row] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, min(43%, 11em));
+    align-items: baseline;
+    gap: 0.15em 0.7em;
+  }
+  .public-reader .public-flow [data-dated-row] > .sheet-dates {
+    justify-self: end;
+    text-align: right;
+    max-width: 100%;
+    margin: 0;
+  }
   .public-reader .public-flow [data-panel="true"] .sheet-side::before { inset: -4px -8px; }
+}
+@media (max-width: 360px) {
+  .public-reader .public-flow [data-dated-row] {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .public-tools {

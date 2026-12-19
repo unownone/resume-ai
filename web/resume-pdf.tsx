@@ -39,8 +39,13 @@ function inkStyle(item: TextInk, remote: ReadonlyMap<string, RemoteResumeFont>) 
   const decoration: Decoration = item.underline
     ? item.strike ? "underline line-through" : "underline"
     : item.strike ? "line-through" : undefined;
+  // React PDF selects the first actual font with a glyph. Use the same
+  // ordered bundled fallbacks as the measured preview rather than dropping
+  // characters via the renderer's implicit Helvetica fallback.
+  const primary = optional ? optional.name : bundled.name;
+  const fallback = [...new Set([primary, "Inter", "Source Serif 4"])];
   return {
-    fontFamily: optional ? optional.name : bundled.name,
+    fontFamily: fallback,
     fontWeight: resolvedWeight(item.weight, weights), fontSize: item.fontSize,
     fontStyle: style, color: item.color, textDecoration: decoration, letterSpacing: item.spacing,
   };

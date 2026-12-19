@@ -1,6 +1,6 @@
 import { resolveDateTypography } from "../domain/date-typography.ts";
 import { plainInlineText, richTextForNode } from "../domain/rich-text.ts";
-import { roleParts } from "../domain/role-parts.ts";
+import { roleParts, supportsDateRow } from "../domain/role-parts.ts";
 import { semanticTypographySchema } from "../domain/date-typography-schema.ts";
 import { edgeMarginMm, nameSizePt, resolvePageMargins } from "../domain/page-design.ts";
 import { isResumeFont } from "../fonts/catalog.ts";
@@ -91,9 +91,10 @@ export function latex(draft: Pick<ResumeDraft, "children" | "design">): string {
       fonts.add(style.font);
       const alignment =
         style.align === "center" ? "\\centering" : "\\raggedright";
-      const parts = node.type === "role" ? (() => {
+      const parts = supportsDateRow(node.type) ? (() => {
         const runs = richTextForNode(node);
-        return roleParts(plainInlineText(runs), runs, node.dates);
+        const split = roleParts(plainInlineText(runs), runs, node.dates);
+        return node.type === "role" || split.dates.length ? split : null;
       })() : null;
       const title = parts ? plainInlineText(parts.title) : node.text;
       const date = parts && plainInlineText(parts.dates);

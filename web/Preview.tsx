@@ -14,7 +14,7 @@ import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { isBundledFont, isResumeFont } from "../packages/fonts/catalog.ts";
 import { previewRemoteFont, resumeCssFont, usedRemoteFamilies } from "./remote-resume-fonts.ts";
-import { roleParts } from "../packages/domain/role-parts.ts";
+import { roleParts, supportsDateRow } from "../packages/domain/role-parts.ts";
 import { resolveDateTypography } from "../packages/domain/date-typography.ts";
 import { measurePrintPage } from "./print-geometry.ts";
 import { Copy, Minus, Plus } from "lucide-react";
@@ -130,6 +130,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
         : style.font;
       const fontWeight = bounded(typography.weight, 100, 900, weight);
       const tracking = bounded(typography.letterSpacing, -2, 6);
+      const tabWidth = bounded(typography.tabWidth, 12, 240);
       const color = settings.color(typography.color)
         ? typography.color
         : node.style?.color;
@@ -140,7 +141,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
         ? bounded(style.nameSize, nameSizePt.min, nameSizePt.max, style.size * scale)
         : style.size * scale);
       // Defaults are equivalent to the stylesheet (.89em italic) at the actual resolved role size.
-      const dates = type === "role" && defaults.typography?.date
+      const dates = supportsDateRow(type) && defaults.typography?.date
         ? resolveDateTypography(defaults.typography.date, size)
         : undefined;
       rows.push({
@@ -175,6 +176,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
           fontStyle: typography.italic === true ? "italic" : undefined,
           lineHeight: bounded(typography.lineHeight, 1, 3),
           letterSpacing: tracking === undefined ? undefined : tracking * pt,
+          tabSize: tabWidth === undefined ? undefined : tabWidth * pt + "px",
           textDecorationLine:
             [
               typography.underline && "underline",
@@ -262,7 +264,7 @@ function Inline({ runs }: { runs: readonly RichTextRun[] }) {
 
 function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; selected: boolean; onSelect?: BlockHandler; reading?: boolean }) {
   const { id, type, text, runs, style, before } = row;
-  const { title, dates } = type === "role" && !row.fragment
+  const { title, dates } = supportsDateRow(type) && !row.fragment
     ? roleParts(text, runs, row.dates)
     : { title: runs, dates: [] };
   const linked = runs.some((run) => run.href);
@@ -276,6 +278,7 @@ function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; s
         .filter(Boolean)
         .join(" ")}
       data-block-id={id}
+      data-dated-row={dates.length > 0 || undefined}
       data-marker={row.continuation ? "" : row.marker}
       data-local-color={row.localColor || undefined}
       data-local-weight={row.localWeight || undefined}
@@ -313,7 +316,7 @@ function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; s
         },
       })}
     >
-      <span><Inline runs={title} /></span>
+      <span className={dates.length ? "sheet-dated-title" : undefined}><Inline runs={title} /></span>
       {dates.length > 0 && <span className="sheet-dates" style={row.dateStyle}><Inline runs={dates} /></span>}
     </div>
   );

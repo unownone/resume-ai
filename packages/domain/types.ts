@@ -47,6 +47,8 @@ export interface Typography {
   letterSpacing?: number;
   /** Local spacing before a block in points; never inherited by descendants. */
   spaceBefore?: number;
+  /** Width between explicit tab stops in physical points. */
+  tabWidth?: number;
   italic?: boolean;
   underline?: boolean;
   strike?: boolean;

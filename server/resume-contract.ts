@@ -14,6 +14,7 @@ const typography = z.strictObject({
   lineHeight: z.number().min(1).max(3),
   letterSpacing: z.number().min(-2).max(6),
   spaceBefore: z.number().min(0).max(80),
+  tabWidth: z.number().min(12).max(240),
   italic: z.boolean(), underline: z.boolean(), strike: z.boolean(),
 }).partial();
 const listStyle = z.strictObject({
