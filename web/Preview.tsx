@@ -14,6 +14,7 @@ import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { isBundledFont, isResumeFont } from "../packages/fonts/catalog.ts";
 import { previewRemoteFont, resumeCssFont, usedRemoteFamilies } from "./remote-resume-fonts.ts";
+import { supportsTrailingDetail, trailingDetailRuns } from "../packages/domain/trailing-detail.ts";
 import { roleParts, supportsDateRow } from "../packages/domain/role-parts.ts";
 import { resolveDateTypography } from "../packages/domain/date-typography.ts";
 import { measurePrintPage } from "./print-geometry.ts";
@@ -34,6 +35,7 @@ type LayoutRow = {
   runs: RichTextRun[];
   marker?: string;
   dates?: string;
+  trailing?: RichTextRun[];
   dateStyle?: CSSProperties;
   localColor: boolean;
   localWeight: boolean;
@@ -151,6 +153,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
         runs,
         marker,
         dates: node.dates,
+        trailing: supportsTrailingDetail(type) ? trailingDetailRuns(node.trailingDetail) : [],
         dateStyle: dates && {
           fontSize: dates.size * pt,
           fontStyle: dates.italic ? "italic" : "normal",
@@ -264,10 +267,11 @@ function Inline({ runs }: { runs: readonly RichTextRun[] }) {
 
 function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; selected: boolean; onSelect?: BlockHandler; reading?: boolean }) {
   const { id, type, text, runs, style, before } = row;
-  const { title, dates } = supportsDateRow(type) && !row.fragment
+  const trailing = !row.continuation ? row.trailing ?? [] : [];
+  const { title, dates } = supportsDateRow(type) && !row.fragment && !trailing.length
     ? roleParts(text, runs, row.dates)
     : { title: runs, dates: [] };
-  const linked = runs.some((run) => run.href);
+  const linked = [...runs, ...trailing].some((run) => run.href);
   return (
     <div
       className={[
@@ -279,6 +283,7 @@ function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; s
         .join(" ")}
       data-block-id={id}
       data-dated-row={dates.length > 0 || undefined}
+      data-trailing-row={trailing.length > 0 || undefined}
       data-marker={row.continuation ? "" : row.marker}
       data-local-color={row.localColor || undefined}
       data-local-weight={row.localWeight || undefined}
@@ -318,6 +323,7 @@ function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; s
     >
       <span className={dates.length ? "sheet-dated-title" : undefined}><Inline runs={title} /></span>
       {dates.length > 0 && <span className="sheet-dates" style={row.dateStyle}><Inline runs={dates} /></span>}
+      {trailing.length > 0 && <span className="sheet-trailing-detail"><Inline runs={trailing} /></span>}
     </div>
   );
 }
@@ -357,11 +363,15 @@ function splitBlock(element: HTMLElement, row: MeasuredRow, capacity: number): M
     let high = chars.length;
     const measure = (start: number, end: number, continuation = row.continuation) => {
       copy.replaceChildren();
+      const trailing = !continuation && row.trailing?.length ? element.querySelector(".sheet-trailing-detail") : null;
+      if (trailing) copy.dataset.trailingRow = "true";
+      else delete copy.dataset.trailingRow;
       if (continuation) copy.dataset.marker = "";
       else if (row.marker !== undefined) copy.dataset.marker = row.marker;
       const content = copy.ownerDocument.createElement("span");
       copy.append(content);
       appendMeasuredInline(content, sliceInlineRuns(row.runs, start, end));
+      if (trailing) copy.append(trailing.cloneNode(true));
       return copy.getBoundingClientRect().height;
     };
     while (low + 1 < high) {

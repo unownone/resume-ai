@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { safeHref } from "../packages/domain/rich-text.ts";
+import { supportsTrailingDetail, trailingDetailMax } from "../packages/domain/trailing-detail.ts";
 import { isResumeFont } from "../packages/fonts/catalog.ts";
 import type { ResumeDesign, ResumeNode, RichTextRun } from "../packages/domain/types.ts";
 
@@ -62,6 +64,10 @@ export function childrenSchema<TStyle extends Partial<ResumeDesign>>(style: { pa
       "experience", "role", "list", "bullet"]),
     kind: z.enum(["experience", "legacy-experience"]).optional(),
     dates: z.string().max(150).optional(),
+    trailingDetail: z.strictObject({
+      text: z.string().trim().min(1).max(trailingDetailMax).regex(/^[^\u0000-\u001f\u007f-\u009f]+$/u),
+      href: z.string().max(2048).refine((value) => !!safeHref(value), "Unsupported link URL.").optional(),
+    }).optional(),
     pageBreakBefore: z.boolean().optional(),
     style: style.partial().optional(),
     typography: typography.optional(),
@@ -77,13 +83,15 @@ export function childrenSchema<TStyle extends Partial<ResumeDesign>>(style: { pa
       : z.array(node(depth + 1)).max(100)).optional(),
   }).superRefine((value, ctx) => {
     verifyText(value, ctx);
+    if (value.trailingDetail && (!supportsTrailingDetail(value.type) || !value.text.trim() || value.dates?.trim()))
+      ctx.addIssue({ code: "custom", path: ["trailingDetail"], message: "A trailing detail requires a nonempty paragraph or subtitle without separate dates." });
     if (value.pageBreakBefore !== undefined && (value.type !== "section" || depth !== 1))
       ctx.addIssue({ code: "custom", path: ["pageBreakBefore"], message: "Page breaks belong to top-level sections." });
   });
   return z.array(node(1)).max(60);
 }
 
-const presentationFields = ["type", "text", "kind", "dates", "style",
+const presentationFields = ["type", "text", "kind", "dates", "trailingDetail", "style",
   "typography", "listStyle", "richText", "pageBreakBefore"] as const;
 type PresentationField = (typeof presentationFields)[number];
 export type VisibleResumeNode = Pick<ResumeNode, "id" | "type" | "text" |
@@ -91,11 +99,12 @@ export type VisibleResumeNode = Pick<ResumeNode, "id" | "type" | "text" |
 
 export function projectVisibleNodes(nodes: readonly ResumeNode[] = []): VisibleResumeNode[] {
   return nodes.filter((node) => !node.hidden).map((node) => {
-    const { id, type, text, kind, dates, pageBreakBefore, style, typography, listStyle, richText } = node;
+    const { id, type, text, kind, dates, trailingDetail, pageBreakBefore, style, typography, listStyle, richText } = node;
     return {
       id, type, text,
       ...(kind === undefined ? {} : { kind }),
       ...(dates === undefined ? {} : { dates }),
+      ...(trailingDetail === undefined ? {} : { trailingDetail }),
       ...(pageBreakBefore === undefined ? {} : { pageBreakBefore }),
       ...(style === undefined ? {} : { style }),
       ...(typography === undefined ? {} : { typography }),
