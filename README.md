@@ -34,6 +34,8 @@ See [design system](docs/design/system.md) and [gallery definitions](packages/te
 
 Run `node scripts/benchmark.mjs` with Chromium and Poppler installed. Set OUTPUT to a directory to keep generated PDFs. For responsive checks start a fresh local Vite demo, then run `BASE_URL=http://127.0.0.1:5173 node scripts/ui-checks.mjs`.
 
+For same-revision source, preview and PDF comparisons, see the [PDF fidelity feedback loop](docs/engineering/pdf-fidelity.md). The synthetic suite needs no private resume or third-party PDF.
+
 ### Cloudflare staging
 
 Enable Google sign-in in Firebase and authorize the deployment domain. Production uses web/firebase-public.json for jobOS sign-in. To change projects, override VITE_FIREBASE_CONFIG with public web JSON at build time and match FIREBASE_PROJECT in wrangler.jsonc. Verify the configured D1 database ID before deploying. The Worker checks D1 on its first request and creates missing objects from server/schema.sql and server/oauth.sql. Changes to existing objects still require migrations. Build with `npm run build`, inspect `npx wrangler deploy --dry-run`, then use `npm run deploy` with authorized Cloudflare credentials. Production never enables dev login. Configure edge rate limits for registration and token endpoints before public exposure.

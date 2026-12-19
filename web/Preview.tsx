@@ -6,13 +6,17 @@ import {
   sliceInlineRuns,
 } from "../packages/domain/rich-text.ts";
 import { seed } from "../server/seed.ts";
-import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { createRef, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, ReactNode, Ref } from "react";
 import type { ListStyle, ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun, Typography } from "../packages/domain/types.ts";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import { roleParts } from "./resume-role.ts";
+import { measurePrintPage } from "./print-geometry.ts";
 import { Copy, Minus, Plus } from "lucide-react";
 import { paginate } from "./paginate.ts";
 import "./preview.css";
+import "./resume-fonts.css";
 
 type ContentStyle = CSSProperties & {
   "--text-weight"?: number;
@@ -25,6 +29,7 @@ type LayoutRow = {
   text: string;
   runs: RichTextRun[];
   marker?: string;
+  dates?: string;
   localColor: boolean;
   localWeight: boolean;
   localAlign: boolean;
@@ -51,9 +56,9 @@ const mm = 96 / 25.4;
 const pt = 96 / 72;
 const fonts = {
   "Instrument Sans":
-    '"Instrument Sans Variable", "Instrument Sans", sans-serif',
-  Inter: '"Inter Variable", Inter, sans-serif',
-  "Source Serif 4": '"Source Serif 4 Variable", "Source Serif 4", serif',
+    '"Instrument Sans Resume", "Inter Resume", sans-serif',
+  Inter: '"Inter Resume", Inter, sans-serif',
+  "Source Serif 4": '"Source Serif 4 Resume", "Inter Resume", serif',
 };
 
 // Font scale, inter-block spacing and weight are applied before measurement.
@@ -136,6 +141,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign): LayoutRo
         text,
         runs,
         marker,
+        dates: node.dates,
         localColor: Boolean(color),
         localWeight: fontWeight !== weight,
         localAlign: settings.align(typography.align),
@@ -241,11 +247,10 @@ function Inline({ runs }: { runs: readonly RichTextRun[] }) {
 
 function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; selected: boolean; onSelect?: BlockHandler; reading?: boolean }) {
   const { id, type, text, runs, style, before } = row;
-  const separator =
-    type === "role" && !row.fragment ? text.lastIndexOf("|") : -1;
+  const { title, dates } = type === "role" && !row.fragment
+    ? roleParts(text, runs, row.dates)
+    : { title: runs, dates: [] };
   const linked = runs.some((run) => run.href);
-  const beforeSeparator = text.slice(0, separator);
-  const afterSeparator = text.slice(separator + 1);
   return (
     <div
       className={[
@@ -293,35 +298,8 @@ function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; s
         },
       })}
     >
-      {separator < 0 ? (
-        <span>
-          <Inline runs={runs} />
-        </span>
-      ) : (
-        <>
-          <span>
-            <Inline
-              runs={sliceInlineRuns(
-                runs,
-                beforeSeparator.length - beforeSeparator.trimStart().length,
-                beforeSeparator.trimEnd().length,
-              )}
-            />
-          </span>
-          <span className="sheet-dates">
-            <Inline
-              runs={sliceInlineRuns(
-                runs,
-                separator +
-                  1 +
-                  afterSeparator.length -
-                  afterSeparator.trimStart().length,
-                text.trimEnd().length,
-              )}
-            />
-          </span>
-        </>
-      )}
+      <span><Inline runs={title} /></span>
+      {dates.length > 0 && <span className="sheet-dates"><Inline runs={dates} /></span>}
     </div>
   );
 }
@@ -558,6 +536,71 @@ const defaultDesign: ResumeDesign = {
   paper: "A4",
 };
 
+// Both the editor and PDF plan use the same measured, unscaled DOM pagination.
+function measurePages(model: ReturnType<typeof compose>, container: HTMLElement): Groups[] {
+  const { height, padding } = model.style;
+  const [top, columns] = container.children;
+  const full = height - 2 * padding - 2;
+  function flow(region: Element, index: 0 | 1 | 2, capacity = full) {
+    const elements = Array.from(region.children);
+    const measured = model.groups[index].map((row, i) => ({
+      ...row,
+      index: i,
+      height: elements[i].getBoundingClientRect().height,
+    }));
+    return paginate(
+      measured,
+      full,
+      (row, room) => {
+        const element = elements[row.index];
+        return element instanceof HTMLElement ? splitBlock(element, row, room) : [];
+      },
+      capacity,
+    );
+  }
+  const tops = flow(top, 0);
+  const lastTop = tops.at(-1) ?? [];
+  const first =
+    full -
+    Math.max(
+      model.portrait ? 88 : 0,
+      lastTop.reduce((sum, row) => sum + row.before + row.height, 0),
+    ) -
+    (lastTop.length ? 30 : 0);
+  const room = first < full * 0.25 ? 0 : first;
+  const main = flow(columns.children[0], 1, room);
+  const side = flow(columns.children[1], 2, room);
+  const result = tops.slice(0, -1).map<Groups>((rows) => [rows, [], []]);
+  for (let i = 0; i < Math.max(main.length, side.length); i++)
+    result.push([i ? [] : lastTop, main[i] ?? [], side[i] ?? []]);
+  return result;
+}
+
+export async function capturePrintPages(draft: PreviewProps["draft"]) {
+  const model = compose(draft.children, { ...defaultDesign, ...draft.design }, draft.photo);
+  const host = document.createElement("div");
+  host.setAttribute("aria-hidden", "true");
+  host.inert = true;
+  Object.assign(host.style, { position: "fixed", top: "0", left: "0", visibility: "hidden", pointerEvents: "none", zIndex: "-1" });
+  document.body.append(host);
+  const root = createRoot(host);
+  const probe = createRef<HTMLDivElement>();
+  try {
+    flushSync(() => root.render(<Sheet model={model} groups={model.groups} measure={probe} />));
+    // Trigger font resolution before waiting; document.fonts.ready can otherwise
+    // resolve for the previous screen before these new nodes have laid out.
+    probe.current?.getBoundingClientRect();
+    await document.fonts.ready;
+    if (!probe.current) throw Error("Could not measure the resume.");
+    const pages = measurePages(model, probe.current);
+    flushSync(() => root.render(<>{pages.map((groups, i) => <Sheet key={i} model={model} groups={groups} />)}</>));
+    return Array.from(host.querySelectorAll<HTMLElement>(".resume-sheet"), measurePrintPage);
+  } finally {
+    root.unmount();
+    host.remove();
+  }
+}
+
 export default function Preview({
   draft,
   selectedId,
@@ -604,41 +647,7 @@ export default function Preview({
     if (!container) return;
     function refresh() {
       if (!container) return;
-      const [top, columns] = container.children;
-      const full = height - 2 * padding - 2;
-      function flow(region: Element, index: 0 | 1 | 2, capacity = full) {
-        const elements = Array.from(region.children);
-        const measured = model.groups[index].map((row, i) => ({
-          ...row,
-          index: i,
-          height: elements[i].getBoundingClientRect().height,
-        }));
-        return paginate(
-          measured,
-          full,
-          (row, room) => {
-            const element = elements[row.index];
-            return element instanceof HTMLElement ? splitBlock(element, row, room) : [];
-          },
-          capacity,
-        );
-      }
-      const tops = flow(top, 0);
-      const lastTop = tops.at(-1) ?? [];
-      const first =
-        full -
-        Math.max(
-          model.portrait ? 88 : 0,
-          lastTop.reduce((sum, row) => sum + row.before + row.height, 0),
-        ) -
-        (lastTop.length ? 30 : 0);
-      const room = first < full * 0.25 ? 0 : first;
-      const main = flow(columns.children[0], 1, room);
-      const side = flow(columns.children[1], 2, room);
-      const result = tops.slice(0, -1).map<Groups>((rows) => [rows, [], []]);
-      for (let i = 0; i < Math.max(main.length, side.length); i++)
-        result.push([i ? [] : lastTop, main[i] ?? [], side[i] ?? []]);
-      setPages(result);
+      setPages(measurePages(model, container));
     }
     refresh();
     const observer = new ResizeObserver(refresh);

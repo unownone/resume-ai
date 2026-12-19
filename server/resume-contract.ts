@@ -119,6 +119,7 @@ interface TreePosition {
 }
 export function verifyTree(expected: readonly ResumeNode[], actual: readonly ResumeNode[]) {
   const differences: TreeDifference[] = [];
+  const presentationWarnings: { id: string; issue: "role_title_has_date_range" }[] = [];
   const flatten = (
     children: readonly ResumeNode[],
     result = new Map<string, TreePosition>(),
@@ -152,9 +153,15 @@ export function verifyTree(expected: readonly ResumeNode[], actual: readonly Res
       }
     }
   }
-  for (const id of b.keys()) if (!a.has(id)) {
-    differences.push({ id, issue: "unexpected" });
+  for (const [id, { node }] of b) {
+    if (!a.has(id)) differences.push({ id, issue: "unexpected" });
+    // Non-destructive hint only. Text matching does not prove the reference
+    // PDF used a separate date column, and these diagnostics never echo text.
+    if (node.type === "role" && !node.dates?.trim() && !node.text.includes("|") &&
+        /\s+(?:[A-Za-z]{3,9}\.?\s+)?(?:19|20)\d{2}\s*(?:[-–—]|to)\s*(?:(?:[A-Za-z]{3,9}\.?\s+)?(?:19|20)\d{2}|present|current|now)\s*[)]?$/iu.test(node.text)) {
+      presentationWarnings.push({ id, issue: "role_title_has_date_range" });
+    }
   }
   return { matches: differences.length === 0, differenceCount: differences.length,
-    differences: differences.slice(0, 100), expectedCount: a.size, actualCount: b.size };
+    differences: differences.slice(0, 100), presentationWarnings: presentationWarnings.slice(0, 100), expectedCount: a.size, actualCount: b.size };
 }

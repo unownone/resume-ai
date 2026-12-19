@@ -141,7 +141,10 @@
 .sheet-dates {
   font-size: 0.89em;
   line-height: 1.4;
-  font-weight: 470;
+  font-weight: 400;
+  font-style: italic;
+  font-synthesis: style;
+  text-align: right;
   color: #455b57;
   flex-shrink: 0;
   max-width: 40%;
@@ -446,7 +449,7 @@
   background: var(--wash);
   color: var(--deep);
   font:
-    650 29px "Inter Variable",
+    650 29px "Inter Resume",
     sans-serif;
   text-transform: uppercase;
 }
@@ -510,7 +513,7 @@
 }
 
 .resume-sheet .sheet-block a {
-  color: inherit;
+  color: var(--tone);
   text-decoration: underline;
   text-underline-offset: 0.12em;
 }
@@ -529,4 +532,9 @@
 
 .resume-sheet .sheet-block em {
   font-synthesis: style;
+}
+
+[data-panel="true"] .sheet-side .sheet-block a,
+[data-banner="true"] .sheet-top .sheet-block a {
+  color: #fff;
 }
