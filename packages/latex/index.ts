@@ -1,3 +1,8 @@
+import { resolveDateTypography } from "../domain/date-typography.ts";
+import { plainInlineText, richTextForNode } from "../domain/rich-text.ts";
+import { roleParts } from "../domain/role-parts.ts";
+import { semanticTypographySchema } from "../domain/date-typography-schema.ts";
+import { edgeMarginMm, nameSizePt, resolvePageMargins } from "../domain/page-design.ts";
 import { isResumeFont } from "../fonts/catalog.ts";
 import { layoutIds } from "../templates/index.ts";
 import type { ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType } from "../domain/types.ts";
@@ -12,6 +17,12 @@ const profile = z.strictObject({
   size: z.number().min(8).max(20),
   gap: z.number().min(0).max(40),
   margin: z.number().min(6).max(35),
+  marginTop: z.number().min(edgeMarginMm.min).max(edgeMarginMm.max).optional(),
+  marginRight: z.number().min(edgeMarginMm.min).max(edgeMarginMm.max).optional(),
+  marginBottom: z.number().min(edgeMarginMm.min).max(edgeMarginMm.max).optional(),
+  marginLeft: z.number().min(edgeMarginMm.min).max(edgeMarginMm.max).optional(),
+  nameSize: z.number().min(nameSizePt.min).max(nameSizePt.max).optional(),
+  typography: semanticTypographySchema.optional(),
   color: z.string().regex(/^#[0-9a-f]{6}$/i),
   align: z.enum(["left", "center"]),
   paper: z.enum(["A4", "Letter"]),
@@ -68,7 +79,7 @@ export function latex(draft: Pick<ResumeDraft, "children" | "design">): string {
     const style = profile.parse({ ...inherited, ...node.style });
     const [scale, spacing, leading, bold] =
       metrics.get(node.type) ?? [1, 0.48, 1.36, false];
-    const size = style.size * scale;
+    const size = node.typography?.size ?? (node.type === "header" ? style.nameSize : undefined) ?? style.size * scale;
     const accent = node.type === "section" || node.type === "subtitle";
     const color =
       node.style?.color ??
@@ -77,13 +88,16 @@ export function latex(draft: Pick<ResumeDraft, "children" | "design">): string {
       fonts.add(style.font);
       const alignment =
         style.align === "center" ? "\\centering" : "\\raggedright";
-      const split = node.type === "role" ? node.text.lastIndexOf("|") : -1;
-      const text =
-        split < 0
-          ? escapeText(node.text)
-          : escapeText(node.text.slice(0, split)) +
-            "\\hfill " +
-            escapeText(node.text.slice(split + 1));
+      const parts = node.type === "role" ? (() => {
+        const runs = richTextForNode(node);
+        return roleParts(plainInlineText(runs), runs, node.dates);
+      })() : null;
+      const title = parts ? plainInlineText(parts.title) : node.text;
+      const date = parts && plainInlineText(parts.dates);
+      const dateType = resolveDateTypography(design.typography?.date, size);
+      const text = escapeText(title) + (date
+        ? String.raw`\hfill {\fontseries{m}\fontshape{${dateType.italic ? "it" : "n"}}\fontsize{${length(dateType.size)}}{${length(dateType.size * 1.4)}}\selectfont ${escapeText(date)}}`
+        : "");
       rows.push(String.raw`\vspace{${length(style.gap * spacing)}}
 {\fontspec{${style.font}}\fontsize{${length(size)}}{${length(size * leading)}}\selectfont
 ${alignment}${bold ? "\\bfseries" : ""}\color[HTML]{${color.slice(1)}}
@@ -92,11 +106,15 @@ ${node.type === "bullet" ? "\\textbullet{} " : ""}${text}\par}`);
     for (const child of node.children ?? []) visit(child, style);
   }
   for (const node of draft.children) visit(node, design);
+  const [top, right, bottom, left] = resolvePageMargins(design);
+  const marginOptions = top === right && top === bottom && top === left
+    ? "margin=" + top + "mm"
+    : "top=" + top + "mm,right=" + right + "mm,bottom=" + bottom + "mm,left=" + left + "mm";
   return String.raw`${marker}${JSON.stringify(design)}
 % Compile with LuaLaTeX. Install these Google Fonts locally first: ${[...fonts].join(", ")}.
 % The import profile reads only the first line. TeX pagination can differ from the web preview.
 \documentclass{article}
-\usepackage[${design.paper === "A4" ? "a4paper" : "letterpaper"},margin=${design.margin}mm]{geometry}
+\usepackage[${design.paper === "A4" ? "a4paper" : "letterpaper"},${marginOptions}]{geometry}
 \usepackage{fontspec,xcolor}
 \setmainfont{${design.font}}
 \pagestyle{empty}

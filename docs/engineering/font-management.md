@@ -1,0 +1,46 @@
+# Font management and editable-import fidelity
+
+## Editor workflow
+
+Design is where users choose document fonts, inspect the current family,
+and revisit fonts already in use. A selection is a draft edit: it should
+preview immediately, support Undo/Redo, and only persist to the account
+after Save draft. The same saved revision must determine the PDF.
+Fonts used for the workspace UI do not change authored document fonts.
+
+## Next data-model increments
+
+1. Add revisioned, stable document font references. Migrate existing family
+   strings without changing appearance. Record source and concrete faces,
+   and distinguish intentional fallbacks from unavailable assets.
+2. Add workspace assets keyed by immutable IDs, with size and format checks,
+   workspace permissions, and explicit embedding rights. Check what each
+   renderer supports before promising TTF/OTF/WOFF/WOFF2, PDF embedding,
+   variable axes, or glyph coverage. Keep unsupported assets discoverable
+   with warnings rather than presenting substituted fonts as exact.
+3. Add stable semantic tokens and a property-by-property resolver for document,
+   role, section, group, element, then inline overrides. Start with independent
+   dates, then extend to body, name, headings, company and role. Support
+   rename/duplicate, per-property reset, and reverse usage lookup. Changing a
+   colour must not break inherited font, size, or weight.
+4. Run the resolver across the editor, reader, screenshot, PDF and LaTeX.
+   Wait on the resolved assets, surface actual loading and substitution
+   failures, and compare resolved typography and affected elements across
+   revisions. MCP capabilities should expose the same validated operations;
+   don't add write APIs ahead of the asset and revision models.
+
+## Acceptance gates
+
+Exercise a synthetic document with multiple families, weights, styles and
+inline overrides through import, explicit Save, reload, preview and export.
+Compare the same saved revision's embedded faces, clickable occurrences,
+line positioning, physical page geometry and breaks. Report differences that
+could not be preserved rather than claiming WYSIWYG for arbitrary input.
+Use fictional fixtures for CI. Third-party corpus files remain local unless
+reuse rights are established; personal documents never become fixtures.
+
+The original requested scope includes reusable custom uploads, a full
+font registry, generic typography tokens and overrides, variable axes,
+glyph checks, and typography-aware diffs. A passing incremental test suite
+does not mean these capabilities or lossless native PDF/DOCX/LaTeX import
+are complete.

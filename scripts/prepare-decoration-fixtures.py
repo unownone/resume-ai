@@ -26,6 +26,7 @@ for key, layout, kind, include in (
       {"id":"visual-contact","type":"contact","text":"Public portfolio","richText":[{"text":"Public portfolio","href":"https://example.com/portfolio"}]},
       {"id":"visual-work","type":"section","text":"Experience","children":[
           {"id":"visual-role","type":"role","text":"Engineer","dates":"2019–2024"},
+          {"id":"visual-repeat-link","type":"paragraph","text":"Portfolio in experience","richText":[{"text":"Portfolio in experience","href":"https://example.com/portfolio"}]},
           {"id":"visual-marks","type":"paragraph","text":"".join(m["text"] for m in marks),"richText":marks},
           {"id":"visual-decorated-block","type":"paragraph","text":"Block decorated","typography":{"underline":True,"strike":True}},
       ]},

@@ -1,0 +1,10 @@
+.design-disclosure-setting { border: 1px solid color-mix(in srgb, currentColor 19%, transparent); border-radius: 10px; overflow: hidden; }
+.design-disclosure-trigger.design-disclosure-trigger { width: 100%; min-height: 59px; display: flex; justify-content: space-between; padding: 10px 14px; text-align: left; border-radius: 0; }
+.design-disclosure-trigger-copy { display: grid; gap: 3px; }
+.design-disclosure-trigger-copy strong { font-size: 15px; line-height: 1.2; }
+.design-disclosure-trigger-copy small { font-size: 12px; line-height: 1.2; opacity: .78; }
+.design-disclosure-chevron { transition: transform .15s ease; }
+.design-disclosure-chevron.is-open { transform: rotate(180deg); }
+.design-disclosure-panel { padding: 13px 14px 15px; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+.design-disclosure-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 13px; }
+.design-disclosure-grid label { min-width: 0; }

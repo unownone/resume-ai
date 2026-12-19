@@ -17,8 +17,7 @@ const post = (value) => ({
   body: JSON.stringify(value),
 });
 
-function harness() {
-  const DB = database();
+function harness(DB = database()) {
   return (url, init) => {
     const req = new Request(
       url instanceof Request ? url : new URL(url, origin),
@@ -315,4 +314,70 @@ test("copied IDs resolve draft and published nodes without creating a queue entr
     (await agent.raw("block_get", { reference: pub })).isError,
     true,
   );
+});
+
+test("read-scoped MCP can discover real variants without implying render availability", async (t) => {
+  const agent = await connect(t, harness(), "read");
+  assert.ok(agent.tools.includes("font_catalog"));
+  const noto = await agent.call("font_catalog", { family: "noto sans", weight: 400, style: "italic" });
+  assert.equal(noto.family, "Noto Sans");
+  assert.equal(noto.requestedVariantCatalogued, true);
+  assert.equal(noto.font.pdfSupport, "remote_static_faces_unverified");
+  assert.deepEqual(noto.warnings, ["remote_faces_not_verified"]);
+  assert.equal(noto.glyphCoverageVerified, false);
+  assert.equal(noto.variableAxesSupported, false);
+
+  const space = await agent.call("font_catalog", { family: "Space Grotesk", weight: 700, style: "normal" });
+  assert.equal(space.requestedVariantCatalogued, true);
+  const missing = await agent.call("font_catalog", { family: "Space Grotesk", weight: 700, style: "italic" });
+  assert.equal(missing.requestedVariantCatalogued, false);
+  assert.ok(missing.warnings.includes("variant_not_in_catalog"));
+  const math = await agent.call("font_catalog", { family: "CMSY10" });
+  assert.equal(math.font, null);
+  assert.deepEqual(math.warnings, ["family_not_in_catalog"]);
+  const color = await agent.call("font_catalog", { family: "Bungee Spice" });
+  assert.deepEqual(color.warnings, ["color_font_not_supported_in_pdf"]);
+  const page = await agent.call("font_catalog", { query: "noto", limit: 1 });
+  assert.equal(page.fonts.length, 1);
+  assert.ok(page.total > 1);
+  assert.equal(page.nextOffset, 1);
+  const next = await agent.call("font_catalog", { query: "noto", offset: page.nextOffset, limit: 1 });
+  assert.notEqual(page.fonts[0].family, next.fonts[0].family);
+  assert.equal((await agent.raw("font_catalog", { limit: 5000 })).isError, true);
+  assert.equal((await agent.raw("font_catalog", { family: "Noto Sans", query: "Noto" })).isError, true);
+});
+
+test("OAuth read scope stages import evidence via the SDK without workspace writes or public access", async (t) => {
+  const db = database();
+  const fetchFn = harness(db);
+  const agent = await connect(t, fetchFn, "read");
+  const selection = await connect(t, fetchFn, "selection");
+  const ownerTables = async () => {
+    const workspaces = await db.prepare("SELECT count(*) AS total FROM workspaces").first();
+    const revisions = await db.prepare("SELECT count(*) AS total FROM revisions").first();
+    return [workspaces.total, revisions.total];
+  };
+  const before = await ownerTables();
+  const args = { format: "pdf", rows: [
+    { sourceId: "employment", kind: "experience-heading", runs: [{ text: "Employment" }] },
+    { sourceId: "role", kind: "role", page: 1, runs: [{ text: "Fictional Engineer" }],
+      date: { text: "2020–24", basis: "separate-right-aligned-cell" } },
+    { sourceId: "detail", kind: "paragraph", runs: [{ text: "Preserve the prose." }] },
+  ] };
+  assert.ok(agent.tools.includes("import_stage"));
+  assert.equal(agent.tools.includes("draft_save"), false);
+  assert.equal(agent.tools.includes("publish"), false);
+  assert.equal(selection.tools.includes("import_stage"), false);
+  assert.equal((await selection.raw("import_stage", args)).isError, true);
+  const result = await agent.call("import_stage", args);
+  assert.equal(result.status, "unverified_candidate");
+  assert.equal(result.children[0].kind, undefined);
+  assert.equal(result.children[0].children[0].dates, "2020–24");
+  assert.equal(result.children[0].children[0].children[0].text, "Preserve the prose.");
+  assert.ok(result.warnings.some((warning) => warning.code === "experience_hierarchy_unconfirmed"));
+  assert.deepEqual(await ownerTables(), before);
+  assert.equal((await fetchFn("/api/public/import-stage")).status, 404);
+  assert.equal((await fetchFn("/api/import_stage", {
+    method: "POST", body: JSON.stringify(args), headers: { "Content-Type": "application/json" },
+  })).status, 401);
 });

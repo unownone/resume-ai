@@ -19,12 +19,14 @@ try {
   const state = await api("workspace", {});
   const { drafts } = await api("draft_save", {
     name: "Fictional Google Font Smoke", folderId: state.folders[0].id, design: state.templates[0].design,
-    children: [{ id: "font-probe", type: "header", text: "Avery Example" },
+    children: [{ id: "font-probe", type: "header", text: "Avery Example", typography: { font: "Inter", weight: 700 } },
       { id: "font-paragraph", type: "paragraph", text: "Synthetic career profile. Bolts and buses." }],
   });
   const draft = drafts.find((item) => item.name === "Fictional Google Font Smoke");
   const page = await browser.newPage({ acceptDownloads: true, viewport: { width: 1440, height: 900 } });
   let fontCalls = 0;
+  let writes = 0;
+  page.on("request", request => { if (request.url().endsWith("/api/draft_save")) writes++; });
   await page.route("**/api/google-font?*", async (route) => {
     fontCalls++;
     const name = new URL(route.request().url()).searchParams.get("family");
@@ -38,10 +40,41 @@ try {
   await page.goto(new URL("/?draft=" + draft.id, origin).href);
   await page.getByRole("button", { name: "Design", exact: true }).click();
   assert.equal(fontCalls, 0);
+  await page.getByText("Fonts in this resume", { exact: false }).click();
+  const usage = page.locator(".document-fonts");
+  await usage.getByText("Inter", { exact: true }).waitFor();
+  await usage.getByText("1 block assignment", { exact: true }).click();
+  await usage.getByText("Avery Example", { exact: true }).waitFor();
+  const chooser = page.getByRole("combobox", { name: "Google font", exact: true });
+  await page.getByRole("button", { name: "Show all fonts", exact: true }).click();
+  assert.ok(await chooser.locator("option").count() <= 31);
+  await page.getByRole("button", { name: "Next font results", exact: true }).click();
+  await page.getByText(/^31–60 of /).waitFor();
+  await page.getByRole("searchbox", { name: "Search Google Fonts", exact: true }).fill("NoFontByThisName");
+  await page.getByText("0 matching families", { exact: true }).waitFor();
+  assert.equal(await chooser.locator("option").count(), 1);
   await page.getByRole("searchbox", { name: "Search Google Fonts", exact: true }).fill("Roboto");
   await page.getByRole("combobox", { name: "Google font", exact: true }).selectOption("Roboto");
   await page.waitForFunction(() => [...document.fonts].some((face) => face.family.includes("Roboto Resume") && face.status === "loaded"));
   assert.equal(fontCalls, 1, "Only the selected, non-bundled family should request metadata");
+  await page.getByLabel("Font sample for Roboto").waitFor();
+  assert.equal(writes, 0);
+  assert.equal((await api("workspace", {})).drafts.find(item => item.id === draft.id).design.font, draft.design.font);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  assert.equal(await chooser.inputValue(), draft.design.font);
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  assert.equal(await chooser.inputValue(), "Roboto");
+  const saveDraft = page.waitForResponse(response => response.url().endsWith("/api/draft_save") && response.ok());
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await saveDraft;
+  assert.equal(writes, 1);
+  await page.reload();
+  await page.getByRole("button", { name: "Design", exact: true }).click();
+  await chooser.waitFor();
+  assert.equal(await chooser.inputValue(), "Roboto");
+  const savedDraft = (await api("workspace", {})).drafts.find(item => item.id === draft.id);
+  assert.equal(savedDraft.design.font, "Roboto");
+  assert.equal(savedDraft.children[0].typography.font, "Inter");
   const body = page.locator(".preview-frame").first().getByText("Synthetic career profile. Bolts and buses.");
   assert.match(await body.evaluate((el) => getComputedStyle(el).fontFamily), /Roboto Resume/);
   await page.getByRole("button", { name: "Export PDF", exact: true }).click();

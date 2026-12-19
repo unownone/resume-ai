@@ -1,0 +1,145 @@
+import { z } from "zod";
+import { id, resumeFont, safeLink } from "./resume-contract.ts";
+import { validateExperienceTree } from "../packages/domain/experience.ts";
+import type { ResumeNode, RichTextRun } from "../packages/domain/types.ts";
+
+const evidenceRun = z.strictObject({
+  text: z.string().min(1).max(2000),
+  bold: z.boolean().optional(),
+  italic: z.boolean().optional(),
+  underline: z.boolean().optional(),
+  strike: z.boolean().optional(),
+  link: z.strictObject({
+    href: z.string().max(2048),
+    evidence: z.enum(["explicit-source", "exact-annotation-span", "ambiguous"]),
+  }).optional(),
+});
+const dateEvidence = z.strictObject({
+  text: z.string().min(1).max(150),
+  basis: z.enum(["explicit-field", "separate-right-aligned-cell", "ambiguous"]),
+});
+const row = z.strictObject({
+  sourceId: id,
+  page: z.number().int().min(1).max(1000).optional(),
+  kind: z.enum(["header", "heading", "experience-heading", "employer", "role", "bullet", "paragraph"]),
+  runs: z.array(evidenceRun).min(1).max(40),
+  date: dateEvidence.optional(),
+  observedFont: z.string().trim().min(1).max(150).optional(),
+});
+export const importEvidence = {
+  format: z.enum(["pdf", "docx", "latex", "other"]),
+  rows: z.array(row).min(1).max(60).superRefine((rows, ctx) => {
+    const seen = new Set<string>();
+    let total = 0;
+    for (const [index, value] of rows.entries()) {
+      const length = value.runs.reduce((sum, run) => sum + run.text.length + (run.link?.href.length ?? 0),
+        value.date ? value.date.text.length + 1 : 0);
+      total += length;
+      if (seen.has(value.sourceId))
+        ctx.addIssue({ code: "custom", path: [index, "sourceId"], message: "Evidence IDs must be unique." });
+      if (length > 10000)
+        ctx.addIssue({ code: "custom", path: [index, "runs"], message: "Evidence row exceeds its size budget." });
+      seen.add(value.sourceId);
+    }
+    if (total > 100000)
+      ctx.addIssue({ code: "custom", message: "Evidence exceeds its size budget." });
+  }),
+};
+type Evidence = z.infer<z.ZodObject<typeof importEvidence>>;
+type EvidenceWarning = "link_unconfirmed" | "link_unsupported" | "date_unconfirmed" |
+  "date_without_role" | "observed_font_not_in_catalog" | "observed_font_not_verified" |
+  "employer_group_unconfirmed" | "role_group_unconfirmed" | "experience_hierarchy_unconfirmed";
+
+const dateRange = /(?:19|20)\d{2}\s*(?:[-–—]|\bto\b)\s*(?:(?:[\p{L}]{3,12}\.?\s+)?(?:19|20)\d{2}|present|current|now)\s*\)?$/iu;
+type Warning = { sourceId: string; blockId: string; page?: number; code: EvidenceWarning; runIndex?: number };
+
+export function stageImport({ format, rows }: Evidence) {
+  const children: ResumeNode[] = [];
+  const warnings: Warning[] = [];
+  const provenance: { sourceId: string; blockId: string; page?: number; observedFont?: string }[] = [];
+  let section: ResumeNode | undefined, employer: ResumeNode | undefined, role: ResumeNode | undefined;
+  let list: ResumeNode | undefined, listOwner: ResumeNode | undefined;
+  for (const [index, entry] of rows.entries()) {
+    const { sourceId, page, kind, date, observedFont } = entry;
+    const blockId = `import-row-${index + 1}`;
+    const location = { sourceId, blockId, ...(page === undefined ? {} : { page }) };
+    const warn = (code: EvidenceWarning, runIndex?: number) =>
+      warnings.push({ ...location, code, ...(runIndex === undefined ? {} : { runIndex }) });
+    provenance.push({ ...location, ...(observedFont === undefined ? {} : { observedFont }) });
+    const runs: RichTextRun[] = entry.runs.map(({ link, ...run }, runIndex) => {
+      if (link?.evidence === "ambiguous") warn("link_unconfirmed", runIndex);
+      else if (link && !safeLink(link.href)) warn("link_unsupported", runIndex);
+      else if (link) return { ...run, href: link.href };
+      return run;
+    });
+    const node: ResumeNode = {
+      id: blockId, type: kind === "heading" || kind === "experience-heading" ? "section" :
+        kind === "employer" ? "experience" : kind,
+      text: runs.map((run) => run.text).join(""), richText: runs,
+    };
+    if (observedFont)
+      warn(resumeFont.safeParse(observedFont).success ? "observed_font_not_verified" : "observed_font_not_in_catalog");
+    if (date) {
+      if (node.type === "role" && date.basis !== "ambiguous" && !node.text.includes(date.text)) node.dates = date.text;
+      else {
+        warn(node.type === "role" ? "date_unconfirmed" : "date_without_role");
+        if (!node.text.includes(date.text)) {
+          const suffix = " " + date.text;
+          // Retain the extracted wording until the date association is confirmed.
+          node.text += suffix;
+          runs.push({ text: suffix });
+        }
+      }
+    } else if (node.type === "role" && dateRange.test(node.text)) warn("date_unconfirmed");
+
+    if (kind !== "bullet") list = listOwner = undefined;
+    if (kind === "header") {
+      children.push(node);
+      section = employer = role = undefined;
+    } else if (node.type === "section") {
+      if (kind === "experience-heading") node.kind = "experience";
+      node.children = [];
+      children.push(node);
+      section = node;
+      employer = role = undefined;
+    } else if (node.type === "experience") {
+      if (section?.kind !== "experience") warn("employer_group_unconfirmed");
+      node.children = [];
+      (section ? section.children! : children).push(node);
+      employer = node;
+      role = undefined;
+    } else if (node.type === "role") {
+      if (!employer) warn("role_group_unconfirmed");
+      node.children = [];
+      (employer?.children ?? section?.children ?? children).push(node);
+      role = node;
+    } else if (node.type === "bullet") {
+      const owner = role ?? employer ?? section;
+      if (!list || owner !== listOwner) {
+        list = { id: `import-list-${index + 1}`, type: "list", text: "", children: [] };
+        (owner?.children ?? children).push(list);
+        listOwner = owner;
+      }
+      list.children!.push(node);
+    } else {
+      (role?.children ?? employer?.children ?? section?.children ?? children).push(node);
+    }
+  }
+  for (const node of children) {
+    if (node.type !== "section") continue;
+    try {
+      validateExperienceTree([node]);
+    } catch {
+      // Do not fabricate an employer or turn prose into bullets to satisfy a schema.
+      delete node.kind;
+      for (const child of node.children ?? []) {
+        if (child.type === "experience") child.type = "subtitle";
+      }
+      const location = provenance.find((item) => item.blockId === node.id)!;
+      warnings.push({ sourceId: location.sourceId, blockId: node.id,
+        ...(location.page === undefined ? {} : { page: location.page }),
+        code: "experience_hierarchy_unconfirmed" });
+    }
+  }
+  return { schemaVersion: 1, format, status: "unverified_candidate", children, warnings, provenance };
+}

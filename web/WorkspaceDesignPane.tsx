@@ -1,6 +1,7 @@
 import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, Input, Label, Slider } from "@unownone/destiny";
 import type { ResumeDesign, ResumeDraft, ResumeNode } from "../packages/domain/types.ts";
 import { errorText } from "./api-contract.ts";
+import DocumentFonts from "./DocumentFonts.tsx";
 import { nodePath } from "./editor-tree.ts";
 import { base, Design, TemplateBrowser } from "./WorkspaceDesign.tsx";
 
@@ -40,6 +41,7 @@ export default function WorkspaceDesignPane({ draft, node, section, library, edi
             </Button>
           </CollapsibleContent>
         </Collapsible>
+        <DocumentFonts draft={draft} />
         <Design
           value={draft.design}
           change={(patch) =>

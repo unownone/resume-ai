@@ -1,0 +1,98 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { z } from "zod";
+import { operations, catalog } from "./service.ts";
+
+const fakeDB = { prepare() { throw Error("Import staging accessed storage"); } };
+const call = operations(fakeDB, "fictional-owner", "https://example.test");
+const evidence = (sourceId, kind, text, extra = {}) =>
+  ({ sourceId, kind, runs: [{ text }], ...extra });
+const fixture = [
+  evidence("name", "header", "Evan Fiction"),
+  evidence("section", "experience-heading", "Work Experience", { observedFont: "Inter", page: 1 }),
+  evidence("co", "employer", "Example Studio", {
+    runs: [{ text: "Example Studio", link: {
+      href: "https://example.org/studio", evidence: "exact-annotation-span",
+    } }],
+  }),
+  evidence("job", "role", "Platform Engineer", { date: {
+    text: "Jan 2022 – Present", basis: "separate-right-aligned-cell",
+  } }),
+  evidence("metric", "bullet", "Reduced latency", {
+    runs: [{ text: "Reduced latency" }, { text: " by 25%.", bold: true, underline: true }],
+  }),
+  evidence("school", "heading", "Education"),
+  evidence("degree", "paragraph", "Example University"),
+];
+test("stages ordered source evidence through the read-only service and returns a valid editable tree", async () => {
+  assert.equal(catalog.import_stage.scope, "read");
+  assert.ok(z.toJSONSchema(catalog.import_stage.inputSchema).properties.rows);
+  for (const format of ["pdf", "docx", "latex"]) {
+    const staged = await call("import_stage", { format, rows: fixture });
+    assert.equal(staged.status, "unverified_candidate");
+    assert.equal(staged.format, format);
+    const [, experience, education] = staged.children;
+    assert.equal(education.text, "Education");
+    assert.equal(education.children[0].text, "Example University");
+    assert.equal(experience.kind, "experience");
+    const [company] = experience.children;
+    assert.equal(company.richText[0].href, "https://example.org/studio");
+    const [role] = company.children;
+    assert.equal(role.text, "Platform Engineer");
+    assert.equal(role.dates, "Jan 2022 – Present");
+    assert.equal(role.children[0].type, "list");
+    const [bullet] = role.children[0].children;
+    assert.equal(bullet.type, "bullet");
+    assert.equal(bullet.text, "Reduced latency by 25%.");
+    assert.equal(bullet.richText[1].bold, true);
+    assert.equal(bullet.richText[1].underline, true);
+    assert.deepEqual(staged.provenance[1], {
+      sourceId: "section", blockId: experience.id, page: 1, observedFont: "Inter",
+    });
+    assert.equal(staged.warnings[0].code, "observed_font_not_verified");
+    assert.equal(Object.hasOwn(experience, "typography"), false);
+    assert.equal(catalog.draft_save.inputSchema.safeParse({
+      name: "Imported fiction", folderId: "synthetic", children: staged.children,
+      design: { font: "Inter", size: 10, gap: 7, margin: 6, color: "#123456", align: "left", paper: "A4" },
+    }).success, true);
+  }
+});
+
+test("preserves ambiguous wording but declines unverified links and grouping, without echoing link content in warnings", async () => {
+  const staged = await call("import_stage", { format: "latex", rows: [
+    evidence("role", "role", "Engineer Jan 2022 – Present", { observedFont: "SKU-Font-Synthetic" }),
+    evidence("date", "role", "Independent project", { date: { text: "2023–24", basis: "ambiguous" } }),
+    evidence("operator", "paragraph", "\\input{not-executed}", { runs: [
+      { text: "\\input{not-executed}", link: { href: "https://example.net/secret-one", evidence: "ambiguous" } },
+      { text: " Unsafe", link: { href: "javascript:alert(1)", evidence: "explicit-source" } },
+      { text: " Docs", link: { href: "https://example.net/docs", evidence: "explicit-source" } },
+    ] }),
+  ] });
+  assert.equal(staged.children[0].text, "Engineer Jan 2022 – Present");
+  assert.equal(staged.children[0].dates, undefined);
+  assert.equal(staged.children[1].text, "Independent project 2023–24");
+  const [detail] = staged.children[1].children;
+  assert.deepEqual(detail.richText, [
+    { text: "\\input{not-executed}" }, { text: " Unsafe" }, { text: " Docs", href: "https://example.net/docs" },
+  ]);
+  assert.deepEqual(staged.warnings.map((x) => x.code), [
+    "observed_font_not_in_catalog", "date_unconfirmed", "role_group_unconfirmed", "date_unconfirmed", "role_group_unconfirmed",
+    "link_unconfirmed", "link_unsupported",
+  ]);
+  assert.ok(!JSON.stringify(staged.warnings).includes("secret-one"));
+  assert.ok(!JSON.stringify(staged.warnings).includes("javascript:"));
+});
+
+test("rejects raw document instructions, duplicate provenance identifiers, and oversized evidence", async () => {
+  const long = (i) => evidence(`row-${i}`, "paragraph", "", {
+    runs: Array.from({ length: 5 }, () => ({ text: "x".repeat(2000) })),
+  });
+  for (const input of [
+    { format: "latex", source: "\\input{arbitrary}", rows: fixture },
+    { format: "pdf", rows: [fixture[0], fixture[0]] },
+    { format: "docx", rows: Array.from({ length: 11 }, (_, i) => long(i)) },
+    { format: "docx", rows: Array.from({ length: 61 }, (_, i) => evidence(`short-${i}`, "paragraph", "x")) },
+  ]) {
+    await assert.rejects(call("import_stage", input));
+  }
+});

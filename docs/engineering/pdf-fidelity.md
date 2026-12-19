@@ -76,3 +76,40 @@ gradients, advanced kerning/RTL and arbitrary non-Latin fonts are not proven.
 The render-plan code uses measured geometry to keep source-derived role
 dates and headings on the correct line/page; it does not retrofit old
 combined title/date text or modify a saved resume.
+
+### Hyperlink occurrence findings
+The corpus comparator emits `schemaVersion: 2` and a `findings` array.
+`link_occurrence_coverage` identifies the saved preview page, stable block ID,
+occurrence and fragment when the exported PDF fails to retain enough clickable
+area for that target. Comparison permits wrapped lines and split annotations
+by checking their approximate combined coverage, not annotation count.
+Older captures without geometry report `link_occurrence_unverified`.
+A local `--require-render-parity` run fails on coverage errors. The link
+findings do not yet establish exact source-to-preview hyperlink placement.
+No private resume is used in the unit regression.
+
+The `Resume fidelity (synthetic)` verification job runs both synthetic
+comparisons on each pull request. Its downloadable artifacts contain only
+fictional resumes and include screenshots, PDFs and diagnostic JSON.
+The local public-corpus comparison remains separate because the collections
+are not redistributable fixtures.
+## Stage editable evidence before the loop
+
+The MCP `import_stage` tool accepts a bounded, ordered evidence manifest from
+an authorized source extractor: format, stable row IDs and kinds, text runs,
+exactly attributed links, and optional page, date and observed font evidence.
+It never opens PDF/DOCX/TeX data, executes a macro, fetches links, reads the
+workspace or saves anything. The candidate can be passed to the existing
+private `draft_save` flow after review. Keep the source manifest and report
+private; only the candidate's children go into the draft.
+
+Map kinds only where the source supports them. Dates with ambiguous
+association stay visible and generate a warning; an explicit field or
+separately positioned right-aligned cell may become a typed role date.
+Annotate hyperlinks per run, not per document. Uncertain or unsupported
+destinations leave the visible text intact. Font observations are reported
+without silently substituting faces or implying that the real font was
+identified, licensed, available, or embedded. This boundary does not
+measure page fidelity, reconstruct unsupported formatting, ingest source
+files, or report gaps in unprovided source evidence. Verify the exact
+saved revision separately against the source and the exported PDF.

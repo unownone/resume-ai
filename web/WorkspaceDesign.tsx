@@ -1,8 +1,11 @@
+import { dateSizePt } from "../packages/domain/date-typography.ts";
+import { edgeMarginMm, nameSizePt, pageMarginKeys } from "../packages/domain/page-design.ts";
 import GoogleFontPicker from "./GoogleFontPicker.tsx";
-import { Button, Input, Label, NativeSelect, NativeSelectOption, Slider } from "@unownone/destiny";
-import React, { useState } from "react";
-import { Check, Search } from "lucide-react";
+import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, Input, Label, NativeSelect, NativeSelectOption, Slider } from "@unownone/destiny";
+import React, { useId, useState } from "react";
+import { Check, ChevronDown, Search } from "lucide-react";
 import { TemplatePreview } from "./Preview.tsx";
+import "./design-disclosure.css";
 import type { ResumeDesign, ResumeDraft } from "../packages/domain/types.ts";
 
 interface TemplateChoice {
@@ -44,15 +47,47 @@ export const defaults: TemplateChoice[] = [
   },
 ];
 const title = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const designKeys = Object.keys(base) as (keyof ResumeDesign)[];
+const designKeys: (keyof ResumeDesign)[] = [...Object.keys(base) as (keyof ResumeDesign)[], ...pageMarginKeys, "nameSize"];
+function DecimalOverride({ label, value, fallback, unit, min, max, onCommit }: {
+  label: string; value?: number; fallback: string; unit: string; min: number; max: number;
+  onCommit: (value: number | undefined) => void;
+}) {
+  return <Label>
+    {label} ({unit})
+    <Input
+      key={value ?? "default"}
+      type="number"
+      step="any"
+      min={min}
+      max={max}
+      defaultValue={value ?? ""}
+      placeholder={fallback}
+      onBlur={({ currentTarget: input }) => {
+        if (!input.validity.valid) { input.value = value?.toString() ?? ""; return; }
+        const next = input.value.length ? input.valueAsNumber : undefined;
+        if (next !== value) onCommit(next);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
+      }}
+    />
+  </Label>;
+}
 export function Design({ value, change }: { value: Partial<ResumeDesign>; change: (patch: Partial<ResumeDesign>) => void }) {
+  const marginSummaryId = useId();
+  const [marginsOpen, setMarginsOpen] = useState(false);
+  const [typeOpen, setTypeOpen] = useState(false);
+  const uniform = value.margin ?? base.margin;
+  const edges = pageMarginKeys.map((key) => value[key] ?? uniform);
+  const summary = edges.every((edge) => edge === edges[0])
+    ? edges[0] + " mm all sides"
+    : edges.join(" / ") + " mm";
   return (
     <div className="stack">
       <GoogleFontPicker value={value.font} onChange={(font) => change({ font })} />
       {([
         ["size", "Type size", 8, 20, "pt"],
         ["gap", "Section gap", 0, 40, "pt"],
-        ["margin", "Margins", 6, 35, "mm"],
       ] as const).map(([k, name, min, max, unit]) => (
         <Label key={k}>
           <span className="row between">
@@ -70,6 +105,60 @@ export function Design({ value, change }: { value: Partial<ResumeDesign>; change
           />
         </Label>
       ))}
+      <Collapsible open={marginsOpen} onOpenChange={setMarginsOpen} className="design-disclosure-setting">
+        <CollapsibleTrigger asChild>
+          <Button type="button" variant="ghost" className="design-disclosure-trigger"
+            aria-label="Page margins" aria-describedby={marginSummaryId}>
+            <span className="design-disclosure-trigger-copy">
+              <strong>Page margins</strong>
+              <small id={marginSummaryId}>{summary}</small>
+            </span>
+            <ChevronDown aria-hidden="true" size={18} className={marginsOpen ? "design-disclosure-chevron is-open" : "design-disclosure-chevron"} />
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="design-disclosure-panel stack">
+          <Label>
+            <span className="row between">Uniform margin <strong>{uniform} mm</strong></span>
+            <Slider aria-label="Uniform margin" min={6} max={35} value={[uniform]}
+              onValueChange={([margin]) => change({ margin })} />
+          </Label>
+          <div className="design-disclosure-grid">
+            {([["marginTop", "Top"], ["marginRight", "Right"], ["marginBottom", "Bottom"], ["marginLeft", "Left"]] as const)
+              .map(([key, label]) => <DecimalOverride key={key} label={label}
+                value={value[key]} fallback={String(uniform)} unit="mm" {...edgeMarginMm}
+                onCommit={(next) => change({ [key]: next })} />)}
+          </div>
+          <small className="muted">Clear a side to use the uniform margin.</small>
+        </CollapsibleContent>
+      </Collapsible>
+      <Collapsible open={typeOpen} onOpenChange={setTypeOpen} className="design-disclosure-setting">
+        <CollapsibleTrigger asChild>
+          <Button type="button" variant="ghost" className="design-disclosure-trigger">
+            <span className="design-disclosure-trigger-copy"><strong>Typography</strong><small>Name size and role dates</small></span>
+            <ChevronDown aria-hidden="true" size={18} className={typeOpen ? "design-disclosure-chevron is-open" : "design-disclosure-chevron"} />
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="design-disclosure-panel stack">
+          <DecimalOverride label="Name size" value={value.nameSize} fallback="Template default" unit="pt"
+            {...nameSizePt} onCommit={(nameSize) => change({ nameSize })} />
+          <div className="design-disclosure-grid">
+            <DecimalOverride label="Date size" value={value.typography?.date?.size} fallback="89% of role size"
+              unit="pt" {...dateSizePt}
+              onCommit={(size) => change({ typography: { ...value.typography, date: { ...value.typography?.date, size } } })} />
+            <Label>
+              Date style
+              <NativeSelect value={value.typography?.date?.italic === undefined ? "default" : value.typography.date.italic ? "italic" : "regular"}
+                onChange={({ currentTarget }) => change({ typography: { ...value.typography, date: {
+                  ...value.typography?.date, italic: currentTarget.value === "default" ? undefined : currentTarget.value === "italic",
+                } } })}>
+                <NativeSelectOption value="default">Default (italic)</NativeSelectOption>
+                <NativeSelectOption value="regular">Regular</NativeSelectOption>
+                <NativeSelectOption value="italic">Italic</NativeSelectOption>
+              </NativeSelect>
+            </Label>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
       <div className="row">
         {([
           ["paper", "Paper", ["A4", "Letter"]],
@@ -145,6 +234,8 @@ export function TemplateBrowser({ library, value, change, children }: TemplateBr
   const matches = (t: TemplateChoice) =>
     value !== undefined &&
     value.layout === t.design.layout &&
+    value.typography?.date?.size === t.design.typography?.date?.size &&
+    value.typography?.date?.italic === t.design.typography?.date?.italic &&
     designKeys.every((k) => value[k] === t.design[k]);
   const size = value ? 6 : 12;
   const [query, setQuery] = useState("");

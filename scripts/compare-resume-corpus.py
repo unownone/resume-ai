@@ -1,6 +1,7 @@
 """Three-way PDF/canvas comparisons for locally prepared public samples."""
 import argparse, collections, difflib, json, pathlib, re, statistics, unicodedata
 import fitz
+from fidelity_link_findings import link_findings
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
 ap = argparse.ArgumentParser()
@@ -74,7 +75,10 @@ def audit(folder):
         "export":[list(p.rect)[2:] for p in rendered] }
     ref_targets=sorted({l["uri"] for l in meta["links"]})
     preview_targets=sorted({l["href"] for p in captured["pages"] for b in p["blocks"] for l in b["links"] if l["href"]})
-    export_targets=sorted({l["uri"] for p in rendered for l in p.get_links() if "uri" in l})
+    export_links=[dict(page=i,target=l["uri"],rect=list(l["from"])) for i,p in enumerate(rendered,1)
+                  for l in p.get_links() if "uri" in l]
+    export_targets=sorted({l["target"] for l in export_links})
+    findings=link_findings(captured["pages"],export_links)
     image_metrics=[]
     for i in range(max(len(source),len(rendered),len(captured["pages"]))):
         im={}
@@ -131,12 +135,14 @@ def audit(folder):
     if preview_to_export["retention"]<thresholds["text_retention"]:render_gaps.append("Export text retention is below the gate.")
     if preview_to_export["order_ratio"]<thresholds["order_ratio"]:render_gaps.append("Export reading order is below the gate.")
     if set(preview_targets)!=set(export_targets):render_gaps.append("Preview and export link targets differ.")
+    if any(f["severity"]=="error" for f in findings):
+        render_gaps.append("One or more hyperlink occurrences lost their clickable area; see findings.")
     if any(p.get("preview_to_export",{}).get("ink_overlap_2px",1)<thresholds["ink_overlap_2px"] for p in image_metrics):
         render_gaps.append("Preview/export raster ink overlap is below the gate.")
     if export_offsets and (max(x for x,y in export_offsets)>thresholds["left_anchor_pt"]
                            or max(y for x,y in export_offsets)>thresholds["top_anchor_pt"]):
         render_gaps.append("One or more aligned text anchors exceed position tolerances.")
-    result=dict(sample=meta["sample"], hashes={"collection":meta["collection_sha256"],"isolated":meta["isolated_sha256"]},
+    result=dict(schemaVersion=2,findings=findings,sample=meta["sample"], hashes={"collection":meta["collection_sha256"],"isolated":meta["isolated_sha256"]},
       revision=captured["revision"],thresholds=thresholds,counts=counts,sizes=sizes,
       fonts=dict(source=meta["fonts"],export=collections.Counter(s["font"] for _,s in text_spans(rendered))),
       export_style_inventory=collections.Counter(f"{s['font']} / {s['size']:.2f}pt / #{s['color']:06x} / {'italic' if s['flags']&2 else 'upright'}" for _,s in text_spans(rendered)),
@@ -148,7 +154,7 @@ def audit(folder):
       comparisons=dict(source_to_preview=source_to_preview,source_to_export=source_to_export,preview_to_export=preview_to_export),
       raster=image_metrics, import_diagnostics=meta["diagnostics"],import_gaps=import_gaps,render_gaps=render_gaps)
     (folder/"corpus-diff.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
-    return {k:result[k] for k in ("sample","hashes","revision","counts","sizes","fonts","links","dates","geometry","raster","import_gaps","render_gaps")} | {
+    return {k:result[k] for k in ("schemaVersion","findings","sample","hashes","revision","counts","sizes","fonts","links","dates","geometry","raster","import_gaps","render_gaps")} | {
         "comparisons":{k:{i:v[i] for i in ("retention","order_ratio")} for k,v in result["comparisons"].items()}
     }
 

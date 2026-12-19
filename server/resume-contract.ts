@@ -19,7 +19,7 @@ const listStyle = z.strictObject({
   indent: z.number().min(0).max(8), gap: z.number().min(0).max(40), color,
 }).partial();
 const text = z.string().max(10000);
-function safeLink(value: string): boolean {
+export function safeLink(value: string): boolean {
   if (/[\s\\\u0000-\u001f\u007f]/u.test(value)) return false;
   if (!/^(https?:\/\/|mailto:|tel:)/i.test(value)) return false;
   try {
