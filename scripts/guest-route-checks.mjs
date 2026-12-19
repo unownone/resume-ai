@@ -45,7 +45,12 @@ try {
   await evidence.fill("Built TypeScript services for billing.")
   await page.locator(".resume-sheet").first().getByText("Built TypeScript services for billing.", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Review against a job…" }).count(), 0);
-  await page.getByRole("button", { name: "Guest sandbox résumé", exact: true }).click();
+  const resumeSettings = page.getByRole("button", { name: "Guest sandbox résumé", exact: true });
+  assert.equal(await resumeSettings.isDisabled(), true, "Unsaved changes should not open settings for a stale revision");
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByText("Guest draft", { exact: true }).waitFor();
+  assert.deepEqual(writes, [], "Saving a guest draft must stay in this tab");
+  await resumeSettings.click();
   const settings = page.getByRole("dialog", { name: "Resume settings" });
   await settings.getByRole("button", { name: "Review against a job…" }).click();
   const review = page.getByRole("dialog", { name: "Review against a job" });
