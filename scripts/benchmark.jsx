@@ -1,7 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import Preview from "../web/Preview.jsx";
+import Preview from "../web/Preview.tsx";
 import "@fontsource-variable/instrument-sans";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/source-serif-4";

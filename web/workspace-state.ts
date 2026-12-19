@@ -1,0 +1,166 @@
+import type { ResumeDraft } from "../packages/domain/types.ts";
+
+export type WorkspaceTab = "Content" | "Design" | "History";
+export type WorkspacePage = "Editor" | "Resumes" | "Knowledge base" | "Templates" | "Agent access";
+type SessionStore = Pick<Storage, "getItem" | "setItem">;
+type WorkspaceView = {
+  page?: WorkspacePage;
+  tab?: WorkspaceTab;
+  draftId?: string;
+  selected?: string;
+  folderId?: string;
+  mobilePreview?: boolean;
+};
+export type WorkspaceSession = { view?: WorkspaceView; draft?: unknown };
+export type WorkspaceBuffer = { view: WorkspaceView; draft?: ResumeDraft | null };
+
+const stringValue = (value: unknown): string | undefined =>
+  typeof value === "string" ? value : undefined;
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return;
+  return value as Record<string, unknown>;
+}
+function isTab(value: unknown): value is WorkspaceTab {
+  return typeof value === "string" && sectionKeys.has(value);
+}
+function isPage(value: unknown): value is WorkspacePage {
+  return typeof value === "string" && pageKeys.has(value);
+}
+function readView(value: unknown): WorkspaceView | undefined {
+  const view = recordOf(value);
+  if (!view) return;
+  return {
+    page: isPage(view.page) ? view.page : undefined,
+    tab: isTab(view.tab) ? view.tab : undefined,
+    draftId: stringValue(view.draftId),
+    selected: stringValue(view.selected),
+    folderId: stringValue(view.folderId),
+    mobilePreview: view.mobilePreview === true,
+  };
+}
+function isBufferedDraft(value: unknown): value is ResumeDraft {
+  const draft = recordOf(value);
+  return !!draft && typeof draft.id === "string" &&
+    typeof draft.name === "string" && typeof draft.folderId === "string" &&
+    typeof draft.revision === "number" && Number.isSafeInteger(draft.revision) &&
+    Array.isArray(draft.children) && !!recordOf(draft.design);
+}
+// Client-only workspace recovery; never persist auth tokens or whole server snapshots.
+const prefix = "resume-workspace:v1:";
+const sectionKeys = new Set(["Content", "Design", "History"]);
+const pageKeys = new Set(["Editor", "Resumes", "Knowledge base", "Templates", "Agent access"]);
+
+function storage(which: "localStorage" | "sessionStorage"): Storage | undefined {
+  try {
+    return globalThis[which];
+  } catch {
+    return undefined;
+  }
+}
+
+export function readPreference(key: string): string | null {
+  try {
+    return storage("localStorage")?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function writePreference(key: string, value: string): void {
+  try {
+    storage("localStorage")?.setItem(key, value);
+  } catch {
+    // Incognito, quota policies and some embedded browsers disable storage.
+  }
+}
+
+export function readWorkspaceSession(owner: string | null | undefined, backend: SessionStore | undefined = storage("sessionStorage")): WorkspaceSession {
+  if (!owner || !backend) return {};
+  try {
+    const raw: unknown = JSON.parse(backend.getItem(prefix + owner) ?? "{}");
+    const record = recordOf(raw);
+    return record?.version === 1 ? { view: readView(record.view), draft: record.draft } : {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeWorkspaceSession(
+  owner: string | null | undefined,
+  { view, draft }: WorkspaceBuffer,
+  backend: SessionStore | undefined = storage("sessionStorage"),
+): boolean {
+  if (!owner || !backend) return false;
+  try {
+    backend.setItem(prefix + owner, JSON.stringify({ version: 1, view, draft }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function restoreWorkspaceSession(
+  record: WorkspaceSession,
+  drafts: readonly ResumeDraft[],
+  folders: readonly { id: string }[],
+  urlDraftId?: string | null,
+) {
+  const view = record.view ?? {};
+  const fromUrl = drafts.find((item) => item.id === urlDraftId);
+  const buffered = isBufferedDraft(record.draft) ? record.draft : null;
+  const bufferedServer = buffered && drafts.find((item) => item.id === buffered.id);
+  const recoverable = bufferedServer && buffered.revision <= bufferedServer.revision ? buffered : null;
+  const active = recoverable ? bufferedServer : fromUrl ??
+    drafts.find((item) => item.id === view.draftId) ?? drafts[0];
+  const same = active && active.id === view.draftId;
+  const knownFolder = folders.find((item) => item.id === view.folderId);
+  const page: WorkspacePage = recoverable || fromUrl ? "Editor" : isPage(view.page) &&
+    (view.page !== "Editor" || active) ? view.page : active ? "Editor" : "Resumes";
+  const selected = same && typeof view.selected === "string" ? view.selected : undefined;
+  return {
+    active,
+    folderId: page === "Editor" ? active?.folderId : knownFolder?.id ?? folders[0]?.id,
+    page,
+    tab: same && isTab(view.tab) ? view.tab : "Content",
+    selected,
+    mobilePreview: !!(same && view.mobilePreview),
+    pending: recoverable,
+    conflict: !!(recoverable && recoverable.revision !== bufferedServer?.revision),
+  };
+}
+
+export function advanceWorkspace<Snapshot extends { version: number }, Owner>(
+  current: { owner: Owner; value: Snapshot } | null,
+  next: Snapshot,
+  owner: Owner,
+) {
+  if (!current || current.owner !== owner) return { owner, value: next };
+  return next.version > current.value.version ? { owner, value: next } : current;
+}
+
+export function makeWorkspaceRevalidator<Value>(
+  load: () => Value | PromiseLike<Value>,
+  visible: () => boolean,
+  clock: () => number = Date.now,
+) {
+  let pending: Promise<Value> | null = null;
+  let last = -Infinity;
+  return function request({ initial = false } = {}) {
+    if (pending) return pending;
+    if (!initial && (!visible() || clock() - last < 1500)) return null;
+    pending = Promise.resolve().then(load).finally(() => {
+      pending = null;
+      last = clock();
+    });
+    return pending;
+  };
+}
+
+export function afterWorkspaceSave<Draft extends { id: string; revision: number }>(
+  local: Draft | null, sent: Draft, saved: Pick<Draft, "revision">,
+): Draft | null {
+  if (!local || local.id !== sent.id) return local;
+  if (local === sent) return null;
+  // New local edits arrived before the response; carry only our own revision forward.
+  return { ...local, revision: saved.revision };
+}

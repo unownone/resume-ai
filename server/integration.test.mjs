@@ -3,8 +3,8 @@ import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { handle } from "./worker.mjs";
-import { database } from "./local-db.mjs";
+import { handle } from "./worker.ts";
+import { database } from "./local-db.ts";
 
 const origin = "https://resume.example";
 const serverUrl = new URL("/mcp", origin);

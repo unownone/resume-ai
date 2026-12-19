@@ -18,11 +18,11 @@ Start the local demo with a new SQLite path on port 5199. With Chromium and Play
 
 ### Connect an agent
 
-Configure a Streamable HTTP client for `/mcp` on the app origin. Use OAuth authorization code with S256 PKCE and public client registration. Hover or focus a resume block and choose **Copy block ID**. Paste it into your agent with the instruction. Request `read` to resolve the ID and add `write` to return a suggestion for review. Copying does not create a queue entry or grant access. The legacy `selection` scope is limited to existing queued requests. For the broader workspace request `read`, add `write` for edits and `publish` to share. Agent access lists grants and supports revocation. See [the skill](skills/resume-ai/SKILL.md) and [live tool definitions](server/service.mjs). The proposal workflow uses the user's external agent. There is no bundled LLM. Preview links require the same signed-in account.
+Configure a Streamable HTTP client for `/mcp` on the app origin. Use OAuth authorization code with S256 PKCE and public client registration. Hover or focus a resume block and choose **Copy block ID**. Paste it into your agent with the instruction. Request `read` to resolve the ID and add `write` to return a suggestion for review. Copying does not create a queue entry or grant access. The legacy `selection` scope is limited to existing queued requests. For the broader workspace request `read`, add `write` for edits and `publish` to share. Agent access lists grants and supports revocation. See [the skill](skills/resume-ai/SKILL.md) and [live tool definitions](server/service.ts). The proposal workflow uses the user's external agent. There is no bundled LLM. Preview links require the same signed-in account.
 
 ### Layout verification
 
-See [design system](docs/design/system.md) and [gallery definitions](packages/templates/gallery.mjs). Layouts are independent implementations of the reference families. The benchmark uses synthetic content and checks for missing text, overflow, pagination differences and rendering errors. It does not certify pixel identity or every possible resume.
+See [design system](docs/design/system.md) and [gallery definitions](packages/templates/gallery.ts). Layouts are independent implementations of the reference families. The benchmark uses synthetic content and checks for missing text, overflow, pagination differences and rendering errors. It does not certify pixel identity or every possible resume.
 
 Run `node scripts/benchmark.mjs` with Chromium and Poppler installed. Set OUTPUT to a directory to keep generated PDFs. For responsive checks start a fresh local Vite demo, then run `BASE_URL=http://127.0.0.1:5173 node scripts/ui-checks.mjs`.
 
@@ -56,3 +56,7 @@ This first build stores JSON in D1 and generates pages on device. There is no pe
 - **Dec 19 editor and MCP revision** · Preserve work experience as employer entries, optional nested roles, and independently styled lists. Owners can rename sections and review optional grouping suggestions; opening an existing resume never rewrites it. Keep text marks and hyperlinks consistent between editor preview and browser PDF, verify exact saved drafts through MCP, and preserve the active workspace across safe revalidation.
 - **Mobile sign-in rollout** · Mobile Safari sign-in still requires an end-to-end check after the [same-origin Firebase setup](docs/firebase-auth.md). Do not enable the redirect flag until Firebase and Google OAuth allowlists are ready.
 - **Regression checks** · In addition to `npm test` and `npm run build`, run `scripts/ui-checks.mjs`, `scripts/editor-tree-checks.mjs`, `scripts/workspace-state-checks.mjs`, and `scripts/fidelity-checks.mjs` with Node against separate fresh loopback demo databases. Fidelity checks require Chromium and Poppler and use fictional content only.
+
+### TypeScript development
+
+Node 24 runs erasable TypeScript directly. Runtime internal imports use explicit `.ts` or `.tsx` paths; Vite handles JSX. Run `npm run typecheck` as well as the existing runtime and browser suites. The shared domain, Worker/MCP service, browser entry and helpers are strictly checked. Some workspace orchestration remains in `web/App.jsx`; synthetic JavaScript tests still exercise untyped runtime inputs.

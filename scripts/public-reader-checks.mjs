@@ -6,6 +6,7 @@ const base = new URL(process.env.BASE_URL || "http://127.0.0.1:5253");
 assert(["127.0.0.1", "localhost", "[::1]"].includes(base.hostname));
 const block = (id, type, text, children) => ({ id, type, text, ...(children && { children }) });
 const draft = {
+  id: "public-fixture",
   revision: 7,
   design: { paper: "A4", margin: 16, size: 10, layout: "double" },
   children: [

@@ -8,7 +8,7 @@ import {
   proposePatch,
   acceptPatch,
   moveNode,
-} from "./index.mjs";
+} from "./index.ts";
 
 const draft = createDraft({
   id: "one",
@@ -147,7 +147,7 @@ test("invalid IDs and dangling facts are rejected", () => {
   );
 });
 
-import { compareDrafts, mergeDrafts } from "./index.mjs";
+import { compareDrafts, mergeDrafts } from "./index.ts";
 
 test("selective three-way merge preserves independent edits and keeps skipped changes available", () => {
   const fork = forkDraft(draft, { id: "two", name: "Design" });

@@ -4,8 +4,8 @@ import {
   experienceGroupingSuggestions,
   isExperienceSection,
   normalizeExperienceTree,
-} from "./experience.mjs";
-import { acceptPatch, compareDrafts, createDraft, forkDraft, mergeDrafts, proposePatch, selectNode } from "./index.mjs";
+} from "./experience.ts";
+import { acceptPatch, compareDrafts, createDraft, forkDraft, mergeDrafts, proposePatch, selectNode } from "./index.ts";
 
 const n = (id, type, text, extra = {}) => ({ id, type, text, ...extra });
 const bullet = n("delivery", "bullet", "**Reduced latency** at [Example](https://example.com)", {

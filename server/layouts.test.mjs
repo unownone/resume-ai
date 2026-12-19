@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { database } from "./local-db.mjs";
-import { operations, catalog } from "./service.mjs";
-import { layoutPresets } from "../packages/templates/index.mjs";
+import { database } from "./local-db.ts";
+import { operations, catalog } from "./service.ts";
+import { layoutPresets } from "../packages/templates/index.ts";
 test("new layout presets reach old workspaces and persist through revision history", async () => {
   const db = database();
   const call = operations(db, "owner", "http://localhost", true);

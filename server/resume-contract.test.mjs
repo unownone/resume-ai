@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
-import { catalog, operations, project } from "./service.mjs";
-import { verifyTree } from "./resume-contract.mjs";
+import { catalog, operations, project } from "./service.ts";
+import { verifyTree } from "./resume-contract.ts";
 
 const bullet = { id: "win", type: "bullet", text: "Reduced latency.",
   richText: [{ text: "Reduced", bold: true }, { text: " latency." }],

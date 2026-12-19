@@ -1,0 +1,529 @@
+import { latex, importTemplate } from "../packages/latex/index.ts";
+import { z } from "zod";
+import { blockEdit, childrenSchema, id, projectVisibleNodes, verifyTree } from "./resume-contract.ts";
+import { skillRegistry } from "../skills/registry.ts";
+import {
+  createDraft,
+  forkDraft,
+  selectNode,
+  proposePatch,
+  acceptPatch,
+  compareDrafts,
+  mergeDrafts,
+} from "../packages/domain/index.ts";
+import {
+  parseReference,
+  blockReference,
+} from "../packages/domain/reference.ts";
+import {
+  layouts,
+  layoutIds,
+
+} from "../packages/templates/index.ts";
+import { seed, deployedLayoutPresets as layoutPresets } from "./seed.ts";
+import type { StoredDraft, Workspace, WorkspaceFact } from "./seed.ts";
+import { isRecord } from "./contracts.ts";
+import type { ResumeDatabase, SqlValue } from "./contracts.ts";
+const name = z.string().trim().min(1).max(150),
+  revision = z.number().int().positive();
+const style = z.object({
+  layout: z.enum(layoutIds).optional(),
+  font: z.enum(["Instrument Sans", "Source Serif 4", "Inter"]),
+  size: z.number().min(8).max(20),
+  gap: z.number().min(0).max(40),
+  margin: z.number().min(6).max(35),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i),
+  align: z.enum(["left", "center"]),
+  paper: z.enum(["A4", "Letter"]),
+});
+const children = childrenSchema(style);
+const edit = { id: id.optional(), name },
+  head = { id, revision };
+type ToolScope = "read" | "write" | "publish" | "owner";
+const schema = <Shape extends z.ZodRawShape>(description: string, fields: Shape, scope: ToolScope = "write") => ({
+  description,
+  inputSchema: z.strictObject(fields),
+  scope,
+});
+export const catalog = {
+  skill_registry: schema("Discover versioned, repo-backed Resume AI skills and their tool and scope requirements.", {}, "read"),
+  draft_verify: schema(
+    "Compare an expected complete tree against a stored private revision. Reports differences in hierarchy, order, text, links, or styling; never mutates the draft.",
+    { ...head, expected: children }, "read",
+  ),
+  export_latex: schema(
+    "Export a visible resume revision as LuaLaTeX.",
+    head,
+    "read",
+  ),
+  import_template: schema(
+    "Read Resume AI LaTeX global design header.",
+    { source: z.string().max(200000) },
+    "read",
+  ),
+  workspace: schema(
+    "List folders, resumes, knowledge, templates and pending requests.",
+    {},
+    "read",
+  ),
+  folder_save: schema("Create or rename a folder.", edit),
+  draft_save: schema(
+    "Create a private resume or save complete children. Preserve each parent, list, stable ID and richText runs on edits. Supply current revision. Use draft_verify to compare the stored result.",
+    {
+      ...edit,
+      folderId: id,
+      revision: revision.optional(),
+      children,
+      photo: z
+        .string()
+        .max(90000)
+        .regex(/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+=*$/)
+        .nullable()
+        .optional(),
+      design: style,
+    },
+  ),
+  draft_fork: schema("Fork a private resume from a specific revision.", {
+    ...head,
+    name,
+  }),
+  history: schema("Read previous revisions.", { id }, "read"),
+  restore: schema("Restore a historical version as a new revision.", {
+    ...head,
+    fromRevision: revision,
+  }),
+  fact_save: schema("Create or correct a categorized knowledge block.", {
+    id: id.optional(),
+    category: name,
+    text: z.string().trim().min(1).max(12000),
+  }),
+  template_save: schema("Create or edit a template.", {
+    ...edit,
+    design: style,
+  }),
+  remove: schema(
+    "Delete a private item. Revoke public links before deleting.",
+    { collection: z.enum(["folders", "facts", "templates", "drafts"]), id },
+  ),
+  publish: schema(
+    "Publish this exact revision at /r/slug or revoke with null. Require user approval.",
+    {
+      ...head,
+      slug: z
+        .string()
+        .regex(/^[a-z0-9-]{1,60}$/)
+        .nullable(),
+    },
+    "publish",
+  ),
+  block_id: schema(
+    "Create a portable reference for a visible node, without sharing its text or creating a request.",
+    { ...head, nodeId: id, state: z.enum(["draft", "published"]) },
+    "read",
+  ),
+  block_get: schema(
+    "Resolve a copied resume-ai:v1 block ID in your workspace. Read only the indicated visible subtree.",
+    { reference: z.string().max(256) },
+    "read",
+  ),
+  block_propose: schema(
+    "Suggest text and optional richText runs using a copied block ID. Owner approves in History. Does not publish or change the draft.",
+    {
+      reference: z.string().max(256),
+      instruction: z.string().trim().min(1).max(2000),
+      edits: z
+        .array(blockEdit)
+        .min(1),
+    },
+  ),
+  send_ai: schema(
+    "Queue a selection and instruction for the connected agent.",
+    {
+      ...head,
+      nodeId: id,
+      instruction: name.or(z.string().trim().min(1).max(2000)),
+    },
+  ),
+  selection_list: schema(
+    "Read pending selected blocks and instructions.",
+    {},
+    "read",
+  ),
+  selection_propose: schema(
+    "Propose a text change within a pending selection. Owner must accept.",
+    {
+      requestId: id,
+      edits: z
+        .array(blockEdit)
+        .min(1),
+    },
+  ),
+  review_ai: schema(
+    "Owner reviews proposal in editor.",
+    { requestId: id, accept: z.boolean() },
+    "owner",
+  ),
+  resume_preview: schema(
+    "Generate a private authenticated preview link for a revision.",
+    { ...head },
+    "read",
+  ),
+  draft_compare: schema(
+    "Compare direct fork against its original draft.",
+    { ...head, sourceId: id, sourceRevision: revision },
+    "read",
+  ),
+  draft_merge: schema(
+    "Merge selected changes from a direct fork. null means root order.",
+    {
+      ...head,
+      sourceId: id,
+      sourceRevision: revision,
+      blockIds: z.array(id.nullable()),
+    },
+  ),
+};
+export function project(d: StoredDraft) {
+  return {
+    id: d.id,
+    revision: d.revision,
+    design: d.design,
+    ...(d.photo && d.design.layout !== undefined && layouts[d.design.layout]?.photo ? { photo: d.photo } : {}),
+    children: projectVisibleNodes(d.children),
+  };
+}
+function find<T extends { id: string }>(list: readonly T[], id: string): T {
+  const x = list.find((x) => x.id === id);
+  if (!x) throw Error("Item unavailable");
+  return x;
+}
+interface StoredRow { data: string }
+interface WorkspaceRow extends StoredRow { version: number }
+type Operation = keyof typeof catalog;
+type Command = { [Key in Operation]: {
+  key: Key;
+  args: z.output<(typeof catalog)[Key]["inputSchema"]>;
+} }[Operation];
+
+function parseCommand(key: string, input: unknown): Command {
+  if (!Object.hasOwn(catalog, key)) throw new Error("Unknown operation");
+  const operation = key as Operation;
+  // The registry lookup uses the same key in both positions. Keep the
+  // correlation TS loses through computed indexing as a discriminated union.
+  return { key: operation, args: catalog[operation].inputSchema.parse(input) } as Command;
+}
+
+export function parseStoredDraft(json: string): StoredDraft {
+  const draft: unknown = JSON.parse(json);
+  if (!isRecord(draft) || typeof draft.id !== "string" ||
+      typeof draft.revision !== "number" || !isRecord(draft.design) ||
+      !Array.isArray(draft.children)) throw new Error("Invalid stored resume");
+  // Preserve legacy text, types and layout data from existing revisions.
+  return draft as unknown as StoredDraft;
+}
+
+function parseStoredWorkspace(json: string): Workspace {
+  const value: unknown = JSON.parse(json);
+  if (!isRecord(value) || !["folders", "templates", "drafts", "facts", "requests"]
+      .every((key) => Array.isArray(value[key]))) throw new Error("Invalid stored workspace");
+  return value as unknown as Workspace;
+}
+
+const uuid = () => crypto.randomUUID();
+export function operations(db: ResumeDatabase, uid: string, origin: string, demo = false) {
+  const sql = (q: string, ...args: SqlValue[]) => db.prepare(q).bind(...args);
+  async function at(id: string, rev: number): Promise<StoredDraft> {
+    const row = await sql(
+      "SELECT data FROM revisions WHERE uid=? AND draft=? AND revision=?",
+      uid,
+      id,
+      rev,
+    ).first<StoredRow>();
+    if (!row) throw Error("Revision unavailable");
+    return parseStoredDraft(row.data);
+  }
+  return async function call(key: string, input: unknown) {
+    const command = parseCommand(key, input);
+    if (command.key === "skill_registry") return skillRegistry(origin);
+    if (command.key === "draft_verify") {
+      const a = command.args;
+      const draft = await at(a.id, a.revision);
+      return { id: draft.id, revision: draft.revision, ...verifyTree(a.expected, draft.children) };
+    }
+    let row = await sql("SELECT * FROM workspaces WHERE uid=?", uid).first<WorkspaceRow>();
+    if (!row) {
+      await sql("INSERT OR IGNORE INTO workspaces VALUES(?,0,'{}')", uid).run();
+    }
+    if (!row?.version) {
+      await sql(
+        "UPDATE workspaces SET version=1,data=? WHERE uid=? AND version=0",
+        JSON.stringify(seed(demo)),
+        uid,
+      ).run();
+      row = await sql("SELECT * FROM workspaces WHERE uid=?", uid).first<WorkspaceRow>();
+    }
+    if (!row) throw Error("Workspace unavailable");
+    const s = parseStoredWorkspace(row.data);
+    const get = (key: string) => find(s.drafts, key);
+    // Offer new layouts to existing accounts once, preserving edits and deletions.
+    const installed = new Set(
+      s.installedLayouts || s.templates.map((t) => t.id),
+    );
+    for (const template of layoutPresets) {
+      if (!installed.has(template.id))
+        s.templates.push(structuredClone(template));
+      installed.add(template.id);
+    }
+    s.installedLayouts = layoutPresets.map((t) => t.id);
+    const current = ({ id, revision }: { id: string; revision?: number }) => {
+      const d = get(id);
+      if (d.revision !== revision)
+        throw Error("Revision conflict. Reload and compare your changes.");
+      return d;
+    };
+    function replace(d: StoredDraft, v: StoredDraft) {
+      s.drafts[s.drafts.indexOf(d)] = {
+        ...v,
+        slug: d.slug,
+        publishedRevision: d.publishedRevision,
+      };
+    }
+    function save<T extends { id: string }>(list: T[], entry: Omit<T, "id"> & { id?: string }) {
+      if (entry.id) Object.assign(find(list, entry.id), entry);
+      else list.push({ ...entry, id: uuid() } as T);
+    }
+    const removeFrom = <T extends { id: string }>(list: T[], id: string) =>
+      list.splice(list.indexOf(find(list, id)), 1);
+    switch (command.key) {
+      case "export_latex": {
+        const a = command.args;
+        return { source: latex(project(await at(a.id, a.revision))) };
+      }
+      case "import_template": {
+        const a = command.args;
+        return { design: importTemplate(a.source) };
+      }
+      case "workspace":
+        return { ...s, version: row.version };
+      case "history": {
+        const a = command.args;
+        return (
+          await sql(
+            "SELECT data FROM revisions WHERE uid=? AND draft=? AND revision<? ORDER BY revision DESC LIMIT 30",
+            uid,
+            a.id,
+            get(a.id).revision,
+          ).all<StoredRow>()
+        ).results.map((x) => parseStoredDraft(x.data));
+      }
+      case "resume_preview": {
+        const a = command.args;
+        return {
+          url: origin + "/?draft=" + a.id + "&revision=" + a.revision,
+          draft: project(await at(a.id, a.revision)),
+        };
+      }
+      case "folder_save": {
+        const a = command.args;
+        save(s.folders, a);
+        break;
+      }
+      case "template_save": {
+        const a = command.args;
+        save(s.templates, a);
+        break;
+      }
+      case "fact_save": {
+        const { id, category, text } = command.args;
+        const fact: WorkspaceFact = id
+          ? find(s.facts, id)
+          : { id: uuid(), category, text, revision: 0 };
+        if (!id) s.facts.push(fact);
+        Object.assign(fact, { category, text, revision: (fact.revision || 0) + 1 });
+        break;
+      }
+      case "draft_save": {
+        const a = command.args;
+        find(s.folders, a.folderId);
+        const data = createDraft({ ...a, id: a.id || uuid() });
+        if (!a.id) s.drafts.push(data);
+        else {
+          const d = current({ id: a.id, revision: a.revision });
+          replace(d, {
+            ...data,
+            photo: a.photo === undefined ? d.photo : a.photo,
+            origin: d.origin,
+            revision: d.revision + 1,
+            parents: [{ draftId: d.id, revision: d.revision }],
+          });
+        }
+        break;
+      }
+      case "draft_fork": {
+        const a = command.args;
+        const d = await at(a.id, a.revision);
+        s.drafts.push(
+          forkDraft(
+            { ...d, folderId: get(a.id).folderId },
+            { id: uuid(), name: a.name },
+          ),
+        );
+        break;
+      }
+      case "restore": {
+        const a = command.args;
+        const d = current(a),
+          old = await at(a.id, a.fromRevision);
+        replace(d, {
+          ...d,
+          children: old.children,
+          design: old.design,
+          photo: old.photo,
+          parents: [{ draftId: d.id, revision: d.revision }],
+          revision: d.revision + 1,
+        });
+        break;
+      }
+      case "publish": {
+        const a = command.args;
+        const d = current(a);
+        d.slug = a.slug;
+        d.publishedRevision = a.slug ? d.revision : null;
+        break;
+      }
+      case "remove": {
+        const a = command.args;
+        switch (a.collection) {
+          case "drafts":
+            if (get(a.id).slug) throw Error("Unpublish first");
+            removeFrom(s.drafts, a.id);
+            break;
+          case "folders":
+            find(s.folders, a.id);
+            if (s.drafts.some((d) => d.folderId === a.id))
+              throw Error("Empty the folder first");
+            removeFrom(s.folders, a.id);
+            break;
+          case "facts": removeFrom(s.facts, a.id); break;
+          case "templates": removeFrom(s.templates, a.id); break;
+        }
+        break;
+      }
+      case "block_id":
+      case "block_get":
+      case "block_propose": {
+        const target = command.key === "block_id" ? command.args : parseReference(command.args.reference);
+        const d = get(target.id);
+        const published = target.state === "published";
+        if (published && (!d.slug || d.publishedRevision !== target.revision))
+          throw Error("This publication is no longer current");
+        const snapshot = await at(target.id, target.revision);
+        const { node } = selectNode(snapshot, target.nodeId);
+        const reference = blockReference(snapshot, node.id, target.state);
+        if (command.key === "block_id") return { reference };
+        if (command.key === "block_get")
+          return {
+            reference,
+            ...target,
+            node,
+            currentRevision: d.revision,
+            preview: published
+              ? origin + "/r/" + d.slug
+              : origin +
+                "/?draft=" +
+                target.id +
+                "&revision=" +
+                target.revision,
+          };
+        if (d.revision !== target.revision)
+          throw Error(
+            "Revision conflict. Copy the current block ID or fork the referenced revision.",
+          );
+        const proposal = proposePatch(selectNode(d, node.id), command.args.edits);
+        s.requests.push({
+          id: uuid(),
+          draftId: d.id,
+          revision: d.revision,
+          nodeId: node.id,
+          instruction: command.args.instruction,
+          proposal,
+          reference,
+        });
+        break;
+      }
+      case "send_ai": {
+        const a = command.args;
+        const d = current(a);
+        selectNode(d, a.nodeId);
+        s.requests.push({
+          id: uuid(),
+          draftId: a.id,
+          revision: d.revision,
+          nodeId: a.nodeId,
+          instruction: a.instruction,
+        });
+        break;
+      }
+      case "selection_list":
+        return s.requests.map((r) => ({
+          ...r,
+          selection: selectNode(get(r.draftId), r.nodeId),
+        }));
+      case "selection_propose":
+      case "review_ai": {
+        const r = find(s.requests, command.args.requestId),
+          d = get(r.draftId),
+          selection = selectNode(d, r.nodeId);
+        if (command.key === "selection_propose") {
+          if (r.proposal) throw Error("Proposal already awaiting review");
+          r.proposal = proposePatch(selection, command.args.edits);
+        } else {
+          if (command.args.accept) {
+            if (!r.proposal) throw Error("No proposal awaiting review");
+            replace(d, acceptPatch(d, selection, r.proposal));
+          }
+          s.requests.splice(s.requests.indexOf(r), 1);
+        }
+        break;
+      }
+      case "draft_compare":
+      case "draft_merge": {
+        const a = command.args;
+        const d = current(a),
+          src = get(a.sourceId);
+        if (src.origin?.draftId !== d.id || src.revision !== a.sourceRevision)
+          throw Error("Expected current direct fork");
+        const base = await at(d.id, src.origin.revision);
+        if (command.key === "draft_compare") return compareDrafts(base, d, src);
+        const result = mergeDrafts(base, d, src, {
+          ...command.args,
+          baseRevision: d.revision,
+        });
+        if (result.conflicts.length || !result.draft)
+          throw Error("Resolve conflicting edits first");
+        replace(d, result.draft);
+        break;
+      }
+    }
+    s.requests = s.requests.filter((r) =>
+      s.drafts.some((d) => d.id === r.draftId && d.revision === r.revision),
+    );
+    const json = JSON.stringify(s);
+    if (new TextEncoder().encode(json).length > 850000)
+      throw Error("Workspace exceeds 850 KB");
+    const write = await sql(
+      "UPDATE workspaces SET version=version+1,data=? WHERE uid=? AND version=?",
+      json,
+      uid,
+      row.version,
+    )
+      .run()
+      .catch((e) => {
+        throw Error(
+          String(e).includes("UNIQUE") ? "Path already taken" : "Save failed",
+        );
+      });
+    if (!write.meta.changes) throw Error("Workspace changed, retry");
+    return { ...s, version: row.version + 1 };
+  };
+}

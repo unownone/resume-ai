@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resumePdfFilename } from "./pdf-filename.mjs";
+import { resumePdfFilename } from "./pdf-filename.ts";
 
 test("creates a safe, readable PDF download name", () => {
   assert.equal(resumePdfFilename("Avery Example"), "Avery Example.pdf");
