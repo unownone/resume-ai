@@ -20,11 +20,37 @@ try {
   await dialog.getByRole("button", { name: "Create draft" }).click();
   await page.waitForURL(/\/resumes\/[a-f0-9-]+$/u);
   await page.getByText("Guest draft", { exact: true }).waitFor();
+  const portraitTrigger = page.getByRole("button", { name: "Add portrait", exact: true });
+  await portraitTrigger.click();
+  const buffer = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 2;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#006b58";
+    ctx.fillRect(0, 0, 2, 2);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  await page.getByLabel("Upload portrait").setInputFiles({
+    name: "fictional-portrait.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(buffer, "base64"),
+  });
+  const portrait = page.getByAltText("Resume portrait", { exact: true });
+  await portrait.waitFor({ state: "visible" });
+  assert.match(await portrait.getAttribute("src"), /^data:image\/jpeg;base64,/);
+  await page.getByRole("button", { name: "Remove portrait", exact: true }).click();
+  await portrait.waitFor({ state: "detached" });
+  await portraitTrigger.click();
   const evidence = await page.getByRole("textbox", { name: "Bullet", exact: true }).first();
   await evidence.fill("Built TypeScript services for billing.")
   await page.locator(".resume-sheet").first().getByText("Built TypeScript services for billing.", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Review against a job…" }).count(), 0);
-  await page.getByRole("button", { name: "Guest sandbox résumé", exact: true }).click();
+  const resumeSettings = page.getByRole("button", { name: "Guest sandbox résumé", exact: true });
+  assert.equal(await resumeSettings.isDisabled(), true, "Unsaved changes should not open settings for a stale revision");
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByText("Guest draft", { exact: true }).waitFor();
+  assert.deepEqual(writes, [], "Saving a guest draft must stay in this tab");
+  await resumeSettings.click();
   const settings = page.getByRole("dialog", { name: "Resume settings" });
   await settings.getByRole("button", { name: "Review against a job…" }).click();
   const review = page.getByRole("dialog", { name: "Review against a job" });

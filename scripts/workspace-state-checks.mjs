@@ -34,6 +34,7 @@ try {
   const field = page.locator(".edit-field textarea:visible, .edit-field input[type=text]:visible").first();
   const marker = "Synthetic unsaved workspace recovery 731905";
   await field.fill(marker);
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await page.getByText("Your edits are still here.", { exact: false }).waitFor();
   const before = workspaceRequests;
   rejectRefresh = true;

@@ -1,3 +1,4 @@
+import { isResumeFont } from "../fonts/catalog.ts";
 import { layoutIds } from "../templates/index.ts";
 import type { ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType } from "../domain/types.ts";
 import { z } from "zod";
@@ -7,7 +8,7 @@ import { z } from "zod";
 const marker = "% resume-ai/design-v1 ";
 const profile = z.strictObject({
   layout: z.enum(layoutIds).optional(),
-  font: z.enum(["Instrument Sans", "Inter", "Source Serif 4"]),
+  font: z.string().max(101).refine(isResumeFont),
   size: z.number().min(8).max(20),
   gap: z.number().min(0).max(40),
   margin: z.number().min(6).max(35),

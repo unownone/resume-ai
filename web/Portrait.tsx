@@ -1,5 +1,5 @@
 import { Alert, AlertDescription, Button, Input } from "@unownone/destiny";
-import React, { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { layouts } from "../packages/templates/index.ts";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 
@@ -42,36 +42,40 @@ async function crop(file: File): Promise<string> {
 export default function Portrait({ draft, change }: PortraitProps) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const mounted = useRef(false);
+  const applyPhoto = useRef(change);
+  useLayoutEffect(() => { applyPhoto.current = change; }, [change]);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const visible = draft.design.layout && layouts[draft.design.layout]?.photo;
   return (
     <div className="stack">
-      <div className="row between">
-        <strong>Portrait</strong>
-        {draft.photo && (
-          <>
-            <img
-              width="44"
-              height="44"
-              style={{ borderRadius: "50%" }}
-              alt="Resume portrait"
-              src={draft.photo}
-            />
-            <Button
-              variant="link"
-              className="link"
-              type="button"
-              disabled={busy}
-              onClick={() => change(null)}
-            >
-              Remove
-            </Button>
-          </>
-        )}
-      </div>
+      {draft.photo && (
+        <div className="row between">
+          <img
+            width="44"
+            height="44"
+            style={{ borderRadius: "50%" }}
+            alt="Resume portrait"
+            src={draft.photo}
+          />
+          <Button
+            variant="link"
+            className="link"
+            type="button"
+            disabled={busy}
+            onClick={() => change(null)}
+          >
+            Remove portrait
+          </Button>
+        </div>
+      )}
       <small>
         {visible
-          ? "This photo will be visible when published."
-          : "Choose a photo layout to show a portrait."}{" "}
+          ? "The portrait appears in this layout when you preview or publish this version."
+          : "Choose a photo layout in Design to show the portrait."}{" "}
         Images are cropped to a square on your device.
       </small>
       <Input
@@ -86,11 +90,12 @@ export default function Portrait({ draft, change }: PortraitProps) {
           setBusy(true);
           setError("");
           try {
-            change(await crop(file));
+            const photo = await crop(file);
+            if (mounted.current) applyPhoto.current(photo);
           } catch {
-            setError("Choose a readable JPG, PNG or WebP up to 8 MB.");
+            if (mounted.current) setError("Choose a readable JPG, PNG or WebP up to 8 MB.");
           } finally {
-            setBusy(false);
+            if (mounted.current) setBusy(false);
           }
         }}
       />

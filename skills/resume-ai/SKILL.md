@@ -22,4 +22,4 @@ With read and write scopes, inspect workspace. Identify the intended base and th
 
 ## Review and share
 
-Use resume_preview with the exact draft ID and revision. Return the private link. Ask the user to inspect pagination when no layout measurement is available. Use publish only on explicit approval of the path and revision with publish scope. Verify the new path and keep further changes private. Use null for slug to unpublish.
+Use resume_preview with the exact draft ID and revision. Return the private link. Ask the user to inspect pagination when no layout measurement is available. Use publish only on explicit approval of the path and saved revision with publish scope. A non-null slug requires the PDF generated from that exact saved revision as standard Base64 without a data URL prefix (maximum 1.5 MB decoded). If the client cannot generate it, have the owner use Publish in the editor. Verify the new path and the public PDF URL and keep further changes private. Use null for slug with no PDF bytes to unpublish.

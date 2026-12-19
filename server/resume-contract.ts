@@ -1,13 +1,14 @@
 import { z } from "zod";
+import { isResumeFont } from "../packages/fonts/catalog.ts";
 import type { ResumeDesign, ResumeNode, RichTextRun } from "../packages/domain/types.ts";
 
 export const id = z.string().regex(/^[\w-]{1,100}$/);
 const color = z.string().regex(/^#[0-9a-f]{6}$/i);
-const font = z.enum(["Instrument Sans", "Source Serif 4", "Inter"]);
+export const resumeFont = z.string().max(101).refine(isResumeFont, "Select a family from the Google Fonts catalog.");
 export const maxNodeDepth = 12;
 
 const typography = z.strictObject({
-  font, size: z.number().min(6).max(60),
+  font: resumeFont, size: z.number().min(6).max(60),
   weight: z.number().min(100).max(900), color,
   align: z.enum(["left", "center", "right", "justify"]),
   lineHeight: z.number().min(1).max(3),

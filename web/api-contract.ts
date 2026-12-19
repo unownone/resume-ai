@@ -1,3 +1,4 @@
+import { isResumeFont } from "../packages/fonts/catalog.ts";
 import type { ResumeDesign, ResumeDraft, ResumeNode } from "../packages/domain/types.ts";
 
 import type { Folder, WorkspaceFact, Template, SelectionRequest } from "../server/seed.ts";
@@ -74,7 +75,7 @@ function isTemplate(value: unknown): value is Template {
   if (!isFolder(value)) return false;
   const design = jsonObject(jsonObject(value)?.design);
   return !!design &&
-    (design.font === "Instrument Sans" || design.font === "Inter" || design.font === "Source Serif 4") &&
+    isResumeFont(design.font) &&
     [design.size, design.gap, design.margin].every((n) => typeof n === "number" && Number.isFinite(n)) &&
     string(design.color) && (design.align === "left" || design.align === "center") &&
     (design.paper === "A4" || design.paper === "Letter") &&

@@ -8,6 +8,10 @@ CREATE TABLE IF NOT EXISTS revisions (
 CREATE TABLE IF NOT EXISTS publications (
  slug TEXT PRIMARY KEY, uid TEXT, draft TEXT, revision INTEGER
 );
+CREATE TABLE IF NOT EXISTS published_pdf_artifacts (
+ id TEXT PRIMARY KEY, uid TEXT NOT NULL, draft TEXT NOT NULL, revision INTEGER NOT NULL,
+ pdf BLOB NOT NULL, created_at INTEGER NOT NULL
+);
 CREATE TRIGGER IF NOT EXISTS update_workspace AFTER UPDATE ON workspaces BEGIN
  DELETE FROM revisions WHERE uid=new.uid AND draft NOT IN (SELECT json_extract(value,'$.id') FROM json_each(new.data,'$.drafts'));
  INSERT OR IGNORE INTO revisions SELECT new.uid,json_extract(value,'$.id'),json_extract(value,'$.revision'),value FROM json_each(new.data,'$.drafts');

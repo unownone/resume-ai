@@ -84,6 +84,11 @@ try {
   await visible(".shell .editor .pane .block");
   await page.evaluate(() => document.fonts.ready);
   await inspect("Content");
+  await button("Add portrait").click();
+  await page.getByRole("button", { name: "Add portrait", expanded: true }).waitFor();
+  await page.getByLabel("Upload portrait").waitFor({ state: "visible" });
+  await button("Add portrait").click();
+  await page.getByLabel("Upload portrait").waitFor({ state: "hidden" });
   const checkZoomLabel = async () => {
     const reset = page.locator('.preview-zoom button[title="Reset zoom"]');
     const value = (await reset.textContent()).trim();
@@ -113,8 +118,14 @@ try {
     copied,
   );
   await button("Design").click();
+  const gallery = button("Browse templates");
+  assert.equal(await gallery.getAttribute("aria-expanded"), "false");
+  assert.equal(await page.getByLabel("Upload portrait").count(), 0);
+  await page.getByRole("searchbox", { name: "Find a template" }).waitFor({ state: "hidden" });
+  await inspect("Design with templates closed");
+  await gallery.click();
   await visible(".pane .template");
-  await inspect("Design");
+  await inspect("Design with templates open");
   await button("Next").click();
   await button("Previous").click();
   const filter = page.getByRole("searchbox", { name: "Find a template" });

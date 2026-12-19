@@ -17,7 +17,7 @@ type MutationInputs = {
   draft_fork: Revision & { name: string };
   template_save: Rename & { design: Partial<ResumeDesign> };
   fact_save: { id?: string; category: string; text: string };
-  publish: Revision & { slug: string | null };
+  publish: Revision & { slug: string | null; pdfBase64?: string };
   restore: Revision & { fromRevision: number };
   send_ai: Revision & { nodeId: string; instruction: string };
   review_ai: { requestId: string; accept: boolean };
@@ -26,12 +26,14 @@ type MutationInputs = {
 };
 type Inputs = MutationInputs & {
   history: { id: string };
+  published_snapshot: { id: string };
   draft_compare: Fork;
   grants: undefined;
   revoke: { id: string };
 };
 type Results = { [K in keyof MutationInputs]: Workspace } & {
   history: ResumeDraft[];
+  published_snapshot: ResumeDraft | null;
   draft_compare: ResumeChange[];
   grants: WorkspaceGrant[];
   revoke: { revoked: boolean };
@@ -72,6 +74,7 @@ const decoders: { [K in WorkspaceAction]: (value: unknown) => Results[K] } = {
   draft_merge: workspaceData,
   remove: workspaceData,
   history: (value) => arrayOf(value, isWorkspaceDraft) ? value : invalid(),
+  published_snapshot: (value) => value === null || isWorkspaceDraft(value) ? value : invalid(),
   draft_compare: (value) => arrayOf(value, isChange) ? value : invalid(),
   grants: (value) => {
     const grants = jsonObject(value)?.grants;

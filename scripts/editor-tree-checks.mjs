@@ -46,6 +46,7 @@ try {
     response.request().postData()?.includes("Built reliable workflows."),
   );
   await branch.getByRole("textbox", { name: "Bullet", exact: true }).first().fill("Built **reliable** workflows.");
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await savedBullet;
   const save = page.getByText(/^Saved.*Rev/).first();
   await save.waitFor();
@@ -54,6 +55,7 @@ try {
   await dialog.locator('input[name="name"]').fill("Professional Journey");
   await dialog.getByRole("button", { name: "Rename section", exact: true }).click();
   await page.getByRole("button", { name: "Professional Journey", exact: true }).first().waitFor();
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await page.waitForFunction(() => !![...document.querySelectorAll(".top *")].find((e) => /^Saved.*Rev/.test(e.textContent)));
   await page.reload();
   await page.getByRole("button", { name: "Professional Journey", exact: true }).first().waitFor();

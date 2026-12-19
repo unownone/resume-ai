@@ -1,3 +1,4 @@
+import GoogleFontPicker from "./GoogleFontPicker.tsx";
 import {
   Button,
   Input,
@@ -136,7 +137,6 @@ const listControls = [
   { key: "color", label: "Marker color", type: "color" },
 ] satisfies Control[];
 const textControls = [
-  { key: "font", label: "Font", type: "select", options: ["Instrument Sans", "Inter", "Source Serif 4"] },
   { key: "size", label: "Size (pt)", type: "number", min: 6, max: 60, step: "0.5" },
   { key: "weight", label: "Weight", type: "number", min: 100, max: 900, step: "100" },
   { key: "align", label: "Alignment", type: "select", options: ["left", "center", "right", "justify"] },
@@ -195,6 +195,8 @@ export function StyleOverrides({ node, change }: StyleOverridesProps) {
           </Button>
         </div>
         <div className="editor-style-grid">
+        {!isList && <GoogleFontPicker inherit value={typeof value.font === "string" ? value.font : undefined}
+          onChange={(font) => update("font", font)} />}
         {controls.map((control) => {
           const { key, label } = control;
           const field = value[key];
