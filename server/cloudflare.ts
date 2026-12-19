@@ -29,13 +29,14 @@ async function initialize(db: WorkerDatabase): Promise<void> {
 }
 
 export default {
-  async fetch(req: Request, env: WorkerEnvironment<WorkerDatabase> & { ASSETS: { fetch(request: Request): Promise<Response> } }): Promise<Response> {
+  async fetch(req: Request, env: WorkerEnvironment<WorkerDatabase> & { ASSETS: { fetch(request: Request): Promise<Response> } }, ctx?: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
     const auth = await firebaseAuthHelper(req, env.FIREBASE_PROJECT);
     if (auth) return auth;
     const url = new URL(req.url);
     if (/^\/(?:api(?:\/|$)|oauth\/|\.well-known\/|mcp$)/u.test(url.pathname)) {
       if (!ready) await initialize(env.DB);
-      return handle(req, env);
+      const cache = (globalThis.caches as (CacheStorage & { default?: Cache }) | undefined)?.default;
+      return handle(req, env, false, cache ? { cache, waitUntil: ctx && (promise => ctx.waitUntil(promise)) } : undefined);
     }
     const route = siteRoute(url);
     if (route.kind === "missing" && /\.[A-Za-z0-9]+$/u.test(url.pathname) && url.pathname !== "/index.html") {

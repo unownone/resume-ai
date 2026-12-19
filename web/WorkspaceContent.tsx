@@ -16,6 +16,7 @@ import { richTextForNode } from "../packages/domain/rich-text.ts";
 import type { ResumeDraft, ResumeNode, ResumeNodeType } from "../packages/domain/types.ts";
 import { InlineField, StyleOverrides } from "./EditorFields.tsx";
 import { allowedEditorChildren, itemLabel, moveSibling, nodePath } from "./editor-tree.ts";
+import Portrait from "./Portrait.tsx";
 
 import { Block, Icon } from "./WorkspaceUI.tsx";
 const find = (draft: ResumeDraft, id: string) => nodePath(draft.children, id).at(-1);
@@ -228,6 +229,23 @@ export function WorkspaceContent({
     );
     return (
       <>
+        <Collapsible className="snippet stack">
+          <div className="row between">
+            <h3>Portrait</h3>
+            <CollapsibleTrigger asChild>
+              <Button type="button" variant="outline" className="line">
+                {draft.photo ? "Edit portrait" : "Add portrait"}
+              </Button>
+            </CollapsibleTrigger>
+          </div>
+          <CollapsibleContent>
+            <Portrait
+              key={draft.id}
+              draft={draft}
+              change={(photo) => edit((next) => { next.photo = photo; })}
+            />
+          </CollapsibleContent>
+        </Collapsible>
         <Reorder.Group
           axis="y"
           values={draft.children.map((n) => n.id)}

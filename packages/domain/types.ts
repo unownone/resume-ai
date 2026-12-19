@@ -12,7 +12,8 @@ export interface RichTextRun {
   strike?: boolean;
 }
 export type InlineMark = "bold" | "italic" | "underline" | "strike";
-export type FontFamily = "Instrument Sans" | "Source Serif 4" | "Inter";
+// Validated against the shared Google Fonts catalog at workspace boundaries.
+export type FontFamily = string;
 export type PaperSize = "A4" | "Letter";
 /** Hex syntax is validated at the write boundary, not by TypeScript. */
 export type ColorHex = string;

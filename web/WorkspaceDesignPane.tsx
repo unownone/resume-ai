@@ -1,8 +1,7 @@
-import { Button, Input, Label, Slider } from "@unownone/destiny";
+import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, Input, Label, Slider } from "@unownone/destiny";
 import type { ResumeDesign, ResumeDraft, ResumeNode } from "../packages/domain/types.ts";
 import { errorText } from "./api-contract.ts";
 import { nodePath } from "./editor-tree.ts";
-import Portrait from "./Portrait.tsx";
 import { base, Design, TemplateBrowser } from "./WorkspaceDesign.tsx";
 
 export default function WorkspaceDesignPane({ draft, node, section, library, edit, saveTemplate, toast }: {
@@ -16,37 +15,37 @@ export default function WorkspaceDesignPane({ draft, node, section, library, edi
 }) {
     return (
       <>
-        <h3>Template</h3>
-        <TemplateBrowser
-          library={library}
-          value={draft.design}
-          change={(v) =>
-            edit((d) => {
-              d.design = { ...v };
-            })
-          }
-        />
-        <Portrait
-          draft={draft}
-          change={(photo) =>
-            edit((d) => {
-              d.photo = photo;
-            })
-          }
-        />
+        <Collapsible className="snippet stack">
+          <div className="row between">
+            <h3>Template</h3>
+            <CollapsibleTrigger asChild>
+              <Button type="button" variant="outline" className="line">
+                Browse templates
+              </Button>
+            </CollapsibleTrigger>
+          </div>
+          <CollapsibleContent className="stack">
+            <p className="muted">Choose a layout, including layouts with a portrait.</p>
+            <TemplateBrowser
+              library={library}
+              value={draft.design}
+              change={(v) =>
+                edit((d) => {
+                  d.design = { ...v };
+                })
+              }
+            />
+            <Button type="button" variant="outline" className="line" onClick={saveTemplate}>
+              Save as new template
+            </Button>
+          </CollapsibleContent>
+        </Collapsible>
         <Design
           value={draft.design}
           change={(patch) =>
             edit((d) => Object.assign(d.design, patch), "design")
           }
         />
-        <Button
-          variant="outline"
-          className="line"
-          onClick={saveTemplate}
-        >
-          Save as new template
-        </Button>
         <Button
           variant="outline"
           className="line"

@@ -3,14 +3,15 @@ import { Surface } from "./Surface.tsx";
 import React, { useEffect, useState } from "react";
 import Preview, { PublicResumeDocument } from "./Preview.tsx";
 import ResumePdfExport from "./ResumePdfExport.tsx";
-import { previewData } from "./api-contract.ts";
+import { jsonObject, previewData } from "./api-contract.ts";
+import { ExternalLink, FileDown } from "lucide-react";
 import "./public-reader.css";
 
 const validSlug = /^[a-z0-9-]{1,60}$/u;
 
 type ReaderResult =
   | { status: "loading" | "missing" | "unavailable" }
-  | { status: "ready"; draft: ReturnType<typeof previewData> };
+  | { status: "ready"; draft: ReturnType<typeof previewData>; pdfUrl?: string };
 
 export default function PublicResumeReader({ slug }: { slug: string }) {
   const [paperOnPhone, setPaperOnPhone] = useState(false);
@@ -39,8 +40,11 @@ export default function PublicResumeReader({ slug }: { slug: string }) {
           return;
         }
         if (!response.ok) throw Error("Unable to load the resume");
-        const draft = previewData(await response.json());
-        if (active) setResult({ status: "ready", draft });
+        const payload: unknown = await response.json();
+        const draft = previewData(payload);
+        const publishedPath = "/api/public/" + encodeURIComponent(slug) + "/pdf?revision=" + draft.revision;
+        const pdfUrl = jsonObject(payload)?.pdfUrl === publishedPath ? publishedPath : undefined;
+        if (active) setResult({ status: "ready", draft, pdfUrl });
       } catch {
         if (active) setResult({ status: "unavailable" });
       } finally {
@@ -101,7 +105,20 @@ export default function PublicResumeReader({ slug }: { slug: string }) {
           onClick={() => setPaperOnPhone((previous) => !previous)}>
           {paperOnPhone ? "Reading view" : "Page layout"}
         </Button>
-        <ResumePdfExport draft={result.draft} />
+        {result.pdfUrl ? (
+          <div className="row" role="group" aria-label="Published PDF">
+            <Button asChild variant="outline">
+              <a href={result.pdfUrl} type="application/pdf" target="_blank" rel="noopener">
+                <ExternalLink size={16} aria-hidden="true" /> View PDF
+              </a>
+            </Button>
+            <Button asChild variant="outline">
+              <a href={result.pdfUrl} type="application/pdf" download="resume.pdf">
+                <FileDown size={16} aria-hidden="true" /> Download PDF
+              </a>
+            </Button>
+          </div>
+        ) : <ResumePdfExport draft={result.draft} />}
       </div>
       <article aria-label="Published resume" data-phone-paper={paperOnPhone}>
         <div className="public-paper"><Preview draft={result.draft} readonly publicPages /></div>
