@@ -1,4 +1,4 @@
-.design-disclosure-setting { border: 1px solid color-mix(in srgb, currentColor 19%, transparent); border-radius: 10px; overflow: hidden; }
+.design-disclosure-setting { border: 1px solid color-mix(in srgb, currentColor 19%, transparent); border-radius: var(--radius); }
 .design-disclosure-trigger.design-disclosure-trigger { width: 100%; min-height: 59px; display: flex; justify-content: space-between; padding: 10px 14px; text-align: left; border-radius: 0; }
 .design-disclosure-trigger-copy { display: grid; gap: 3px; }
 .design-disclosure-trigger-copy strong { font-size: 15px; line-height: 1.2; }

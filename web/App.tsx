@@ -1,4 +1,5 @@
 import {
+  NativeDialog,
   Alert,
   AlertDescription,
   Avatar,
@@ -1565,7 +1566,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   }
   return (
     <div data-scheme={appearance.scheme} data-density={appearance.density} ref={setShell} className={"destiny shell " + (dark ? "dark" : "light")}>
-      <dialog className="appearance-dialog" ref={settings} aria-labelledby="appearance-title">
+      <NativeDialog className="appearance-dialog" ref={settings} aria-labelledby="appearance-title">
         <div className="row between">
           <h2 id="appearance-title">Settings</h2>
           <Icon icon={X} label="Close settings" onClick={() => settings.current?.close()} />
@@ -1574,7 +1575,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         <p>Saved on this device. Your résumé and PDF keep their own design.</p>
         <AppearancePanel value={appearance} dark={dark} onChange={changeAppearance}
           defaults={{ scheme: "grove", mode: "system", density: "comfortable" }} />
-      </dialog>
+      </NativeDialog>
       <header className="top" inert={drawer}>
         <Icon
           icon={Menu}

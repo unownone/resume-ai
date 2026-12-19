@@ -29,7 +29,7 @@ textarea {
   --strong: var(--primary-foreground);
   --danger: var(--destructive);
   --hover: var(--secondary);
-  --shadow: var(--elevation);
+  --shadow: var(--action-depth);
   --control: var(--radius);
   --surface-ease: 180ms ease-out;
   --top: 72px;
@@ -134,12 +134,10 @@ textarea {
   width: 100%;
   min-width: 0;
   height: auto;
-  background: var(--bg);
-  border: 1px solid var(--ink);
-  border-radius: var(--control);
-  padding: 9px 12px;
-  font-size: 16px;
-  line-height: 1.5;
+}
+.shell input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]),
+.shell select {
+  padding-block: 9px;
 }
 .shell [data-slot="native-select-wrapper"] {
   width: 100%;
@@ -147,18 +145,6 @@ textarea {
 }
 .shell select[data-slot] {
   padding-inline-end: 34px;
-}
-.shell :is(input, textarea, select):focus {
-  border-color: var(--accent);
-}
-.shell textarea {
-  resize: vertical;
-  min-height: 78px;
-  display: block;
-  field-sizing: content;
-}
-.shell textarea[rows="1"] {
-  min-height: 46px;
 }
 .shell input[type="checkbox"],
 .shell input[type="radio"],
@@ -278,8 +264,8 @@ textarea {
   padding: clamp(16px, 4vw, 28px);
   background: var(--bg);
   color: var(--ink);
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius) + 6px);
+  border: 1px solid var(--ink);
+  border-radius: var(--control);
   box-shadow: var(--shadow);
 }
 .appearance-dialog::backdrop { background: rgb(10 16 20 / 42%); }
@@ -490,8 +476,9 @@ textarea {
 .shell .edit-field textarea {
   max-height: 48dvh;
 }
-.shell .edit-field.chosen :is(input, textarea) {
-  border-color: var(--accent);
+.shell .edit-field.chosen :is(input, textarea):not([aria-invalid="true"], :focus) {
+  --stroke: var(--accent);
+  --field-edge: 2px 2px 0 var(--accent);
 }
 .shell .edit-field .controls {
   gap: 1px;
@@ -527,7 +514,7 @@ textarea {
   max-height: clamp(200px, 40dvh, 430px);
   padding: 6px;
   background: var(--nav);
-  border-radius: 12px;
+  border-radius: var(--control);
   scroll-padding: 6px;
 }
 .shell .template {
@@ -611,7 +598,7 @@ textarea {
   }
 }
 .shell .snippet {
-  border-radius: 9px;
+  border-radius: var(--control);
   background: var(--nav);
   padding: 16px;
   overflow-wrap: anywhere;
@@ -643,8 +630,8 @@ textarea {
   color: var(--ink);
   background: var(--bg);
   box-shadow: var(--shadow);
-  border: 1px solid var(--border);
-  border-radius: 15px;
+  border: 1px solid var(--ink);
+  border-radius: var(--control);
   padding: 0;
 }
 .shell [role="dialog"] form {
@@ -779,7 +766,7 @@ textarea {
   background: var(--ink);
   color: var(--bg);
   padding: 12px 18px;
-  border-radius: 10px;
+  border-radius: var(--control);
   z-index: 10;
   box-shadow: var(--shadow);
   overflow-wrap: anywhere;
@@ -1134,7 +1121,7 @@ textarea {
   padding: 4px 9px;
   color: var(--quiet);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--control);
 }
 .shell .editor-style-trigger:hover {
   color: var(--ink);
@@ -1154,8 +1141,8 @@ textarea {
   padding: 12px;
   background: var(--bg);
   color: var(--ink);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 1px solid var(--ink);
+  border-radius: var(--control);
   box-shadow: var(--shadow);
 }
 .shell .editor-style-popover[data-side="above"] {

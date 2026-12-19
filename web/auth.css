@@ -23,7 +23,7 @@
   overflow-wrap: anywhere;
   margin: auto;
   border-radius: var(--radius);
-  box-shadow: var(--elevation);
+  box-shadow: var(--action-depth);
 }
 .gate strong,
 .reader strong {
@@ -76,7 +76,7 @@
   bottom: 24px;
   left: 50%;
   transform: translateX(-50%);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--foreground);
   color: var(--background);
   padding: 10px 16px;

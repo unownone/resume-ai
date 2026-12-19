@@ -1,5 +1,5 @@
 import "@unownone/destiny/style.css";
-import { Alert, AlertDescription, Button, Card as DestinyCard, Spinner } from "@unownone/destiny";
+import { NativeDialog, Alert, AlertDescription, Button, Card as DestinyCard, Spinner } from "@unownone/destiny";
 import { Surface } from "./Surface.tsx";
 import firebaseDefaults from "./firebase-public.json";
 import { configuredAuth, googleSignIn, isCloudflareResumePreview, loginErrorMessage, previewAuthConfig } from "./auth-flow.ts";
@@ -89,8 +89,8 @@ function GuestSignInDialog({ children, close }: { children: ReactNode; close: ()
   }, []);
   const mode = readPreference("resume-theme");
   const dark = mode === "dark" || (mode !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
-  return <dialog ref={dialog} data-scheme={preferredScheme()} className={`destiny guest-signin ${dark ? "dark" : "light"}`} aria-label="Save to account"
-    onCancel={(event) => { event.preventDefault(); close(); }}>{children}</dialog>;
+  return <NativeDialog ref={dialog} data-scheme={preferredScheme()} className={`destiny guest-signin ${dark ? "dark" : "light"}`} aria-label="Save to account"
+    onCancel={(event) => { event.preventDefault(); close(); }}>{children}</NativeDialog>;
 }
 function WorkspaceLoading() {
   return <Surface className="initial-loading" aria-busy="true"><p role="status"><Spinner aria-hidden="true" /> Opening workspace…</p></Surface>;
