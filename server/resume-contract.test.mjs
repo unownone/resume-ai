@@ -100,3 +100,18 @@ test("skill registry is read-only, points locally to the active MCP, and lists o
     for (const tool of skill.tools) assert.ok(catalog[tool], tool);
   }
 });
+
+test("flags a combined imported title/date even when the saved tree matches, without echoing text", () => {
+  const combined = {id:"fixture-role",type:"role",text:"Platform Engineer Jan 2021 – Present"};
+  const structured = {...combined,text:"Platform Engineer",dates:"Jan 2021 – Present"};
+  const self = verifyTree([combined], [combined]);
+  assert.equal(self.matches, true);
+  assert.deepEqual(self.presentationWarnings, [{id:"fixture-role",issue:"role_title_has_date_range"}]);
+  assert.equal(JSON.stringify(self).includes("Platform Engineer"), false);
+  assert.deepEqual(verifyTree([structured], [structured]).presentationWarnings, []);
+  const different = verifyTree([structured], [combined]);
+  assert.equal(different.matches, false);
+  assert.ok(different.differences.some((x) => x.field === "dates"));
+  const ambiguous = {...combined,text:"Engineer for the 2024 project"};
+  assert.deepEqual(verifyTree([ambiguous], [ambiguous]).presentationWarnings, []);
+});

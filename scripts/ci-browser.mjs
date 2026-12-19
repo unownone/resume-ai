@@ -33,7 +33,7 @@ for (const check of suites) {
     stream.on("data", (chunk) => { log = (log + chunk.toString()).slice(-3000); });
   try {
     let ready = false;
-    for (let i = 0; i < 80 && vite.exitCode === null; i++) {
+    for (let i = 0; i < 300 && vite.exitCode === null; i++) {
       // Vite's banner may contain ANSI escapes. Readiness is an HTTP check.
       ready = await fetch(base, { signal: AbortSignal.timeout(1000) })
         .then((response) => response.ok, () => false);
