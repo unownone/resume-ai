@@ -134,3 +134,16 @@ screens can put a long title over a right-aligned date. A previously
 published PDF is an immutable artifact for the published revision;
 deploying the reader or editing an unpublished draft does not replace it.
 Generate and verify the new PDF before explicitly publishing a revision.
+
+### Optional right-side details
+
+A paragraph or subtitle can store a separate `trailingDetail` with a short
+`text` label and an optional validated `href`. For example, an education row can
+keep the degree as its editable title and the qualification as a plain detail; a
+project can keep independent title and documentation links. Do not introduce an
+alignment pipe or whitespace into the title. The detail inherits the row font,
+size and weight; the existing link-color rule still applies to links. It belongs
+to the first printed fragment of a long block and sits on its own right-aligned
+line for narrow public reading. The exact page view and PDF keep it in the right
+column. It is not an alternate date field and must not replace an explicit date.
+Previously pinned PDFs remain unchanged until a new revision is published.

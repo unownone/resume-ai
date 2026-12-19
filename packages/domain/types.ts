@@ -62,6 +62,8 @@ export interface ListStyle {
   color?: ColorHex;
 }
 
+/** Optional independent label, optionally linked, for a paragraph or subtitle. */
+export interface TrailingDetail { text: string; href?: string }
 export interface ResumeNode {
   id: string;
   type: ResumeNodeType;
@@ -69,6 +71,7 @@ export interface ResumeNode {
   children?: ResumeNode[];
   kind?: ExperienceKind;
   dates?: string;
+  trailingDetail?: TrailingDetail;
   /** Explicit boundary before a top-level section in a one-column layout. */
   pageBreakBefore?: boolean;
   richText?: RichTextRun[];

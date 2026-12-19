@@ -28,7 +28,7 @@ export function usedRemoteFamilies(family: string | undefined, nodes: readonly R
     if (node.hidden) return;
     add(node.style?.font);
     add(node.typography?.font);
-    if (dateFont && !names.has(dateFont) && supportsDateRow(node.type)) {
+    if (dateFont && !names.has(dateFont) && supportsDateRow(node.type) && !node.trailingDetail?.text.trim()) {
       const runs = richTextForNode(node);
       const text = plainInlineText(runs);
       if (text.trim() && roleParts(text, runs, node.dates).dates.length) add(dateFont);

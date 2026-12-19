@@ -117,12 +117,12 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
         const text = value.slice(startAt, endAt);
         if (!text.trim()) return;
         const b = box(range.getBoundingClientRect());
-        const date = !!el!.closest(".sheet-dates");
+        const rightAligned = !!el!.closest(".sheet-dates, .sheet-trailing-detail");
         page.text.push({
           ...b, text: variant === "uppercase" ? text.toUpperCase() : variant === "lowercase" ? text.toLowerCase() : text,
           family: css.fontFamily, fontSize: number(css.fontSize) * pt, weight: number(css.fontWeight),
           italic: css.fontStyle !== "normal", color: pdfColor(css.color), spacing: number(css.letterSpacing) * pt,
-          href: link?.getAttribute("href") ?? undefined, underline, strike, align: date ? "right" : "left", group,
+          href: link?.getAttribute("href") ?? undefined, underline, strike, align: rightAligned ? "right" : "left", group,
         });
       }
       for (const glyph of glyphs) {
