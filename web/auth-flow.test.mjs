@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { configuredAuth, canKeepRedirectState, googleSignIn, loginErrorMessage } from "./auth-flow.ts";
+import { configuredAuth, canKeepRedirectState, googleSignIn, isCloudflareResumePreview, loginErrorMessage, previewAuthConfig } from "./auth-flow.ts";
 
 const makeBrowser = ({ mobile = false, throwingStorage = false } = {}) => {
   const values = new Map();
@@ -102,4 +102,19 @@ test("a failed Firebase callback is never reported as a signed-in user", async (
   const flow = googleSignIn(sdk, 1, makeBrowser(), true);
   await assert.rejects(() => flow.completeRedirect(), error => error === failure);
   assert.match(loginErrorMessage(failure), /Check your connection/);
+});
+
+test("Cloudflare previews use runtime staging config or fail closed", async () => {
+  assert(isCloudflareResumePreview("abc123.resumes-preview.ikr.one"));
+  assert(!isCloudflareResumePreview("resumes.ikr.one"));
+  assert(!isCloudflareResumePreview("abc.resumes-preview.ikr.one.example.org"));
+  const staging = { apiKey: "synthetic", appId: "synthetic", projectId: "jobos-staging", authDomain: "jobos-staging.firebaseapp.com" };
+  assert.deepEqual(await previewAuthConfig(async (path, options) => {
+    assert.equal(path, "/api/auth-config");
+    assert.equal(options.credentials, "same-origin");
+    assert.equal(options.redirect, "error");
+    return Response.json(staging);
+  }), staging);
+  await assert.rejects(previewAuthConfig(async () => Response.json({ ...staging, projectId: "jobos-509314" })), /must use staging/);
+  await assert.rejects(previewAuthConfig(async () => new Response(null, { status: 403 })), /unavailable/);
 });

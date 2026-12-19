@@ -21,7 +21,7 @@
   ],
   "vars": { "FIREBASE_PROJECT": "jobos-509314" },
   "previews": {
-    "vars": { "FIREBASE_PROJECT": "jobos-509314" },
+    "vars": { "FIREBASE_PROJECT": "jobos-staging" },
     "d1_databases": [
       {
         "binding": "DB",

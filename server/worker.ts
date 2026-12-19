@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport as Transport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import stagingFirebase from "../web/firebase-staging.json" with { type: "json" };
 import { oauth, authenticate, challenge } from "./oauth.ts";
 import { operations, catalog, project, parseStoredDraft } from "./service.ts";
 import { isRecord } from "./contracts.ts";
@@ -102,6 +103,11 @@ function validationMessage(error: unknown): string {
 export async function handle(req: Request, env: WorkerEnvironment, local = false): Promise<Response> {
   const { pathname: path, origin } = new URL(req.url),
     db = env.DB;
+  if (path === "/api/auth-config") {
+    if (env.FIREBASE_PROJECT !== stagingFirebase.projectId) return json({ error: "Not found" }, 404);
+    if (req.method !== "GET") return json({ error: "GET required" }, 405);
+    return json(stagingFirebase);
+  }
   if (path === "/mcp") return mcp(req, db, origin, local);
   if (path.startsWith("/api/public/")) {
     const row = await db
