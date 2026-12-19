@@ -1,0 +1,80 @@
+// Run against the synthetic local workspace, with Chromium and Poppler.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { chromium, devices, webkit } from "playwright-core";
+
+const origin = new URL(process.env.BASE_URL || "http://127.0.0.1:5253");
+assert(["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname));
+const dir = mkdtempSync(join(tmpdir(), "resume-pdf-"));
+const browser = process.env.WEBKIT_EXECUTABLE
+  ? await webkit.launch({ executablePath: process.env.WEBKIT_EXECUTABLE })
+  : await chromium.launch({
+      executablePath: process.env.CHROME || "/usr/bin/chromium",
+      args: ["--no-sandbox"],
+    });
+try {
+  const page = await browser.newPage({ ...devices["iPhone 13"], defaultBrowserType: undefined, acceptDownloads: true });
+  await page.addInitScript(() => { window.print = () => { throw new Error("Print was invoked"); }; });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const api = async (key, body) => {
+    const response = await fetch(new URL("/api/" + key, origin), {
+      method: "POST",
+      headers: { Authorization: "Bearer dev", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await response.json();
+    assert(response.ok, JSON.stringify(data));
+    return data;
+  };
+  const sample = "Fictional PDF Export";
+  const data = await api("workspace", {});
+  const saved = await api("draft_save", {
+    name: sample,
+    folderId: data.folders[0].id,
+    design: data.templates[0].design,
+    children: [
+      { id: "pdf-header", type: "header", text: "Avery Example" },
+      { id: "pdf-contact", type: "contact", text: "[Portfolio](https://example.com/portfolio) · [Email](mailto:resume@example.com)" },
+      { id: "pdf-section", type: "section", text: "Experience", children: [
+        { id: "pdf-paragraph", type: "paragraph", text: "Built **reliable** pipelines for Café Example. Budget ₹200." },
+        { id: "pdf-role", type: "role", text: "Backend Engineer | 2024–Present" },
+      ] },
+      ...Array.from({ length: 24 }, (_, i) => ({
+        id: "pdf-long-" + i, type: "paragraph",
+        text: Array.from({ length: 10 }, () => "Built accessible reporting tools for synthetic businesses.").join(" ") + (i === 23 ? " Last export sentence." : ""),
+      })),
+    ],
+  });
+  const draft = saved.drafts.find((item) => item.name === sample);
+  await page.goto(new URL("?draft=" + draft.id, origin).href);
+  await page.getByRole("button", {name: "Export PDF"}).click();
+  const link = page.getByRole("link", {name: "Download PDF"});
+  await link.waitFor();
+  assert.equal(await link.getAttribute("download"), sample + ".pdf");
+  assert.match(await link.getAttribute("href"), /^blob:/u);
+  const received = page.waitForEvent("download");
+  await link.click();
+  const download = await received;
+  const path = join(dir, "result.pdf");
+  await download.saveAs(path);
+  assert.equal(readFileSync(path).subarray(0, 5).toString(), "%PDF-");
+  const text = execFileSync("pdftotext", [path, "-"], {encoding: "utf8"});
+  assert.match(text, /Avery Example/u);
+  assert.match(text, /Built reliable pipelines for Café Example/u);
+  assert.match(text, /2024–Present/u);
+  assert.match(text, /₹200/u);
+  assert.match(text, /Last\s+export\s+sentence/u);
+  assert.doesNotMatch(text, /\*\*reliable\*\*/u);
+  const urls = execFileSync("pdfinfo", ["-url", path], {encoding: "utf8"});
+  assert.match(urls, /https:\/\/example\.com\/portfolio/u);
+  assert.match(urls, /mailto:resume@example\.com/u);
+  assert.deepEqual(errors, []);
+  console.log("Mobile browser made a real multipage PDF download with text and link annotations.");
+} finally {
+  await browser.close();
+  rmSync(dir, { recursive:true, force:true });
+}

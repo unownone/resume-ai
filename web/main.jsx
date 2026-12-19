@@ -1,15 +1,17 @@
 import firebaseDefaults from "./firebase-public.json";
 import { configuredAuth, googleSignIn, loginErrorMessage } from "./auth-flow.mjs";
 import { blockReference } from "../packages/domain/reference.mjs";
-import React, { useState, useEffect, useRef } from "react";
+import React, { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/instrument-sans";
 import "@fontsource-variable/source-serif-4";
 import "@fontsource-variable/inter";
-import App from "./App.jsx";
 import Preview from "./Preview.jsx";
+import PublicResumeReader from "./PublicResumeReader.jsx";
+import ResumePdfExport from "./ResumePdfExport.jsx";
 import "./auth.css";
 import { advanceWorkspace, makeWorkspaceRevalidator } from "./workspace-state.mjs";
+const App = lazy(() => import("./App.jsx"));
 const dev = import.meta.env.DEV;
 const query = new URLSearchParams(location.search);
 const publicPath = location.pathname.startsWith("/r/");
@@ -19,19 +21,17 @@ let session;
 async function api(path, body, method = body ? "POST" : "GET") {
   const headers = { "Content-Type": "application/json" };
   const account = session;
-  if (!publicPath && !dev && !account) {
+  if (!dev && !account) {
     throw Object.assign(new Error("Please sign in again."), { status: 401 });
   }
   async function request(force = false) {
-    if (!publicPath) {
-      headers.Authorization =
-        "Bearer " + (dev ? "dev" : await account.getIdToken(force));
-      if (!dev && session !== account) throw Error("Account changed; please try again.");
-    }
+    headers.Authorization =
+      "Bearer " + (dev ? "dev" : await account.getIdToken(force));
+    if (!dev && session !== account) throw Error("Account changed; please try again.");
     return fetch(path, { method, headers, body: body && JSON.stringify(body) });
   }
   let response = await request();
-  if (response.status === 401 && !publicPath && !dev && session === account) {
+  if (response.status === 401 && !dev && session === account) {
     // The worker rejects unauthorized requests before the route runs.
     response = await request(true);
   }
@@ -50,10 +50,17 @@ function Card({ children }) {
     </main>
   );
 }
+function WorkspaceLoading() {
+  return (
+    <main className="initial-loading" aria-busy="true">
+      <p role="status">Opening workspace…</p>
+    </main>
+  );
+}
 function Root() {
   const [notice, showNotice] = useState("");
   async function copyBlock(id) {
-    const ref = blockReference(state, id, publicPath ? "published" : "draft");
+    const ref = blockReference(state, id, "draft");
     try {
       await navigator.clipboard.writeText(ref);
       showNotice("Block ID copied");
@@ -65,18 +72,19 @@ function Root() {
   const [user, setUser] = useState(
     dev ? { uid: "dev-demo", name: "Sam Rivera", email: "sam@example.com" } : null,
   );
-  const [authenticated, setAuthenticated] = useState(dev || publicPath);
+  const [authenticated, setAuthenticated] = useState(dev);
   const [snapshot, setSnapshot] = useState(null),
     [error, fail] = useState(""),
     [auth, setAuth] = useState(null);
-  const identity = useRef({ uid: dev ? "dev-demo" : publicPath ? "public" : null });
+  const identity = useRef({ uid: dev ? "dev-demo" : null });
   const scope = identity.current;
   const owner = scope.uid;
   const state = snapshot?.owner === scope ? snapshot.value : null;
   const [loginError, setLoginError] = useState("");
   const [loginPending, setLoginPending] = useState(false);
   useEffect(() => {
-    if (dev || publicPath) return;
+    if (dev) return;
+    document.title = "Resume AI · Workspace";
     const config = import.meta.env.VITE_FIREBASE_CONFIG || (import.meta.env.PROD && JSON.stringify(firebaseDefaults));
     if (!config) {
       fail("Firebase configuration is missing.");
@@ -144,18 +152,16 @@ function Root() {
     const current = () => live && identity.current === expected;
     const load = async () => {
       try {
-        const value = publicPath
-          ? await api("/api/public/" + location.pathname.slice(3))
-          : preview
-            ? (
-                await api("/api/resume_preview", {
-                  id: query.get("draft"),
-                  revision: Number(query.get("revision")),
-                })
-              ).draft
-            : consent
-              ? await api("/oauth/consent" + location.search)
-              : await api("/api/workspace", {});
+        const value = preview
+          ? (
+              await api("/api/resume_preview", {
+                id: query.get("draft"),
+                revision: Number(query.get("revision")),
+              })
+            ).draft
+          : consent
+            ? await api("/oauth/consent" + location.search)
+            : await api("/api/workspace", {});
         if (current()) {
           update(value, expected);
           fail("");
@@ -163,7 +169,7 @@ function Root() {
       } catch (e) {
         if (!current()) return;
         // Don't evict visible edits for an offline or interrupted refresh.
-        if (!publicPath && (e.status === 401 || ["auth/user-token-expired", "auth/user-disabled", "auth/invalid-user-token"].includes(e.code))) {
+        if (e.status === 401 || ["auth/user-token-expired", "auth/user-disabled", "auth/invalid-user-token"].includes(e.code)) {
           identity.current = { uid: null };
           session = null;
           setSnapshot(null);
@@ -176,7 +182,7 @@ function Root() {
         }
       }
     };
-    const workspace = !publicPath && !preview && !consent;
+    const workspace = !preview && !consent;
     const revalidate = makeWorkspaceRevalidator(load, () => !document.hidden);
     revalidate({ initial: true });
     const refresh = () => revalidate();
@@ -202,8 +208,8 @@ function Root() {
         <button onClick={() => location.reload()}>Retry</button>
       </Card>
     );
-  if (!authenticated) return <Card>Opening workspace…</Card>;
-  if (!user && !publicPath)
+  if (!authenticated) return <WorkspaceLoading />;
+  if (!user)
     return (
       <Card>
         <h1>Your resume workspace</h1>
@@ -217,14 +223,14 @@ function Root() {
         {loginError && <p role="alert">{loginError}</p>}
       </Card>
     );
-  if (!state) return <Card>Opening workspace…</Card>;
-  if (publicPath || preview)
+  if (!state) return <WorkspaceLoading />;
+  if (preview)
     return (
       <main className="reader">
         <header>
           <strong>resume.ai</strong>
-          {preview ? "Private preview · " : ""}Revision {state.revision}
-          <button onClick={() => window.print()}>Export PDF</button>
+          Private preview · Revision {state.revision}
+          <ResumePdfExport draft={state} />
         </header>
         <Preview draft={state} readonly onCopyBlock={copyBlock} />
         {notice && (
@@ -271,6 +277,12 @@ function Root() {
       </Card>
     );
   }
-  return <App key={owner} owner={owner} state={state} call={call} user={user} logout={auth?.logout} />;
+  return (
+    <Suspense fallback={<WorkspaceLoading />}>
+      <App key={owner} owner={owner} state={state} call={call} user={user} logout={auth?.logout} />
+    </Suspense>
+  );
 }
-createRoot(document.querySelector("#root")).render(<Root />);
+createRoot(document.querySelector("#root")).render(
+  publicPath ? <PublicResumeReader slug={location.pathname.slice(3)} /> : <Root />,
+);

@@ -8,7 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const checks = process.argv.slice(2);
 const suites = checks.length ? checks : [
-  "ui-checks", "editor-tree-checks", "workspace-state-checks", "fidelity-checks", "rich-text-check",
+  "ui-checks", "editor-tree-checks", "workspace-state-checks", "fidelity-checks", "rich-text-check", "public-reader-checks", "real-pdf-check",
 ];
 for (const check of suites) {
   if (!/^[a-z-]+$/.test(check)) throw new Error("Invalid check name");
