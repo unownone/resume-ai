@@ -13,7 +13,7 @@ export interface SelectionRequest {
   proposal?: ResumePatch;
   reference?: string;
 }
-export type StoredDraft = ResumeDraft<ResumeDesign>;
+export type StoredDraft = ResumeDraft<ResumeDesign> & { publishedPdfId?: string | null };
 export interface Workspace {
   folders: Folder[];
   templates: Template[];

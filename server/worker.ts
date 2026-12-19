@@ -3,7 +3,10 @@ import { WebStandardStreamableHTTPServerTransport as Transport } from "@modelcon
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import stagingFirebase from "../web/firebase-staging.json" with { type: "json" };
 import { oauth, authenticate, challenge } from "./oauth.ts";
+import { currentPublication, maxPublishedPdfBase64, publicPdf, warmPublishedPdf } from "./published-pdf.ts";
+import type { PdfEdge } from "./published-pdf.ts";
 import { operations, catalog, project, parseStoredDraft } from "./service.ts";
+import { serveGoogleFont } from "./google-fonts.ts";
 import { isRecord } from "./contracts.ts";
 import type { ResumeDatabase, WorkerEnvironment } from "./contracts.ts";
 
@@ -33,7 +36,12 @@ async function identify(req: Request, project: string | undefined, local: boolea
     }
   } catch {}
 }
-async function mcp(req: Request, db: ResumeDatabase, origin: string, local: boolean): Promise<Response> {
+function queuePdfWarm(edge: PdfEdge | undefined, db: ResumeDatabase, origin: string, key: string, input: unknown) {
+  if (!edge?.waitUntil || key !== "publish" || !isRecord(input) || typeof input.slug !== "string") return;
+  edge.waitUntil(warmPublishedPdf(db, origin, input.slug, edge).catch(() => {}));
+}
+
+async function mcp(req: Request, db: ResumeDatabase, origin: string, local: boolean, edge?: PdfEdge): Promise<Response> {
   if (req.headers.has("origin") && req.headers.get("origin") !== origin)
     return json({ error: "Invalid origin" }, 403);
   const auth = await authenticate(req, db);
@@ -62,6 +70,7 @@ async function mcp(req: Request, db: ResumeDatabase, origin: string, local: bool
       },
       async (args) => {
         const result: unknown = await call(key, args);
+        queuePdfWarm(edge, db, origin, key, args);
         const output = mcpResult(key, args, result);
         return { content: [{ type: "text", text: JSON.stringify(output) }] };
       },
@@ -100,24 +109,35 @@ function validationMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Unable to process request";
 }
 
-export async function handle(req: Request, env: WorkerEnvironment, local = false): Promise<Response> {
-  const { pathname: path, origin } = new URL(req.url),
-    db = env.DB;
+export async function handle(
+  req: Request, env: WorkerEnvironment, local = false,
+  edge?: PdfEdge,
+): Promise<Response> {
+  const { pathname: path, origin, searchParams } = new URL(req.url), db = env.DB;
+  if (path === "/api/google-font") return serveGoogleFont(req);
   if (path === "/api/auth-config") {
     if (env.FIREBASE_PROJECT !== stagingFirebase.projectId) return json({ error: "Not found" }, 404);
     if (req.method !== "GET") return json({ error: "GET required" }, 405);
     return json(stagingFirebase);
   }
-  if (path === "/mcp") return mcp(req, db, origin, local);
+  if (path === "/mcp") return mcp(req, db, origin, local, edge);
+  if (path.startsWith("/api/__resume-pdf-edge/")) return json({ error: "Not found" }, 404);
   if (path.startsWith("/api/public/")) {
-    const row = await db
-      .prepare(
-        "SELECT r.data FROM publications p JOIN revisions r ON r.uid=p.uid AND r.draft=p.draft AND r.revision=p.revision WHERE p.slug=?",
-      )
-      .bind(path.slice(12))
-      .first<{ data: string }>();
+    if (req.method !== "GET" && req.method !== "HEAD")
+      return json({ error: "GET or HEAD required" }, 405);
+    const route = /^\/api\/public\/([a-z0-9-]{1,60})(\/pdf)?$/u.exec(path);
+    const row = route && await currentPublication(db, route[1]);
     if (!row) return json({ error: "This resume is unavailable." }, 404);
-    return json(project(parseStoredDraft(row.data)));
+    if (route[2]) {
+      const expected = searchParams.get("revision");
+      if (expected !== null && expected !== String(row.revision))
+        return json({ error: "This resume revision is no longer available." }, 404);
+      return publicPdf(req, db, row, edge?.cache, edge?.waitUntil);
+    }
+    return json({
+      ...project(parseStoredDraft(row.data)),
+      ...(row.artifact && { pdfUrl: "/api/public/" + route[1] + "/pdf?revision=" + row.revision }),
+    });
   }
   const uid = await identify(req, env.FIREBASE_PROJECT, local);
   if (
@@ -130,8 +150,12 @@ export async function handle(req: Request, env: WorkerEnvironment, local = false
   if (req.method !== "POST") return json({ error: "POST required" }, 405);
   try {
     const key = path.slice(5);
+    if (key === "publish" && Number(req.headers.get("Content-Length")) > maxPublishedPdfBase64 + 4096)
+      return json({ error: "Publish requires a PDF under 1.5 MB" }, 413);
     const input: unknown = await req.json();
-    return json(await operations(db, uid, origin, local)(key, input));
+    const result = await operations(db, uid, origin, local)(key, input);
+    queuePdfWarm(edge, db, origin, key, input);
+    return json(result);
   } catch (e) {
     return json({ error: validationMessage(e) }, 400);
   }

@@ -5,6 +5,7 @@ import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { handle } from "./worker.ts";
 import { database } from "./local-db.ts";
+import { publicationPdf } from "../test/fixtures/publication-pdf.mjs";
 
 const origin = "https://resume.example";
 const serverUrl = new URL("/mcp", origin);
@@ -180,7 +181,7 @@ test("published snapshots exclude private data and remain pinned until republish
   } = await agent.call("workspace");
   const { id, revision, name, design, folderId, children } = draft;
   const publicPage = async () => fetchFn("/api/public/review");
-  await agent.call("publish", { id, revision, slug: "review" });
+  await agent.call("publish", { id, revision, slug: "review", pdfBase64: btoa(publicationPdf()) });
   const first = await (await publicPage()).json();
   assert.equal(first.revision, revision);
   assert.equal(first.name, undefined);
@@ -199,7 +200,7 @@ test("published snapshots exclude private data and remain pinned until republish
     new URL(preview.url).searchParams.get("revision"),
     String(head.revision),
   );
-  await agent.call("publish", { ...head, slug: "review" });
+  await agent.call("publish", { ...head, slug: "review", pdfBase64: btoa(publicationPdf("New fictional revision")) });
   const republished = await (await publicPage()).json();
   assert.equal(republished.children[0].text, "Private revision");
   assert.equal(republished.children[0].factId, undefined);
@@ -265,7 +266,7 @@ test("copied IDs resolve draft and published nodes without creating a queue entr
     ).isError,
     true,
   );
-  await agent.call("publish", { id, revision, slug: "link" });
+  await agent.call("publish", { id, revision, slug: "link", pdfBase64: btoa(publicationPdf()) });
   const pub = (await agent.call("block_id", { ...target, state: "published" }))
     .reference;
   const proposal = {

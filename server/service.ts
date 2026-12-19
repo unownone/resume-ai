@@ -1,6 +1,6 @@
 import { latex, importTemplate } from "../packages/latex/index.ts";
 import { z } from "zod";
-import { blockEdit, childrenSchema, id, projectVisibleNodes, verifyTree } from "./resume-contract.ts";
+import { blockEdit, childrenSchema, id, projectVisibleNodes, resumeFont, verifyTree } from "./resume-contract.ts";
 import { skillRegistry } from "../skills/registry.ts";
 import {
   createDraft,
@@ -23,12 +23,13 @@ import {
 import { seed, deployedLayoutPresets as layoutPresets } from "./seed.ts";
 import type { StoredDraft, Workspace, WorkspaceFact } from "./seed.ts";
 import { isRecord } from "./contracts.ts";
+import { maxPublishedPdfBase64, publishedPdfBytes } from "./published-pdf.ts";
 import type { ResumeDatabase, SqlValue } from "./contracts.ts";
 const name = z.string().trim().min(1).max(150),
   revision = z.number().int().positive();
 const style = z.object({
   layout: z.enum(layoutIds).optional(),
-  font: z.enum(["Instrument Sans", "Source Serif 4", "Inter"]),
+  font: resumeFont,
   size: z.number().min(8).max(20),
   gap: z.number().min(0).max(40),
   margin: z.number().min(6).max(35),
@@ -88,6 +89,7 @@ export const catalog = {
     name,
   }),
   history: schema("Read previous revisions.", { id }, "read"),
+  published_snapshot: schema("Read the latest published snapshot within your own workspace, or null.", { id }, "read"),
   restore: schema("Restore a historical version as a new revision.", {
     ...head,
     fromRevision: revision,
@@ -106,13 +108,14 @@ export const catalog = {
     { collection: z.enum(["folders", "facts", "templates", "drafts"]), id },
   ),
   publish: schema(
-    "Publish this exact revision at /r/slug or revoke with null. Require user approval.",
+    "Publish this exact revision and its generated PDF at /r/slug, or revoke with null. Require user approval.",
     {
       ...head,
       slug: z
         .string()
         .regex(/^[a-z0-9-]{1,60}$/)
         .nullable(),
+      pdfBase64: z.string().max(maxPublishedPdfBase64).optional(),
     },
     "publish",
   ),
@@ -286,6 +289,7 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         ...v,
         slug: d.slug,
         publishedRevision: d.publishedRevision,
+        publishedPdfId: d.publishedPdfId,
       };
     }
     function save<T extends { id: string }>(list: T[], entry: Omit<T, "id"> & { id?: string }) {
@@ -294,6 +298,8 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
     }
     const removeFrom = <T extends { id: string }>(list: T[], id: string) =>
       list.splice(list.indexOf(find(list, id)), 1);
+    let stagedPdf: { id: string; draft: string; revision: number; bytes: Uint8Array } | undefined;
+    let previousPdfId: string | null | undefined;
     switch (command.key) {
       case "export_latex": {
         const a = command.args;
@@ -315,6 +321,11 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
             get(a.id).revision,
           ).all<StoredRow>()
         ).results.map((x) => parseStoredDraft(x.data));
+      }
+      case "published_snapshot": {
+        const draft = get(command.args.id);
+        if (!draft.slug || !draft.publishedRevision) return null;
+        return at(draft.id, draft.publishedRevision);
       }
       case "resume_preview": {
         const a = command.args;
@@ -387,8 +398,14 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
       case "publish": {
         const a = command.args;
         const d = current(a);
+        previousPdfId = d.publishedPdfId;
+        if (a.slug) {
+          if (!a.pdfBase64) throw Error("Generate the PDF for this saved revision before publishing");
+          stagedPdf = { id: uuid(), draft: d.id, revision: d.revision, bytes: publishedPdfBytes(a.pdfBase64) };
+        } else if (a.pdfBase64 !== undefined) throw Error("Unpublish does not accept PDF data");
         d.slug = a.slug;
         d.publishedRevision = a.slug ? d.revision : null;
+        d.publishedPdfId = stagedPdf?.id ?? null;
         break;
       }
       case "remove": {
@@ -511,19 +528,39 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
     const json = JSON.stringify(s);
     if (new TextEncoder().encode(json).length > 850000)
       throw Error("Workspace exceeds 850 KB");
-    const write = await sql(
-      "UPDATE workspaces SET version=version+1,data=? WHERE uid=? AND version=?",
-      json,
-      uid,
-      row.version,
-    )
-      .run()
-      .catch((e) => {
-        throw Error(
-          String(e).includes("UNIQUE") ? "Path already taken" : "Save failed",
-        );
+    // Stage in private origin storage. The artifact becomes public only when
+    // the workspace CAS commits its pointer and publication in one transaction.
+    if (stagedPdf) {
+      const staged = await sql(
+        "INSERT INTO published_pdf_artifacts (id,uid,draft,revision,pdf,created_at) VALUES (?,?,?,?,?,?)",
+        stagedPdf.id, uid, stagedPdf.draft, stagedPdf.revision, stagedPdf.bytes, Date.now(),
+      ).run();
+      if (!staged.success || !staged.meta.changes) throw Error("Could not store the PDF; nothing was published");
+    }
+    const discard = (artifact: string) => sql(
+      "DELETE FROM published_pdf_artifacts WHERE id=? AND uid=?",
+      artifact, uid,
+    ).run().catch(() => {});
+    try {
+      const write = await sql(
+        "UPDATE workspaces SET version=version+1,data=? WHERE uid=? AND version=?",
+        json,
+        uid,
+        row.version,
+      ).run().catch((e) => {
+        throw Error(String(e).includes("UNIQUE") ? "Path already taken" : "Save failed");
       });
-    if (!write.meta.changes) throw Error("Workspace changed, retry");
+      if (!write.meta.changes) throw Error("Workspace changed, retry");
+    } catch (error) {
+      // A D1 transport error may hide a committed CAS. Don't remove bytes still
+      // named by a live workspace pointer.
+      if (stagedPdf) await sql(
+        "DELETE FROM published_pdf_artifacts WHERE id=? AND uid=? AND NOT EXISTS (SELECT 1 FROM workspaces w JOIN json_each(w.data,'$.drafts') d WHERE w.uid=? AND json_extract(d.value,'$.publishedPdfId')=?)",
+        stagedPdf.id, uid, uid, stagedPdf.id,
+      ).run().catch(() => {});
+      throw error;
+    }
+    if (previousPdfId) await discard(previousPdfId);
     return { ...s, version: row.version + 1 };
   };
 }

@@ -14,7 +14,8 @@ export type WorkspaceModal =
   | { kind: "Save template"; item?: { id?: string; name: string; design: Partial<ResumeDesign> } | null }
   | { kind: "Save fact"; text?: string; category?: string; item?: KnowledgeFact }
   | { kind: "Insert fact"; section: string }
-  | { kind: "Restore revision"; item: Pick<ResumeDraft, "revision" | "children">; draft: ResumeDraft }
+  | { kind: "Restore revision"; item: ResumeDraft; draft: ResumeDraft }
+  | { kind: "Revert to published"; draft: ResumeDraft }
   | { kind: "Revoke access"; item: { id: string; client_name: string } }
   | { kind: "Merge changes"; args: CompareArgs; changes: ResumeChange[] }
   | { kind: DeleteKind; collection: DeleteCollection; item: DeleteItem };

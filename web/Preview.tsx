@@ -11,6 +11,8 @@ import type { CSSProperties, KeyboardEvent, ReactNode, Ref } from "react";
 import type { ListStyle, ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun, Typography } from "../packages/domain/types.ts";
 import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import { isBundledFont, isResumeFont } from "../packages/fonts/catalog.ts";
+import { previewRemoteFont, resumeCssFont, usedRemoteFamilies } from "./remote-resume-fonts.ts";
 import { roleParts } from "./resume-role.ts";
 import { measurePrintPage } from "./print-geometry.ts";
 import { Copy, Minus, Plus } from "lucide-react";
@@ -54,13 +56,6 @@ type PreviewProps = {
 
 const mm = 96 / 25.4;
 const pt = 96 / 72;
-const fonts = {
-  "Instrument Sans":
-    '"Instrument Sans Resume", "Inter Resume", sans-serif',
-  Inter: '"Inter Resume", Inter, sans-serif',
-  "Source Serif 4": '"Source Serif 4 Resume", "Inter Resume", serif',
-};
-
 // Font scale, inter-block spacing and weight are applied before measurement.
 const metrics: Partial<Record<ResumeNodeType, readonly [number, number, number]>> & { paragraph: readonly [number, number, number] } = {
   header: [2.45, 0, 720],
@@ -80,8 +75,7 @@ const markerText = {
   none: "",
 };
 const settings = {
-  font: (value: unknown): value is keyof typeof fonts =>
-    typeof value === "string" && Object.hasOwn(fonts, value),
+  font: isResumeFont,
   align: (value: unknown): value is "left" | "center" | "right" | "justify" =>
     typeof value === "string" && ["left", "center", "right", "justify"].includes(value),
   color: (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/iu.test(value),
@@ -153,11 +147,11 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign): LayoutRo
             ? bounded(listStyle.gap, 0, 40, space * style.gap)
             : space * style.gap) * pt,
         style: {
-          fontFamily: fonts[font] ?? fonts["Instrument Sans"],
+          fontFamily: resumeCssFont(font),
           fontSize: bounded(typography.size, 6, 60, style.size * scale) * pt,
           fontWeight,
           "--text-weight": fontWeight,
-          fontSynthesis: typography.italic ? "style" : undefined,
+          fontSynthesis: !isBundledFont(font) ? "none" : typography.italic ? "style" : undefined,
           fontStyle: typography.italic === true ? "italic" : undefined,
           lineHeight: bounded(typography.lineHeight, 1, 3),
           textDecorationLine:
@@ -591,6 +585,10 @@ export async function capturePrintPages(draft: PreviewProps["draft"]) {
     // resolve for the previous screen before these new nodes have laid out.
     probe.current?.getBoundingClientRect();
     await document.fonts.ready;
+    const remoteNames = usedRemoteFamilies(draft.design?.font, draft.children);
+    const failed = remoteNames.find((name) => [...document.fonts].some((face) =>
+      face.status === "error" && face.family.replace(/^["']|["']$/gu, "") === name + " Resume"));
+    if (failed) throw Error("Could not load " + failed + " for the PDF. Try again or choose a different family.");
     if (!probe.current) throw Error("Could not measure the resume.");
     const pages = measurePages(model, probe.current);
     flushSync(() => root.render(<>{pages.map((groups, i) => <Sheet key={i} model={model} groups={groups} />)}</>));
@@ -625,6 +623,10 @@ export default function Preview({
     [draft.children, draft.design, draft.photo],
   );
   const { width, height, padding } = model.style;
+  const fontFamilyKey = JSON.stringify(usedRemoteFamilies(design.font, draft.children));
+  const [fontStatus, setFontStatus] = useState<{ key: string; unavailable: string[] } | null>(null);
+  const fontWarning = fontStatus?.key === fontFamilyKey && fontStatus.unavailable.length > 0;
+  const fontPending = fontFamilyKey !== "[]" && fontStatus?.key !== fontFamilyKey;
   const probe = useRef<HTMLDivElement>(null);
   const viewport = useRef(null);
   const [pages, setPages] = useState<Groups[]>([[[], [], []]]);
@@ -657,7 +659,25 @@ export default function Preview({
       observer.disconnect();
       document.fonts.removeEventListener("loadingdone", refresh);
     };
-  }, [model, height, padding]);
+  }, [model, height, padding, fontStatus]);
+
+  useLayoutEffect(() => {
+    let current = true;
+    const names: string[] = JSON.parse(fontFamilyKey);
+    if (!names.length) return;
+    void (async () => {
+      const result = await Promise.allSettled(names.map(previewRemoteFont));
+      if (!current) return;
+      probe.current?.getBoundingClientRect();
+      await document.fonts.ready;
+      if (!current) return;
+      const failedFaces = [...document.fonts].filter((face) => face.status === "error");
+      const unavailable = names.filter((name, index) => result[index].status === "rejected" ||
+        failedFaces.some((face) => face.family.replace(/^["']|["']$/gu, "") === name + " Resume"));
+      setFontStatus({ key: fontFamilyKey, unavailable });
+    })();
+    return () => { current = false; };
+  }, [fontFamilyKey]);
 
   const fitWidth = (viewWidth - (publicPages ? 12 : viewWidth > 600 ? 112 : 32)) / width;
   // Taller screens can show whole pages. Keep short laptop layouts legible.
@@ -689,7 +709,9 @@ export default function Preview({
           {pages.length === 1 ? "page" : "pages"}
         </span>
         <span className="preview-fit" aria-live="polite">
-          {pages.length === 1
+          {fontWarning ? "Selected font unavailable · preview uses a fallback"
+            : fontPending ? "Loading Google Fonts…"
+            : pages.length === 1
             ? "Fits on one page"
             : "Flows to page " + pages.length}
         </span>

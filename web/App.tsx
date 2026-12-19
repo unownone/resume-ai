@@ -22,7 +22,7 @@ import { siteRoute, workspacePath } from "./routes.ts";
 import type { WorkspacePage, WorkspaceTab } from "./workspace-state.ts";
 import { deleteTitles, formText, selectedMergeIds } from "./workspace-modal.ts";
 import type { WorkspaceModal, ModalArgs, DeleteCollection, DeleteItem } from "./workspace-modal.ts";
-import { useWorkspaceAutosave } from "./use-workspace-autosave.ts";
+import { copyDraftBody, sameEditableDraft } from "./editor-buffer.ts";
 import { WorkspaceContent } from "./WorkspaceContent.tsx";
 type WorkspaceProps = {
   state: Workspace;
@@ -69,6 +69,9 @@ import {
   Sun,
   Trash2,
   Undo2,
+  Redo2,
+  Save,
+  ExternalLink,
   Unplug,
   X,
 } from "lucide-react";
@@ -77,7 +80,7 @@ import WorkspaceDesignPane from "./WorkspaceDesignPane.tsx";
 import ResumePdfExport from "./ResumePdfExport.tsx";
 import "./app.css";
 import {
-  readPreference, readWorkspaceSession, restoreWorkspaceSession, writePreference,
+  afterWorkspaceSave, readPreference, readWorkspaceSession, restoreWorkspaceSession, writePreference,
   writeWorkspaceSession,
 } from "./workspace-state.ts";
 import {
@@ -162,6 +165,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
     ),
     [dragging, setDragging] = useState(false);
   const [undo, setUndo] = useState<ResumeDraft[]>([]);
+  const [redo, setRedo] = useState<ResumeDraft[]>([]);
+  const saveLock = useRef(false);
   const current = drafts.find((d) => d.id === draftId);
   const draft = pending || current;
   const folder = folders.find((f) => f.id === folderId) || folders[0];
@@ -202,8 +207,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
   }
   function go(next: WorkspacePage, id = folder?.id) {
     if (dirty) {
-      toast("Wait for this edit to save before leaving.");
-      return;
+      toast("Save or discard your edits before leaving.");
+      return false;
     }
     setDrawer(false);
     setPage(next);
@@ -214,12 +219,18 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
       const url = workspacePath(next);
       if (location.pathname !== url || location.search) window.history.pushState(null, "", url);
     }
+    return true;
+  }
+  function resetEditHistory() {
+    setUndo([]);
+    setRedo([]);
+    previousEdit.current = { time: 0 };
   }
   function open(d: ResumeDraft | undefined) {
     if (!d) return;
-    go("Editor", d.folderId);
+    if (!go("Editor", d.folderId)) return;
     setDraftId(d.id);
-    setUndo([]);
+    resetEditHistory();
     setTab("Content");
     setSelected(
       d.children.find((s) => s.text === "Experience")?.id || d.children[0]?.id,
@@ -233,7 +244,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
       if (route.kind !== "workspace") return;
       if (dirty) {
         window.history.pushState(null, "", workspacePath(page, draftId));
-        toast("Wait for this edit to save before leaving.");
+        toast("Save or discard your edits before leaving.");
         return;
       }
       const target = drafts.find((item) => item.id === route.draft);
@@ -242,6 +253,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
       setFilter("");
       setMobilePreview(false);
       if (target) {
+        if (target.id !== draftId) resetEditHistory();
         setFolderId(target.folderId);
         setDraftId(target.id);
         setSelected(target.children[0]?.id);
@@ -258,18 +270,80 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
       window.history.replaceState(null, "", workspacePath("Editor", entry.draft));
     }
   }, [entry, drafts]);
+  function stage(next: ResumeDraft) {
+    // Only clear the buffer when its contents match the same base revision.
+    // A newer MCP/server revision must not erase the pending-conflict signal.
+    setPending(!saveLock.current && current && next.revision === current.revision &&
+      sameEditableDraft(next, current) ? null : next);
+    setSaveError("");
+  }
   function edit(fn: (next: ResumeDraft) => void, key?: string) {
     if (!draft) return;
     const next = structuredClone(draft);
     fn(next);
+    if (sameEditableDraft(next, draft)) return;
     const prev = previousEdit.current;
     if (!key || prev.key !== key || Date.now() - prev.time > 900)
       setUndo((u) => [...u.slice(-24), draft]);
     previousEdit.current = { key, time: Date.now() };
-    setPending(next);
-    setSaveError("");
+    setRedo([]);
+    stage(next);
   }
-  useWorkspaceAutosave({ pending, saving, dragging, saveError, setPending, setSaving, setSaveError, call });
+  function stepHistory(direction: "undo" | "redo") {
+    if (!draft || saveLock.current) return;
+    const source = direction === "undo" ? undo : redo;
+    const previous = source.at(-1);
+    if (!previous || previous.id !== draft.id) return;
+    // Only editable content travels through undo/redo; keep the current CAS revision
+    // and publishing metadata so a history operation never reverts server state.
+    const change = { ...copyDraftBody(draft, previous), name: previous.name, folderId: previous.folderId };
+    if (direction === "undo") {
+      setUndo(source.slice(0, -1));
+      setRedo((r) => [...r.slice(-24), draft]);
+    } else {
+      setRedo(source.slice(0, -1));
+      setUndo((u) => [...u.slice(-24), draft]);
+    }
+    previousEdit.current = { time: 0 };
+    stage(change);
+  }
+  async function saveDraft() {
+    if (!pending || saveLock.current || dragging || busy) return;
+    const sent = pending;
+    saveLock.current = true;
+    setSaving(true);
+    setSaveError("");
+    previousEdit.current = { time: 0 };
+    try {
+      const result = await call("draft_save", draftInput(sent));
+      const saved = result.drafts.find((item) => item.id === sent.id);
+      if (!saved) throw Error("The save response did not contain the draft.");
+      setPending((local) => afterWorkspaceSave(local && sameEditableDraft(local, sent) ? sent : local, sent, saved));
+      toast(guest ? "Draft kept in this tab." : "Draft saved.");
+    } catch (e) {
+      setSaveError(errorText(e));
+    } finally {
+      saveLock.current = false;
+      setSaving(false);
+    }
+  }
+  function discard() {
+    setPending(null);
+    setSaveError("");
+    resetEditHistory();
+  }
+  useEffect(() => {
+    if (!editor) return;
+    const shortcuts = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || modal) return;
+      if (event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void saveDraft();
+      }
+    };
+    window.addEventListener("keydown", shortcuts);
+    return () => window.removeEventListener("keydown", shortcuts);
+  });
   useEffect(() => {
     if (!dirty && (!guest || !drafts.length)) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -387,7 +461,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
       setError("Select the text and copy it manually.");
     }
   }
-  async function act<K extends Exclude<WorkspaceAction, "draft_compare" | "history" | "grants">>(
+  async function act<K extends Exclude<WorkspaceAction, "draft_compare" | "history" | "grants" | "published_snapshot">>(
     tool: K,
     args: WorkspaceActionInput<K>,
     after?: ((result: WorkspaceResult<K>) => void) | null,
@@ -404,6 +478,58 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
     } catch (e) {
       if (modal) setError(errorText(e));
       else toast(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  function loadRevision(snapshot: ResumeDraft) {
+    edit((next) => {
+      const restored = copyDraftBody(next, snapshot);
+      next.children = restored.children;
+      next.design = restored.design;
+      next.photo = restored.photo;
+    });
+    setSelected(snapshot.children[0]?.id);
+  }
+  async function loadPublished(forDraft: ResumeDraft) {
+    if (busy || saving) return;
+    setBusy(true);
+    setError("");
+    try {
+      const source = await call("published_snapshot", { id: forDraft.id });
+      if (!source || source.revision !== forDraft.publishedRevision) {
+        throw Error("The published version changed. Close this dialog and refresh before trying again.");
+      }
+      loadRevision(source);
+      setModal(null);
+      toast("Published version loaded. Select Save draft to keep it.");
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function publishPdf(savedDraft: ResumeDraft, slug: string) {
+    if (busy || saveLock.current) return;
+    setBusy(true);
+    setError("");
+    try {
+      // Only this explicit public action transmits the rendered PDF.
+      // Ordinary Export PDF and Save draft never upload PDF bytes.
+      const { resumePdfBlob } = await import("./resume-pdf.tsx");
+      const pdf = await resumePdfBlob(savedDraft);
+      if (pdf.size > 1_500_000) throw Error("The PDF is too large to publish (1.5 MB limit).");
+      if ((await pdf.slice(0, 5).text()) !== "%PDF-") throw Error("The PDF could not be prepared.");
+      const bytes = new Uint8Array(await pdf.arrayBuffer());
+      let binary = "";
+      for (let offset = 0; offset < bytes.length; offset += 0x4000) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x4000));
+      }
+      await call("publish", { ...anchor(savedDraft), slug, pdfBase64: btoa(binary) });
+      setModal(null);
+      toast("Published at /r/" + slug);
+    } catch (e) {
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -463,21 +589,17 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
       case "Save fact":
         return act("fact_save", { id: modal.item?.id, text, category });
       case "Publish resume":
-        if (!modalDraft) return;
-        return act(
-          "publish",
-          { ...anchor(modalDraft), slug },
-          null,
-          "Published at /r/" + slug,
-        );
+        if (!modalDraft || dirty || !/^[a-z0-9-]{1,60}$/.test(slug)) return;
+        return publishPdf(modalDraft, slug);
+      case "Revert to published":
+        if (!draft || draft.id !== modal.draft.id) return;
+        return loadPublished(draft);
       case "Restore revision":
-        if (!modalDraft) return;
-        return act(
-          "restore",
-          { ...anchor(modalDraft), fromRevision: modal.item.revision },
-          () => setUndo([]),
-          "Restored as a new revision",
-        );
+        if (!draft || draft.id !== modal.draft.id) return;
+        loadRevision(modal.item);
+        close();
+        toast("Revision loaded. Select Save draft to keep it.");
+        return;
       case "New section":
         addNode(null, "section", name);
         close();
@@ -552,7 +674,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
       </Label>
     );
     const save = (label = "Save") => (
-      <Button variant="default" className="primary">{label}</Button>
+      <Button variant="default" className="primary" type="submit" disabled={busy}>{label}</Button>
     );
     function contents() {
       if (currentModal && "collection" in currentModal)
@@ -755,7 +877,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
             <>
               <p>
                 Anyone with the link can view {d.name} at revision {d.revision}.
-                Future edits stay private until you republish.
+                The PDF for this saved revision will also be public. Future edits stay private until you republish.
               </p>
               <a
                 target="_blank"
@@ -783,7 +905,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
               {d.slug && (
                 <div className="row between">
                   <a href={"/r/" + d.slug} target="_blank" rel="noreferrer">
-                    Published revision {d.publishedRevision}
+                    Open public resume · Rev {d.publishedRevision}
                   </a>
                   <Button
                     variant="link"
@@ -795,7 +917,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
                   </Button>
                 </div>
               )}
-              {save(d.slug ? "Replace public version" : "Publish publicly")}
+              {save(busy ? "Preparing public PDF…" : d.slug ? "Replace public version" : "Publish publicly")}
               {d.slug && (
                 <Button
                   variant="ghost"
@@ -815,19 +937,26 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
               )}
             </>
           );
+        case "Revert to published":
+          return (
+            <>
+              <p>Load the content, design and portrait from published revision {modal.draft.publishedRevision} into the editor?</p>
+              <small>This replaces the working copy, but won’t change the saved draft or public link until you take another action. You can undo it.</small>
+              {save(busy ? "Loading published version…" : "Load published version")}
+            </>
+          );
         case "Restore revision":
           return (
             <>
               <p>
-                Restore revision {modal.item.revision} as a new revision? Your current
-                revision stays in history.
+                Load revision {modal.item.revision} into the editor? Select Save draft afterward to save it as a new revision.
               </p>
               <div className="snippet">
                 {nodes(modal.item).map((n) => (
                   <p key={n.id}>{n.text}</p>
                 ))}
               </div>
-              {save("Restore revision")}
+              {save("Load revision")}
             </>
           );
         case "Revoke access":
@@ -894,7 +1023,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
   async function copyBlock(id: string) {
     if (guest) { toast("Save the draft to your account before sharing a block ID."); return; }
     if (dirty) {
-      toast("Wait for this edit to save before copying.");
+      toast("Save your edits before copying this block reference.");
       return;
     }
     if (!draft) return;
@@ -990,7 +1119,18 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
               <span className="truncate">Compare {source.name}</span>
             </Button>
           ))}
-        <h3>Revision {draft.revision} · Current</h3>
+        {draft.slug && draft.publishedRevision != null && (
+          <div className="snippet stack">
+            <strong>Published · Rev {draft.publishedRevision}</strong>
+            <div className="row wrap">
+              <Button asChild variant="outline" className="line"><a href={"/r/" + draft.slug} target="_blank" rel="noreferrer"><ExternalLink size={15} /> Open public link</a></Button>
+              <Button variant="outline" className="line" onClick={() => copy(location.origin + "/r/" + draft.slug)}><Clipboard size={15} /> Copy link</Button>
+            </div>
+            <Button variant="link" className="link" disabled={busy || saving}
+              onClick={() => show("Revert to published", { draft })}>Revert to published version</Button>
+          </div>
+        )}
+        <h3>Revision {draft.revision} · Saved</h3>
         {!history ? (
           <small>Loading history…</small>
         ) : history.length === 0 ? (
@@ -1205,6 +1345,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
                   {d.slug ? "Published" : "Private"}
                 </span>
                 <div className="row">
+                  {d.slug && <Icon icon={Link2} label={"Copy public link for " + d.name}
+                    onClick={() => copy(location.origin + "/r/" + d.slug)} />}
                   <Button
                     variant="outline"
                     className="line"
@@ -1386,11 +1528,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
         </div>
         {editor && (
           <Badge variant={saveError ? "destructive" : "secondary"} className="status" role="status">
-            {guest ? "Guest draft" : saveError
-              ? "Unsaved"
-              : dirty
-                ? "Saving…"
-                : "Saved · Rev " + draft.revision}
+            {saving ? "Saving…" : pending ? "Unsaved changes" : guest ? "Guest draft" : "Saved · Rev " + draft.revision}
           </Badge>
         )}
         <Icon
@@ -1403,6 +1541,13 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
         />
         {editor ? (
           <>
+            <Button variant={pending ? "default" : "outline"} className={"save-draft " + (pending ? "primary" : "line")}
+              aria-label="Save draft" title="Save draft (Ctrl or Command+S)"
+              type="button" disabled={!pending || dragging || busy || saving} onClick={() => void saveDraft()}>
+              <Save size={16} aria-hidden="true" /><span>Save</span>
+            </Button>
+            {draft.slug && !guest && <Icon icon={Link2} className="icon copy-public" label="Copy public link"
+              onClick={() => copy(location.origin + "/r/" + draft.slug)} />}
             <Button
               variant="outline"
               className="line fork"
@@ -1418,7 +1563,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
             <Button
               variant="default"
               className="primary publish"
-              disabled={dirty}
+              disabled={saving || (!guest && dirty)}
+              title={!guest && dirty ? "Save draft before publishing" : undefined}
               onClick={() => guest ? guest.save(draft) : show("Publish resume", { draft })}
             >
               {guest ? "Save to account" : draft.slug ? "Manage link" : "Publish"}
@@ -1437,7 +1583,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
       {saveError && pending && (
         <Alert variant="destructive" className="row wrap snippet">
           <p className="grow">{saveError} Your edits are still here.</p>
-          <Button variant="ghost" onClick={() => setSaveError("")}>Retry</Button>
+          <Button variant="ghost" onClick={() => void saveDraft()} disabled={saving}>Retry save</Button>
           <Button
             variant="ghost"
             onClick={() =>
@@ -1450,8 +1596,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
                   name: pending.name + " recovered",
                 },
                 (s) => {
-                  setPending(null);
-                  setSaveError("");
+                  discard();
                   const recovered = s.drafts.at(-1);
                   if (recovered) setDraftId(recovered.id);
                 },
@@ -1462,15 +1607,17 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
           </Button>
           <Button
             variant="ghost"
-            onClick={() => {
-              setPending(null);
-              setSaveError("");
-              setUndo([]);
-            }}
+            onClick={discard}
           >
             Discard local edits
           </Button>
         </Alert>
+      )}
+      {pending && !saving && !saveError && (
+        <div className="row between unsaved-strip">
+          <small>{guest ? "Changes are in this tab only." : "Unsaved changes. Save to keep them in your account."}</small>
+          <Button variant="link" type="button" className="link" onClick={discard}>Discard edits</Button>
+        </div>
       )}
       <div className="workspace">
         {drawer && (
@@ -1527,21 +1674,10 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
                     )}
                   </Toggle>
                 ))}
-                <Icon
-                  icon={Undo2}
-                  label="Undo"
-                  disabled={!undo.length}
-                  onClick={() => {
-                    const old = undo.at(-1);
-                    if (!old) return;
-                    edit((d) => {
-                      d.children = old.children;
-                      d.design = old.design;
-                      d.photo = old.photo ?? null;
-                    });
-                    setUndo(undo.slice(0, -1));
-                  }}
-                />
+                <div className="row edit-history" role="group" aria-label="Edit history">
+                  <Icon icon={Undo2} label="Undo" disabled={!undo.length || saving} onClick={() => stepHistory("undo")} />
+                  <Icon icon={Redo2} label="Redo" disabled={!redo.length || saving} onClick={() => stepHistory("redo")} />
+                </div>
               </div>
               <motion.div
                 className="pane stack"

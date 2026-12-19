@@ -1,15 +1,15 @@
+import GoogleFontPicker from "./GoogleFontPicker.tsx";
 import { Button, Input, Label, NativeSelect, NativeSelectOption, Slider } from "@unownone/destiny";
 import React, { useState } from "react";
 import { Check, Search } from "lucide-react";
 import { TemplatePreview } from "./Preview.tsx";
-import type { FontFamily, ResumeDesign, ResumeDraft } from "../packages/domain/types.ts";
+import type { ResumeDesign, ResumeDraft } from "../packages/domain/types.ts";
 
 interface TemplateChoice {
   id?: string;
   name: string;
   design: ResumeDesign;
 }
-const FONTS: readonly FontFamily[] = ["Instrument Sans", "Source Serif 4", "Inter"];
 export const base: ResumeDesign = {
   font: "Instrument Sans",
   size: 11,
@@ -48,20 +48,7 @@ const designKeys = Object.keys(base) as (keyof ResumeDesign)[];
 export function Design({ value, change }: { value: Partial<ResumeDesign>; change: (patch: Partial<ResumeDesign>) => void }) {
   return (
     <div className="stack">
-      <Label>
-        Google font
-        <NativeSelect
-          value={value.font}
-          onChange={(e) => {
-            const font = FONTS.find((f) => f === e.target.value);
-            if (font) change({ font });
-          }}
-        >
-          {FONTS.map((f) => (
-            <NativeSelectOption key={f}>{f}</NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </Label>
+      <GoogleFontPicker value={value.font} onChange={(font) => change({ font })} />
       {([
         ["size", "Type size", 8, 20, "pt"],
         ["gap", "Section gap", 0, 40, "pt"],

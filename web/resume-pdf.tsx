@@ -5,6 +5,9 @@ import { safeHref } from "../packages/domain/rich-text.ts";
 import { capturePrintPages } from "./Preview.tsx";
 import type { PrintPage, TextInk } from "./print-geometry.ts";
 import { pdfTextValue } from "./pdf-text.ts";
+import { defaultFontName, pdfSupportedFamily } from "../packages/fonts/catalog.ts";
+import { prepareRemoteFont, usedRemoteFamilies } from "./remote-resume-fonts.ts";
+import type { RemoteResumeFont } from "./remote-resume-fonts.ts";
 import { resumeFonts } from "./resume-fonts.ts";
 import fontInterExt400normal from "@fontsource/inter/files/inter-latin-ext-400-normal.woff?url";
 import fontInterExt600normal from "@fontsource/inter/files/inter-latin-ext-600-normal.woff?url";
@@ -27,15 +30,19 @@ function resolvedWeight(requested: number, available: readonly number[]) {
 }
 type Decoration = "underline" | "line-through" | "underline line-through" | undefined;
 
-function inkStyle(item: TextInk) {
-  const family = resumeFonts.find(({ name }) => item.family.startsWith('"' + name + ' Resume"')) ?? resumeFonts[0];
+function inkStyle(item: TextInk, remote: ReadonlyMap<string, RemoteResumeFont>) {
+  const family = item.family.match(/^["']?([^,"']+?) Resume["']?(?:,|$)/u)?.[1] ?? defaultFontName;
+  const optional = remote.get(family);
+  const style = item.italic ? "italic" as const : "normal" as const;
+  const bundled = resumeFonts.find(({ name }) => name === family) ?? resumeFonts[0];
+  const weights = optional ? optional.faces.filter((face) => face.style === style).map((face) => face.weight) : bundled.weights;
   const decoration: Decoration = item.underline
     ? item.strike ? "underline line-through" : "underline"
     : item.strike ? "line-through" : undefined;
   return {
-    fontFamily: family.name, fontWeight: resolvedWeight(item.weight, family.weights), fontSize: item.fontSize,
-    fontStyle: item.italic ? "italic" as const : "normal" as const,
-    color: item.color, textDecoration: decoration, letterSpacing: item.spacing,
+    fontFamily: optional ? optional.name : bundled.name,
+    fontWeight: resolvedWeight(item.weight, weights), fontSize: item.fontSize,
+    fontStyle: style, color: item.color, textDecoration: decoration, letterSpacing: item.spacing,
   };
 }
 
@@ -56,7 +63,7 @@ function linesFor(items: TextInk[]): TextInk[][] {
   return lines;
 }
 
-function PdfInkLine({ line }: { line: TextInk[] }) {
+function PdfInkLine({ line, remote }: { line: TextInk[]; remote: ReadonlyMap<string, RemoteResumeFont> }) {
   const first = line[0];
   let right = 0;
   for (const item of line) right = Math.max(right,item.x+item.width);
@@ -65,11 +72,11 @@ function PdfInkLine({ line }: { line: TextInk[] }) {
   const x = first.align === "right" ? right-width : first.x;
   return (
     <Text wrap={false} hyphenationCallback={(word) => [word]} style={{
-      ...inkStyle(first), textDecoration: undefined, position:"absolute",
+      ...inkStyle(first, remote), textDecoration: undefined, position:"absolute",
       top:Math.min(...line.map((r)=>r.y)), left:x, width, lineHeight:1, textAlign:first.align,
     }}>
       {line.map((item,n) => {
-        const ink=inkStyle(item);
+        const ink=inkStyle(item, remote);
         const href=safeHref(item.href);
         const tokens=pdfTextValue(item.text).split(/(₹+)/u).filter(Boolean).map((value,i) =>
           /^₹+$/u.test(value) ? <Text key={i} style={{fontFamily:"Inter Latin Extended"}}>{value}</Text> : value,
@@ -80,7 +87,7 @@ function PdfInkLine({ line }: { line: TextInk[] }) {
   );
 }
 
-export function ResumePdfDocument({ draft, pages }: { draft: ResumePdfDraft; pages: PrintPage[] }) {
+export function ResumePdfDocument({ draft, pages, remote = new Map() }: { draft: ResumePdfDraft; pages: PrintPage[]; remote?: ReadonlyMap<string, RemoteResumeFont> }) {
   return <Document title={draft.name || "Resume"} creator="resume.ai">
     {pages.map(({ box, background, shapes, text, photos }, i) =>
       <Page key={i} size={draft.design.paper === "Letter" ? "LETTER" : "A4"} wrap={false} style={{ width: box.width, height: box.height, backgroundColor: background || "#fff" }}>
@@ -92,13 +99,30 @@ export function ResumePdfDocument({ draft, pages }: { draft: ResumePdfDraft; pag
           position: "absolute", left: photo.x, top: photo.y, width: photo.width, height: photo.height,
           borderRadius: photo.radius, objectFit: "cover",
         }} />)}
-        {linesFor(text).map((line, n) => <PdfInkLine key={n} line={line} />)}
+        {linesFor(text).map((line, n) => <PdfInkLine key={n} line={line} remote={remote} />)}
         </View>
       </Page>)}
   </Document>;
 }
 
+const registeredRemote = new Set<string>();
+
 export async function resumePdfBlob(draft: ResumePdfDraft): Promise<Blob> {
+  const names = usedRemoteFamilies(draft.design.font, draft.children);
+  const unsupported = names.find((name) => !pdfSupportedFamily(name));
+  if (unsupported) throw new Error(unsupported + " is a color font. Choose a different Google font to export a PDF.");
+  const families = await Promise.all(names.map(prepareRemoteFont));
+  for (const family of families) {
+    if (registeredRemote.has(family.name)) continue;
+    Font.register({ family: family.name, fonts: family.faces.map(({ src, style, weight }) =>
+      ({ src, fontStyle: style, fontWeight: weight })) });
+    registeredRemote.add(family.name);
+  }
   const pages = await capturePrintPages(draft);
-  return pdf(<ResumePdfDocument draft={draft} pages={pages} />).toBlob();
+  try {
+    return await pdf(<ResumePdfDocument draft={draft} pages={pages} remote={new Map(families.map((font) => [font.name, font]))} />).toBlob();
+  } catch (error) {
+    if (!names.length) throw error;
+    throw new Error("Could not embed the selected Google font. Try again or choose a different family.", { cause: error });
+  }
 }

@@ -1160,3 +1160,22 @@ textarea {
   .shell .editor-style-trigger { min-height: 44px; }
   .shell .editor-style-heading .icon { width: 44px; height: 44px; }
 }
+
+.shell .unsaved-strip {
+  flex: none;
+  padding: 0 16px;
+  background: var(--tint);
+  border-bottom: 1px solid var(--border);
+}
+.shell .edit-history {
+  margin-inline-start: auto;
+  gap: 2px;
+}
+.shell .tabs .edit-history .icon { margin-inline-start: 0; }
+.shell .top .save-draft { flex-shrink: 0; }
+@media (max-width: 760px) {
+  .shell .top .save-draft span, .shell .top .copy-public { display: none; }
+  .shell .top .save-draft { padding: 5px; }
+  .shell .tabs { gap: clamp(5px, 2vw, 12px); }
+  .shell .tabs .edit-history { gap: 0; }
+}
