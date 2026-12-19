@@ -42,6 +42,7 @@ type LayoutRow = {
   localAlign: boolean;
   keep: boolean;
   pageBreakBefore?: boolean;
+  explicitSpaceBefore?: boolean;
   before: number;
   style: ContentStyle;
   fragment?: boolean;
@@ -163,6 +164,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
         localWeight: fontWeight !== weight,
         localAlign: settings.align(typography.align),
         pageBreakBefore: pageBreaks && root && type === "section" && node.pageBreakBefore === true,
+        explicitSpaceBefore: bounded(node.typography?.spaceBefore, 0, 80) !== undefined,
         keep: ["header", "subtitle", "section", "experience", "role"].includes(
           type,
         ),
