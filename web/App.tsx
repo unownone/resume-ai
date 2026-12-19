@@ -30,7 +30,13 @@ type WorkspaceProps = {
   user: { uid: string; name: string | null; email: string | null };
   logout?: () => Promise<void>;
   owner: string | null;
-  guest?: { save: (draft?: ResumeDraft) => void };
+  guest?: {
+    save: (draft: ResumeDraft) => void;
+    signIn: () => void;
+    signInReady: boolean;
+    signInPending: boolean;
+    signInError?: string;
+  };
   legacyHome?: boolean;
 };
 import { blockReference } from "../packages/domain/reference.ts";
@@ -1070,7 +1076,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
         <span className="grow truncate">
           {user.name || user.email || "Workspace"}
         </span>
-        {guest && <Button variant="ghost" size="sm" onClick={() => guest.save()}>Sign in</Button>}
+        {guest && <Button variant="ghost" size="sm" type="button"
+          disabled={!guest.signInReady || guest.signInPending}
+          onClick={guest.signIn}>{guest.signInPending ? "Signing in…" : "Sign in"}</Button>}
         {logout && (
           <Icon
             icon={LogOut}
@@ -1314,7 +1322,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
               <code>block_propose</code>. Review suggestions in History.
             </p>
             <h3>Connected clients</h3>
-            {guest ? <Button variant="outline" onClick={() => guest.save()}>Sign in to manage access</Button> : grants === null ? (
+            {guest ? <Button variant="outline" type="button"
+              disabled={!guest.signInReady || guest.signInPending}
+              onClick={guest.signIn}>{guest.signInPending ? "Signing in…" : "Sign in to manage access"}</Button> : grants === null ? (
               "Loading…"
             ) : grants.length ? (
               grants.map((g) => (
@@ -1421,6 +1431,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome }: Work
           </Button>
         )}
       </header>
+      {guest?.signInError && <Alert variant="destructive" className="row wrap snippet">
+        <AlertDescription>{guest.signInError}</AlertDescription>
+      </Alert>}
       {saveError && pending && (
         <Alert variant="destructive" className="row wrap snippet">
           <p className="grow">{saveError} Your edits are still here.</p>

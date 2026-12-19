@@ -101,6 +101,7 @@ function Root() {
   const [stayGuest, setStayGuest] = useState(Boolean(carry));
   const [saveIntent, setSaveIntent] = useState<ResumeDraft | null | undefined>(carry);
   const [showLogin, setShowLogin] = useState(false);
+  const [directSignIn, setDirectSignIn] = useState(false);
   const [transferError, setTransferError] = useState("");
   const attempted = useRef<{ draft: ResumeDraft; uid: string } | null>(null);
   const guestCall: WorkspaceCall = async (key, ...args) => {
@@ -292,12 +293,26 @@ function Root() {
     });
   }, [user, saveIntent, state]);
   if (route.kind === "workspace" && !dev && (!user || stayGuest || saveIntent)) {
-    function beginSave(draft?: ResumeDraft) {
+    function beginSave(draft: ResumeDraft) {
+      setDirectSignIn(false);
       setStayGuest(true);
-      setSaveIntent(draft ?? null);
+      setSaveIntent(draft);
       setTransferError("");
-      if (!user) setShowLogin(true);
-      else if (!draft) setStayGuest(false);
+      setShowLogin(true);
+    }
+    function signInFromGuest() {
+      if (user) {
+        setSaveIntent(undefined);
+        setStayGuest(false);
+        return;
+      }
+      if (!auth || loginPending) return;
+      setDirectSignIn(true);
+      setSaveIntent(null);
+      setStayGuest(true);
+      setShowLogin(false);
+      // Start in the original click gesture so Google can open its popup.
+      void auth.login();
     }
     const transferring = Boolean(user && saveIntent && !transferError);
     const dismiss = () => {
@@ -311,11 +326,14 @@ function Root() {
       {route.page === "Resumes" && <p>Create and export a resume without an account.</p>}
     </main>}>
       <App owner={null} state={guestData} call={guestCall}
-        user={{ uid: "guest", name: "Guest", email: null }} guest={{ save: beginSave }} />
+        user={{ uid: "guest", name: "Guest", email: null }}
+        guest={{ save: beginSave, signIn: signInFromGuest, signInReady: Boolean(auth || user),
+          signInPending: loginPending, signInError: directSignIn ? loginError || error
+            : !auth && error ? "Sign-in is unavailable. You can still edit as a guest." : undefined }} />
       {showLogin && <GuestSignInDialog close={dismiss}>
         <section>
-          <h2>{saveIntent ? "Save this draft to your account" : "Sign in to Resume AI"}</h2>
-          <p>{saveIntent ? "Your draft stays private. Signing in does not publish it." : "You can keep editing as a guest."}</p>
+          <h2>Save this draft to your account</h2>
+          <p>Your draft stays private. Signing in does not publish it.</p>
           {user && saveIntent && !transferError && <p role="status">Saving your draft…</p>}
           {(transferError || loginError || error) && <Alert variant="destructive"><AlertDescription>{transferError || loginError || error}</AlertDescription></Alert>}
           {!user && <Button disabled={!auth || loginPending} onClick={() => {
