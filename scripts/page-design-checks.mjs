@@ -81,12 +81,31 @@ try {
   near(Number(firstWord[2]), 8.25 * 72 / 25.4, 8);
   assert.match(layout, />2020–2025<\/word>/u);
   await page.getByRole("button", { name: "Design", exact: true }).click();
-  await page.getByText("Exact name size and page edges", { exact: true }).click();
+  const marginControl = page.getByRole("button", { name: "Page margins", exact: true });
+  assert.equal(await marginControl.getAttribute("aria-expanded"), "false");
+  assert.match(await marginControl.innerText(), /8.25 \/ 21.5 \/ 35.5 \/ 12.25 mm/u);
+  await marginControl.focus();
+  await marginControl.press("Enter");
+  assert.equal(await marginControl.getAttribute("aria-expanded"), "true");
+  const top = page.getByRole("spinbutton", { name: "Top (mm)", exact: true });
+  const right = page.getByRole("spinbutton", { name: "Right (mm)", exact: true });
+  assert.equal(await top.inputValue(), "8.25");
+  assert.equal(await right.inputValue(), "21.5");
+  await top.fill("9.25");
+  await top.press("Enter");
+  assert.match(await marginControl.innerText(), /9.25 \/ 21.5 \/ 35.5 \/ 12.25 mm/u);
+  await top.fill("");
+  await top.press("Enter");
+  assert.match(await marginControl.innerText(), /16 \/ 21.5 \/ 35.5 \/ 12.25 mm/u);
+  await marginControl.press("Space");
+  assert.equal(await marginControl.getAttribute("aria-expanded"), "false");
+  const typography = page.getByRole("button", { name: /^Typography/ });
+  await typography.click();
+  assert.equal(await typography.getAttribute("aria-expanded"), "true");
   const nameSize = page.getByRole("spinbutton", { name: "Name size (pt)", exact: true });
   await nameSize.fill("25.31");
   await nameSize.press("Enter");
   near(await first.locator(".sheet-header").evaluate((title) => parseFloat(getComputedStyle(title).fontSize)), 25.31 * 96 / 72);
-  await page.getByText("Role dates", { exact: true }).click();
   await page.getByRole("combobox", { name: "Date style" }).selectOption("default");
   assert.equal(await first.locator(".sheet-dates").evaluate((date) => getComputedStyle(date).fontStyle), "italic");
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
@@ -95,7 +114,7 @@ try {
       method: "POST", headers: { authorization: "Bearer dev", "content-type": "application/json" },
       body: "{}",
     });
-    return r.ok && (await r.json()).drafts.some((d) => d.id === id && d.design.nameSize === 25.31 && d.design.typography?.date?.size === 10.91 && d.design.typography.date.italic === undefined);
+    return r.ok && (await r.json()).drafts.some((d) => d.id === id && d.design.nameSize === 25.31 && d.design.marginTop === undefined && d.design.marginRight === 21.5 && d.design.typography?.date?.size === 10.91 && d.design.typography.date.italic === undefined);
   }, draft.id);
   console.log("Page design: exact editor values, fractional name size, split date row and matching downloadable multipage A4 PDF.");
 } finally {
