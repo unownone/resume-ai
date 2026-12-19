@@ -59,8 +59,8 @@ async function api(path: string, body?: Record<string, unknown> | null, method =
     // The worker rejects unauthorized requests before the route runs.
     response = await request(true);
   }
-  const value: unknown = await response.json().catch(() => null);
-  if (!response.ok || value === null) {
+  const value: unknown = await response.json().catch(() => undefined);
+  if (!response.ok || value === undefined) {
     const message = jsonObject(value)?.error;
     throw Object.assign(new Error(typeof message === "string" ? message : "Unable to connect"), { status: response.status });
   }

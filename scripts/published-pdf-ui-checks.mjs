@@ -46,7 +46,7 @@ try {
   assert.deepEqual(Buffer.from(await result.arrayBuffer()), exactBytes);
   assert.equal(await reader.getByRole("button", { name: "Export PDF", exact: true }).count(), 0);
 
-  const field = page.locator(".edit-field textarea:visible, .edit-field input[type=text]:visible").first();
+  const field = page.locator("#field-pub-header");
   await field.fill("Private changed text");
   const save = page.getByRole("button", { name: "Save draft", exact: true });
   const advanced = page.waitForResponse(r => r.url().endsWith("/api/draft_save") && r.ok());
