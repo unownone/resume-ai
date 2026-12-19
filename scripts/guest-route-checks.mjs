@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+const origin = new URL(process.env.BASE_URL);
+assert(["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname));
+const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ["--no-sandbox"] });
+try {
+  const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1200, height: 850 } });
+  const page = await context.newPage();
+  const writes = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/") && request.method() !== "GET") writes.push(request.url());
+  });
+  const start = await page.request.get(new URL("/", origin).href);
+  assert.match(await start.text(), /<h1>Your resumes<\/h1>/);
+  assert.equal((await page.request.get(new URL("/not-a-resume-page", origin).href)).status(), 404);
+  await page.goto(new URL("/?guest-test", origin).href);
+  await page.getByRole("button", { name: "New draft", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Guest sandbox résumé");
+  await dialog.getByRole("button", { name: "Create draft" }).click();
+  await page.waitForURL(/\/resumes\/[a-f0-9-]+$/u);
+  await page.getByText("Guest draft", { exact: true }).waitFor();
+  const evidence = await page.getByRole("textbox", { name: "Bullet", exact: true }).first();
+  await evidence.fill("Built TypeScript services for billing.")
+  await page.locator(".resume-sheet").first().getByText("Built TypeScript services for billing.", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Review against a job…" }).count(), 0);
+  await page.getByRole("button", { name: "Guest sandbox résumé", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Resume settings" });
+  await settings.getByRole("button", { name: "Review against a job…" }).click();
+  const review = page.getByRole("dialog", { name: "Review against a job" });
+  await review.getByRole("textbox", { name: "Job description" }).fill("Requirements\n- Experience with TypeScript\n- Kubernetes experience");
+  await review.getByRole("button", { name: "Find criteria" }).click();
+  const check = review.getByRole("button", { name: "Check selected evidence" });
+  assert.equal(await check.isDisabled(), true);
+  await review.getByRole("checkbox", { name: "TypeScript", exact: true }).check();
+  await check.click();
+  await review.getByText("Shown in experience or projects", { exact: true }).waitFor();
+  assert.equal(await review.getByText("Not visible in this draft", { exact: true }).count(), 0);
+  await review.getByRole("button", { name: "View evidence for TypeScript" }).click();
+  await review.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => document.activeElement?.value === "Built TypeScript services for billing.");
+  assert.equal(await evidence.inputValue(), "Built TypeScript services for billing.");
+  await page.getByRole("button", { name: "Export PDF" }).click();
+  await page.getByRole("link", { name: "View final PDF" }).waitFor();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("link", { name: "Download PDF" }).click(),
+  ]);
+  assert.match(download.suggestedFilename(), /\.pdf$/u);
+  await page.getByRole("button", { name: "Save to account" }).click();
+  await page.getByRole("dialog", { name: "Save to account" }).getByText("Your draft stays private", { exact: false }).waitFor();
+  await page.getByRole("button", { name: "Keep editing as guest" }).click();
+  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  await page.waitForURL(/\/templates$/u);
+  await page.goBack();
+  await page.getByText("Guest draft", { exact: true }).waitFor();
+  assert.deepEqual(writes, [], "Guest editing and PDF export must not write through the API");
+  const stored = await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("resume-")));
+  assert.deepEqual(stored, [], "Normal guest edits may not persist in browser storage.");
+} finally { await browser.close(); }

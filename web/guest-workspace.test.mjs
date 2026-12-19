@@ -1,0 +1,59 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { database } from "../server/local-db.ts";
+import { operations } from "../server/service.ts";
+import { guestAccountPayload, guestWorkspace, readGuestHandoff, setGuestHandoff } from "./guest-workspace.ts";
+import { startContent } from "./workspace-content.ts";
+
+test("guest edits only enter account storage on explicit promotion with a new private identity", async (t) => {
+  t.mock.method(globalThis, "fetch", () => assert.fail("A guest draft made a network call"));
+  const guest = guestWorkspace();
+  const blank = guest.read();
+  const created = await guest.call("draft_save", { name: "Guest test", folderId: blank.folders[0].id,
+    children: startContent(), design: blank.templates[0].design });
+  const original = created.drafts[0];
+  const update = await guest.call("draft_save", { ...original, name: "Guest draft, edited" });
+  const draft = update.drafts[0];
+  assert.equal(draft.revision, 2);
+  assert.equal(guestWorkspace().read().drafts.length, 0);
+  await assert.rejects(guest.call("publish", { id: draft.id, revision: draft.revision, slug: "not-public" }), /Sign in/u);
+  const account = operations(database(), "synthetic-owner", "https://example.test");
+  const initial = await account("workspace", {});
+  assert.equal(initial.drafts.length, 0);
+  const input = guestAccountPayload(draft, initial.folders[0].id);
+  assert.equal(input.id, undefined);
+  assert.equal(input.revision, undefined);
+  const accountState = await account("draft_save", input);
+  const saved = accountState.drafts[0];
+  assert.notEqual(saved.id, draft.id);
+  assert.equal(saved.name, draft.name);
+  assert.deepEqual(saved.children, draft.children);
+  assert.deepEqual(saved.design, draft.design);
+  assert.equal(saved.slug, undefined);
+});
+
+test("OAuth handoff is written only explicitly, cleared, and expires", () => {
+  const map = new Map();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true, value: {
+      setItem: (id, value) => map.set(id, value), getItem: (id) => map.get(id), removeItem: (id) => map.delete(id),
+    },
+  });
+  try {
+    assert.equal(readGuestHandoff(), undefined);
+    const draft = { id: "fixture", name: "Fictional", children: [] };
+    assert.equal(setGuestHandoff(draft), true);
+    assert.deepEqual(readGuestHandoff(), draft);
+    const key = [...map.keys()][0];
+    map.set(key, JSON.stringify({ at: Date.now() - 16 * 60_000, draft }));
+    assert.equal(readGuestHandoff(), undefined);
+    assert.equal(map.size, 0);
+    assert.equal(setGuestHandoff(draft), true);
+    setGuestHandoff(null);
+    assert.equal(map.size, 0);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "sessionStorage", previous);
+    else delete globalThis.sessionStorage;
+  }
+});

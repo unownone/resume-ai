@@ -10,7 +10,7 @@ export type WorkspaceModal =
   | { kind: "New folder" | "New draft" | "New section" }
   | { kind: "Rename folder"; item: NameItem }
   | { kind: "Rename section"; item: Pick<ResumeNode, "id" | "text"> }
-  | { kind: "Fork resume" | "Resume settings" | "Publish resume"; draft: ResumeDraft }
+  | { kind: "Fork resume" | "Resume settings" | "Publish resume" | "Job review"; draft: ResumeDraft }
   | { kind: "Save template"; item?: { id?: string; name: string; design: Partial<ResumeDesign> } | null }
   | { kind: "Save fact"; text?: string; category?: string; item?: KnowledgeFact }
   | { kind: "Insert fact"; section: string }

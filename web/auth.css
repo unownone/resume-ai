@@ -91,3 +91,17 @@
 }
 .gate h1, .public-message h1 { font-weight: 700; }
 .gate li { list-style: disc inside; }
+
+.guest-signin {
+  box-sizing: border-box;
+  width: min(calc(100% - 32px), 27rem);
+  max-height: calc(100dvh - 36px);
+  overflow: auto;
+  border: 1px solid #8887;
+  border-radius: 12px;
+  padding: 20px;
+  background: Canvas;
+  color: CanvasText;
+}
+.guest-signin::backdrop { background: #13161ab3; }
+.guest-signin button { margin: 6px 8px 0 0; }

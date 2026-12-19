@@ -1,0 +1,30 @@
+.job-review {
+  font-size: .93rem;
+  line-height: 1.48;
+}
+.job-review :is(p, h3, h4) { margin: 0; }
+.job-review textarea { min-height: 7.5rem; resize: vertical; }
+.job-review-criteria {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 6px;
+}
+.job-review-criterion {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 8px;
+}
+.job-review-findings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.job-review-findings > li {
+  border-top: 1px solid var(--border);
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+}

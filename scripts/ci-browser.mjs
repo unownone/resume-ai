@@ -6,17 +6,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+const port = Number(process.env.RESUME_TEST_PORT || 5253);
+if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Invalid local browser test port");
 const checks = process.argv.slice(2);
 const suites = checks.length ? checks : [
-  "ui-checks", "editor-tree-checks", "workspace-state-checks", "fidelity-checks", "rich-text-check", "public-reader-checks", "real-pdf-check",
+  "ui-checks", "editor-tree-checks", "workspace-state-checks", "fidelity-checks", "rich-text-check", "public-reader-checks", "real-pdf-check", "guest-route-checks",
 ];
 for (const check of suites) {
   if (!/^[a-z-]+$/.test(check)) throw new Error("Invalid check name");
   const dir = mkdtempSync(join(tmpdir(), "resume-ai-ui-"));
-  const base = "http://127.0.0.1:5253";
+  const base = "http://127.0.0.1:" + port;
   const vite = spawn(process.execPath, [
     "node_modules/vite/bin/vite.js", "--host", "127.0.0.1",
-    "--port", "5253", "--strictPort",
+    "--port", String(port), "--strictPort",
   ], { stdio: ["ignore", "pipe", "pipe"], env: {
     ...process.env, RESUME_DB: join(dir, "resume.sqlite"),
   } });

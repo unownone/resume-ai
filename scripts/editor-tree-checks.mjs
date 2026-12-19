@@ -41,7 +41,12 @@ try {
   await employer.waitFor();
   assert.equal(await employer.getAttribute("aria-expanded"), "true");
   const branch = employer.locator("..");
+  const savedBullet = page.waitForResponse((response) =>
+    response.url().endsWith("/api/draft_save") && response.ok() &&
+    response.request().postData()?.includes("Built reliable workflows."),
+  );
   await branch.getByRole("textbox", { name: "Bullet", exact: true }).first().fill("Built **reliable** workflows.");
+  await savedBullet;
   const save = page.getByText(/^Saved.*Rev/).first();
   await save.waitFor();
   await managed.getByRole("button", { name: "Rename section", exact: true }).click();

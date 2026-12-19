@@ -28,7 +28,7 @@ assert(authConfig.projectId === firebase.projectId && authConfig.authDomain === 
 const fixture = process.env.PREVIEW_FIXTURE_SLUG;
 assert(!fixture || /^[a-z0-9-]{1,60}$/u.test(fixture), "Invalid public fixture slug.");
 const route = await check("/r/" + (fixture || "smoke-missing-resume-fixture"));
-assert.equal(route.status, 200, "Public reader shell must load.");
+assert.equal(route.status, fixture ? 200 : 404, "Public reader must return the correct HTTP status.");
 assert.match(route.headers.get("content-type") ?? "", /text\/html/u);
 const unknown = await check("/api/public/smoke-missing-resume-fixture");
 assert.equal(unknown.status, 404, "Unknown publication should reach the Worker and return 404.");
