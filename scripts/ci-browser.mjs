@@ -10,7 +10,7 @@ const port = Number(process.env.RESUME_TEST_PORT || 5253);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Invalid local browser test port");
 const checks = process.argv.slice(2);
 const suites = checks.length ? checks : [
-  "ui-checks", "scheme-checks", "editor-tree-checks", "workspace-state-checks", "fidelity-checks", "rich-text-check", "public-reader-checks", "real-pdf-check", "guest-route-checks", "guest-signin-checks",
+  "ui-checks", "scheme-checks", "redux-workspace-checks", "editor-tree-checks", "workspace-state-checks", "fidelity-checks", "rich-text-check", "public-reader-checks", "real-pdf-check", "guest-route-checks", "guest-signin-checks",
 ];
 for (const check of suites) {
   if (!/^[a-z-]+$/.test(check)) throw new Error("Invalid check name");
@@ -21,7 +21,7 @@ for (const check of suites) {
     "--port", String(port), "--strictPort",
   ], { stdio: ["ignore", "pipe", "pipe"], env: {
     ...process.env, RESUME_DB: join(dir, "resume.sqlite"),
-    ...(check === "guest-signin-checks" && {
+    ...(["guest-signin-checks", "redux-workspace-checks"].includes(check) && {
       VITE_FIREBASE_CONFIG: JSON.stringify({
         apiKey: "synthetic-browser-only", appId: "synthetic-browser-only",
         authDomain: "example.invalid", projectId: "synthetic-browser-only",
