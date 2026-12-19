@@ -1,3 +1,4 @@
+import { nameSizePt, resolvePageMargins } from "../packages/domain/page-design.ts";
 import { Button } from "@unownone/destiny";
 import { layouts, flows } from "../packages/templates/index.ts";
 import {
@@ -13,7 +14,8 @@ import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { isBundledFont, isResumeFont } from "../packages/fonts/catalog.ts";
 import { previewRemoteFont, resumeCssFont, usedRemoteFamilies } from "./remote-resume-fonts.ts";
-import { roleParts } from "./resume-role.ts";
+import { roleParts } from "../packages/domain/role-parts.ts";
+import { resolveDateTypography } from "../packages/domain/date-typography.ts";
 import { measurePrintPage } from "./print-geometry.ts";
 import { Copy, Minus, Plus } from "lucide-react";
 import { paginate } from "./paginate.ts";
@@ -32,6 +34,7 @@ type LayoutRow = {
   runs: RichTextRun[];
   marker?: string;
   dates?: string;
+  dateStyle?: CSSProperties;
   localColor: boolean;
   localWeight: boolean;
   localAlign: boolean;
@@ -131,6 +134,13 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign): LayoutRo
       const align = settings.align(typography.align)
         ? typography.align
         : style.align;
+      const size = bounded(typography.size, 6, 60, type === "header"
+        ? bounded(style.nameSize, nameSizePt.min, nameSizePt.max, style.size * scale)
+        : style.size * scale);
+      // Defaults are equivalent to the stylesheet (.89em italic) at the actual resolved role size.
+      const dates = type === "role" && defaults.typography?.date
+        ? resolveDateTypography(defaults.typography.date, size)
+        : undefined;
       rows.push({
         id,
         type,
@@ -138,6 +148,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign): LayoutRo
         runs,
         marker,
         dates: node.dates,
+        dateStyle: dates && { fontSize: dates.size * pt, fontStyle: dates.italic ? "italic" : "normal" },
         localColor: Boolean(color),
         localWeight: fontWeight !== weight,
         localAlign: settings.align(typography.align),
@@ -150,7 +161,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign): LayoutRo
             : space * style.gap) * pt,
         style: {
           fontFamily: resumeCssFont(font),
-          fontSize: bounded(typography.size, 6, 60, style.size * scale) * pt,
+          fontSize: size * pt,
           fontWeight,
           "--text-weight": fontWeight,
           fontSynthesis: !isBundledFont(font) ? "none" : typography.italic ? "style" : undefined,
@@ -295,7 +306,7 @@ function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; s
       })}
     >
       <span><Inline runs={title} /></span>
-      {dates.length > 0 && <span className="sheet-dates"><Inline runs={dates} /></span>}
+      {dates.length > 0 && <span className="sheet-dates" style={row.dateStyle}><Inline runs={dates} /></span>}
     </div>
   );
 }
@@ -369,9 +380,12 @@ function splitBlock(element: HTMLElement, row: MeasuredRow, capacity: number): M
 type SheetStyle = CSSProperties & {
   width: number;
   height: number;
-  padding: number;
+  padding: string;
+  "--inset-top": string;
+  "--inset-right": string;
+  "--inset-bottom": string;
+  "--inset-left": string;
   "--tone": string;
-  "--inset": string;
   "--tracks": string;
 };
 export function compose(children: ResumeNode[], design: ResumeDesign, photo?: string | null) {
@@ -384,14 +398,18 @@ export function compose(children: ResumeNode[], design: ResumeDesign, photo?: st
     large = 1 - ratio + "fr";
   const letter = design.paper === "Letter";
   const width = letter ? 816 : 210 * mm,
-    height = letter ? 1056 : 297 * mm,
-    padding = design.margin * mm;
+    height = letter ? 1056 : 297 * mm;
+  const [top, right, bottom, left] = resolvePageMargins(design).map((margin) => margin * mm);
+  const padding = [top, right, bottom, left].map((inset) => inset + "px");
   const style: SheetStyle = {
     width,
     height,
-    padding,
+    padding: padding.join(" "),
     "--tone": design.color,
-    "--inset": padding + "px",
+    "--inset-top": padding[0],
+    "--inset-right": padding[1],
+    "--inset-bottom": padding[2],
+    "--inset-left": padding[3],
     "--tracks":
       side === "left"
         ? small + " " + large
@@ -401,6 +419,7 @@ export function compose(children: ResumeNode[], design: ResumeDesign, photo?: st
   };
   return {
     groups,
+    verticalInsets: top + bottom,
     portrait: layout?.photo && groups[0].some((row) => row.type === "header"),
     photo,
     style,
@@ -476,7 +495,11 @@ function Sheet({
       style={{
         ...model.style,
         height: measure || reading ? "auto" : model.style.height,
-        ...(reading && { width: "100%", maxWidth: model.style.width, padding: "var(--public-resume-inset)", "--inset": "var(--public-resume-inset)" }),
+        ...(reading && {
+          width: "100%", maxWidth: model.style.width, padding: "var(--public-resume-inset)",
+          "--inset-top": "var(--public-resume-inset)", "--inset-right": "var(--public-resume-inset)",
+          "--inset-bottom": "var(--public-resume-inset)", "--inset-left": "var(--public-resume-inset)",
+        }),
         transform: scale ? "scale(" + scale + ")" : undefined,
       }}
     >
@@ -534,9 +557,9 @@ const defaultDesign: ResumeDesign = {
 
 // Both the editor and PDF plan use the same measured, unscaled DOM pagination.
 function measurePages(model: ReturnType<typeof compose>, container: HTMLElement): Groups[] {
-  const { height, padding } = model.style;
+  const { height } = model.style;
   const [top, columns] = container.children;
-  const full = height - 2 * padding - 2;
+  const full = height - model.verticalInsets - 2;
   function flow(region: Element, index: 0 | 1 | 2, capacity = full) {
     const elements = Array.from(region.children);
     const measured = model.groups[index].map((row, i) => ({
@@ -626,7 +649,7 @@ export default function Preview({
     () => compose(draft.children, design, draft.photo),
     [draft.children, draft.design, draft.photo],
   );
-  const { width, height, padding } = model.style;
+  const { width, height } = model.style;
   const fontFamilyKey = JSON.stringify(usedRemoteFamilies(design.font, draft.children));
   const [fontStatus, setFontStatus] = useState<{ key: string; unavailable: string[] } | null>(null);
   const fontWarning = fontStatus?.key === fontFamilyKey && fontStatus.unavailable.length > 0;
@@ -670,7 +693,7 @@ export default function Preview({
       observer.disconnect();
       document.fonts.removeEventListener("loadingdone", refresh);
     };
-  }, [model, height, padding, fontStatus]);
+  }, [model, fontStatus]);
 
   useLayoutEffect(() => {
     let current = true;

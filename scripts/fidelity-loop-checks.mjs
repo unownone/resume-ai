@@ -25,11 +25,14 @@ const api = async (key, body) => {
 };
 const workspace = await api("workspace", {});
 const canonical = (nodes) => nodes.map(({ children: descendants = [], ...node }) => ({ ...node, children: canonical(descendants) }));
-const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/chromium", args: ["--no-sandbox"] });
 const failures = [];
-try {
- for (const dir of cases) {
+for (const dir of cases) {
+  // Use a fresh browser process per fixture. Rendering PDFs and full-size
+  // screenshots in several layouts can leave native allocations behind.
+  let browser;
+  const diagnostics = [];
   try {
+  browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/chromium", args: ["--no-sandbox"] });
   mkdirSync(dir, { recursive: true });
   const input = corpus
     ? JSON.parse(readFileSync(resolve(dir, "import.json"), "utf8"))
@@ -42,6 +45,8 @@ try {
   writeFileSync(resolve(dir, "fixture.json"), JSON.stringify({revision:draft.revision,design:input.design,children:input.children}, null, 2));
   const page = await browser.newPage({ viewport: { width: 1860, height: 1350 }, deviceScaleFactor: 1, acceptDownloads: true,
     reducedMotion: "reduce", colorScheme: "light" });
+  page.on("pageerror", (error) => diagnostics.push(error.message));
+  page.on("crash", () => diagnostics.push("Chromium page crashed"));
   await page.goto(new URL("/resumes/" + draft.id, origin).href);
   await page.getByText("Saved · Rev " + draft.revision, { exact: true }).waitFor();
   await page.locator(".preview-frame .resume-sheet .sheet-block").first().waitFor();
@@ -78,13 +83,19 @@ try {
     return { page: idx + 1, size: [paper.width * px, paper.height * px], inset: parseFloat(getComputedStyle(sheet).paddingLeft) * px,
       blocks: [...sheet.querySelectorAll(".sheet-block")].map(block => ({ id:block.dataset.blockId, ...read(block),
         dates: block.querySelector(".sheet-dates") ? read(block.querySelector(".sheet-dates")) : null,
-        links: [...block.querySelectorAll("a[href]")].map(read),
+        links: [...block.querySelectorAll("a[href]")].map((anchor) => ({
+          ...read(anchor),
+          fragments: [...anchor.getClientRects()].map(r =>
+            [r.left - paper.left, r.top - paper.top, r.right - paper.left, r.bottom - paper.top].map(v => v * px)),
+        })),
       })) };
   }));
   writeFileSync(resolve(dir, "preview.json"), JSON.stringify({revision:draft.revision,design:input.design,pages:preview}, null, 2));
   await page.getByRole("button", { name: "Export PDF" }).click();
   const download = page.getByRole("link", { name: "Download PDF" });
-  await download.waitFor({ timeout: 90_000 });
+  const retryExport = page.getByRole("button", { name: "Retry PDF export" });
+  await download.or(retryExport).waitFor({ timeout: 90_000 });
+  assert.equal(await retryExport.isVisible(), false, "The editor reported PDF preparation failure.");
   const href = await download.getAttribute("href");
   assert.match(href, /^blob:/u);
   assert.equal(href, await page.getByRole("link", { name: "View final PDF" }).getAttribute("href"));
@@ -100,12 +111,13 @@ try {
   console.log(input.name + ": captured revision " + draft.revision + ", " + pages + " preview pages.");
   await page.close();
   } catch (error) {
-    failures.push({ case: dir.split("/").at(-1), message: error instanceof Error ? error.message : String(error) });
+    failures.push({ case: dir.split("/").at(-1), message: error instanceof Error ? error.message : String(error),
+      diagnostics: diagnostics.slice(-10) });
     console.error(failures.at(-1));
-    for (const page of browser.contexts().flatMap((context) => context.pages())) await page.close();
+  } finally {
+    await browser?.close();
   }
- }
-} finally { await browser.close(); }
+}
 if (failures.length) {
   writeFileSync(resolve(corpus || dest, "capture-failures.json"), JSON.stringify(failures, null, 2));
   process.exitCode = 1;

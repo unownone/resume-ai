@@ -22,11 +22,11 @@ const entries: SkillEntry[] = [
   },
   {
     name: "resume-ai-import",
-    version: "1.0.0",
+    version: "1.2.0",
     path: "skills/resume-ai-import/SKILL.md",
     title: "Import a resume while preserving hierarchy and formatting",
     scopes: ["read", "write"],
-    tools: ["workspace", "draft_save", "draft_verify", "resume_preview"],
+    tools: ["workspace", "font_catalog", "import_stage", "draft_save", "draft_verify", "resume_preview"],
   },
 ];
 export function skillRegistry(origin: string | URL) {

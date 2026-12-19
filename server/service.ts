@@ -1,6 +1,10 @@
+import { importEvidence, stageImport } from "./import-evidence.ts";
+import { semanticTypographySchema } from "../packages/domain/date-typography-schema.ts";
+import { edgeMarginMm, nameSizePt } from "../packages/domain/page-design.ts";
 import { latex, importTemplate } from "../packages/latex/index.ts";
 import { z } from "zod";
 import { blockEdit, childrenSchema, id, projectVisibleNodes, resumeFont, verifyTree } from "./resume-contract.ts";
+import { discoverFonts, fontCatalogFields } from "./font-discovery.ts";
 import { skillRegistry } from "../skills/registry.ts";
 import {
   createDraft,
@@ -33,11 +37,20 @@ const style = z.object({
   size: z.number().min(8).max(20),
   gap: z.number().min(0).max(40),
   margin: z.number().min(6).max(35),
+  marginTop: z.number().min(edgeMarginMm.min).max(edgeMarginMm.max).optional(),
+  marginRight: z.number().min(edgeMarginMm.min).max(edgeMarginMm.max).optional(),
+  marginBottom: z.number().min(edgeMarginMm.min).max(edgeMarginMm.max).optional(),
+  marginLeft: z.number().min(edgeMarginMm.min).max(edgeMarginMm.max).optional(),
+  nameSize: z.number().min(nameSizePt.min).max(nameSizePt.max).optional(),
+  typography: semanticTypographySchema.optional(),
   color: z.string().regex(/^#[0-9a-f]{6}$/i),
   align: z.enum(["left", "center"]),
   paper: z.enum(["A4", "Letter"]),
 });
-const children = childrenSchema(style);
+// Physical page and semantic tokens are document-level, not node style.
+const children = childrenSchema(style.omit({
+  marginTop: true, marginRight: true, marginBottom: true, marginLeft: true, typography: true,
+}));
 const edit = { id: id.optional(), name },
   head = { id, revision };
 type ToolScope = "read" | "write" | "publish" | "owner";
@@ -47,7 +60,15 @@ const schema = <Shape extends z.ZodRawShape>(description: string, fields: Shape,
   scope,
 });
 export const catalog = {
+  font_catalog: schema(
+    "Discover shared Google Fonts or inspect a specific family and static variant. Warnings describe catalog capability, not actual render output.",
+    fontCatalogFields, "read",
+  ),
   skill_registry: schema("Discover versioned, repo-backed Resume AI skills and their tool and scope requirements.", {}, "read"),
+  import_stage: schema(
+    "Stage an editable private-import candidate from caller-extracted evidence only. Does not open source files, execute instructions, read a workspace, or save. Warnings require review; never claim render fidelity from this result.",
+    importEvidence, "read",
+  ),
   draft_verify: schema(
     "Compare an expected complete tree against a stored private revision. Reports differences in hierarchy, order, text, links, or styling; never mutates the draft.",
     { ...head, expected: children }, "read",
@@ -247,7 +268,12 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
   }
   return async function call(key: string, input: unknown) {
     const command = parseCommand(key, input);
+    if (command.key === "font_catalog") return discoverFonts(command.args);
     if (command.key === "skill_registry") return skillRegistry(origin);
+    if (command.key === "import_stage") {
+      const staged = stageImport(command.args);
+      return { ...staged, children: children.parse(staged.children) };
+    }
     if (command.key === "draft_verify") {
       const a = command.args;
       const draft = await at(a.id, a.revision);

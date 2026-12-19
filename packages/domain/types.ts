@@ -23,7 +23,15 @@ export interface ResumeDesign {
   font: FontFamily;
   size: number;
   gap: number;
+  /** Default symmetric page inset in mm; individually overridden by the four edges. */
   margin: number;
+  marginTop?: number;
+  marginRight?: number;
+  marginBottom?: number;
+  marginLeft?: number;
+  /** Header/name font size in physical points; unset retains template scaling. */
+  nameSize?: number;
+  typography?: { date?: DateTypography };
   color: ColorHex;
   align: "left" | "center";
   paper: PaperSize;
@@ -39,6 +47,8 @@ export interface Typography {
   underline?: boolean;
   strike?: boolean;
 }
+/** First semantic token; uses the role family until font references are available. */
+export type DateTypography = Pick<Typography, "size" | "italic">;
 export interface ListStyle {
   marker?: "bullet" | "circle" | "square" | "dash" | "decimal" | "none";
   indent?: number;

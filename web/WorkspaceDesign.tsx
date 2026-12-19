@@ -1,3 +1,5 @@
+import { dateSizePt } from "../packages/domain/date-typography.ts";
+import { edgeMarginMm, nameSizePt, pageMarginKeys } from "../packages/domain/page-design.ts";
 import GoogleFontPicker from "./GoogleFontPicker.tsx";
 import { Button, Input, Label, NativeSelect, NativeSelectOption, Slider } from "@unownone/destiny";
 import React, { useState } from "react";
@@ -44,7 +46,32 @@ export const defaults: TemplateChoice[] = [
   },
 ];
 const title = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const designKeys = Object.keys(base) as (keyof ResumeDesign)[];
+const designKeys: (keyof ResumeDesign)[] = [...Object.keys(base) as (keyof ResumeDesign)[], ...pageMarginKeys, "nameSize"];
+function DecimalOverride({ label, value, fallback, unit, min, max, onCommit }: {
+  label: string; value?: number; fallback: string; unit: string; min: number; max: number;
+  onCommit: (value: number | undefined) => void;
+}) {
+  return <Label>
+    {label} ({unit})
+    <Input
+      key={value ?? "default"}
+      type="number"
+      step="any"
+      min={min}
+      max={max}
+      defaultValue={value ?? ""}
+      placeholder={fallback}
+      onBlur={({ currentTarget: input }) => {
+        if (!input.validity.valid) { input.value = value?.toString() ?? ""; return; }
+        const next = input.value.length ? input.valueAsNumber : undefined;
+        if (next !== value) onCommit(next);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
+      }}
+    />
+  </Label>;
+}
 export function Design({ value, change }: { value: Partial<ResumeDesign>; change: (patch: Partial<ResumeDesign>) => void }) {
   return (
     <div className="stack">
@@ -70,6 +97,35 @@ export function Design({ value, change }: { value: Partial<ResumeDesign>; change
           />
         </Label>
       ))}
+      <details>
+        <summary>Exact name size and page edges</summary>
+        <div className="stack">
+          <DecimalOverride label="Name size" value={value.nameSize} fallback="Template default" unit="pt"
+            {...nameSizePt} onCommit={(nameSize) => change({ nameSize })} />
+          {pageMarginKeys.map((key) => <DecimalOverride key={key} label={key.slice(6) + " margin"}
+            value={value[key]} fallback={String(value.margin ?? base.margin)} unit="mm" {...edgeMarginMm}
+            onCommit={(next) => change({ [key]: next })} />)}
+        </div>
+      </details>
+      <details>
+        <summary>Role dates</summary>
+        <div className="stack">
+          <DecimalOverride label="Date size" value={value.typography?.date?.size} fallback="89% of role size"
+            unit="pt" {...dateSizePt}
+            onCommit={(size) => change({ typography: { ...value.typography, date: { ...value.typography?.date, size } } })} />
+          <Label>
+            Date style
+            <NativeSelect value={value.typography?.date?.italic === undefined ? "default" : value.typography.date.italic ? "italic" : "regular"}
+              onChange={({ currentTarget }) => change({ typography: { ...value.typography, date: {
+                ...value.typography?.date, italic: currentTarget.value === "default" ? undefined : currentTarget.value === "italic",
+              } } })}>
+              <NativeSelectOption value="default">Default (italic)</NativeSelectOption>
+              <NativeSelectOption value="regular">Regular</NativeSelectOption>
+              <NativeSelectOption value="italic">Italic</NativeSelectOption>
+            </NativeSelect>
+          </Label>
+        </div>
+      </details>
       <div className="row">
         {([
           ["paper", "Paper", ["A4", "Letter"]],
@@ -145,6 +201,8 @@ export function TemplateBrowser({ library, value, change, children }: TemplateBr
   const matches = (t: TemplateChoice) =>
     value !== undefined &&
     value.layout === t.design.layout &&
+    value.typography?.date?.size === t.design.typography?.date?.size &&
+    value.typography?.date?.italic === t.design.typography?.date?.italic &&
     designKeys.every((k) => value[k] === t.design[k]);
   const size = value ? 6 : 12;
   const [query, setQuery] = useState("");

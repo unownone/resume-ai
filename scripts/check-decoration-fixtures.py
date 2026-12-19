@@ -1,6 +1,7 @@
 """Validate actual PDF bytes and pixels for document decoration fixtures."""
 import argparse, json, pathlib
 import fitz
+from fidelity_link_findings import link_findings
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
 p=argparse.ArgumentParser();p.add_argument("root",type=pathlib.Path);p.add_argument("--require-render-parity",action="store_true")
@@ -54,8 +55,13 @@ for d in sorted(a.root.iterdir()):
             require(bool(span and span["flags"]&flag), f"{label}: correct font variant missing")
         target="https://example.com/portfolio"
         urls=[link for link in p0.get_links() if link.get("uri")==target]
-        require(len(urls)==1, "The clickable Portfolio annotation is missing or duplicated")
-        if urls: require(p0.rect.contains(urls[0]["from"]), "Link annotation is outside the paper")
+        require(len(urls)==2, "Both clickable Portfolio occurrences must survive")
+        for annotation in urls:
+            require(p0.rect.contains(annotation["from"]), "Link annotation is outside the paper")
+        occurrences = link_findings(preview["pages"], [
+            dict(page=1, target=target, rect=list(annotation["from"])) for annotation in urls
+        ])
+        require(not occurrences, f"Portfolio annotation geometry: {occurrences}")
         mark_shapes=[draw["rect"] for draw in p0.get_drawings()]
         for label,kinds in [("Underline proof",["under"]),("Strike proof",["strike"]),("Block decorated",["under","strike"])]:
             hits=p0.search_for(label)
