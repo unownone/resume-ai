@@ -114,6 +114,8 @@ try {
     assert(line.indexOf(date) - (line.indexOf(title) + title.length) > 5, "PDF date is not separated from its title");
   }
 
+  await page.getByRole("button", { name: "Content", exact: true }).click();
+  await page.locator('.preview-frame [data-block-id="pub-header"]').first().click();
   const field = page.locator("#field-pub-header");
   await field.fill("Private changed text");
   const save = page.getByRole("button", { name: "Save draft", exact: true });
