@@ -1,6 +1,6 @@
 import { resolveDateTypography } from "../domain/date-typography.ts";
 import { plainInlineText, richTextForNode } from "../domain/rich-text.ts";
-import { roleParts } from "../domain/role-parts.ts";
+import { roleParts, supportsDateRow } from "../domain/role-parts.ts";
 import { semanticTypographySchema } from "../domain/date-typography-schema.ts";
 import { edgeMarginMm, nameSizePt, resolvePageMargins } from "../domain/page-design.ts";
 import { isResumeFont } from "../fonts/catalog.ts";
@@ -74,7 +74,7 @@ export function latex(draft: Pick<ResumeDraft, "children" | "design">): string {
   const design = profile.parse(draft.design);
   const fonts = new Set([design.font]);
   const rows: string[] = [];
-  function visit(node: ResumeNode, inherited: ResumeDesign) {
+  function visit(node: ResumeNode, inherited: ResumeDesign, root = false) {
     if (node.hidden) return;
     const style = profile.parse({ ...inherited, ...node.style });
     const [scale, spacing, leading, bold] =
@@ -84,28 +84,40 @@ export function latex(draft: Pick<ResumeDraft, "children" | "design">): string {
     const color =
       node.style?.color ??
       (accent ? style.color : node.type === "contact" ? "#455b57" : "#172c29");
+    const bounded = (value: unknown, min: number, max: number) =>
+      typeof value === "number" && Number.isFinite(value) && value >= min && value <= max ? value : undefined;
     if (node.text.trim()) {
+      if (root && node.type === "section" && node.pageBreakBefore && rows.length) rows.push(String.raw`\newpage`);
       fonts.add(style.font);
       const alignment =
         style.align === "center" ? "\\centering" : "\\raggedright";
-      const parts = node.type === "role" ? (() => {
+      const parts = supportsDateRow(node.type) ? (() => {
         const runs = richTextForNode(node);
-        return roleParts(plainInlineText(runs), runs, node.dates);
+        const split = roleParts(plainInlineText(runs), runs, node.dates);
+        return node.type === "role" || split.dates.length ? split : null;
       })() : null;
       const title = parts ? plainInlineText(parts.title) : node.text;
       const date = parts && plainInlineText(parts.dates);
       const dateType = resolveDateTypography(design.typography?.date, size);
+      const dateFont = date && dateType.font;
+      if (dateFont) fonts.add(dateFont);
+      const roleFont = parts && isResumeFont(node.typography?.font) ? node.typography.font : style.font;
+      fonts.add(roleFont);
       const text = escapeText(title) + (date
-        ? String.raw`\hfill {\fontseries{m}\fontshape{${dateType.italic ? "it" : "n"}}\fontsize{${length(dateType.size)}}{${length(dateType.size * 1.4)}}\selectfont ${escapeText(date)}}`
+        ? String.raw`\hfill {${dateFont ? String.raw`\fontspec{${dateFont}}` : ""}\fontseries{m}\fontshape{${dateType.italic ? "it" : "n"}}\fontsize{${length(dateType.size)}}{${length(dateType.size * 1.4)}}\selectfont ${escapeText(date)}}`
         : "");
-      rows.push(String.raw`\vspace{${length(style.gap * spacing)}}
-{\fontspec{${style.font}}\fontsize{${length(size)}}{${length(size * leading)}}\selectfont
-${alignment}${bold ? "\\bfseries" : ""}\color[HTML]{${color.slice(1)}}
+      const before = bounded(node.typography?.spaceBefore, 0, 80) ?? style.gap * spacing;
+      const tracking = bounded(node.typography?.letterSpacing, -2, 6);
+      const trackingCommand = tracking === undefined ? "" :
+        String.raw`\addfontfeatures{LetterSpace=${Number((100 * tracking / size).toFixed(4))}}`;
+      rows.push(String.raw`\vspace{${length(before)}}
+{\fontspec{${roleFont}}\fontsize{${length(size)}}{${length(size * leading)}}\selectfont
+${alignment}${trackingCommand}${bold ? "\\bfseries" : ""}\color[HTML]{${color.slice(1)}}
 ${node.type === "bullet" ? "\\textbullet{} " : ""}${text}\par}`);
     }
     for (const child of node.children ?? []) visit(child, style);
   }
-  for (const node of draft.children) visit(node, design);
+  for (const node of draft.children) visit(node, design, true);
   const [top, right, bottom, left] = resolvePageMargins(design);
   const marginOptions = top === right && top === bottom && top === left
     ? "margin=" + top + "mm"

@@ -141,6 +141,9 @@ const textControls = [
   { key: "weight", label: "Weight", type: "number", min: 100, max: 900, step: "100" },
   { key: "align", label: "Alignment", type: "select", options: ["left", "center", "right", "justify"] },
   { key: "lineHeight", label: "Line height", type: "number", min: 1, max: 3, step: "0.05" },
+  { key: "letterSpacing", label: "Letter spacing (pt)", type: "number", min: -2, max: 6, step: "0.01" },
+  { key: "spaceBefore", label: "Space before (pt)", type: "number", min: 0, max: 80, step: "0.01" },
+  { key: "tabWidth", label: "Tab stop width (pt)", type: "number", min: 12, max: 240, step: "0.01" },
   { key: "color", label: "Color", type: "color" },
   { key: "italic", label: "Italic", type: "toggle" },
   { key: "underline", label: "Underline", type: "toggle" },
@@ -233,7 +236,7 @@ export function StyleOverrides({ node, change }: StyleOverridesProps) {
                 <Input
                   aria-label={label}
                   type="number"
-                  placeholder="Inherit"
+                  placeholder={key === "spaceBefore" ? "Default" : "Inherit"}
                   min={control.min}
                   max={control.max}
                   step={control.step}

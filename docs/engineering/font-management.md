@@ -44,3 +44,23 @@ font registry, generic typography tokens and overrides, variable axes,
 glyph checks, and typography-aware diffs. A passing incremental test suite
 does not mean these capabilities or lossless native PDF/DOCX/LaTeX import
 are complete.
+
+## First-party faces and precise block settings
+
+The Noto Sans and Space Grotesk static families ship as pinned first-party
+assets. Their manifests identify the upstream files, the bundled WOFF
+hashes, and the packaged licenses. This avoids a live Google CSS dependency
+for those families. Other catalog families still use the Google resolver.
+This guarantees the pinned faces, not a match against every version of a
+font embedded in an imported document.
+
+The Date font can be set independently from the role title or left to
+inherit it. Text style exposes optional fractional letter spacing and
+local space before a block. Letter spacing inherits; space before does
+not. Clearing either field restores its previous default or inheritance.
+The test suite checks preview styling and the PDF text plan, and verifies
+the exact pinned faces inside a selectable PDF with Google blocked.
+
+An optional **Tab stop width** sets physical editor/PDF column spacing
+for text that already contains a tab. The renderer keeps text selectable
+and uses the measured second-column origin; spaces are not treated as tabs.

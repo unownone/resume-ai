@@ -14,7 +14,7 @@ import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { isBundledFont, isResumeFont } from "../packages/fonts/catalog.ts";
 import { previewRemoteFont, resumeCssFont, usedRemoteFamilies } from "./remote-resume-fonts.ts";
-import { roleParts } from "../packages/domain/role-parts.ts";
+import { roleParts, supportsDateRow } from "../packages/domain/role-parts.ts";
 import { resolveDateTypography } from "../packages/domain/date-typography.ts";
 import { measurePrintPage } from "./print-geometry.ts";
 import { Copy, Minus, Plus } from "lucide-react";
@@ -39,6 +39,7 @@ type LayoutRow = {
   localWeight: boolean;
   localAlign: boolean;
   keep: boolean;
+  pageBreakBefore?: boolean;
   before: number;
   style: ContentStyle;
   fragment?: boolean;
@@ -98,9 +99,9 @@ function bounded(value: unknown, min: number, max: number, fallback?: number) {
     : fallback;
 }
 
-function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign): LayoutRow[] {
+function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreaks = false): LayoutRow[] {
   const rows: LayoutRow[] = [];
-  function visit(node: ResumeNode, inherited: ResumeDesign, parentTypography: Typography, inheritedList: ListContext | null) {
+  function visit(node: ResumeNode, inherited: ResumeDesign, parentTypography: Typography, inheritedList: ListContext | null, root = false) {
     if (node.hidden) return;
     const { type, id, children = [] } = node;
     const style = { ...inherited, ...node.style };
@@ -128,6 +129,8 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign): LayoutRo
         ? typography.font
         : style.font;
       const fontWeight = bounded(typography.weight, 100, 900, weight);
+      const tracking = bounded(typography.letterSpacing, -2, 6);
+      const tabWidth = bounded(typography.tabWidth, 12, 240);
       const color = settings.color(typography.color)
         ? typography.color
         : node.style?.color;
@@ -138,7 +141,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign): LayoutRo
         ? bounded(style.nameSize, nameSizePt.min, nameSizePt.max, style.size * scale)
         : style.size * scale);
       // Defaults are equivalent to the stylesheet (.89em italic) at the actual resolved role size.
-      const dates = type === "role" && defaults.typography?.date
+      const dates = supportsDateRow(type) && defaults.typography?.date
         ? resolveDateTypography(defaults.typography.date, size)
         : undefined;
       rows.push({
@@ -148,17 +151,22 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign): LayoutRo
         runs,
         marker,
         dates: node.dates,
-        dateStyle: dates && { fontSize: dates.size * pt, fontStyle: dates.italic ? "italic" : "normal" },
+        dateStyle: dates && {
+          fontSize: dates.size * pt,
+          fontStyle: dates.italic ? "italic" : "normal",
+          ...(dates.font ? { fontFamily: resumeCssFont(dates.font), fontSynthesis: "none" } : {}),
+        },
         localColor: Boolean(color),
         localWeight: fontWeight !== weight,
         localAlign: settings.align(typography.align),
+        pageBreakBefore: pageBreaks && root && type === "section" && node.pageBreakBefore === true,
         keep: ["header", "subtitle", "section", "experience", "role"].includes(
           type,
         ),
         before:
-          (listStyle
+          (bounded(node.typography?.spaceBefore, 0, 80) ?? (listStyle
             ? bounded(listStyle.gap, 0, 40, space * style.gap)
-            : space * style.gap) * pt,
+            : space * style.gap)) * pt,
         style: {
           fontFamily: resumeCssFont(font),
           fontSize: size * pt,
@@ -167,6 +175,8 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign): LayoutRo
           fontSynthesis: !isBundledFont(font) ? "none" : typography.italic ? "style" : undefined,
           fontStyle: typography.italic === true ? "italic" : undefined,
           lineHeight: bounded(typography.lineHeight, 1, 3),
+          letterSpacing: tracking === undefined ? undefined : tracking * pt,
+          tabSize: tabWidth === undefined ? undefined : tabWidth * pt + "px",
           textDecorationLine:
             [
               typography.underline && "underline",
@@ -205,7 +215,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign): LayoutRo
       ),
     );
   }
-  nodes.forEach((node) => visit(node, defaults, {}, null));
+  nodes.forEach((node) => visit(node, defaults, {}, null, true));
   return rows;
 }
 
@@ -254,7 +264,7 @@ function Inline({ runs }: { runs: readonly RichTextRun[] }) {
 
 function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; selected: boolean; onSelect?: BlockHandler; reading?: boolean }) {
   const { id, type, text, runs, style, before } = row;
-  const { title, dates } = type === "role" && !row.fragment
+  const { title, dates } = supportsDateRow(type) && !row.fragment
     ? roleParts(text, runs, row.dates)
     : { title: runs, dates: [] };
   const linked = runs.some((run) => run.href);
@@ -268,6 +278,7 @@ function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; s
         .filter(Boolean)
         .join(" ")}
       data-block-id={id}
+      data-dated-row={dates.length > 0 || undefined}
       data-marker={row.continuation ? "" : row.marker}
       data-local-color={row.localColor || undefined}
       data-local-weight={row.localWeight || undefined}
@@ -305,7 +316,7 @@ function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; s
         },
       })}
     >
-      <span><Inline runs={title} /></span>
+      <span className={dates.length ? "sheet-dated-title" : undefined}><Inline runs={title} /></span>
       {dates.length > 0 && <span className="sheet-dates" style={row.dateStyle}><Inline runs={dates} /></span>}
     </div>
   );
@@ -391,7 +402,7 @@ type SheetStyle = CSSProperties & {
 export function compose(children: ResumeNode[], design: ResumeDesign, photo?: string | null) {
   const layout = design.layout ? layouts[design.layout] : undefined;
   const [head, main, aside] = layout ? flows(children, layout) : [[], children, []];
-  const groups: Groups = [rowsFor(head, design), rowsFor(main, design), rowsFor(aside, design)];
+  const groups: Groups = [rowsFor(head, design), rowsFor(main, design, !layout?.side), rowsFor(aside, design)];
   const side = groups[2].length ? layout?.side : undefined;
   const ratio = layout?.ratio ?? 0.34;
   const small = ratio + "fr",
@@ -420,6 +431,7 @@ export function compose(children: ResumeNode[], design: ResumeDesign, photo?: st
   return {
     groups,
     verticalInsets: top + bottom,
+    pageBreaksSuppressed: !!layout?.side && children.some((node) => node.type === "section" && node.pageBreakBefore && !node.hidden),
     portrait: layout?.photo && groups[0].some((row) => row.type === "header"),
     photo,
     style,
@@ -586,7 +598,12 @@ function measurePages(model: ReturnType<typeof compose>, container: HTMLElement)
       lastTop.reduce((sum, row) => sum + row.before + row.height, 0),
     ) -
     (lastTop.length ? 30 : 0);
-  const room = first < full * 0.25 ? 0 : first;
+  // Main is measured separately from the identity header. Honor an
+  // explicit break here if page one already contains that header, but
+  // never manufacture an empty leading page when the document starts
+  // with a section.
+  const breakAfterHeader = lastTop.length && model.groups[1][0]?.pageBreakBefore;
+  const room = breakAfterHeader || first < full * 0.25 ? 0 : first;
   const main = flow(columns.children[0], 1, room);
   const side = flow(columns.children[1], 2, room);
   const result = tops.slice(0, -1).map<Groups>((rows) => [rows, [], []]);
@@ -610,7 +627,7 @@ export async function capturePrintPages(draft: PreviewProps["draft"]) {
     // resolve for the previous screen before these new nodes have laid out.
     probe.current?.getBoundingClientRect();
     await document.fonts.ready;
-    const remoteNames = usedRemoteFamilies(draft.design?.font, draft.children);
+    const remoteNames = usedRemoteFamilies(draft.design?.font, draft.children, draft.design?.typography?.date?.font);
     const failed = remoteNames.find((name) => [...document.fonts].some((face) =>
       face.status === "error" && face.family.replace(/^["']|["']$/gu, "") === name + " Resume"));
     if (failed) throw Error("Could not load " + failed + " for the PDF. Try again or choose a different family.");
@@ -650,7 +667,7 @@ export default function Preview({
     [draft.children, draft.design, draft.photo],
   );
   const { width, height } = model.style;
-  const fontFamilyKey = JSON.stringify(usedRemoteFamilies(design.font, draft.children));
+  const fontFamilyKey = JSON.stringify(usedRemoteFamilies(design.font, draft.children, design.typography?.date?.font));
   const [fontStatus, setFontStatus] = useState<{ key: string; unavailable: string[] } | null>(null);
   const fontWarning = fontStatus?.key === fontFamilyKey && fontStatus.unavailable.length > 0;
   const fontPending = fontFamilyKey !== "[]" && fontStatus?.key !== fontFamilyKey;
@@ -745,6 +762,7 @@ export default function Preview({
         <span className="preview-fit" aria-live="polite">
           {fontWarning ? "Selected font unavailable · preview uses a fallback"
             : fontPending ? "Loading Google Fonts…"
+            : model.pageBreaksSuppressed ? "Section breaks require a one-column layout"
             : pages.length === 1
             ? "Fits on one page"
             : "Flows to page " + pages.length}

@@ -113,3 +113,24 @@ identified, licensed, available, or embedded. This boundary does not
 measure page fidelity, reconstruct unsupported formatting, ingest source
 files, or report gaps in unprovided source evidence. Verify the exact
 saved revision separately against the source and the exported PDF.
+
+### Explicit section boundaries
+
+For an editable imported resume, set `pageBreakBefore: true` on a top-level
+section, or choose **Start on a new page** in that section's Content controls.
+Use it only when the authorized source has a verified page boundary. This opt-in
+is saved with the section and used by the shared web and PDF page layout for
+one-column templates. It does not shrink, reorder, or discard preceding content:
+if an earlier section overflows, the following section moves to the next
+available page. The editor warns when a sidebar template cannot honor the
+override; it retains the setting if the user returns to a one-column template.
+LaTeX emits an explicit break, but line wrapping and page count can differ.
+
+### Public reading view and published downloads
+
+The public reader projects employer and role dates as a separate measured
+span, including clearly date-shaped suffixes in older imports. Narrow
+screens can put a long title over a right-aligned date. A previously
+published PDF is an immutable artifact for the published revision;
+deploying the reader or editing an unpublished draft does not replace it.
+Generate and verify the new PDF before explicitly publishing a revision.

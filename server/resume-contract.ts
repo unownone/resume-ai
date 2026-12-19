@@ -12,6 +12,9 @@ const typography = z.strictObject({
   weight: z.number().min(100).max(900), color,
   align: z.enum(["left", "center", "right", "justify"]),
   lineHeight: z.number().min(1).max(3),
+  letterSpacing: z.number().min(-2).max(6),
+  spaceBefore: z.number().min(0).max(80),
+  tabWidth: z.number().min(12).max(240),
   italic: z.boolean(), underline: z.boolean(), strike: z.boolean(),
 }).partial();
 const listStyle = z.strictObject({
@@ -59,6 +62,7 @@ export function childrenSchema<TStyle extends Partial<ResumeDesign>>(style: { pa
       "experience", "role", "list", "bullet"]),
     kind: z.enum(["experience", "legacy-experience"]).optional(),
     dates: z.string().max(150).optional(),
+    pageBreakBefore: z.boolean().optional(),
     style: style.partial().optional(),
     typography: typography.optional(),
     listStyle: listStyle.optional(),
@@ -71,23 +75,28 @@ export function childrenSchema<TStyle extends Partial<ResumeDesign>>(style: { pa
     children: (depth === maxNodeDepth
       ? z.array(z.never()).max(0)
       : z.array(node(depth + 1)).max(100)).optional(),
-  }).superRefine(verifyText);
+  }).superRefine((value, ctx) => {
+    verifyText(value, ctx);
+    if (value.pageBreakBefore !== undefined && (value.type !== "section" || depth !== 1))
+      ctx.addIssue({ code: "custom", path: ["pageBreakBefore"], message: "Page breaks belong to top-level sections." });
+  });
   return z.array(node(1)).max(60);
 }
 
 const presentationFields = ["type", "text", "kind", "dates", "style",
-  "typography", "listStyle", "richText"] as const;
+  "typography", "listStyle", "richText", "pageBreakBefore"] as const;
 type PresentationField = (typeof presentationFields)[number];
 export type VisibleResumeNode = Pick<ResumeNode, "id" | "type" | "text" |
   Exclude<PresentationField, "type" | "text">> & { children: VisibleResumeNode[] };
 
 export function projectVisibleNodes(nodes: readonly ResumeNode[] = []): VisibleResumeNode[] {
   return nodes.filter((node) => !node.hidden).map((node) => {
-    const { id, type, text, kind, dates, style, typography, listStyle, richText } = node;
+    const { id, type, text, kind, dates, pageBreakBefore, style, typography, listStyle, richText } = node;
     return {
       id, type, text,
       ...(kind === undefined ? {} : { kind }),
       ...(dates === undefined ? {} : { dates }),
+      ...(pageBreakBefore === undefined ? {} : { pageBreakBefore }),
       ...(style === undefined ? {} : { style }),
       ...(typography === undefined ? {} : { typography }),
       ...(listStyle === undefined ? {} : { listStyle }),

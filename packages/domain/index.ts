@@ -104,12 +104,13 @@ export function knowledgeGraph(facts: KnowledgeFact[] = [], edges: KnowledgeEdge
 }
 
 export function projectVisibleNode({
-  id, type, text, children = [], kind, dates, richText, typography, listStyle, style,
+  id, type, text, children = [], kind, dates, pageBreakBefore, richText, typography, listStyle, style,
 }: ResumeNode): ResumeNode {
   return {
     id, type, text,
     ...(kind !== undefined ? { kind } : {}),
     ...(dates !== undefined ? { dates } : {}),
+    ...(pageBreakBefore !== undefined ? { pageBreakBefore } : {}),
     ...(richText !== undefined ? { richText: structuredClone(richText) } : {}),
     ...(typography !== undefined ? { typography: structuredClone(typography) } : {}),
     ...(listStyle !== undefined ? { listStyle: structuredClone(listStyle) } : {}),

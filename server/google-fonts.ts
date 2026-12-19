@@ -1,3 +1,4 @@
+import { pinnedGoogleFaces } from "../packages/fonts/pinned.ts";
 import { getGoogleFont, isBundledFont, safeGoogleFontSource } from "../packages/fonts/catalog.ts";
 
 import type { GoogleFontFace } from "../packages/fonts/catalog.ts";
@@ -58,6 +59,8 @@ export async function serveGoogleFont(request: Request, fetchUpstream: typeof fe
   const family = params.get("family");
   if (!family || params.size !== 1 || !getGoogleFont(family) || isBundledFont(family))
     return Response.json({ error: "Google font not found." }, { status: 404 });
+  const pinned = pinnedGoogleFaces(family);
+  if (pinned.length) return Response.json({ faces: pinned }, { headers: { "Cache-Control": "public, max-age=86400" } });
   try {
     // A fixed non-browser UA asks Google for full static TrueType faces, not
     // per-script WOFF2 subsets or variable fonts unsupported by React PDF.
