@@ -522,7 +522,12 @@
   text-underline-offset: 0.12em;
 }
 
+.resume-sheet[data-link-underline="off"] .sheet-block a {
+  text-decoration: none;
+}
+
 .resume-sheet .sheet-block strong {
+  font-family: var(--emphasis-font, inherit);
   font-weight: max(700, var(--text-weight, 700));
 }
 

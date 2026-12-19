@@ -407,6 +407,7 @@ type SheetStyle = CSSProperties & {
   "--inset-bottom": string;
   "--inset-left": string;
   "--tone": string;
+  "--emphasis-font"?: string;
   "--tracks": string;
 };
 export function compose(children: ResumeNode[], design: ResumeDesign, photo?: string | null) {
@@ -427,6 +428,7 @@ export function compose(children: ResumeNode[], design: ResumeDesign, photo?: st
     height,
     padding: padding.join(" "),
     "--tone": design.color,
+    "--emphasis-font": design.typography?.emphasisFont ? resumeCssFont(design.typography.emphasisFont) : undefined,
     "--inset-top": padding[0],
     "--inset-right": padding[1],
     "--inset-bottom": padding[2],
@@ -447,6 +449,7 @@ export function compose(children: ResumeNode[], design: ResumeDesign, photo?: st
     style,
     attributes: {
       "data-layout": layout?.family,
+      "data-link-underline": design.typography?.underlineLinks === false ? "off" : undefined,
       "data-logos": layout?.logos,
       "data-heading": layout?.heading,
       "data-side": side,
@@ -637,7 +640,7 @@ export async function capturePrintPages(draft: PreviewProps["draft"]) {
     // resolve for the previous screen before these new nodes have laid out.
     probe.current?.getBoundingClientRect();
     await document.fonts.ready;
-    const remoteNames = usedRemoteFamilies(draft.design?.font, draft.children, draft.design?.typography?.date?.font);
+    const remoteNames = usedRemoteFamilies(draft.design?.font, draft.children, draft.design?.typography?.date?.font, draft.design?.typography?.emphasisFont);
     const failed = remoteNames.find((name) => [...document.fonts].some((face) =>
       face.status === "error" && face.family.replace(/^["']|["']$/gu, "") === name + " Resume"));
     if (failed) throw Error("Could not load " + failed + " for the PDF. Try again or choose a different family.");
@@ -677,7 +680,7 @@ export default function Preview({
     [draft.children, draft.design, draft.photo],
   );
   const { width, height } = model.style;
-  const fontFamilyKey = JSON.stringify(usedRemoteFamilies(design.font, draft.children, design.typography?.date?.font));
+  const fontFamilyKey = JSON.stringify(usedRemoteFamilies(design.font, draft.children, design.typography?.date?.font, design.typography?.emphasisFont));
   const [fontStatus, setFontStatus] = useState<{ key: string; unavailable: string[] } | null>(null);
   const fontWarning = fontStatus?.key === fontFamilyKey && fontStatus.unavailable.length > 0;
   const fontPending = fontFamilyKey !== "[]" && fontStatus?.key !== fontFamilyKey;

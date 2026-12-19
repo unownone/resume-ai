@@ -106,7 +106,9 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
       const css = getComputedStyle(el);
       const variant = css.textTransform;
       const link = el.closest("a");
-      const underline = !!link || blockDecoration.includes("underline") || css.textDecorationLine.includes("underline") || !!el.closest("u");
+      // Decorations propagate through inline descendants but are not inherited as a CSS value.
+      const linkUnderline = link && getComputedStyle(link).textDecorationLine.includes("underline");
+      const underline = !!linkUnderline || blockDecoration.includes("underline") || css.textDecorationLine.includes("underline") || !!el.closest("u");
       const strike = blockDecoration.includes("line-through") || css.textDecorationLine.includes("line-through") || !!el.closest("s");
       const glyphs = segmenter ? [...segmenter.segment(value)].map(({ segment }) => segment) : Array.from(value);
       let index = 0, startAt = 0, endAt = 0, previousTop: number | undefined;

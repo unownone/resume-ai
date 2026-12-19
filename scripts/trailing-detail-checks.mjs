@@ -23,12 +23,13 @@ try {
   const link = "https://example.test/docs";
   const titleLink = "https://example.test/project";
   const { drafts } = await api("draft_save", {
-    name, folderId: workspace.folders[0].id, design: workspace.templates[0].design,
+    name, folderId: workspace.folders[0].id, design: { ...workspace.templates[0].design, color: "#b22438",
+      typography: { emphasisFont: "Source Serif 4", underlineLinks: false } },
     children: [
       { id: "candidate", type: "header", text: "Avery Synthetic" },
       { id: "work", type: "section", text: "Projects", children: [
         { id: "project", type: "subtitle", text: "Project Atlas",
-          typography: { font: "Source Serif 4", size: 11.85 },
+          typography: { font: "Inter", size: 11.85 },
           richText: [{ text: "Project Atlas", href: titleLink, bold: true }],
           trailingDetail: { text: "Guide", href: link } },
         { id: "school", type: "paragraph", text: "Synthetic University", trailingDetail: { text: "Distinction" } },
@@ -41,7 +42,10 @@ try {
   const project = editor.locator('.preview-frame [data-block-id="project"]').first();
   await project.getByRole("link", { name: "Guide" }).waitFor({ timeout: 60_000 });
   assert.equal(await project.getByRole("link", { name: "Project Atlas" }).getAttribute("href"), titleLink);
-  assert.match(await project.evaluate(e => getComputedStyle(e).fontFamily), /Source Serif 4 Resume/u);
+  assert.match(await project.evaluate(e => getComputedStyle(e).fontFamily), /Inter Resume/u);
+  assert.match(await project.locator("strong").evaluate(e => getComputedStyle(e).fontFamily), /Source Serif 4 Resume/u);
+  assert.equal(await project.getByRole("link", { name: "Project Atlas" }).evaluate(e => getComputedStyle(e).textDecorationLine), "none");
+  assert.equal(await project.getByRole("link", { name: "Project Atlas" }).evaluate(e => getComputedStyle(e).color), "rgb(178, 36, 56)");
   await project.click();
   const detail = editor.getByRole("textbox", { name: "Right-side detail" });
   assert.equal(await detail.inputValue(), "Guide");
@@ -75,6 +79,7 @@ try {
     assert(Math.abs(values.right) < 2);
     assert(mode === "public-flow" ? values.below >= -1 : values.gap > 0);
     assert.equal(await row.getByRole("link", { name: "Project Atlas" }).getAttribute("href"), titleLink);
+    assert.equal(await row.getByRole("link", { name: "Project Atlas" }).evaluate(e => getComputedStyle(e).textDecorationLine), "none");
     assert.equal(await row.getByRole("link", { name: "Documentation" }).getAttribute("href"), link);
     assert.equal(await reader.locator(`.${mode} [data-block-id="school"] .sheet-trailing-detail`).textContent(), "Distinction");
   }
@@ -89,6 +94,10 @@ try {
   assert.match(text, /Synthetic University {6,}Distinction/u);
   const annotations = execFileSync("pdftohtml", ["-stdout", "-i", "-noframes", pdf], { encoding: "utf8" });
   assert(annotations.includes(link) && annotations.includes(titleLink), "both link annotations remain in the PDF");
+  const fonts = execFileSync("pdffonts", [pdf], { encoding: "utf8" });
+  assert.match(fonts, /SourceSerif4[^\n]*Bold/u, "inline emphasis uses the selected embedded bold face");
+  const xml = execFileSync("pdftohtml", ["-xml", "-stdout", "-i", pdf], { encoding: "utf8" });
+  assert.match(xml, /color="#b22438"/u, "PDF must keep the authored link accent");
   console.log("Right-side detail survives save, mobile reader, and pinned PDF with both annotations.");
 } finally {
   await browser.close();
