@@ -266,7 +266,7 @@
 }
 .sheet-bullet::before {
   position: absolute;
-  inset-inline-start: 0.1em;
+  inset-inline-start: var(--marker-inset, 0.1em);
   content: attr(data-marker);
   color: var(--marker-color, var(--tone));
 }

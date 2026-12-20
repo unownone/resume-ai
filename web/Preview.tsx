@@ -26,6 +26,7 @@ import "./resume-fonts.css";
 type ContentStyle = CSSProperties & {
   "--text-weight"?: number;
   "--marker-indent"?: string;
+  "--marker-inset"?: string;
   "--marker-color"?: string;
 };
 type LayoutRow = {
@@ -121,6 +122,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
       if (type === "bullet" && list) list.number++;
       const listStyle =
         type === "bullet" ? { ...list?.style, ...node.listStyle } : null;
+      const markerInset = bounded(listStyle?.markerInset, 0, 30);
       const marker = listStyle
         ? listStyle.marker === "decimal"
           ? String(list?.number || 1) + "."
@@ -194,6 +196,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
             color ??
             (accent ? style.color : type === "contact" ? "#455b57" : "#172c29"),
           ...(listStyle && {
+            "--marker-inset": markerInset === undefined ? undefined : markerInset * pt + "px",
             "--marker-indent":
               bounded(
                 listStyle.indent,

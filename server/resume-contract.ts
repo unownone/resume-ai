@@ -21,6 +21,7 @@ const typography = z.strictObject({
 }).partial();
 const listStyle = z.strictObject({
   marker: z.enum(["bullet", "circle", "square", "dash", "decimal", "none"]),
+  markerInset: z.number().min(0).max(30),
   indent: z.number().min(0).max(8), gap: z.number().min(0).max(40), color,
 }).partial();
 const text = z.string().max(10000);
