@@ -60,6 +60,7 @@ const schema = <Shape extends z.ZodRawShape>(description: string, fields: Shape,
   scope,
 });
 export const catalog = {
+  account_identity: schema("Return the current Resume AI account's stable owner ID and display label for account confirmation.", {}, "read"),
   font_catalog: schema(
     "Discover shared Google Fonts or inspect a specific family and static variant. Warnings describe catalog capability, not actual render output.",
     fontCatalogFields, "read",
@@ -268,6 +269,10 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
   }
   return async function call(key: string, input: unknown) {
     const command = parseCommand(key, input);
+    if (command.key === "account_identity") {
+      const row = await sql("SELECT label FROM oauth_account_labels WHERE uid=?", uid).first<{ label: string }>();
+      return { subject: uid, label: row?.label ?? `Resume AI account (${uid.slice(-8)})` };
+    }
     if (command.key === "font_catalog") return discoverFonts(command.args);
     if (command.key === "skill_registry") return skillRegistry(origin);
     if (command.key === "import_stage") {

@@ -59,6 +59,8 @@ This first build stores JSON in D1 and generates pages on device. There is no pe
 
 ## Decision log
 
+- **Private jobOS transfer requested** · Add read-scoped account identity and allow an authenticated owner to send an exact saved revision PDF from a private revision view opened by jobOS. Verify the shared receipt configuration and popup flow on staging before enabling transfers.
+
 - **Destiny integration requested** · Port the workspace, authentication, consent and reader controls to Destiny. Keep a single inset field focus indicator and preserve saved document designs. Next milestone is review of the Resume AI PR, including a signed-in staging check before rollout. The MCP tools, validation, scopes and publishing rules remain unchanged.
 
 - **Requested** · React web and mobile web, hosted MCP, Firebase Google sign-in, Google Fonts, structured JSON, LaTeX interchange, PDF export, Cloudflare Workers, D1 and R2. Keep provider details replaceable.

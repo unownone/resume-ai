@@ -70,7 +70,11 @@ export default defineConfig({
             method: req.method,
             headers,
             body: chunks.length ? new Uint8Array(Buffer.concat(chunks)) : undefined,
-          }), { DB }, true);
+          }), {
+            DB,
+            JOBOS_RESUME_TRANSFER_ORIGINS: process.env.JOBOS_RESUME_TRANSFER_ORIGINS,
+            JOBOS_RESUME_TRANSFER_SECRET: process.env.JOBOS_RESUME_TRANSFER_SECRET,
+          }, true);
           res.writeHead(r.status, Object.fromEntries(r.headers));
           res.end(Buffer.from(await r.arrayBuffer()));
         } catch (error) {

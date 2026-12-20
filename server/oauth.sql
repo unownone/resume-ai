@@ -1,3 +1,8 @@
+CREATE TABLE IF NOT EXISTS oauth_account_labels (
+  uid TEXT PRIMARY KEY,
+  label TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS oauth_clients (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,

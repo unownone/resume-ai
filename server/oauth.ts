@@ -159,7 +159,7 @@ async function register(req: Request, db: ResumeDatabase): Promise<Response> {
   );
 }
 
-async function authorize(req: Request, db: ResumeDatabase, uid: string | undefined, url: URL): Promise<Response> {
+async function authorize(req: Request, db: ResumeDatabase, uid: string | undefined, url: URL, label?: string): Promise<Response> {
   const p = parameters(url.searchParams);
   const client = await db
     .prepare("SELECT * FROM oauth_clients WHERE id=?")
@@ -204,6 +204,10 @@ async function authorize(req: Request, db: ResumeDatabase, uid: string | undefin
   requireValue(decision === "allow" || decision === "deny");
   const redirect = new URL(p.redirect_uri);
   if (decision === "allow") {
+    if (label) {
+      await db.prepare(`INSERT INTO oauth_account_labels(uid,label) VALUES(?,?)
+        ON CONFLICT(uid) DO UPDATE SET label=excluded.label`).bind(uid, label).run();
+    }
     const code = random();
     const created = now();
     await db
@@ -347,7 +351,7 @@ export function challenge(req: Request): Response {
   });
 }
 
-export async function oauth(req: Request, db: ResumeDatabase, uid?: string): Promise<Response> {
+export async function oauth(req: Request, db: ResumeDatabase, uid?: string, label?: string): Promise<Response> {
   const url = new URL(req.url);
   const { pathname: path, origin } = url;
   const resource = origin + "/mcp";
@@ -408,7 +412,7 @@ export async function oauth(req: Request, db: ResumeDatabase, uid?: string): Pro
       ((get || post) && path === "/oauth/authorize") ||
       (get && path === "/oauth/consent")
     ) {
-      return await authorize(req, db, uid, url);
+      return await authorize(req, db, uid, url, label);
     }
     if (path === "/api/grants") {
       requireValue(uid, "access_denied", 401);

@@ -7,6 +7,7 @@ import { currentPublication, maxPublishedPdfBase64, publicPdf, warmPublishedPdf 
 import type { PdfEdge } from "./published-pdf.ts";
 import { operations, catalog, project, parseStoredDraft } from "./service.ts";
 import { serveGoogleFont } from "./google-fonts.ts";
+import { jobosTransferOrigins, jobosTransferReceipt } from "./jobos-transfer.ts";
 import { isRecord } from "./contracts.ts";
 import type { ResumeDatabase, WorkerEnvironment } from "./contracts.ts";
 
@@ -20,9 +21,9 @@ const json = (body: unknown, status = 200): Response =>
     status,
     headers: { "Cache-Control": "private, no-store" },
   });
-async function identify(req: Request, project: string | undefined, local: boolean): Promise<string | undefined> {
+async function identify(req: Request, project: string | undefined, local: boolean): Promise<{ uid: string; label?: string } | undefined> {
   const token = req.headers.get("Authorization")?.match(/^Bearer (.+)$/)?.[1];
-  if (local && token === "dev") return "demo";
+  if (local && token === "dev") return { uid: "demo", label: "Synthetic demo account" };
   if (!project || !token) return;
   try {
     const { payload } = await jwtVerify(token, keys, {
@@ -31,8 +32,10 @@ async function identify(req: Request, project: string | undefined, local: boolea
       algorithms: ["RS256"],
       requiredClaims: ["iat", "sub", "exp"],
     });
-    if (isRecord(payload.firebase) && payload.firebase.sign_in_provider === "google.com") {
-      return payload.sub;
+    if (payload.sub && isRecord(payload.firebase) && payload.firebase.sign_in_provider === "google.com") {
+      const email = payload.email_verified === true && typeof payload.email === "string" ? payload.email : undefined;
+      const displayName = typeof payload.name === "string" ? payload.name : undefined;
+      return { uid: payload.sub, label: (email || displayName)?.trim().slice(0, 254) };
     }
   } catch {}
 }
@@ -139,17 +142,23 @@ export async function handle(
       ...(row.artifact && { pdfUrl: "/api/public/" + route[1] + "/pdf?revision=" + row.revision }),
     });
   }
-  const uid = await identify(req, env.FIREBASE_PROJECT, local);
+  const account = await identify(req, env.FIREBASE_PROJECT, local);
   if (
     path.startsWith("/oauth/") ||
     path.startsWith("/.well-known/") ||
     path === "/api/grants"
   )
-    return oauth(req, db, uid);
-  if (!uid) return json({ error: "Sign in required" }, 401);
+    return oauth(req, db, account?.uid, account?.label);
+  if (!account) return json({ error: "Sign in required" }, 401);
+  const { uid } = account;
+  if (path === "/api/jobos-transfer-config") {
+    if (req.method !== "GET") return json({ error: "GET required" }, 405);
+    return json({ origins: jobosTransferOrigins(env, local) });
+  }
   if (req.method !== "POST") return json({ error: "POST required" }, 405);
   try {
     const key = path.slice(5);
+    if (path === "/api/jobos-transfer") return await jobosTransferReceipt(req, env, uid, local);
     if (key === "publish" && Number(req.headers.get("Content-Length")) > maxPublishedPdfBase64 + 4096)
       return json({ error: "Publish requires a PDF under 1.5 MB" }, 413);
     const input: unknown = await req.json();

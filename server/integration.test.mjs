@@ -113,6 +113,7 @@ test("selection-only OAuth agent proposes scoped edits, owner accepts and revoke
   const fetchFn = harness();
   const agent = await connect(t, fetchFn, "selection");
   assert.deepEqual(agent.tools.sort(), ["selection_list", "selection_propose"]);
+  assert.equal((await agent.raw("account_identity")).isError, true);
   assert.equal((await agent.raw("workspace")).isError, true);
   const owner = async (name, args = {}) => {
     const response = await fetchFn("/api/" + name, post(args));
@@ -318,6 +319,10 @@ test("copied IDs resolve draft and published nodes without creating a queue entr
 
 test("read-scoped MCP can discover real variants without implying render availability", async (t) => {
   const agent = await connect(t, harness(), "read");
+  assert.ok(agent.tools.includes("account_identity"));
+  assert.deepEqual(await agent.call("account_identity"), {
+    subject: "demo", label: "Synthetic demo account",
+  });
   assert.ok(agent.tools.includes("font_catalog"));
   const noto = await agent.call("font_catalog", { family: "noto sans", weight: 400, style: "italic" });
   assert.equal(noto.family, "Noto Sans");
