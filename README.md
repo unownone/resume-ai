@@ -89,3 +89,18 @@ Firebase retains ownership of sign-in and tokens; no credential or full server
 snapshot is persisted by Redux. A guest workspace stays in memory.
 
 Signal was selected for the workspace. Space Grotesk is the single UI family. The document font picker and PDF rendering remain independent.
+
+### Resume locks
+
+Signed-in owners can open **Resume Settings** and set **Lock template**,
+**Lock resume**, or **Unlock**. The title shows the active lock. A template
+lock keeps the existing tree, presentation, rich-text marks and link targets
+fixed; wording, existing labels and dates can be updated and published.
+A full lock allows reading and private PDF export but blocks draft changes,
+draft forks and public-link mutations. Turn the lock off before removing or
+changing a public link. A lock never republishes a document or changes the
+PDF attached to an existing public revision.
+
+MCP can read the current lock in `workspace`; it cannot set or clear it.
+All mutation routes use the same server restrictions. Changing a lock creates
+a revision so older saves and pending AI edits are not revived after unlocking.

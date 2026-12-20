@@ -1,3 +1,4 @@
+import { assertResumeEdit, assertResumeWritable, resumeLockModes } from "../packages/domain/resume-lock.ts";
 import { importEvidence, stageImport } from "./import-evidence.ts";
 import { semanticTypographySchema } from "../packages/domain/date-typography-schema.ts";
 import { edgeMarginMm, nameSizePt } from "../packages/domain/page-design.ts";
@@ -225,10 +226,11 @@ function find<T extends { id: string }>(list: readonly T[], id: string): T {
 interface StoredRow { data: string }
 interface WorkspaceRow extends StoredRow { version: number }
 type Operation = keyof typeof catalog;
+const webLock = z.strictObject({ id, revision, mode: z.enum(resumeLockModes) });
 type Command = { [Key in Operation]: {
   key: Key;
   args: z.output<(typeof catalog)[Key]["inputSchema"]>;
-} }[Operation];
+} }[Operation] | { key: "draft_lock"; args: z.output<typeof webLock> };
 
 function parseCommand(key: string, input: unknown): Command {
   if (!Object.hasOwn(catalog, key)) throw new Error("Unknown operation");
@@ -255,7 +257,7 @@ function parseStoredWorkspace(json: string): Workspace {
 }
 
 const uuid = () => crypto.randomUUID();
-export function operations(db: ResumeDatabase, uid: string, origin: string, demo = false) {
+export function operations(db: ResumeDatabase, uid: string, origin: string, demo = false, signedInEditor = false) {
   const sql = (q: string, ...args: SqlValue[]) => db.prepare(q).bind(...args);
   async function at(id: string, rev: number): Promise<StoredDraft> {
     const row = await sql(
@@ -268,7 +270,8 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
     return parseStoredDraft(row.data);
   }
   return async function call(key: string, input: unknown) {
-    const command = parseCommand(key, input);
+    const command: Command = key === "draft_lock" && signedInEditor
+      ? { key, args: webLock.parse(input) } : parseCommand(key, input);
     if (command.key === "account_identity") {
       const row = await sql("SELECT label FROM oauth_account_labels WHERE uid=?", uid).first<{ label: string }>();
       return { subject: uid, label: row?.label ?? `Resume AI account (${uid.slice(-8)})` };
@@ -316,8 +319,10 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
       return d;
     };
     function replace(d: StoredDraft, v: StoredDraft) {
+      assertResumeEdit(d, v);
       s.drafts[s.drafts.indexOf(d)] = {
         ...v,
+        lockMode: d.lockMode,
         slug: d.slug,
         publishedRevision: d.publishedRevision,
         publishedPdfId: d.publishedPdfId,
@@ -332,6 +337,16 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
     let stagedPdf: { id: string; draft: string; revision: number; bytes: Uint8Array } | undefined;
     let previousPdfId: string | null | undefined;
     switch (command.key) {
+      case "draft_lock": {
+        const { mode, ...anchor } = command.args;
+        const d = current(anchor);
+        if ((d.lockMode ?? "unlocked") === mode) return { ...s, version: row.version };
+        // New revision invalidates every stale editor or proposal, even after unlocking.
+        d.parents = [{ draftId: d.id, revision: d.revision }];
+        d.revision++;
+        d.lockMode = mode === "unlocked" ? undefined : mode;
+        break;
+      }
       case "export_latex": {
         const a = command.args;
         return { source: latex(project(await at(a.id, a.revision))) };
@@ -403,12 +418,12 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
       }
       case "draft_fork": {
         const a = command.args;
+        const head = get(a.id);
+        assertResumeWritable(head);
         const d = await at(a.id, a.revision);
+        if (head.lockMode === "template" && head.revision !== a.revision) throw Error("Cannot fork older template while locked");
         s.drafts.push(
-          forkDraft(
-            { ...d, folderId: get(a.id).folderId },
-            { id: uuid(), name: a.name },
-          ),
+          { ...forkDraft({ ...d, folderId: head.folderId }, { id: uuid(), name: a.name }), lockMode: head.lockMode },
         );
         break;
       }
@@ -429,6 +444,7 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
       case "publish": {
         const a = command.args;
         const d = current(a);
+        assertResumeWritable(d);
         previousPdfId = d.publishedPdfId;
         if (a.slug) {
           if (!a.pdfBase64) throw Error("Generate the PDF for this saved revision before publishing");
@@ -443,6 +459,8 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         const a = command.args;
         switch (a.collection) {
           case "drafts":
+            if (get(a.id).lockMode === "template") throw Error("Unlock the template before deleting.");
+            assertResumeWritable(get(a.id));
             if (get(a.id).slug) throw Error("Unpublish first");
             removeFrom(s.drafts, a.id);
             break;
@@ -483,11 +501,14 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
                 "&revision=" +
                 target.revision,
           };
+        assertResumeWritable(d);
         if (d.revision !== target.revision)
           throw Error(
             "Revision conflict. Copy the current block ID or fork the referenced revision.",
           );
-        const proposal = proposePatch(selectNode(d, node.id), command.args.edits);
+        const selection = selectNode(d, node.id);
+        const proposal = proposePatch(selection, command.args.edits);
+        assertResumeEdit(d, acceptPatch(d, selection, proposal));
         s.requests.push({
           id: uuid(),
           draftId: d.id,
@@ -502,6 +523,7 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
       case "send_ai": {
         const a = command.args;
         const d = current(a);
+        assertResumeWritable(d);
         selectNode(d, a.nodeId);
         s.requests.push({
           id: uuid(),
@@ -523,8 +545,11 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
           d = get(r.draftId),
           selection = selectNode(d, r.nodeId);
         if (command.key === "selection_propose") {
+          assertResumeWritable(d);
           if (r.proposal) throw Error("Proposal already awaiting review");
-          r.proposal = proposePatch(selection, command.args.edits);
+          const proposal = proposePatch(selection, command.args.edits);
+          assertResumeEdit(d, acceptPatch(d, selection, proposal));
+          r.proposal = proposal;
         } else {
           if (command.args.accept) {
             if (!r.proposal) throw Error("No proposal awaiting review");

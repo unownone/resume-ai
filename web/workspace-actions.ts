@@ -14,6 +14,7 @@ type MutationInputs = {
     photo?: string | null;
     design: Partial<ResumeDesign>;
   };
+  draft_lock: Revision & { mode: import("../packages/domain/resume-lock.ts").ResumeLockMode };
   draft_fork: Revision & { name: string };
   template_save: Rename & { design: Partial<ResumeDesign> };
   fact_save: { id?: string; category: string; text: string };
@@ -64,6 +65,7 @@ function isChange(value: unknown): value is ResumeChange {
 const decoders: { [K in WorkspaceAction]: (value: unknown) => Results[K] } = {
   folder_save: workspaceData,
   draft_save: workspaceData,
+  draft_lock: workspaceData,
   draft_fork: workspaceData,
   template_save: workspaceData,
   fact_save: workspaceData,
