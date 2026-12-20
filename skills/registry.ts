@@ -13,12 +13,12 @@ interface SkillEntry {
 const entries: SkillEntry[] = [
   {
     name: "resume-ai",
-    version: "1.1.0",
+    version: "1.2.0",
     path: "skills/resume-ai/SKILL.md",
     title: "Review, tailor and share Resume AI drafts",
     scopes: ["read"],
     optionalScopes: ["write", "publish"],
-    tools: ["block_get", "block_propose", "draft_fork", "draft_compare", "resume_preview"],
+    tools: ["account_identity", "block_get", "block_propose", "draft_fork", "draft_compare", "resume_preview"],
   },
   {
     name: "resume-ai-import",

@@ -2,7 +2,7 @@
 name: resume-ai
 description: Use the Resume AI MCP server to review selections, tailor private forks and share approved revisions.
 metadata:
-  version: 1.1.0
+  version: 1.2.0
 ---
 # Resume AI agent guide
 
@@ -21,5 +21,7 @@ With read and write scopes call `block_propose` with reference, instruction and 
 With read and write scopes, inspect workspace. Identify the intended base and the evidence relevant to the role. Call draft_fork with id, revision and a descriptive name. On the new draft, use draft_save with its own revision, name, folderId, design and complete children. Keep stable IDs for unchanged content. Use a new ID for every new block. Keep employer entries, roles and bullet lists nested. Check draft_compare against the parent, and verify the saved tree against the intended revision using draft_verify. For source imports use the [import skill](../resume-ai-import/SKILL.md). Report omissions and unsupported claims.
 
 ## Review and share
+
+For an account link, use the read-scoped `account_identity` tool. Match the issuer and stable subject, and show the display label during browser confirmation. For a private jobOS PDF, have the owner open the exact saved revision from jobOS and use **Use this version in jobOS**. Keep publication a separate decision.
 
 Use resume_preview with the exact draft ID and revision. Return the private link. Ask the user to inspect pagination when no layout measurement is available. Use publish only on explicit approval of the path and saved revision with publish scope. A non-null slug requires the PDF generated from that exact saved revision as standard Base64 without a data URL prefix (maximum 1.5 MB decoded). If the client cannot generate it, have the owner use Publish in the editor. Verify the new path and the public PDF URL and keep further changes private. Use null for slug with no PDF bytes to unpublish.

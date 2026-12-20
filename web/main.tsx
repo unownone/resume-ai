@@ -22,6 +22,7 @@ import "@fontsource-variable/source-serif-4";
 import "@fontsource-variable/inter";
 import PublicResumeReader from "./PublicResumeReader.tsx";
 import ResumePdfExport from "./ResumePdfExport.tsx";
+import JobosTransfer from "./JobosTransfer.tsx";
 import Preview from "./Preview.tsx";
 import "./auth.css";
 import "./logo.css";
@@ -392,6 +393,7 @@ function Root() {
           <Logo />
           Private preview · Revision {state.value.revision}
           <ResumePdfExport draft={state.value} />
+          <JobosTransfer key={scope.generation} draft={state.value} api={api} />
         </header>
         <Preview draft={state.value} readonly onCopyBlock={copyBlock} />
         {notice && (
