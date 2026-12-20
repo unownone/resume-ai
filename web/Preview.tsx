@@ -14,6 +14,7 @@ import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { isBundledFont, isResumeFont } from "../packages/fonts/catalog.ts";
 import { previewRemoteFont, resumeCssFont, usedRemoteFamilies } from "./remote-resume-fonts.ts";
+import { supportsTrailingDetail, trailingDetailRuns } from "../packages/domain/trailing-detail.ts";
 import { roleParts, supportsDateRow } from "../packages/domain/role-parts.ts";
 import { resolveDateTypography } from "../packages/domain/date-typography.ts";
 import { measurePrintPage } from "./print-geometry.ts";
@@ -25,6 +26,7 @@ import "./resume-fonts.css";
 type ContentStyle = CSSProperties & {
   "--text-weight"?: number;
   "--marker-indent"?: string;
+  "--marker-inset"?: string;
   "--marker-color"?: string;
 };
 type LayoutRow = {
@@ -34,12 +36,14 @@ type LayoutRow = {
   runs: RichTextRun[];
   marker?: string;
   dates?: string;
+  trailing?: RichTextRun[];
   dateStyle?: CSSProperties;
   localColor: boolean;
   localWeight: boolean;
   localAlign: boolean;
   keep: boolean;
   pageBreakBefore?: boolean;
+  explicitSpaceBefore?: boolean;
   before: number;
   style: ContentStyle;
   fragment?: boolean;
@@ -118,6 +122,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
       if (type === "bullet" && list) list.number++;
       const listStyle =
         type === "bullet" ? { ...list?.style, ...node.listStyle } : null;
+      const markerInset = bounded(listStyle?.markerInset, 0, 30);
       const marker = listStyle
         ? listStyle.marker === "decimal"
           ? String(list?.number || 1) + "."
@@ -151,6 +156,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
         runs,
         marker,
         dates: node.dates,
+        trailing: supportsTrailingDetail(type) ? trailingDetailRuns(node.trailingDetail) : [],
         dateStyle: dates && {
           fontSize: dates.size * pt,
           fontStyle: dates.italic ? "italic" : "normal",
@@ -160,6 +166,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
         localWeight: fontWeight !== weight,
         localAlign: settings.align(typography.align),
         pageBreakBefore: pageBreaks && root && type === "section" && node.pageBreakBefore === true,
+        explicitSpaceBefore: bounded(node.typography?.spaceBefore, 0, 80) !== undefined,
         keep: ["header", "subtitle", "section", "experience", "role"].includes(
           type,
         ),
@@ -189,6 +196,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
             color ??
             (accent ? style.color : type === "contact" ? "#455b57" : "#172c29"),
           ...(listStyle && {
+            "--marker-inset": markerInset === undefined ? undefined : markerInset * pt + "px",
             "--marker-indent":
               bounded(
                 listStyle.indent,
@@ -264,10 +272,11 @@ function Inline({ runs }: { runs: readonly RichTextRun[] }) {
 
 function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; selected: boolean; onSelect?: BlockHandler; reading?: boolean }) {
   const { id, type, text, runs, style, before } = row;
-  const { title, dates } = supportsDateRow(type) && !row.fragment
+  const trailing = !row.continuation ? row.trailing ?? [] : [];
+  const { title, dates } = supportsDateRow(type) && !row.fragment && !trailing.length
     ? roleParts(text, runs, row.dates)
     : { title: runs, dates: [] };
-  const linked = runs.some((run) => run.href);
+  const linked = [...runs, ...trailing].some((run) => run.href);
   return (
     <div
       className={[
@@ -279,6 +288,7 @@ function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; s
         .join(" ")}
       data-block-id={id}
       data-dated-row={dates.length > 0 || undefined}
+      data-trailing-row={trailing.length > 0 || undefined}
       data-marker={row.continuation ? "" : row.marker}
       data-local-color={row.localColor || undefined}
       data-local-weight={row.localWeight || undefined}
@@ -318,6 +328,7 @@ function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; s
     >
       <span className={dates.length ? "sheet-dated-title" : undefined}><Inline runs={title} /></span>
       {dates.length > 0 && <span className="sheet-dates" style={row.dateStyle}><Inline runs={dates} /></span>}
+      {trailing.length > 0 && <span className="sheet-trailing-detail"><Inline runs={trailing} /></span>}
     </div>
   );
 }
@@ -357,11 +368,15 @@ function splitBlock(element: HTMLElement, row: MeasuredRow, capacity: number): M
     let high = chars.length;
     const measure = (start: number, end: number, continuation = row.continuation) => {
       copy.replaceChildren();
+      const trailing = !continuation && row.trailing?.length ? element.querySelector(".sheet-trailing-detail") : null;
+      if (trailing) copy.dataset.trailingRow = "true";
+      else delete copy.dataset.trailingRow;
       if (continuation) copy.dataset.marker = "";
       else if (row.marker !== undefined) copy.dataset.marker = row.marker;
       const content = copy.ownerDocument.createElement("span");
       copy.append(content);
       appendMeasuredInline(content, sliceInlineRuns(row.runs, start, end));
+      if (trailing) copy.append(trailing.cloneNode(true));
       return copy.getBoundingClientRect().height;
     };
     while (low + 1 < high) {
@@ -397,6 +412,7 @@ type SheetStyle = CSSProperties & {
   "--inset-bottom": string;
   "--inset-left": string;
   "--tone": string;
+  "--emphasis-font"?: string;
   "--tracks": string;
 };
 export function compose(children: ResumeNode[], design: ResumeDesign, photo?: string | null) {
@@ -417,6 +433,7 @@ export function compose(children: ResumeNode[], design: ResumeDesign, photo?: st
     height,
     padding: padding.join(" "),
     "--tone": design.color,
+    "--emphasis-font": design.typography?.emphasisFont ? resumeCssFont(design.typography.emphasisFont) : undefined,
     "--inset-top": padding[0],
     "--inset-right": padding[1],
     "--inset-bottom": padding[2],
@@ -437,6 +454,7 @@ export function compose(children: ResumeNode[], design: ResumeDesign, photo?: st
     style,
     attributes: {
       "data-layout": layout?.family,
+      "data-link-underline": design.typography?.underlineLinks === false ? "off" : undefined,
       "data-logos": layout?.logos,
       "data-heading": layout?.heading,
       "data-side": side,
@@ -627,7 +645,7 @@ export async function capturePrintPages(draft: PreviewProps["draft"]) {
     // resolve for the previous screen before these new nodes have laid out.
     probe.current?.getBoundingClientRect();
     await document.fonts.ready;
-    const remoteNames = usedRemoteFamilies(draft.design?.font, draft.children, draft.design?.typography?.date?.font);
+    const remoteNames = usedRemoteFamilies(draft.design?.font, draft.children, draft.design?.typography?.date?.font, draft.design?.typography?.emphasisFont);
     const failed = remoteNames.find((name) => [...document.fonts].some((face) =>
       face.status === "error" && face.family.replace(/^["']|["']$/gu, "") === name + " Resume"));
     if (failed) throw Error("Could not load " + failed + " for the PDF. Try again or choose a different family.");
@@ -667,7 +685,7 @@ export default function Preview({
     [draft.children, draft.design, draft.photo],
   );
   const { width, height } = model.style;
-  const fontFamilyKey = JSON.stringify(usedRemoteFamilies(design.font, draft.children, design.typography?.date?.font));
+  const fontFamilyKey = JSON.stringify(usedRemoteFamilies(design.font, draft.children, design.typography?.date?.font, design.typography?.emphasisFont));
   const [fontStatus, setFontStatus] = useState<{ key: string; unavailable: string[] } | null>(null);
   const fontWarning = fontStatus?.key === fontFamilyKey && fontStatus.unavailable.length > 0;
   const fontPending = fontFamilyKey !== "[]" && fontStatus?.key !== fontFamilyKey;

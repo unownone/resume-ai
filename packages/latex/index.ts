@@ -1,3 +1,4 @@
+import { supportsTrailingDetail, trailingDetailRuns } from "../domain/trailing-detail.ts";
 import { resolveDateTypography } from "../domain/date-typography.ts";
 import { plainInlineText, richTextForNode } from "../domain/rich-text.ts";
 import { roleParts, supportsDateRow } from "../domain/role-parts.ts";
@@ -91,7 +92,8 @@ export function latex(draft: Pick<ResumeDraft, "children" | "design">): string {
       fonts.add(style.font);
       const alignment =
         style.align === "center" ? "\\centering" : "\\raggedright";
-      const parts = supportsDateRow(node.type) ? (() => {
+      const trailing = supportsTrailingDetail(node.type) ? plainInlineText(trailingDetailRuns(node.trailingDetail)) : "";
+      const parts = !trailing && supportsDateRow(node.type) ? (() => {
         const runs = richTextForNode(node);
         const split = roleParts(plainInlineText(runs), runs, node.dates);
         return node.type === "role" || split.dates.length ? split : null;
@@ -105,7 +107,7 @@ export function latex(draft: Pick<ResumeDraft, "children" | "design">): string {
       fonts.add(roleFont);
       const text = escapeText(title) + (date
         ? String.raw`\hfill {${dateFont ? String.raw`\fontspec{${dateFont}}` : ""}\fontseries{m}\fontshape{${dateType.italic ? "it" : "n"}}\fontsize{${length(dateType.size)}}{${length(dateType.size * 1.4)}}\selectfont ${escapeText(date)}}`
-        : "");
+        : trailing ? String.raw`\hfill {${escapeText(trailing)}}` : "");
       const before = bounded(node.typography?.spaceBefore, 0, 80) ?? style.gap * spacing;
       const tracking = bounded(node.typography?.letterSpacing, -2, 6);
       const trackingCommand = tracking === undefined ? "" :

@@ -13,7 +13,8 @@ import { Reorder } from "motion/react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Clipboard, Plus, Trash2 } from "lucide-react";
 import { experienceGroupingSuggestions, normalizeExperienceTree } from "../packages/domain/experience.ts";
 import { layouts } from "../packages/templates/index.ts";
-import { richTextForNode } from "../packages/domain/rich-text.ts";
+import { supportsTrailingDetail, trailingDetailMax } from "../packages/domain/trailing-detail.ts";
+import { richTextForNode, safeHref } from "../packages/domain/rich-text.ts";
 import type { ResumeDraft, ResumeNode, ResumeNodeType } from "../packages/domain/types.ts";
 import { InlineField, StyleOverrides } from "./EditorFields.tsx";
 import { allowedEditorChildren, itemLabel, moveSibling, nodePath } from "./editor-tree.ts";
@@ -54,7 +55,7 @@ export function WorkspaceContent({
       placeholder: n.type === "role" ? "Software Engineer" : "Add " + textLabel.toLowerCase(),
       onFocus: () => setSelected(n.id),
     };
-    function change<K extends 'dates' | 'listStyle' | 'typography' | 'pageBreakBefore'>(key: K, value: ResumeNode[K]) {
+    function change<K extends 'dates' | 'trailingDetail' | 'listStyle' | 'typography' | 'pageBreakBefore'>(key: K, value: ResumeNode[K]) {
       edit((d) => {
         const node = find(d, n.id);
         if (!node) return;
@@ -141,6 +142,29 @@ export function WorkspaceContent({
             Dates
             <Input aria-label="Role dates" maxLength={100} value={n.dates ?? ""} onChange={(event) => change("dates", event.target.value || undefined)} placeholder="Jan 2025 – Present" />
           </Label>
+        )}
+        {active && supportsTrailingDetail(n.type) && !n.dates?.trim() && (
+          <>
+            <Label>
+              Right-side detail
+              <Input aria-label="Right-side detail" maxLength={trailingDetailMax}
+                value={n.trailingDetail?.text ?? ""}
+                placeholder="Optional short label"
+                onChange={({ target }) => change("trailingDetail", target.value
+                  ? { ...n.trailingDetail, text: target.value } : undefined)} />
+            </Label>
+            {!!n.trailingDetail?.text.trim() && <Label>
+              Right-side link
+              <Input type="url" aria-label="Right-side link" maxLength={2048}
+                value={n.trailingDetail.href ?? ""}
+                aria-invalid={!!n.trailingDetail.href && !safeHref(n.trailingDetail.href)}
+                placeholder="Optional URL"
+                onChange={({ target }) => change("trailingDetail", {
+                  text: n.trailingDetail!.text,
+                  ...(target.value ? { href: target.value } : {}),
+                })} />
+            </Label>}
+          </>
         )}
         {active && (
           <>

@@ -53,13 +53,13 @@
   }
   .public-reader .public-flow [data-side="left"] :is(.sheet-main, .sheet-side) { grid-area: auto; }
   .public-reader .public-flow .resume-sheet .sheet-side:empty { display: none; }
-  .public-reader .public-flow [data-dated-row] {
+  .public-reader .public-flow :is([data-dated-row], [data-trailing-row]) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, min(43%, 11em));
     align-items: baseline;
     gap: 0.15em 0.7em;
   }
-  .public-reader .public-flow [data-dated-row] > .sheet-dates {
+  .public-reader .public-flow :is([data-dated-row], [data-trailing-row]) > :is(.sheet-dates, .sheet-trailing-detail) {
     justify-self: end;
     text-align: right;
     max-width: 100%;
@@ -68,7 +68,7 @@
   .public-reader .public-flow [data-panel="true"] .sheet-side::before { inset: -4px -8px; }
 }
 @media (max-width: 360px) {
-  .public-reader .public-flow [data-dated-row] {
+  .public-reader .public-flow :is([data-dated-row], [data-trailing-row]) {
     grid-template-columns: minmax(0, 1fr);
   }
 }

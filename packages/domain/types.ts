@@ -31,7 +31,7 @@ export interface ResumeDesign {
   marginLeft?: number;
   /** Header/name font size in physical points; unset retains template scaling. */
   nameSize?: number;
-  typography?: { date?: DateTypography };
+  typography?: { date?: DateTypography; emphasisFont?: FontFamily; underlineLinks?: boolean };
   color: ColorHex;
   align: "left" | "center";
   paper: PaperSize;
@@ -58,10 +58,14 @@ export type DateTypography = Pick<Typography, "font" | "size" | "italic">;
 export interface ListStyle {
   marker?: "bullet" | "circle" | "square" | "dash" | "decimal" | "none";
   indent?: number;
+  /** Marker inset from the list block edge in physical points. */
+  markerInset?: number;
   gap?: number;
   color?: ColorHex;
 }
 
+/** Optional independent label, optionally linked, for a paragraph or subtitle. */
+export interface TrailingDetail { text: string; href?: string }
 export interface ResumeNode {
   id: string;
   type: ResumeNodeType;
@@ -69,6 +73,7 @@ export interface ResumeNode {
   children?: ResumeNode[];
   kind?: ExperienceKind;
   dates?: string;
+  trailingDetail?: TrailingDetail;
   /** Explicit boundary before a top-level section in a one-column layout. */
   pageBreakBefore?: boolean;
   richText?: RichTextRun[];

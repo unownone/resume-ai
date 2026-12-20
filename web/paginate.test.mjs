@@ -84,3 +84,11 @@ test("a break before the first row does not manufacture an empty page", () => {
   assert.equal(paginate(rows, 100).length, 1);
   assert.equal(paginate(rows, 100, undefined, 75).length, 1);
 });
+
+test("only authored, fitting spacing survives a deliberate section break", () => {
+  const section = { id: "study", height: 10, before: 12, keep: true, pageBreakBefore: true };
+  const rows = [block(25), { ...section, explicitSpaceBefore: true }, {height: 20, before: 0}];
+  assert.equal(paginate(rows, 100)[1][0].before, 12);
+  assert.equal(paginate([rows[0], section, rows[2]], 100)[1][0].before, 0);
+  assert.equal(paginate(rows, 35)[1][0].before, 0);
+});

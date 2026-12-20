@@ -127,14 +127,20 @@
   padding-bottom: 0.95em;
   border-bottom: 1px solid #445450;
 }
-.resume-sheet :is(.sheet-role, [data-dated-row]) {
+.resume-sheet :is(.sheet-role, [data-dated-row], [data-trailing-row]) {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 1em;
 }
-:is(.sheet-role, [data-dated-row]) > span {
+:is(.sheet-role, [data-dated-row], [data-trailing-row]) > span {
   min-width: 0;
+}
+.sheet-trailing-detail {
+  text-align: right;
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow-wrap: anywhere;
 }
 .sheet-dates {
   font-size: 0.89em;
@@ -246,10 +252,10 @@
 [data-side="left"] .sheet-main {
   grid-area: 1/2;
 }
-[data-side] :is(.sheet-role, [data-dated-row]) {
+[data-side] :is(.sheet-role, [data-dated-row], [data-trailing-row]) {
   display: block;
 }
-[data-side] .sheet-dates {
+[data-side] :is(.sheet-dates, .sheet-trailing-detail) {
   display: block;
   max-width: none;
   margin-top: 0.16em;
@@ -260,7 +266,7 @@
 }
 .sheet-bullet::before {
   position: absolute;
-  inset-inline-start: 0.1em;
+  inset-inline-start: var(--marker-inset, 0.1em);
   content: attr(data-marker);
   color: var(--marker-color, var(--tone));
 }
@@ -516,7 +522,12 @@
   text-underline-offset: 0.12em;
 }
 
+.resume-sheet[data-link-underline="off"] .sheet-block a {
+  text-decoration: none;
+}
+
 .resume-sheet .sheet-block strong {
+  font-family: var(--emphasis-font, inherit);
   font-weight: max(700, var(--text-weight, 700));
 }
 

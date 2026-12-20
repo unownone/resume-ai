@@ -28,7 +28,7 @@ function resolvedWeight(requested: number, available: readonly number[]) {
     return above.find((weight) => weight <= 500) ?? below[0] ?? above[0];
   return requested < 400 ? below[0] ?? above[0] : above[0] ?? below[0];
 }
-type Decoration = "underline" | "line-through" | "underline line-through" | undefined;
+type Decoration = "underline" | "line-through" | "underline line-through" | "none";
 
 function inkStyle(item: TextInk, remote: ReadonlyMap<string, RemoteResumeFont>) {
   const family = item.family.match(/^["']?([^,"']+?) Resume["']?(?:,|$)/u)?.[1] ?? defaultFontName;
@@ -38,7 +38,7 @@ function inkStyle(item: TextInk, remote: ReadonlyMap<string, RemoteResumeFont>) 
   const weights = optional ? optional.faces.filter((face) => face.style === style).map((face) => face.weight) : bundled.weights;
   const decoration: Decoration = item.underline
     ? item.strike ? "underline line-through" : "underline"
-    : item.strike ? "line-through" : undefined;
+    : item.strike ? "line-through" : "none";
   // React PDF selects the first actual font with a glyph. Use the same
   // ordered bundled fallbacks as the measured preview rather than dropping
   // characters via the renderer's implicit Helvetica fallback.
@@ -113,7 +113,7 @@ export function ResumePdfDocument({ draft, pages, remote = new Map() }: { draft:
 const registeredRemote = new Set<string>();
 
 export async function resumePdfBlob(draft: ResumePdfDraft): Promise<Blob> {
-  const names = usedRemoteFamilies(draft.design.font, draft.children, draft.design.typography?.date?.font);
+  const names = usedRemoteFamilies(draft.design.font, draft.children, draft.design.typography?.date?.font, draft.design.typography?.emphasisFont);
   const unsupported = names.find((name) => !pdfSupportedFamily(name));
   if (unsupported) throw new Error(unsupported + " is a color font. Choose a different Google font to export a PDF.");
   const families = await Promise.all(names.map(prepareRemoteFont));
