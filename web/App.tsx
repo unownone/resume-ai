@@ -1,3 +1,5 @@
+import { assertResumeEdit, resumeLockModes } from "../packages/domain/resume-lock.ts";
+import { LockedTextEditor } from "./LockedTextEditor.tsx";
 import {
   NativeDialog,
   Alert,
@@ -212,6 +214,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   const saveLock = useRef(false);
   const current = drafts.find((d) => d.id === draftId);
   const draft = pending || current;
+  const lockMode = current?.lockMode ?? "unlocked";
+  const fullyLocked = lockMode === "resume";
   const folder = folders.find((f) => f.id === folderId) || folders[0];
   const editor = page === "Editor" && draft;
   const section = sectionOf(draft, selected),
@@ -348,6 +352,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     if (!draft) return;
     const next = structuredClone(draft);
     fn(next);
+    try { assertResumeEdit({ ...draft, lockMode }, next); } catch (e) { toast(errorText(e)); return; }
     if (sameEditableDraft(next, draft)) return;
     const prev = previousEdit.current;
     if (!key || prev.key !== key || Date.now() - prev.time > 900)
@@ -364,6 +369,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     // Only editable content travels through undo/redo; keep the current CAS revision
     // and publishing metadata so a history operation never reverts server state.
     const change = { ...copyDraftBody(draft, previous), name: previous.name, folderId: previous.folderId };
+    try { assertResumeEdit({ ...draft, lockMode }, change); } catch (e) { toast(errorText(e)); return; }
     if (direction === "undo") {
       setUndo(source.slice(0, -1));
       setRedo((r) => [...r.slice(-24), draft]);
@@ -375,7 +381,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     stage(change);
   }
   async function saveDraft() {
-    if (!pending || saveLock.current || dragging || busy) return;
+    if (fullyLocked || !pending || saveLock.current || dragging || busy) return;
     const sent = pending;
     saveLock.current = true;
     setSaving(true);
@@ -828,11 +834,25 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
             }} />
           </Suspense>;
         }
-        case "Resume settings":
+        case "Resume settings": {
           if (!d) return;
+          const saved = drafts.find(item => item.id === d.id) ?? d;
+          const mode = saved.lockMode ?? "unlocked";
           return (
             <>
-              {nameInput(d.name)}
+              {!guest && <div className="stack" aria-label="Resume lock">
+                <strong>Resume lock</strong>
+                <small>{mode === "resume" ? "Read and export only." :
+                  mode === "template" ? "Text and dates only. Structure and styling stay fixed." : "Edits are allowed."}</small>
+                <div className="row wrap">{resumeLockModes.map(option =>
+                  <Button key={option} type="button" variant={mode === option ? "default" : "outline"}
+                    disabled={mode === option || (dirty && saved.id === draftId) || busy}
+                    onClick={() => void act("draft_lock", { ...anchor(saved), mode: option }, () => resetEditHistory(),
+                      option === "unlocked" ? "Resume unlocked" : option === "template" ? "Template locked" : "Resume locked")}>
+                    {option === "unlocked" ? "Unlock" : option === "template" ? "Lock template" : "Lock resume"}
+                  </Button>)}</div>
+              </div>}
+              {mode === "unlocked" && <>{nameInput(d.name)}
               <Label>
                 Folder
                 <NativeSelect name="folderId" defaultValue={d.folderId}>
@@ -843,7 +863,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                   ))}
                 </NativeSelect>
               </Label>
-              {save()}
+              {save()}</>}
               <Button variant="ghost" type="button" className="link"
                 onClick={() => show("Job review", { draft: d })}>
                 Review against a job…
@@ -852,6 +872,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 variant="outline"
                 type="button"
                 className="line"
+                disabled={mode === "resume"}
                 onClick={() => {
                   if (guest) { close(); guest.save(d); }
                   else show("Publish resume", { draft: d });
@@ -863,13 +884,14 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 variant="ghost"
                 type="button"
                 className="danger"
-                disabled={!!d.slug}
+                disabled={!!d.slug || mode !== "unlocked"}
                 onClick={() => remove("drafts", d)}
               >
                 {d.slug ? "Unpublish before deleting" : "Delete resume"}
               </Button>
             </>
           );
+        }
         case "Save template":
           return (
             <>
@@ -1104,6 +1126,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   }
   function content() {
     if (!draft) return null;
+    if (fullyLocked) return <p>Resume locked. You can still read the preview or export a PDF.</p>;
+    if (lockMode === "template") return <LockedTextEditor draft={draft} edit={edit} />;
     return (
       <WorkspaceContent
         draft={draft} section={section} selected={selected} dirty={dirty}
@@ -1600,6 +1624,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 onClick={() => show("Resume settings", { draft })}
               >
                 <span className="truncate">{draft.name}</span>
+                {lockMode !== "unlocked" && <Badge variant="secondary">{fullyLocked ? "Resume locked" : "Template locked"}</Badge>}
                 <ChevronDown size={15} />
               </Button>
             </>
@@ -1621,7 +1646,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           <>
             <Button variant={pending ? "default" : "outline"} className={"save-draft " + (pending ? "primary" : "line")}
               aria-label="Save draft" title="Save draft (Ctrl or Command+S)"
-              type="button" disabled={!pending || dragging || busy || saving} onClick={() => void saveDraft()}>
+              type="button" disabled={fullyLocked || !pending || dragging || busy || saving} onClick={() => void saveDraft()}>
               <Save size={16} aria-hidden="true" /><span>Save</span>
             </Button>
             {draft.slug && !guest && <Icon icon={Link2} className="icon copy-public" label="Copy public link"
@@ -1629,7 +1654,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
             <Button
               variant="outline"
               className="line fork"
-              disabled={dirty}
+              disabled={dirty || fullyLocked}
               onClick={() => show("Fork resume", { draft })}
             >
               <GitFork size={16} />
@@ -1641,7 +1666,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
             <Button
               variant="default"
               className="primary publish"
-              disabled={saving || (!guest && dirty)}
+              disabled={fullyLocked || saving || (!guest && dirty)}
               title={!guest && dirty ? "Save draft before publishing" : undefined}
               onClick={() => guest ? guest.save(draft) : show("Publish resume", { draft })}
             >
@@ -1728,7 +1753,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               <Button
                 variant="ghost"
                 onClick={() => show("Fork resume", { draft })}
-                disabled={dirty}
+                disabled={dirty || fullyLocked}
               >
                 <GitFork size={15} />
                 Fork
@@ -1750,8 +1775,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                   </Toggle>
                 ))}
                 <div className="row edit-history" role="group" aria-label="Edit history">
-                  <Icon icon={Undo2} label="Undo" disabled={!undo.length || saving} onClick={() => stepHistory("undo")} />
-                  <Icon icon={Redo2} label="Redo" disabled={!redo.length || saving} onClick={() => stepHistory("redo")} />
+                  <Icon icon={Undo2} label="Undo" disabled={fullyLocked || !undo.length || saving} onClick={() => stepHistory("undo")} />
+                  <Icon icon={Redo2} label="Redo" disabled={fullyLocked || !redo.length || saving} onClick={() => stepHistory("redo")} />
                 </div>
               </div>
               <motion.div
@@ -1764,12 +1789,12 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 {tab === "Content"
                   ? content()
                   : tab === "Design"
-                    ? <WorkspaceDesignPane
+                    ? lockMode !== "unlocked" ? <p>Design is locked. Unlock it in Resume Settings.</p> : <WorkspaceDesignPane
                         draft={draft} node={node} section={section} library={library}
                         edit={edit} toast={toast}
                         saveTemplate={() => { setTemplate(draft.design); show("Save template"); }}
                       />
-                    : historyPane(draft)}
+                    : lockMode !== "unlocked" ? <p>Restore and merge are disabled while locked.</p> : historyPane(draft)}
               </motion.div>
             </div>
             <motion.div

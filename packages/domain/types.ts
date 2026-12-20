@@ -1,3 +1,5 @@
+import type { ResumeLockMode } from "./resume-lock.ts";
+
 /** Durable resume document contract. Runtime schema validation still belongs at trust boundaries. */
 export type ResumeNodeType = "header" | "section" | "subtitle" | "contact" |
   "paragraph" | "experience" | "role" | "list" | "bullet" | "entry";
@@ -96,6 +98,7 @@ export interface ResumeDraft<TDesign extends Partial<ResumeDesign> = Partial<Res
   origin?: DraftReference;
   parents?: DraftReference[];
   cherryPick?: { source: DraftReference; blockIds: (string | null)[] };
+  lockMode?: ResumeLockMode;
   publishedRevision?: number | null;
   slug?: string | null;
 }

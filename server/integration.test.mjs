@@ -386,3 +386,75 @@ test("OAuth read scope stages import evidence via the SDK without workspace writ
     method: "POST", body: JSON.stringify(args), headers: { "Content-Type": "application/json" },
   })).status, 401);
 });
+
+test("only the signed-in editor can unlock; locks cover API and MCP mutations, revisions and publication", async t => {
+  const fetchFn = harness();
+  const agent = await connect(t, fetchFn, "read write publish");
+  const send = (tool, body, sameOrigin = true, headers = dev) => fetchFn("/api/" + tool, {
+    method: "POST", headers: { ...headers, ...(sameOrigin && { Origin: origin }), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const ok = async (tool, args = {}) => {
+    const res = await send(tool, args);
+    assert.equal(res.status, 200, await res.clone().text());
+    return res.json();
+  };
+  const { folders, templates } = await ok("workspace");
+  const create = { name: "Lock fixture", folderId: folders[0].id, design: templates[0].design, children: [
+    { id: "header", type: "header", text: "Avery Example" },
+    { id: "section", type: "section", text: "Projects", children: [
+      { id: "project", type: "paragraph", text: "Site", richText: [{ text: "Site", href: "https://example.test", bold: true }] },
+    ] },
+  ] };
+  let draft = (await ok("draft_save", create)).drafts.find(d => d.name === create.name);
+  const ref = () => ({ id: draft.id, revision: draft.revision });
+  const pick = s => s.drafts.find(d => d.id === draft.id);
+  const input = () => ({ ...ref(), name: draft.name, folderId: draft.folderId, children: structuredClone(draft.children), design: draft.design });
+  const lock = async mode => { draft = pick(await ok("draft_lock", { ...ref(), mode })); };
+  assert(!agent.tools.includes("draft_lock"));
+  assert.equal((await send("draft_lock", {...ref(),mode:"resume"}, false)).status, 403);
+  assert.equal((await send("draft_lock", {...ref(),mode:"resume"}, true, {Authorization: "Bearer " + agent.token.access_token})).status, 401);
+  assert.equal((await agent.raw("draft_lock", {...ref(),mode:"resume"})).isError, true);
+  const stale = input();
+  await lock("template");
+  assert.equal(draft.lockMode, "template");
+  assert.equal((await send("draft_save", stale)).status, 400);
+  for (const modify of [
+    d => { d.design = { ...d.design, size: 17 }; },
+    d => { d.children.reverse(); },
+    d => { d.children[0].hidden = true; },
+    d => { d.children[1].pageBreakBefore = true; },
+    d => { d.children[1].children[0].richText[0].href = "https://example.org"; },
+    d => { d.children[1].children[0].richText[0].bold = false; },
+    d => { d.name = "Different"; },
+  ]) {
+    const attempt = input(); modify(attempt);
+    assert.equal((await agent.raw("draft_save", attempt)).isError, true);
+  }
+  const valid = input();
+  valid.children[0].text = "Avery Revised";
+  valid.children[1].children[0].text = "Project site";
+  valid.children[1].children[0].richText[0].text = "Project site";
+  draft = pick(await agent.call("draft_save", valid));
+  assert.equal(draft.children[0].text, "Avery Revised");
+  draft = pick(await ok("publish", { ...ref(), slug: "locked-fixture", pdfBase64: btoa(publicationPdf()) }));
+  const pin = draft.publishedRevision;
+  await lock("resume");
+  assert.equal(draft.publishedRevision, pin);
+  for (const [key, args] of [
+    ["draft_save", input()],
+    ["draft_fork", {...ref(), name: "Blocked fork" }],
+    ["restore", {...ref(), fromRevision: 1}],
+    ["remove", {id: draft.id, collection: "drafts"}],
+    ["publish", {...ref(), slug: null }],
+    ["send_ai", {...ref(), nodeId: "header", instruction: "Change text" }],
+  ]) assert.equal((await send(key, args)).status, 400, key);
+  const published = await fetchFn("/api/public/locked-fixture");
+  assert.equal(published.status, 200);
+  assert.equal((await published.json()).revision, pin);
+  assert.equal((await agent.raw("draft_save", input())).isError, true);
+  await lock("unlocked");
+  assert.equal(draft.lockMode, undefined);
+  assert.equal((await send("draft_save", valid)).status, 400, "unlock never revives a stale write");
+  assert.equal((await send("draft_save", input())).status, 200);
+});

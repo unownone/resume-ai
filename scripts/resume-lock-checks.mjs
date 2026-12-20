@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+const base = new URL(process.env.BASE_URL ?? "http://127.0.0.1:5253");
+assert(["localhost","127.0.0.1","[::1]"].includes(base.hostname));
+const api = async (operation, payload) => {
+  const r = await fetch(new URL("/api/" + operation, base), { method: "POST", headers: {
+    Authorization: "Bearer dev", "Content-Type": "application/json", Origin: base.origin,
+  }, body: JSON.stringify(payload) });
+  assert(r.ok, await r.clone().text());
+  return r.json();
+};
+const ws = await api("workspace", {});
+const name = "Fictional lock browser fixture";
+const saved = await api("draft_save", {
+  name, folderId: ws.folders[0].id, design: ws.templates[0].design,
+  children: [{ id: "lock-test-header", type: "header", text: "Avery Example" }],
+});
+const d = saved.drafts.find(item => item.name === name);
+const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/usr/bin/chromium", args: ["--no-sandbox"] });
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(new URL("/resumes/" + d.id, base).href);
+  const lock = async label => {
+    await page.getByRole("button", { name: new RegExp(name) }).first().click();
+    const wait = page.waitForResponse(r => r.url().endsWith("/api/draft_lock") && r.request().method() === "POST");
+    await page.getByRole("button", { name: label, exact: true }).click();
+    const r = await wait;
+    assert(r.ok(), await r.text());
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+  };
+  await lock("Lock template");
+  await page.getByText("Template locked. Edit the words here; formatting and structure stay fixed.").waitFor();
+  await page.locator("#field-lock-test-header textarea").fill("Avery Revised");
+  const reply = page.waitForResponse(r => r.url().endsWith("/api/draft_save") && r.ok());
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await reply;
+  await lock("Lock resume");
+  await page.getByText("Resume locked. You can still read the preview or export a PDF.").waitFor();
+  assert(await page.getByRole("button", { name: "Save draft" }).isDisabled());
+  assert(await page.getByRole("button", { name: "Publish", exact: true }).isDisabled());
+  assert(await page.getByRole("button", { name: "Export PDF" }).isEnabled());
+  await page.reload();
+  await page.getByText("Resume locked. You can still read the preview or export a PDF.").waitFor();
+  await page.getByText("Avery Revised", { exact: true }).first().waitFor();
+  await lock("Unlock");
+  const final = (await api("workspace", {})).drafts.find(item => item.id === d.id);
+  assert.equal(final.lockMode, undefined);
+  assert.equal(final.children[0].text, "Avery Revised");
+} finally {
+  await browser.close();
+}
