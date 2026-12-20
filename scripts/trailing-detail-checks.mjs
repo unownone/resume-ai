@@ -33,6 +33,11 @@ try {
           richText: [{ text: "Project Atlas", href: titleLink, bold: true }],
           trailingDetail: { text: "Guide", href: link } },
         { id: "school", type: "paragraph", text: "Synthetic University", trailingDetail: { text: "Distinction" } },
+        { id: "marker-list", type: "list", text: "", listStyle: { marker: "bullet", markerInset: 3.25 }, children: [
+          { id: "marker-item", type: "bullet", text: "A distinct marker placement example." },
+        ] },
+        { id: "justified", type: "paragraph", typography: { align: "justify" },
+          text: "Fictional engineers wrote thorough notes before reviewing the blue lantern and recording results from the interdisciplinary demonstration. The rest of this example adds enough words to show justification over several lines." },
       ] },
     ],
   });
@@ -92,6 +97,31 @@ try {
   const text = execFileSync("pdftotext", ["-layout", pdf, "-"], { encoding: "utf8" });
   assert.match(text, /Project Atlas {6,}Documentation/u);
   assert.match(text, /Synthetic University {6,}Distinction/u);
+  const expectedLanternX = await editor.locator('.preview-frame [data-block-id="justified"]').first().evaluate(el => {
+    const node = el.querySelector("span").firstChild;
+    const range = document.createRange();
+    const i = node.textContent.indexOf("lantern");
+    range.setStart(node, i);
+    range.setEnd(node, i + "lantern".length);
+    const paper = el.closest(".resume-sheet").getBoundingClientRect();
+    return (range.getBoundingClientRect().left - paper.left) * 595.28 / paper.width;
+  });
+  const positioned = execFileSync("pdftotext", ["-bbox", pdf, "-"], { encoding: "utf8" });
+  const expectedMarkerX = await editor.locator('.preview-frame [data-block-id="marker-item"]').first().evaluate(el => {
+    const block = el.getBoundingClientRect();
+    const paper = el.closest(".resume-sheet").getBoundingClientRect();
+    const inset = parseFloat(getComputedStyle(el, "::before").insetInlineStart) * .75;
+    if (Math.abs(inset - 3.25) > .05) throw new Error("Marker inset did not survive draft storage");
+    return (block.left - paper.left) * 595.28 / paper.width + inset;
+  });
+  const marker = positioned.match(/<word xMin="([\d.]+)"[^>]*>•<\/word>/u);
+  assert(marker, "the marker must remain extractable in PDF");
+  assert(Math.abs(Number(marker[1]) - expectedMarkerX) < .5,
+    `marker drawn at ${marker[1]}, preview x=${expectedMarkerX}`);
+  const foundLantern = positioned.match(/<word xMin="([\d.]+)"[^>]*>lantern<\/word>/u);
+  assert(foundLantern, "justified text remains extractable as words");
+  assert(Math.abs(Number(foundLantern[1]) - expectedLanternX) < .9,
+    `justified word drawn at ${foundLantern[1]}, preview x=${expectedLanternX}`);
   const annotations = execFileSync("pdftohtml", ["-stdout", "-i", "-noframes", pdf], { encoding: "utf8" });
   assert(annotations.includes(link) && annotations.includes(titleLink), "both link annotations remain in the PDF");
   const fonts = execFileSync("pdffonts", [pdf], { encoding: "utf8" });

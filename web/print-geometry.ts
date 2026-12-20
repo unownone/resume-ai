@@ -92,11 +92,13 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
     }
   }
   const range = document.createRange();
+  const canvas = document.createElement("canvas").getContext("2d");
   let group = 0;
   for (const block of sheet.querySelectorAll<HTMLElement>(".sheet-block, .sheet-portrait:not(:has(img))")) {
     group++;
     const start = page.text.length;
-    const blockDecoration = getComputedStyle(block).textDecorationLine;
+    const blockStyle = getComputedStyle(block);
+    const blockDecoration = blockStyle.textDecorationLine;
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
     let followsLayoutControl = false;
     for (let next = walker.nextNode(); next; next = walker.nextNode()) {
@@ -109,6 +111,11 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
       // Decorations propagate through inline descendants but are not inherited as a CSS value.
       const linkUnderline = link && getComputedStyle(link).textDecorationLine.includes("underline");
       const underline = !!linkUnderline || blockDecoration.includes("underline") || css.textDecorationLine.includes("underline") || !!el.closest("u");
+      let ordinarySpace: number | undefined;
+      if (!link && canvas && blockStyle.direction === "ltr" && blockStyle.textAlign === "justify") {
+        canvas.font = `${css.fontStyle} ${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
+        ordinarySpace = canvas.measureText(" ").width + number(css.letterSpacing) + number(css.wordSpacing);
+      }
       const strike = blockDecoration.includes("line-through") || css.textDecorationLine.includes("line-through") || !!el.closest("s");
       const glyphs = segmenter ? [...segmenter.segment(value)].map(({ segment }) => segment) : Array.from(value);
       let index = 0, startAt = 0, endAt = 0, previousTop: number | undefined;
@@ -148,6 +155,16 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
         range.setStart(next, index);
         range.setEnd(next, end);
         const r = range.getBoundingClientRect();
+        // CSS justifies by expanding the spaces, not the word glyphs. The PDF
+        // renderer lays out each captured run independently, so retain the
+        // next run's browser-measured origin across expanded spaces.
+        if (glyph === " " && ordinarySpace !== undefined && r.width > ordinarySpace + .5) {
+          flush();
+          group++;
+          startAt = endAt = index = end;
+          previousTop = undefined;
+          continue;
+        }
         if (!r.height || r.width < 0.01 || glyph === "\n" || previousTop !== undefined && Math.abs(previousTop - r.top) > 0.3) {
           flush();
           startAt = index;

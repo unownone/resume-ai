@@ -26,6 +26,7 @@ import "./resume-fonts.css";
 type ContentStyle = CSSProperties & {
   "--text-weight"?: number;
   "--marker-indent"?: string;
+  "--marker-inset"?: string;
   "--marker-color"?: string;
 };
 type LayoutRow = {
@@ -42,6 +43,7 @@ type LayoutRow = {
   localAlign: boolean;
   keep: boolean;
   pageBreakBefore?: boolean;
+  explicitSpaceBefore?: boolean;
   before: number;
   style: ContentStyle;
   fragment?: boolean;
@@ -120,6 +122,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
       if (type === "bullet" && list) list.number++;
       const listStyle =
         type === "bullet" ? { ...list?.style, ...node.listStyle } : null;
+      const markerInset = bounded(listStyle?.markerInset, 0, 30);
       const marker = listStyle
         ? listStyle.marker === "decimal"
           ? String(list?.number || 1) + "."
@@ -163,6 +166,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
         localWeight: fontWeight !== weight,
         localAlign: settings.align(typography.align),
         pageBreakBefore: pageBreaks && root && type === "section" && node.pageBreakBefore === true,
+        explicitSpaceBefore: bounded(node.typography?.spaceBefore, 0, 80) !== undefined,
         keep: ["header", "subtitle", "section", "experience", "role"].includes(
           type,
         ),
@@ -192,6 +196,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
             color ??
             (accent ? style.color : type === "contact" ? "#455b57" : "#172c29"),
           ...(listStyle && {
+            "--marker-inset": markerInset === undefined ? undefined : markerInset * pt + "px",
             "--marker-indent":
               bounded(
                 listStyle.indent,

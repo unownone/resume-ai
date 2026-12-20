@@ -3,6 +3,7 @@ export type PageRow = {
   before: number;
   keep?: boolean;
   pageBreakBefore?: boolean;
+  explicitSpaceBefore?: boolean;
   text?: string;
 };
 type SplitRow<Row> = (row: Row, limit: number) => readonly (Row | undefined)[];
@@ -61,7 +62,10 @@ export function paginate<Row extends PageRow>(
       nextPage();
       row = tail;
     }
-    const before = used ? row.before : 0;
+    // Carry a deliberate inset to a manual section boundary, not ordinary template
+    // gaps. Omit it if it would crowd a kept group off the page.
+    const keepTopSpace = row.pageBreakBefore && row.explicitSpaceBefore && group + row.before <= capacity;
+    const before = used || keepTopSpace ? row.before : 0;
     page.push({ ...row, before });
     used += before + row.height;
   }

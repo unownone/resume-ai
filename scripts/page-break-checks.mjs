@@ -24,7 +24,7 @@ const result = await api("draft_save", { name, folderId: ws.folders[0].id, desig
   { id: "break-work", type: "section", text: "Experience", children: [
     { id: "break-last-work", type: "paragraph", text: "The last fictional work entry." },
   ] },
-  { id: "break-study", type: "section", text: "Education", children: [
+  { id: "break-study", type: "section", text: "Education", typography: { spaceBefore: 4.25 }, children: [
     { id: "break-college", type: "paragraph", text: "Example College" },
   ] },
 ] });
@@ -59,6 +59,8 @@ try {
   await page.reload({ waitUntil: "domcontentloaded", timeout: 60_000 });
   await sheets.nth(1).locator('[data-block-id="break-college"]').waitFor();
   assert.equal(await sheets.count(), 2);
+  assert(Math.abs(await sheets.nth(1).locator('[data-block-id="break-study"]').evaluate(
+    e => parseFloat(getComputedStyle(e).marginTop)) - 4.25 * 96 / 72) < .05);
   assert.equal(await sheets.nth(0).locator('[data-block-id="break-last-work"]').count(), 1);
   assert.equal(await sheets.nth(0).locator('[data-block-id="break-study"]').count(), 0);
   await page.getByRole("button", { name: "Export PDF", exact: true }).click();

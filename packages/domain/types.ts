@@ -58,6 +58,8 @@ export type DateTypography = Pick<Typography, "font" | "size" | "italic">;
 export interface ListStyle {
   marker?: "bullet" | "circle" | "square" | "dash" | "decimal" | "none";
   indent?: number;
+  /** Marker inset from the list block edge in physical points. */
+  markerInset?: number;
   gap?: number;
   color?: ColorHex;
 }
