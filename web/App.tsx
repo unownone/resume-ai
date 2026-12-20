@@ -68,6 +68,7 @@ import {
   GitFork,
   History,
   Link2,
+  Lock,
   LogOut,
   Settings,
   Menu,
@@ -118,6 +119,15 @@ const nav = [
 const nodes = (d: Pick<ResumeDraft, "children"> | null | undefined) => walkNodes(d?.children);
 const find = (d: ResumeDraft | null | undefined, id: string | undefined) => id ? nodePath(d?.children, id).at(-1) : undefined;
 const sectionOf = (d: ResumeDraft | null | undefined, id: string | undefined) => id ? nodePath(d?.children, id)[0] : undefined;
+function ResumeLockIcon({ mode }: { mode?: ResumeDraft["lockMode"] }) {
+  if (mode !== "template" && mode !== "resume") return null;
+  const label = mode === "template" ? "Template locked" : "Resume locked";
+  return <span role="img" aria-label={label} title={label}
+    style={{ display: "inline-flex", flexShrink: 0, verticalAlign: "middle" }}>
+    <Lock size={14} aria-hidden="true" />
+  </span>;
+}
+
 export default function App(props: WorkspaceProps) {
   return (
     <MotionConfig reducedMotion="user" transition={spring}>
@@ -1427,7 +1437,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 <Button variant="ghost" className="open-doc" onClick={() => open(d)}>
                   <Thumb draft={d} />
                   <span className="grow">
-                    <strong>{d.name}</strong>
+                    <strong>{d.name}{d.lockMode && d.lockMode !== "unlocked" && <> <ResumeLockIcon mode={d.lockMode} /></>}</strong>
                     <small>
                       Rev {d.revision} · {d.design.paper}
                       {d.origin ? " · Fork" : ""}
@@ -1624,7 +1634,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 onClick={() => show("Resume settings", { draft })}
               >
                 <span className="truncate">{draft.name}</span>
-                {lockMode !== "unlocked" && <Badge variant="secondary">{fullyLocked ? "Resume locked" : "Template locked"}</Badge>}
+                <ResumeLockIcon mode={lockMode} />
                 <ChevronDown size={15} />
               </Button>
             </>
