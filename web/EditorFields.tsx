@@ -133,6 +133,7 @@ type Control =
 const listControls = [
   { key: "marker", label: "Marker", type: "select", options: ["bullet", "circle", "square", "dash", "decimal", "none"] },
   { key: "indent", label: "Indent (em)", type: "number", min: 0, max: 8, step: "0.1" },
+  { key: "markerInset", label: "Marker inset (pt)", type: "number", min: 0, max: 30, step: "0.01" },
   { key: "gap", label: "Item spacing (pt)", type: "number", min: 0, max: 40, step: "0.5" },
   { key: "color", label: "Marker color", type: "color" },
 ] satisfies Control[];
