@@ -147,3 +147,13 @@ to the first printed fragment of a long block and sits on its own right-aligned
 line for narrow public reading. The exact page view and PDF keep it in the right
 column. It is not an alternate date field and must not replace an explicit date.
 Previously pinned PDFs remain unchanged until a new revision is published.
+
+### Matching inline typography
+
+Design → Typography can select an independent bold-text font and choose accent-only
+links. The default still inherits the block font and underlines links. The settings
+are document-wide, available to MCP via `design.typography.emphasisFont` and
+`design.typography.underlineLinks`, and shared by the editor, public reader and PDF
+export. An explicit underline mark still applies when automatic link underlines
+are disabled. Verify the printed font and link destinations on the exported PDF;
+the LaTeX interchange path does not reproduce the browser's inline styling.

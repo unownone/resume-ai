@@ -31,7 +31,7 @@ export interface ResumeDesign {
   marginLeft?: number;
   /** Header/name font size in physical points; unset retains template scaling. */
   nameSize?: number;
-  typography?: { date?: DateTypography };
+  typography?: { date?: DateTypography; emphasisFont?: FontFamily; underlineLinks?: boolean };
   color: ColorHex;
   align: "left" | "center";
   paper: PaperSize;
@@ -58,6 +58,8 @@ export type DateTypography = Pick<Typography, "font" | "size" | "italic">;
 export interface ListStyle {
   marker?: "bullet" | "circle" | "square" | "dash" | "decimal" | "none";
   indent?: number;
+  /** Marker inset from the list block edge in physical points. */
+  markerInset?: number;
   gap?: number;
   color?: ColorHex;
 }

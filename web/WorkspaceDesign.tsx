@@ -134,7 +134,7 @@ export function Design({ value, change }: { value: Partial<ResumeDesign>; change
       <Collapsible open={typeOpen} onOpenChange={setTypeOpen} className="design-disclosure-setting">
         <CollapsibleTrigger asChild>
           <Button type="button" variant="ghost" className="design-disclosure-trigger">
-            <span className="design-disclosure-trigger-copy"><strong>Typography</strong><small>Name size and role dates</small></span>
+            <span className="design-disclosure-trigger-copy"><strong>Typography</strong><small>Name, dates, emphasis and links</small></span>
             <ChevronDown aria-hidden="true" size={18} className={typeOpen ? "design-disclosure-chevron is-open" : "design-disclosure-chevron"} />
           </Button>
         </CollapsibleTrigger>
@@ -162,6 +162,19 @@ export function Design({ value, change }: { value: Partial<ResumeDesign>; change
             onChange={(font) => change({ typography: {
               ...value.typography, date: { ...value.typography?.date, font: font || undefined },
             } })} />
+          <GoogleFontPicker inherit label="Bold text font" searchLabel="Search bold text fonts"
+            inheritLabel="Inherit block font" value={value.typography?.emphasisFont}
+            onChange={(font) => change({ typography: { ...value.typography, emphasisFont: font || undefined } })} />
+          <Label>
+            Link style
+            <NativeSelect value={value.typography?.underlineLinks === false ? "accent" : "underline"}
+              onChange={({ currentTarget }) => change({ typography: {
+                ...value.typography, underlineLinks: currentTarget.value === "underline" ? undefined : false,
+              } })}>
+              <NativeSelectOption value="underline">Accent and underline</NativeSelectOption>
+              <NativeSelectOption value="accent">Accent only</NativeSelectOption>
+            </NativeSelect>
+          </Label>
         </CollapsibleContent>
       </Collapsible>
       <div className="row">

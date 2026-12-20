@@ -26,6 +26,7 @@ import "./resume-fonts.css";
 type ContentStyle = CSSProperties & {
   "--text-weight"?: number;
   "--marker-indent"?: string;
+  "--marker-inset"?: string;
   "--marker-color"?: string;
 };
 type LayoutRow = {
@@ -42,6 +43,7 @@ type LayoutRow = {
   localAlign: boolean;
   keep: boolean;
   pageBreakBefore?: boolean;
+  explicitSpaceBefore?: boolean;
   before: number;
   style: ContentStyle;
   fragment?: boolean;
@@ -120,6 +122,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
       if (type === "bullet" && list) list.number++;
       const listStyle =
         type === "bullet" ? { ...list?.style, ...node.listStyle } : null;
+      const markerInset = bounded(listStyle?.markerInset, 0, 30);
       const marker = listStyle
         ? listStyle.marker === "decimal"
           ? String(list?.number || 1) + "."
@@ -163,6 +166,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
         localWeight: fontWeight !== weight,
         localAlign: settings.align(typography.align),
         pageBreakBefore: pageBreaks && root && type === "section" && node.pageBreakBefore === true,
+        explicitSpaceBefore: bounded(node.typography?.spaceBefore, 0, 80) !== undefined,
         keep: ["header", "subtitle", "section", "experience", "role"].includes(
           type,
         ),
@@ -192,6 +196,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
             color ??
             (accent ? style.color : type === "contact" ? "#455b57" : "#172c29"),
           ...(listStyle && {
+            "--marker-inset": markerInset === undefined ? undefined : markerInset * pt + "px",
             "--marker-indent":
               bounded(
                 listStyle.indent,
@@ -407,6 +412,7 @@ type SheetStyle = CSSProperties & {
   "--inset-bottom": string;
   "--inset-left": string;
   "--tone": string;
+  "--emphasis-font"?: string;
   "--tracks": string;
 };
 export function compose(children: ResumeNode[], design: ResumeDesign, photo?: string | null) {
@@ -427,6 +433,7 @@ export function compose(children: ResumeNode[], design: ResumeDesign, photo?: st
     height,
     padding: padding.join(" "),
     "--tone": design.color,
+    "--emphasis-font": design.typography?.emphasisFont ? resumeCssFont(design.typography.emphasisFont) : undefined,
     "--inset-top": padding[0],
     "--inset-right": padding[1],
     "--inset-bottom": padding[2],
@@ -447,6 +454,7 @@ export function compose(children: ResumeNode[], design: ResumeDesign, photo?: st
     style,
     attributes: {
       "data-layout": layout?.family,
+      "data-link-underline": design.typography?.underlineLinks === false ? "off" : undefined,
       "data-logos": layout?.logos,
       "data-heading": layout?.heading,
       "data-side": side,
@@ -637,7 +645,7 @@ export async function capturePrintPages(draft: PreviewProps["draft"]) {
     // resolve for the previous screen before these new nodes have laid out.
     probe.current?.getBoundingClientRect();
     await document.fonts.ready;
-    const remoteNames = usedRemoteFamilies(draft.design?.font, draft.children, draft.design?.typography?.date?.font);
+    const remoteNames = usedRemoteFamilies(draft.design?.font, draft.children, draft.design?.typography?.date?.font, draft.design?.typography?.emphasisFont);
     const failed = remoteNames.find((name) => [...document.fonts].some((face) =>
       face.status === "error" && face.family.replace(/^["']|["']$/gu, "") === name + " Resume"));
     if (failed) throw Error("Could not load " + failed + " for the PDF. Try again or choose a different family.");
@@ -677,7 +685,7 @@ export default function Preview({
     [draft.children, draft.design, draft.photo],
   );
   const { width, height } = model.style;
-  const fontFamilyKey = JSON.stringify(usedRemoteFamilies(design.font, draft.children, design.typography?.date?.font));
+  const fontFamilyKey = JSON.stringify(usedRemoteFamilies(design.font, draft.children, design.typography?.date?.font, design.typography?.emphasisFont));
   const [fontStatus, setFontStatus] = useState<{ key: string; unavailable: string[] } | null>(null);
   const fontWarning = fontStatus?.key === fontFamilyKey && fontStatus.unavailable.length > 0;
   const fontPending = fontFamilyKey !== "[]" && fontStatus?.key !== fontFamilyKey;

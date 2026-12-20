@@ -266,7 +266,7 @@
 }
 .sheet-bullet::before {
   position: absolute;
-  inset-inline-start: 0.1em;
+  inset-inline-start: var(--marker-inset, 0.1em);
   content: attr(data-marker);
   color: var(--marker-color, var(--tone));
 }
@@ -522,7 +522,12 @@
   text-underline-offset: 0.12em;
 }
 
+.resume-sheet[data-link-underline="off"] .sheet-block a {
+  text-decoration: none;
+}
+
 .resume-sheet .sheet-block strong {
+  font-family: var(--emphasis-font, inherit);
   font-weight: max(700, var(--text-weight, 700));
 }
 
