@@ -1,0 +1,45 @@
+name: Resume import editor screenshots
+on:
+  push:
+    branches: [roman/resume-ai-20-editor-transfer]
+  pull_request:
+    paths:
+      - 'web/TransferUI*'
+      - 'web/ResumeImportReview.tsx'
+      - 'web/transfer-ui.css'
+      - 'scripts/import-review-checks.mjs'
+      - '.github/workflows/transfer-editor.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.number) || github.ref }}
+          persist-credentials: false
+      - name: Verify checked-out revision
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run audit:destiny
+      - run: npm run test:browser -- import-review-checks
+        env:
+          CHROME: /usr/bin/google-chrome
+          TRANSFER_EDITOR_SCREENSHOTS: '1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-editor-import
+          path: transfer-editor-screenshots/

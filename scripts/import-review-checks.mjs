@@ -1,3 +1,4 @@
+import { mkdir } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 
@@ -16,6 +17,30 @@ const fixture = (text) => ({ name: "fictional.resume.json", mimeType: "applicati
 const baseline = await api("workspace", {});
 const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/chromium", args: ["--no-sandbox"] });
 try {
+  const mobile = await browser.newPage({ viewport: { width: 320, height: 568 }, reducedMotion: "reduce" });
+  await mobile.goto(new URL("/resumes", origin).href);
+  const mobileOpener = mobile.getByRole("button", { name: "Import", exact: true });
+  await mobileOpener.focus();
+  await mobile.keyboard.press("Enter");
+  const mobileDialog = mobile.getByRole("dialog", { name: "Import resume" });
+  await mobileDialog.waitFor();
+  await mobileDialog.getByLabel("Extracted resume evidence").setInputFiles(fixture("Fictional mobile review"));
+  await mobileDialog.getByText("0 sections").waitFor();
+  const action = mobileDialog.getByRole("button", { name: "Create private draft", exact: true });
+  assert.equal(await action.isEnabled(), false);
+  await mobile.setViewportSize({ width: 320, height: 460 });
+  const box = await action.boundingBox();
+  assert.ok(box && box.height >= 44 && box.y + box.height <= 461, JSON.stringify(box));
+  if (process.env.TRANSFER_EDITOR_SCREENSHOTS === "1") {
+    await mkdir("transfer-editor-screenshots", { recursive: true });
+    await mobile.screenshot({ path: "transfer-editor-screenshots/editor-320.png", animations: "disabled" });
+  }
+  await mobile.keyboard.press("Escape");
+  await mobileDialog.waitFor({ state: "hidden" });
+  await mobileOpener.evaluate(el => el.focus === undefined ? false : el === document.activeElement).then(value => {
+    if (!value) return mobile.waitForFunction(() => document.activeElement?.textContent?.trim() === "Import");
+  });
+  await mobile.close();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
   await page.goto(new URL("/resumes", origin).href);
   const open = () => page.getByRole("button", { name: "Import", exact: true }).click();

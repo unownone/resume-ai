@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Checkbox, Input, Label, NativeDialog, Textarea } from "@unownone/destiny";
+import { Button, Checkbox, Input, Label, Textarea } from "@unownone/destiny";
+import { TransferDialog, TransferPaper, TransferSteps, type TransferState } from "./TransferUI.tsx";
 import Preview from "./Preview.tsx";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import type { ImportStage, WorkspaceCall } from "./workspace-actions.ts";
@@ -17,7 +18,6 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   apply: (candidate: ResumeDraft, replacing: boolean) => Promise<void>;
 }) {
   const generation = useRef(0);
-  const dialog = useRef<HTMLDialogElement>(null);
   const [source, setSource] = useState("");
   const [reviewedSource, setReviewedSource] = useState("");
   const [candidate, setCandidate] = useState<ImportStage | null>(null);
@@ -28,7 +28,6 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   const [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    dialog.current?.showModal();
     return () => { generation.current++; };
   }, []);
 
@@ -70,9 +69,23 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     design: replace ? target?.design ?? design : design, name,
   } : null;
   function dismiss() { if (!busy) { generation.current++; close(); } }
-  return <NativeDialog ref={dialog} aria-label="Import resume" onCancel={(event) => { event.preventDefault(); dismiss(); }}>
-    <h2>Import resume</h2>
-    <p role="status">Choose file → Read → Match → Review · {step}</p>
+  const steps = ["Choose file", "Read", "Match", "Review"];
+  const state: TransferState = busy || step === "Read" || step === "Match" ? "loading"
+    : error ? "retry" : candidate?.warnings.length ? "warning" : candidate ? "success" : "empty";
+  return <TransferDialog open title="Import resume" stage={`Import resume · ${step}`} state={state} onClose={dismiss}
+    dismissible={!busy} dismissOnOutside={false}
+    preview={preview
+      ? <div className="canvas" style={{ height: "min(54dvh, 600px)" }}><Preview draft={preview} readonly /></div>
+      : <TransferPaper working={state === "loading"}>No page to preview</TransferPaper>}
+    actions={<><Button type="button" disabled={busy} onClick={dismiss}>Cancel</Button>
+      {preview && candidate && <Button type="button" disabled={!accepted || busy || !name.trim() || reviewedSource !== source}
+        onClick={async () => {
+          setBusy(true); setError("");
+          try { await apply({ ...preview, name: name.trim() }, replace); close(); }
+          catch (err) { setError(err instanceof Error ? err.message : "Could not apply import."); }
+          finally { setBusy(false); }
+        }}>{replace ? "Stage replacement" : "Create private draft"}</Button>}</>}>
+    <TransferSteps labels={steps} current={steps.indexOf(step)} />
     <Label>Extracted resume evidence<Input type="file" accept=".json,application/json"
       disabled={busy} onChange={(event) => void read(event.currentTarget.files?.[0])} /></Label>
     {error && <p role="alert">{error}</p>}
@@ -95,20 +108,12 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
             "Evidence remains visible where safe; unsupported structure or field association is not asserted."}</p></details>
         </li>;
       })}</ul>}
-      <div className="canvas" style={{ height: "min(54vh, 600px)" }}><Preview draft={preview} readonly /></div>
       <Label>Draft name<Input value={name} disabled={busy || replace} onChange={(event) => setName(event.currentTarget.value)} /></Label>
       {target && <Label><Checkbox type="button" aria-label={"Replace content in " + target.name} checked={replace} disabled={busy} onCheckedChange={(value) => { setReplace(value === true); setAccepted(false); }} />
         Replace content in {target.name} (staged for undo and explicit save)</Label>}
       <Label><Checkbox type="button" aria-label="I reviewed the candidate and its warnings" checked={accepted} disabled={busy} onCheckedChange={(value) => setAccepted(value === true)} />
         I reviewed the candidate and its warnings.</Label>
-      <Button type="button" disabled={!accepted || busy || !name.trim() || reviewedSource !== source}
-        onClick={async () => {
-          setBusy(true); setError("");
-          try { await apply({ ...preview, name: name.trim() }, replace); close(); }
-          catch (err) { setError(err instanceof Error ? err.message : "Could not apply import."); }
-          finally { setBusy(false); }
-        }}>{replace ? "Stage replacement" : "Create private draft"}</Button>
+
     </section>}
-    <Button type="button" disabled={busy} onClick={dismiss}>Cancel</Button>
-  </NativeDialog>;
+  </TransferDialog>;
 }
