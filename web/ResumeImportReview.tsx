@@ -3,6 +3,7 @@ import { Button, Checkbox, Input, Label, NativeDialog, Textarea } from "@unownon
 import Preview from "./Preview.tsx";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import type { ImportStage, WorkspaceCall } from "./workspace-actions.ts";
+import type { PdfEvidence } from "./pdf-import.ts";
 
 export function evidenceFromFile(value: unknown): Record<string, unknown> {
   const object = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
@@ -17,8 +18,10 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   apply: (candidate: ResumeDraft, replacing: boolean) => Promise<void>;
 }) {
   const generation = useRef(0);
+  const extraction = useRef<AbortController | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [source, setSource] = useState("");
+  const [pdfSource, setPdfSource] = useState<Pick<PdfEvidence, "pages" | "warnings"> | null>(null);
   const [reviewedSource, setReviewedSource] = useState("");
   const [candidate, setCandidate] = useState<ImportStage | null>(null);
   const [step, setStep] = useState("Choose file");
@@ -29,7 +32,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     dialog.current?.showModal();
-    return () => { generation.current++; };
+    return () => { extraction.current?.abort(); generation.current++; };
   }, []);
 
   async function review(raw: string, token: number) {
@@ -47,21 +50,37 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   }
   async function read(file: File | undefined) {
     if (!file) return;
+    extraction.current?.abort();
+    const controller = new AbortController();
+    extraction.current = controller;
     const token = ++generation.current;
     setCandidate(null);
+    setPdfSource(null);
     setSource("");
     setError("");
     setAccepted(false);
     setStep("Read");
     try {
-      if (file.size > 1_000_000) throw Error("Evidence file must be under 1 MB.");
-      const raw = await file.text();
-      if (token !== generation.current) return;
-      const parsed = JSON.stringify(evidenceFromFile(JSON.parse(raw)), null, 2);
+      let evidence: Record<string, unknown>;
+      if (/\.pdf$/iu.test(file.name) || file.type === "application/pdf") {
+        const { extractBrowserPdfEvidence } = await import("./pdf-import.ts");
+        const result = await extractBrowserPdfEvidence(file, { signal: controller.signal });
+        if (token !== generation.current) return;
+        setPdfSource({ pages: result.pages, warnings: result.warnings });
+        evidence = evidenceFromFile(result.evidence);
+      } else {
+        if (file.size > 1_000_000) throw Error("Evidence file must be under 1 MB.");
+        const raw = await file.text();
+        if (token !== generation.current) return;
+        evidence = evidenceFromFile(JSON.parse(raw));
+      }
+      const parsed = JSON.stringify(evidence, null, 2);
       setSource(parsed);
       await review(parsed, token);
     } catch (err) {
       if (token === generation.current) { setStep("Choose file"); setError(err instanceof Error ? err.message : "Could not read the file."); }
+    } finally {
+      if (extraction.current === controller) extraction.current = null;
     }
   }
 
@@ -69,13 +88,22 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     id: "import-preview", folderId, revision: 0, children: candidate.children,
     design: replace ? target?.design ?? design : design, name,
   } : null;
-  function dismiss() { if (!busy) { generation.current++; close(); } }
+  function dismiss() { if (!busy) { extraction.current?.abort(); generation.current++; close(); } }
   return <NativeDialog ref={dialog} aria-label="Import resume" onCancel={(event) => { event.preventDefault(); dismiss(); }}>
     <h2>Import resume</h2>
     <p role="status">Choose file → Read → Match → Review · {step}</p>
-    <Label>Extracted resume evidence<Input type="file" accept=".json,application/json"
+    <Label>Extracted resume evidence or PDF<Input type="file" accept=".json,.pdf,application/json,application/pdf"
       disabled={busy} onChange={(event) => void read(event.currentTarget.files?.[0])} /></Label>
+    <p>PDF files are read on this device. Only extracted evidence, such as text and links, is sent for review. The original file and geometry stay on this device.</p>
     {error && <p role="alert">{error}</p>}
+    {pdfSource && <details><summary>Original PDF page geometry and warnings</summary>
+      <p>Page dimensions and text positions are evidence only. The editable draft can reflow.</p>
+      <ul>{pdfSource.pages.map((page) => <li key={page.page}>Page {page.page}: {page.widthPt} × {page.heightPt} pt
+        <ol>{page.rows.map((row) => <li key={row.sourceId}>{row.sourceId}: {row.bbox.join(", ")} pt</li>)}</ol>
+      </li>)}</ul>
+      {pdfSource.warnings.length > 0 && <ul>{pdfSource.warnings.map((warning) => <li key={warning.page + ":" + warning.code}>
+        Page {warning.page}: {warning.code.replaceAll("_", " ")}</li>)}</ul>}
+    </details>
     {source && <details><summary>Correct or omit extracted evidence</summary>
       <Label>Evidence JSON<Textarea value={source} rows={12} disabled={busy} onChange={(event) => {
         generation.current++; setSource(event.currentTarget.value); setAccepted(false); setCandidate(null); setStep("Review");
