@@ -165,7 +165,9 @@ try {
     const expected = ["Skills", "Recovered archive skill", "View the archive proof"];
     const excluded = "Wrong archive entry";
     const url = "https://example.com/archive-proof";
-    assert.deepEqual(zipped.map(node => node.text), expected);
+    assert.deepEqual(zipped.map(node => [node.type, node.text]), [
+      ["section", expected[0]], ["list", ""], ["bullet", expected[1]], ["bullet", expected[2]],
+    ]);
     const saved = (await api("workspace", {})).drafts.find(draft => draft.name === "Chosen ZIP entry");
     assert(saved);
     await page.goto(new URL("/resumes/" + saved.id, origin).href);
