@@ -22,6 +22,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run typecheck
       - run: node --test web/source-continuation-proof.test.ts
 
       - run: node --test --test-name-pattern='source continuation envelope' server/integration.test.mjs
