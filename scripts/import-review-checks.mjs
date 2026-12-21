@@ -237,14 +237,20 @@ try {
   await dialog.getByRole("button", { name: "nested/main.tex", exact: true }).click();
   await dialog.getByText("1 sections").waitFor();
   const diagnostics = dialog.getByRole("region", { name: "TeX project issues" });
-  await diagnostics.getByText("nested/main.tex:1 · Class fictional-class missing", { exact: false }).waitFor();
-  await diagnostics.getByText("nested/main.tex:2 · Style fictional-style missing", { exact: false }).waitFor();
-  await diagnostics.getByText("nested/main.tex:3 · Font FictionalFont missing", { exact: false }).waitFor();
-  await diagnostics.getByText("nested/main.tex:7 · avatar.png missing · photo omitted", { exact: true }).waitFor();
+  async function finding(line, message) {
+    const card = diagnostics.locator('.transfer-finding[data-state="warning"]')
+      .filter({ hasText: message });
+    await card.getByText("Warning: nested/main.tex:" + line, { exact: true }).waitFor();
+    await card.getByText(message, { exact: true }).waitFor();
+  }
+  await finding(1, "Class fictional-class missing · not applied; supported body still parsed");
+  await finding(2, "Style fictional-style missing · not applied; supported body still parsed");
+  await finding(3, "Font FictionalFont missing · configured resume font used");
+  await finding(7, "avatar.png missing · photo omitted");
   await dialog.getByLabel("Project-relative recovery path (optional)").fill("nested/avatar.png");
   await dialog.getByLabel("Add project asset and retry").setInputFiles(file("avatar.png",
     Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jH94AAAAASUVORK5CYII=", "base64"), "image/png"));
-  await diagnostics.getByText("nested/main.tex:7 · nested/avatar.png found · photo not automatically applied", { exact: true }).waitFor();
+  await finding(7, "nested/avatar.png found · photo not automatically applied");
   await dialog.getByText("Document entry: nested/main.tex", { exact: true }).waitFor();
   const zipped = await saveCandidate("Chosen ZIP entry");
   assert(zipped.some(node => node.type === "bullet" && node.text === "Recovered archive skill"));
