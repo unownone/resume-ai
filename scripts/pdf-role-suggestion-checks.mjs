@@ -15,6 +15,7 @@ async function api(key,body={}) {
 }
 const exactLink="https://example.com/section-proof";
 const flatten=nodes=>nodes.flatMap(node=>[node,...flatten(node.children??[])]);
+const canonical=nodes=>nodes.map(({children,...node})=>({...node,children:canonical(children??[])}));
 function fixture(mode){
  const r=spawnSync("python3",["-c",`
 import sys,io
@@ -89,7 +90,7 @@ try{
   const saved=(await api("workspace")).drafts.find(d=>d.name==="Fictional confirmed sections");
   const {draft}=await api("resume_preview",{id:saved.id,revision:saved.revision});
   assert.equal(draft.revision,saved.revision);
-  assert.deepEqual(draft.children,normalized.children);
+  assert.deepEqual(canonical(draft.children),canonical(normalized.children));
   assert.equal(saved.publishedRevision??null,null);
   await p.goto(new URL("/resumes/"+saved.id,origin).href);
   await p.getByText("Saved · Rev "+saved.revision,{exact:true}).waitFor();
