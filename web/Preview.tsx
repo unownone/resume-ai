@@ -450,6 +450,7 @@ export function compose(children: ResumeNode[], design: ResumeDesign, photo?: st
   return {
     groups,
     verticalInsets: top + bottom,
+    oneColumn: !layout?.side,
     pageBreaksSuppressed: !!layout?.side && children.some((node) => node.type === "section" && node.pageBreakBefore && !node.hidden),
     portrait: layout?.photo && groups[0].some((row) => row.type === "header"),
     photo,
