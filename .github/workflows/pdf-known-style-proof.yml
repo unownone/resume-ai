@@ -1,0 +1,38 @@
+name: Dense PDF authored-style diagnostic
+on:
+  push:
+    branches: [roman/resume-ai-22-dense-known-style-ablation]
+permissions:
+  contents: read
+jobs:
+  comparison:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: python -m pip install -r scripts/fidelity-requirements.txt
+      - run: node scripts/ci-browser.mjs pdf-known-style-dense-checks
+        env:
+          CHROME: /usr/bin/google-chrome
+          PDF_STYLE_DIAGNOSTIC_ARTIFACTS: ${{ runner.temp }}/synthetic-style-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-style-report
+          path: ${{ runner.temp }}/synthetic-style-report/report.json
+          if-no-files-found: warn
