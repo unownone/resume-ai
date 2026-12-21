@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { crc32 } from "node:zlib";
 import { chromium } from "playwright-core";
 
@@ -140,11 +144,13 @@ try {
   const tex = await saveCandidate("Recovered standalone TeX");
   assert(tex.some(node => node.type === "bullet" && node.richText?.some(run => run.text === "fictional systems" && run.bold)));
   assert(tex.some(node => node.richText?.some(run => run.text === "portfolio" && run.href === "https://example.com/resume")));
+  const zipExport = process.env.FIDELITY_ZIP_EXPORT === "1";
   await open();
   await rawUpload(file("fictional.zip", storedZip({
     "nested/main.tex": document(String.raw`\section{Skills}
 \input{skill}`),
-    "nested/skill.tex": String.raw`\item Recovered archive skill`,
+    "nested/skill.tex": (zipExport ? String.raw`\item Recovered archive skill
+\item View the \href{https://example.com/archive-proof}{archive proof}` : String.raw`\item Recovered archive skill`),
     "other.tex": document("Wrong archive entry"),
   }), "application/zip"));
   await dialog.getByText("Choose the document entry").waitFor();
@@ -155,4 +161,61 @@ try {
   assert(zipped.some(node => node.type === "bullet" && node.text === "Recovered archive skill"));
   assert(!zipped.some(node => node.text.includes("Wrong archive entry")));
   assert.equal((await api("workspace", {})).drafts.length, beforeRaw.drafts.length + 2);
+  if (zipExport) {
+    const expected = ["Skills", "Recovered archive skill", "View the archive proof"];
+    const excluded = "Wrong archive entry";
+    const url = "https://example.com/archive-proof";
+    assert.deepEqual(zipped.map(node => node.text), expected);
+    const saved = (await api("workspace", {})).drafts.find(draft => draft.name === "Chosen ZIP entry");
+    assert(saved);
+    await page.goto(new URL("/resumes/" + saved.id, origin).href);
+    await page.getByText("Saved · Rev " + saved.revision, { exact: true }).waitFor();
+    const preview = page.locator(".preview-frame .resume-sheet");
+    await preview.locator(".sheet-block").first().waitFor();
+    assert.equal(await preview.count(), 1, "The short selected entry fits the default paper");
+    assert.equal(await preview.getByRole("link", {name:"archive proof",exact:true}).getAttribute("href"), url);
+    const ordered = (text) => {
+      const normalized = text.replace(/\s+/g, " ");
+      let cursor = 0;
+      for (const phrase of expected) {
+        const next = normalized.indexOf(phrase.toLowerCase(), cursor);
+        assert(next >= cursor, "Missing or out-of-order witness: " + phrase);
+        cursor = next + phrase.length;
+      }
+      assert(!normalized.includes(excluded.toLowerCase()), "Nonselected ZIP entry leaked");
+    };
+    ordered((await preview.innerText()).toLowerCase());
+    const dir = mkdtempSync(join(tmpdir(),"zip-pdf-proof-"));
+    try {
+      await page.getByRole("button", { name: "Export PDF" }).click();
+      const link = page.getByRole("link", {name:"Download PDF"});
+      await link.waitFor({timeout:90000});
+      const downloaded = page.waitForEvent("download");
+      await link.click();
+      const pdf = join(dir,"download.pdf");
+      await (await downloaded).saveAs(pdf);
+      const inspect = spawnSync(process.env.PYTHON || "python3", ["-c", `
+import fitz,json,sys
+doc=fitz.open(sys.argv[1])
+assert len(doc)==1, "Expected one PDF page"
+p=doc[0]
+print(json.dumps({"text":p.get_text(),"size":[p.rect.width,p.rect.height],
+ "links":[dict(uri=link["uri"],rect=list(link["from"])) for link in p.get_links() if "uri" in link],
+ "label":[list(r) for r in p.search_for("archive proof")]}))
+`, pdf], {encoding:"utf8"});
+      assert.equal(inspect.status,0, inspect.stderr || String(inspect.error));
+      const proof = JSON.parse(inspect.stdout);
+      ordered(proof.text.toLowerCase());
+      const wanted = saved.design.paper === "Letter" ? [612,792] : [595.27559,841.88976];
+      for (const [i, value] of proof.size.entries()) assert(Math.abs(value-wanted[i]) < 0.1, "Physical paper size changed");
+      const [annotation] = proof.links.filter(link => link.uri === url);
+      assert(annotation && proof.label.some(([x0,y0,x1,y1]) =>
+        annotation.rect[0] < x1 && annotation.rect[1] < y1 && annotation.rect[2] > x0 && annotation.rect[3] > y0),
+        "Expected URI annotation over the authored label");
+      const after = await api("resume_preview", {id:saved.id,revision:saved.revision});
+      assert.equal(after.draft.revision,saved.revision);
+      assert.deepEqual(flatten(after.draft.children),zipped);
+      console.log("Synthetic nested ZIP kept selected text order, annotated link, paper, and revision in the downloaded PDF.");
+    } finally { rmSync(dir,{recursive:true,force:true}); }
+  }
 } finally { await browser.close(); }
