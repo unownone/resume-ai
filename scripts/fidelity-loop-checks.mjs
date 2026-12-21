@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -153,6 +154,77 @@ for (const dir of cases) {
   }, href);
   assert.equal(Buffer.from(bytes).subarray(0, 5).toString(), "%PDF-");
   writeFileSync(resolve(dir, "export.pdf"), Buffer.from(bytes));
+  if (!corpus && process.env.FIDELITY_STRICT_PIXELS) {
+    // Optional diagnostic, after the real export. Retain original DOM ancestry
+    // so inherited styles and selectors remain the same in the Chromium control.
+    try {
+      await page.emulateMedia({ media: "screen" });
+      const fingerprint = () => frames.first().locator(".resume-sheet").evaluate((sheet) => {
+        const paper = sheet.getBoundingClientRect();
+        return [...sheet.querySelectorAll(".sheet-block")].map((block) => {
+          const box = block.getBoundingClientRect();
+          const style = getComputedStyle(block);
+          return [block.innerText, box.x - paper.x, box.y - paper.y, box.width, box.height,
+            style.fontFamily, style.fontWeight, style.color];
+        });
+      });
+      const before = await fingerprint();
+      await frames.first().evaluate((frame) => {
+        frame.dataset.printControl = "";
+        for (let element = frame.parentElement; element; element = element.parentElement) {
+          element.dataset.printChain = "";
+          if (element === document.body) break;
+        }
+      });
+      await page.addStyleTag({content:`
+        @page { size:${input.design.paper === "Letter" ? "Letter" : "A4"}; margin:0; }
+        html { overflow:visible !important; }
+        [data-print-chain] { display:block !important; overflow:visible !important; position:static !important;
+          width:auto !important; height:auto !important; min-height:0 !important; padding:0 !important;
+          margin:0 !important; transform:none !important; }
+        [data-print-chain] > :not([data-print-chain]):not([data-print-control]) { display:none !important; }
+        [data-print-control] { position:absolute !important; top:0 !important; left:0 !important;
+          margin:0 !important; overflow:visible !important; }
+      `});
+      const after = await fingerprint();
+      assert.equal(before.length, after.length);
+      for (let j = 0; j < before.length; j++) {
+        assert.equal(before[j][0], after[j][0]);
+        for (let k = 1; k < 5; k++) assert(Math.abs(before[j][k] - after[j][k]) < 0.1, "Print control changed block geometry");
+        assert.deepEqual(before[j].slice(5), after[j].slice(5));
+      }
+      const control = resolve(dir, "chromium-control.pdf");
+      await page.pdf({path: control, preferCSSPageSize: true, printBackground: true});
+      const inspect = spawnSync(process.env.PYTHON || "python3", ["-c", `
+import json,sys,fitz
+from PIL import Image,ImageChops,ImageStat
+preview=Image.open(sys.argv[1]).convert("RGB")
+export=fitz.open(sys.argv[2])
+control=fitz.open(sys.argv[3])
+print("Chromium control page count:",len(control))
+assert len(control)==1
+def raster(page):
+    p=page.get_pixmap(matrix=fitz.Matrix(96/72,96/72),alpha=False)
+    return Image.frombytes("RGB",(p.width,p.height),p.samples)
+def pair(a,b):
+    if a.size != b.size:
+        return {"sizes":[a.size,b.size],"comparable":False}
+    diff=ImageChops.difference(a,b)
+    mask=diff.convert("RGB")
+    bands=mask.split()
+    changed=ImageChops.lighter(ImageChops.lighter(bands[0],bands[1]),bands[2]).histogram()
+    return {"changedFraction":1-changed[0]/(a.width*a.height),"meanRGB":sum(ImageStat.Stat(diff).mean)/3}
+result={"browserPDF_vs_preview":pair(raster(control[0]),preview),
+        "browserPDF_vs_export":pair(raster(control[0]),raster(export[0]))}
+for name in ("Platform Engineer","Backend Engineer","2021–2024","2018–2021","Experience"):
+    result[name]=[[list(rect) for rect in pdf[0].search_for(name)] for pdf in (control,export)]
+print("Chromium control metrics:",json.dumps(result,ensure_ascii=False))
+`, resolve(dir,"preview-1.png"), resolve(dir,"export.pdf"), control], {stdio:"inherit"});
+      if (inspect.status !== 0) console.warn("Chromium control invalid; strict comparison still evaluates real artifacts.");
+    } catch (error) {
+      console.warn("Chromium control invalid; strict comparison still evaluates real artifacts:", error.message);
+    }
+  }
   console.log(input.name + ": captured revision " + draft.revision + ", " + pages + " preview pages.");
   await page.close();
   } catch (error) {
