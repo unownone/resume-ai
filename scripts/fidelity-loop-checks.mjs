@@ -176,7 +176,7 @@ for (const dir of cases) {
         clone.querySelector("head").prepend(base);
         return "<!doctype html>" + clone.outerHTML;
       });
-      const print = await page.context().newPage();
+      const print = await browser.newPage({viewport:page.viewportSize()});
       await print.goto(origin.href);
       await print.setContent(dom, {waitUntil:"load"});
       await print.emulateMedia({media:"screen"});
