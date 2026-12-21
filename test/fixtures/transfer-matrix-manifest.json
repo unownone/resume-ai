@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "strictThresholdPercent": 10,
+  "cases": [
+    {
+      "id": "pdf.raw.dense",
+      "input": "pdf",
+      "output": "pdf",
+      "reference": "scripts/fidelity-reference.py",
+      "coverage": "test-only independent dense binary import diagnostic; current strict result red"
+    },
+    {
+      "id": "pdf.raw.sparse-continuation",
+      "input": "pdf",
+      "output": "pdf",
+      "reference": "scripts/source-continuation-raw-pdf-checks.mjs",
+      "coverage": "scoped binary browser flow green; comparable source visual metrics still unwired"
+    },
+    {
+      "id": "latex.standalone.review",
+      "input": "latex",
+      "output": "pdf",
+      "reference": null,
+      "coverage": "raw staged browser review checks only; native reference needed"
+    },
+    {
+      "id": "latex.zip.selected-entry",
+      "input": "zip",
+      "output": "pdf",
+      "reference": null,
+      "coverage": "scoped downloaded PDF semantic check; native reference visual lane needed"
+    },
+    {
+      "id": "pdf.to.word.native",
+      "input": "pdf",
+      "output": "docx",
+      "reference": null,
+      "coverage": "native compatible Writer smoke and selected exact bytes; independent visual lane needed"
+    },
+    {
+      "id": "pdf.to.portable-native",
+      "input": "pdf",
+      "output": "latex",
+      "reference": null,
+      "coverage": "native LuaLaTeX smoke exists; independent visual lane needed"
+    }
+  ]
+}

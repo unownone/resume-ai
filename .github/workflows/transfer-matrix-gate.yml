@@ -1,0 +1,28 @@
+name: Transfer matrix gate prototype
+on:
+  push:
+    branches: [roman/resume-ai-27-transfer-matrix-gate]
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify fail-closed gate
+        run: python -m unittest discover -s scripts -p test_transfer_matrix_gate.py
+      - name: Show unwired matrix as failing (not a fidelity pass)
+        run: |
+          printf '{}\n' > "$RUNNER_TEMP/transfer-matrix-empty.json"
+          python scripts/transfer_matrix_gate.py test/fixtures/transfer-matrix-manifest.json "$RUNNER_TEMP/transfer-matrix-empty.json"
