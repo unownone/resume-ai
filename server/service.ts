@@ -2,7 +2,7 @@ import { assertResumeEdit, assertResumeWritable, resumeLockModes } from "../pack
 import { importEvidence, stageImport } from "./import-evidence.ts";
 import { semanticTypographySchema } from "../packages/domain/date-typography-schema.ts";
 import { edgeMarginMm, nameSizePt } from "../packages/domain/page-design.ts";
-import { latex, importTemplate } from "../packages/latex/index.ts";
+import { latex, latexZip, importTemplate } from "../packages/latex/index.ts";
 import { z } from "zod";
 import { blockEdit, childrenSchema, id, projectVisibleNodes, resumeFont, verifyTree } from "./resume-contract.ts";
 import { discoverFonts, fontCatalogFields } from "./font-discovery.ts";
@@ -74,6 +74,11 @@ export const catalog = {
   draft_verify: schema(
     "Compare an expected complete tree against a stored private revision. Reports differences in hierarchy, order, text, links, or styling; never mutates the draft.",
     { ...head, expected: children }, "read",
+  ),
+  export_latex_zip: schema(
+    "Export the visible resume as an editable offline LuaLaTeX project. Returns a base64 ZIP with font substitution notes.",
+    head,
+    "read",
   ),
   export_latex: schema(
     "Export a visible resume revision as LuaLaTeX.",
@@ -346,6 +351,14 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         d.revision++;
         d.lockMode = mode === "unlocked" ? undefined : mode;
         break;
+      }
+      case "export_latex_zip": {
+        const a = command.args;
+        const bytes = latexZip(project(await at(a.id, a.revision)));
+        let binary = "";
+        for (let offset = 0; offset < bytes.length; offset += 16_384)
+          binary += String.fromCharCode(...bytes.subarray(offset, offset + 16_384));
+        return { filename: "resume-latex.zip", mimeType: "application/zip", base64: btoa(binary) };
       }
       case "export_latex": {
         const a = command.args;
