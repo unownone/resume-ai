@@ -80,7 +80,7 @@ export const catalog = {
   export_latex_zip: schema(
     "Export an exact owned resume revision as an editable offline LuaLaTeX ZIP. Exports do not save or publish.",
     { ...head, sectionIds: z.array(id).max(500).optional(), includeContact: z.boolean().optional(), includeLinks: z.boolean().optional(),
-      paper: z.enum(["A4", "Letter"]).optional(), filename: z.string().max(150).optional() },
+      includeImages: z.boolean().optional(), paper: z.enum(["A4", "Letter"]).optional(), filename: z.string().max(150).optional() },
     "read",
   ),
   export_latex: schema(
@@ -362,8 +362,8 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         break;
       }
       case "export_latex_zip": {
-        const { id, revision, includeContact = true, includeLinks = true, filename = "resume-latex", ...options } = command.args;
-        const selected = selectResumeExport(await at(id, revision), { ...options, filename, includeContact, includeLinks, includeImages: false, format: "latex" });
+        const { id, revision, includeContact = true, includeLinks = true, includeImages = false, filename = "resume-latex", ...options } = command.args;
+        const selected = selectResumeExport(await at(id, revision), { ...options, filename, includeContact, includeLinks, includeImages, format: "latex" });
         if (selected.empty) throw Error("Select content to export");
         const bytes = latexZip(selected.draft);
         if (bytes.length > 1_000_000) throw Error("LaTeX export exceeds the 1 MB transfer limit");

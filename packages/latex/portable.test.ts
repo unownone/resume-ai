@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { importTemplate, latex, latexZip } from "./index.ts";
+import { portableJpeg } from "./portable-portrait.ts";
+import { selectResumeExport } from "../domain/export-selection.ts";
 import type { ResumeDraft } from "../domain/types.ts";
 
 const draft = {
@@ -67,6 +69,55 @@ test("portable LaTeX ZIP is deterministic and only includes declared relative pa
       assert.ok(links.includes("https://example.org/b"), links);
     } finally {
       rmSync(directory, { recursive: true, force: true });
+    }
+  }
+});
+
+
+// Authored fixture: 4×6px solid RGB swatch; no person or external asset.
+const jpeg = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAAGAAQDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCCACqQ/9k=";
+const dataPrefix = "data:image/jpeg;base64,";
+const withPhoto = { ...draft, design: { ...draft.design, layout: "singlePhoto" }, id: "fixture", folderId: "fixture", revision: 2, name: "Synthetic" } satisfies ResumeDraft;
+const privateMarker = "Synthetic private APP metadata";
+function photoWithMetadata() {
+  const original = Buffer.from(jpeg, "base64");
+  const marker = Buffer.from(privateMarker);
+  const app = Buffer.concat([Buffer.from([0xff, 0xe1, 0, marker.length + 2]), marker]);
+  return dataPrefix + Buffer.concat([original.subarray(0,2), app, original.subarray(2)]).toString("base64");
+}
+
+test("portable LaTeX includes only selected eligible JPEGs, strips metadata, and renders a relative asset", () => {
+  const saved = {...withPhoto, photo: photoWithMetadata(), children: withPhoto.children.map((node) => ({...node, provenance:"Synthetic import provenance"}))};
+  const options = {format:"latex", includeContact:false, includeLinks:false, includeImages:true} as const;
+  const chosen = selectResumeExport(saved, options);
+  const excluded = selectResumeExport(saved, {...options, includeImages:false});
+  const bytes = latexZip(chosen.draft);
+  assert.deepEqual(bytes, latexZip(chosen.draft));
+  assert.deepEqual(bytes, latexZip({...chosen.draft, photo: dataPrefix + jpeg}));
+  assert.equal(excluded.excluded.images,1);
+  const styled = Buffer.from(bytes);
+  assert.ok(styled.includes("\\includegraphics[width=22mm,height=26mm,keepaspectratio]{assets/portrait.jpg}"));
+  assert.ok(styled.includes("\\usepackage{graphicx}"));
+  assert.ok(!styled.includes(privateMarker));
+  assert.ok(!styled.includes("Synthetic import provenance"));
+  assert.ok(!styled.includes("JFIF"));
+  assert.ok(!Buffer.from(latexZip(excluded.draft)).includes("assets/portrait.jpg"));
+  assert.ok(!Buffer.from(latexZip({...saved, design:{...saved.design, layout:undefined}})).includes("assets/portrait.jpg"));
+  assert.equal(latex(saved), latex(withPhoto), "Legacy source is unchanged and never references a portrait");
+  assert.throws(() => portableJpeg("https://example.invalid/portrait.jpg"), /valid baseline JPEG/u);
+  assert.throws(() => portableJpeg(dataPrefix + Buffer.concat([Buffer.from(jpeg,"base64"),Buffer.from("trailing")]).toString("base64")), /valid baseline JPEG/u);
+  if (process.env.RESUME_NATIVE_LATEX === "1") {
+    const cwd = mkdtempSync(join(tmpdir(), "resume-ai-latex-portrait-"));
+    try {
+      writeFileSync(join(cwd,"project.zip"), bytes);
+      execFileSync("unzip", ["-tq","project.zip"], {cwd});
+      execFileSync("unzip", ["-q","project.zip"], {cwd});
+      execFileSync("lualatex", ["--no-shell-escape","-halt-on-error","-interaction=nonstopmode","main.tex"], {cwd, timeout:40_000});
+      const out = execFileSync("pdfimages",["-list","main.pdf"], {cwd,encoding:"utf8"});
+      assert.match(out, /^\s+1\s+0\s+image\s+4\s+6\s+rgb\b/mu);
+      assert.match(execFileSync("pdftotext",["main.pdf","-"],{cwd,encoding:"utf8"}), /José reviewed Link A & Link B: 50%\./u);
+    } finally {
+      rmSync(cwd,{recursive:true,force:true});
     }
   }
 });
