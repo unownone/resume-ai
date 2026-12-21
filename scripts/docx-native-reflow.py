@@ -44,8 +44,9 @@ def inspect(pdf):
             if word.text in ("Engineer", "Second", "Education"):
                 locations[word.text] = (index, float(word.attrib["yMin"]))
     body = subprocess.check_output(["pdftotext", "-layout", str(pdf), "-"], text=True)
-    assert re.search(r"^\s*1\.\s+First fixture link", body, re.M)
-    assert re.search(r"^\s*2\.\s+Second fictional item", body, re.M)
+    # Poppler may join an adjacent native list label to its text (e.g. 1.First).
+    assert re.search(r"^[ \t]*1\.[ \t]*First fixture link", body, re.M), body
+    assert re.search(r"^[ \t]*2\.[ \t]*Second fictional item", body, re.M), body
     assert body.index("Engineer") < body.index("First fixture link") < body.index("Second fictional item") < body.index("Education")
     assert "https://example.org/story" in subprocess.check_output(["pdfinfo", "-url", str(pdf)], text=True)
     return locations
