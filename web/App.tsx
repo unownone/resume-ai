@@ -1,3 +1,4 @@
+import type {SourceContinuation} from "./source-continuation.ts";
 import { assertResumeEdit, resumeLockModes } from "../packages/domain/resume-lock.ts";
 import { LockedTextEditor } from "./LockedTextEditor.tsx";
 import {
@@ -87,8 +88,10 @@ import {
   X,
 } from "lucide-react";
 import Preview from "./Preview.tsx";
+const ResumeImportReview = lazy(() => import("./ResumeImportReview.tsx"));
 import WorkspaceDesignPane from "./WorkspaceDesignPane.tsx";
 import ResumePdfExport from "./ResumePdfExport.tsx";
+import { ResumeExportOptions } from "./ResumeExportOptions.tsx";
 import "./app.css";
 import {
   afterWorkspaceSave, readPreference, readWorkspaceSession, restoreWorkspaceSession, writePreference,
@@ -211,6 +214,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [error, setError] = useState("");
+  const [importTarget, setImportTarget] = useState<ResumeDraft | null | undefined>();
+  const importReplacement = useRef<{ id: string; children: ResumeDraft["children"] } | undefined>(undefined);
   const [template, setTemplate] = useState<Partial<ResumeDesign>>(base),
     [history, setHistory] = useState<WorkspaceResult<"history"> | null>(null),
     [grants, setGrants] = useState<WorkspaceGrant[] | null>(null);
@@ -239,6 +244,19 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     previousEdit = useRef<{ key?: string; time: number }>({ time: 0 }),
     messages = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const dirty = !!pending || saving;
+  const [ownerContinuation, setOwnerContinuation] = useState<{draftId:string;anchor:SourceContinuation}|null>(null);
+  const exactId = !guest && !dirty ? current?.id : undefined;
+  const exactRevision = !guest && !dirty ? current?.revision : undefined;
+  useEffect(() => {
+    if (!exactId || exactRevision === undefined) return;
+    const controller = new AbortController();
+    void call("draft_source_continuation_read", {id:exactId,revision:exactRevision}, controller.signal).then(anchor => {
+      if (!controller.signal.aborted) setOwnerContinuation(anchor ? {draftId:exactId,anchor} : null);
+    }).catch(() => { if (!controller.signal.aborted) setOwnerContinuation(null); });
+    return () => controller.abort();
+  }, [call,exactId,exactRevision]);
+  const sourceContinuation = ownerContinuation?.draftId === exactId && ownerContinuation?.anchor.revision === exactRevision
+    ? ownerContinuation?.anchor : undefined;
   // Scroll is deliberately kept outside the high-frequency Redux render path.
   // The same-tab recovery snapshot still includes the last offset on each tab.
   const scroll = useRef<Partial<Record<WorkspaceTab, number>>>(restored.paneScroll);
@@ -402,7 +420,18 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       const saved = result.drafts.find((item) => item.id === sent.id);
       if (!saved) throw Error("The save response did not contain the draft.");
       setPending((local) => afterWorkspaceSave(local && sameEditableDraft(local, sent) ? sent : local, sent, saved));
-      toast(guest ? "Draft kept in this tab." : "Draft saved.");
+      if (!guest && importReplacement.current?.id === sent.id) {
+        const expected = sent.children;
+        importReplacement.current = undefined;
+        try {
+          const verified = await call("draft_verify", { id: saved.id, revision: saved.revision, expected });
+          if (!verified.matches || verified.id !== saved.id || verified.revision !== saved.revision)
+            throw Error("Saved revision does not match the reviewed import.");
+          toast("Imported revision saved and verified.");
+        } catch (e) {
+          toast("Draft saved, but import verification failed: " + errorText(e));
+        }
+      } else toast(guest ? "Draft kept in this tab." : "Draft saved.");
     } catch (e) {
       setSaveError(errorText(e));
     } finally {
@@ -1359,6 +1388,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           </div>
           {resumes && (
             <>
+              {folder && !guest && <Button variant="outline" onClick={() => setImportTarget(null)}>Import</Button>}
               {folder && (
                 <Button
                   variant="outline"
@@ -1670,9 +1700,10 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               <GitFork size={16} />
               Fork resume
             </Button>
-            <ResumePdfExport draft={draft} className="line export" notify={toast}>
+            <ResumePdfExport draft={draft} sourceContinuation={sourceContinuation} className="line export" notify={toast}>
               <FileDown size={16} />
             </ResumePdfExport>
+            <ResumeExportOptions key={draft.id} draft={draft} dirty={dirty} />
             <Button
               variant="default"
               className="primary publish"
@@ -1784,6 +1815,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                       " (" + openRequests.length + ")"}
                   </Toggle>
                 ))}
+                {!guest && !dirty && !busy && !saving && <Button variant="ghost" onClick={() => setImportTarget(lockMode === "unlocked" ? draft : null)}>Import</Button>}
                 <div className="row edit-history" role="group" aria-label="Edit history">
                   <Icon icon={Undo2} label="Undo" disabled={fullyLocked || !undo.length || saving} onClick={() => stepHistory("undo")} />
                   <Icon icon={Redo2} label="Redo" disabled={fullyLocked || !redo.length || saving} onClick={() => stepHistory("redo")} />
@@ -1812,7 +1844,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               initial={false}
             >
               <Preview
-                draft={draft} zoomOverride={zoom} onZoomChange={(next) => editorStore.change("zoom", next)}
+                draft={draft} sourceContinuation={sourceContinuation} zoomOverride={zoom} onZoomChange={(next) => editorStore.change("zoom", next)}
                 onCopyBlock={guest ? undefined : copyBlock}
                 selectedId={selected}
                 onSelect={select}
@@ -1823,7 +1855,38 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           manager()
         )}
       </div>
-      <DestinyPortalProvider value={shell ?? undefined}>{renderDialog()}</DestinyPortalProvider>
+      <DestinyPortalProvider value={shell ?? undefined}>{renderDialog()}
+        {importTarget !== undefined && folder && <Suspense fallback={<p role="status">Opening import review…</p>}>
+          <ResumeImportReview call={call} folderId={folder.id} target={importTarget ?? undefined} design={base}
+            close={() => setImportTarget(undefined)}
+            apply={async (preview, replacing, continuation) => {
+              if (dirty || saveLock.current) throw Error("Save or discard your unsaved edits before importing.");
+              if (replacing) {
+                if (!importTarget || !current || current.id !== importTarget.id || current.revision !== importTarget.revision ||
+                    lockMode !== "unlocked") throw Error("This draft changed or is locked. Reopen import review.");
+                edit((next) => { next.children = preview.children; });
+                importReplacement.current = { id: current.id, children: preview.children };
+                toast("Import staged. Undo is available; save explicitly to keep it.");
+                return;
+              }
+              const known = new Set(drafts.map((item) => item.id));
+              const result = continuation
+                ? await call("draft_source_continuation_create", {name:preview.name,folderId:folder.id,design:preview.design,
+                  expected:preview.children,...continuation})
+                : await call("draft_save", { name: preview.name, folderId: folder.id, children: preview.children, design: preview.design });
+              const saved = result.drafts.at(-1);
+              if (!saved || known.has(saved.id) || saved.name !== preview.name || saved.folderId !== folder.id)
+                throw Error("The saved draft could not be identified. Refresh the workspace before retrying.");
+              open(saved);
+              try {
+                const verified = await call("draft_verify", { id: saved.id, revision: saved.revision, expected: preview.children });
+                if (!verified.matches || verified.id !== saved.id || verified.revision !== saved.revision)
+                  throw Error("The saved tree differs from the reviewed import.");
+                toast("Private draft created and verified.");
+              } catch (e) { toast("Draft created, but import verification failed: " + errorText(e)); }
+            }} />
+        </Suspense>}
+      </DestinyPortalProvider>
       {syncWarning && !message && <div className="toast sync-warning" role="status">
         Couldn’t refresh. Your workspace is still open.
       </div>}

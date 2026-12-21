@@ -43,17 +43,19 @@ async function authOptions(raw: string): Promise<FirebaseOptions> {
   if (!jsonObject(input)) throw Error("Firebase configuration is invalid.");
   return input as FirebaseOptions;
 }
-async function api(path: string, body?: Record<string, unknown> | null, method = body ? "POST" : "GET"): Promise<unknown> {
+async function api(path: string, body?: Record<string, unknown> | null, method = body ? "POST" : "GET", signal?: AbortSignal): Promise<unknown> {
   const headers = new Headers({ "Content-Type": "application/json" });
   const account = session;
   if (!dev && !account) {
     throw Object.assign(new Error("Please sign in again."), { status: 401 });
   }
   async function request(force = false) {
+    signal?.throwIfAborted();
     if (!dev && !account) throw Error("Please sign in again.");
     headers.set("Authorization", "Bearer " + (dev ? "dev" : await account?.getIdToken(force)));
     if (!dev && session !== account) throw Error("Account changed; please try again.");
-    return fetch(path, { method, headers, body: body && JSON.stringify(body) });
+    signal?.throwIfAborted();
+    return fetch(path, { method, headers, body: body && JSON.stringify(body), signal });
   }
   let response = await request();
   if (response.status === 401 && !dev && session === account) {
@@ -61,6 +63,7 @@ async function api(path: string, body?: Record<string, unknown> | null, method =
     response = await request(true);
   }
   const value: unknown = await response.json().catch(() => undefined);
+  signal?.throwIfAborted();
   if (!response.ok || value === undefined) {
     const message = jsonObject(value)?.error;
     throw Object.assign(new Error(typeof message === "string" ? message : "Unable to connect"), { status: response.status });
@@ -208,13 +211,13 @@ function Root() {
     if (identity.current === expected && expected.uid)
       inbox.dispatch({ type: "workspace/snapshot", owner: expected.uid, generation: expected.generation, snapshot });
   };
-  async function call<K extends WorkspaceAction>(key: K, ...[args]: WorkspaceArgs<K>): Promise<WorkspaceResult<K>> {
+  async function call<K extends WorkspaceAction>(key: K, ...[args, signal]: WorkspaceArgs<K>): Promise<WorkspaceResult<K>> {
     if (identity.current !== scope) throw Error("Account changed; please try again.");
     const value = key === "grants"
       ? await api("/api/grants")
       : key === "revoke"
         ? await api("/api/grants?id=" + encodeURIComponent(String(args && "id" in args ? args.id : "")), null, "DELETE")
-        : await api("/api/" + key, args);
+        : await api("/api/" + key, args, undefined, signal);
     if (identity.current !== scope) throw Error("Account changed; please try again.");
     if (isWorkspace(value)) update({ kind: "workspace", value, version: value.version }, scope);
     return workspaceResult(key, value);

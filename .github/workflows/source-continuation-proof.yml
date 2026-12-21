@@ -1,0 +1,43 @@
+name: Source continuation prototype
+on:
+  push:
+    branches: [roman/resume-ai-45-source-continuation-prototype]
+  pull_request:
+    paths:
+      - 'web/ResumeImportReview.tsx'
+      - 'web/source-continuation*'
+      - 'packages/domain/source-continuation-evidence.ts'
+      - 'scripts/source-continuation-*.mjs'
+      - '.github/workflows/source-continuation-proof.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.number) || github.ref }}
+          persist-credentials: false
+      - env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: node --test web/source-continuation-proof.test.ts web/source-continuation-placement.test.ts
+
+      - run: node --test --test-name-pattern='source continuation envelope' server/integration.test.mjs
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r scripts/fidelity-requirements.txt
+      - run: node scripts/ci-browser.mjs source-continuation-browser-checks source-continuation-raw-pdf-checks
+        env:
+          CHROME: /usr/bin/google-chrome

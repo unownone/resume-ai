@@ -1,9 +1,12 @@
+import {confirmedSourceContinuation} from "../packages/domain/source-continuation-evidence.ts";
 import { assertResumeEdit, assertResumeWritable, resumeLockModes } from "../packages/domain/resume-lock.ts";
 import { importEvidence, stageImport } from "./import-evidence.ts";
 import { semanticTypographySchema } from "../packages/domain/date-typography-schema.ts";
 import { edgeMarginMm, nameSizePt } from "../packages/domain/page-design.ts";
-import { latex, importTemplate } from "../packages/latex/index.ts";
+import { latex, latexZip, importTemplate } from "../packages/latex/index.ts";
 import { z } from "zod";
+import { selectResumeExport } from "../packages/domain/export-selection.ts";
+import { encodeResumeDocx } from "../packages/word/export.ts";
 import { blockEdit, childrenSchema, id, projectVisibleNodes, resumeFont, verifyTree } from "./resume-contract.ts";
 import { discoverFonts, fontCatalogFields } from "./font-discovery.ts";
 import { skillRegistry } from "../skills/registry.ts";
@@ -74,6 +77,12 @@ export const catalog = {
   draft_verify: schema(
     "Compare an expected complete tree against a stored private revision. Reports differences in hierarchy, order, text, links, or styling; never mutates the draft.",
     { ...head, expected: children }, "read",
+  ),
+  export_latex_zip: schema(
+    "Export an exact owned resume revision as an editable offline LuaLaTeX ZIP. Exports do not save or publish.",
+    { ...head, sectionIds: z.array(id).max(500).optional(), includeContact: z.boolean().optional(), includeLinks: z.boolean().optional(),
+      includeImages: z.boolean().optional(), paper: z.enum(["A4", "Letter"]).optional(), filename: z.string().max(150).optional() },
+    "read",
   ),
   export_latex: schema(
     "Export a visible resume revision as LuaLaTeX.",
@@ -189,6 +198,12 @@ export const catalog = {
     { requestId: id, accept: z.boolean() },
     "owner",
   ),
+  export_docx: schema(
+    "Return an editable Word document as base64 for an exact owned revision. Does not save or publish.",
+    { ...head, sectionIds: z.array(id).max(500).optional(), includeContact: z.boolean(), includeLinks: z.boolean(),
+      includeImages: z.boolean(), paper: z.enum(["A4", "Letter"]).optional(), filename: z.string().max(150).optional() },
+    "read",
+  ),
   resume_preview: schema(
     "Generate a private authenticated preview link for a revision.",
     { ...head },
@@ -226,11 +241,17 @@ function find<T extends { id: string }>(list: readonly T[], id: string): T {
 interface StoredRow { data: string }
 interface WorkspaceRow extends StoredRow { version: number }
 type Operation = keyof typeof catalog;
+const webSourceRead = z.strictObject({ id, revision });
+const webSourceCreate = z.strictObject({name,folderId:id,design:style,expected:children,...importEvidence});
+const webSourceAccept = z.strictObject({ id, revision, ...importEvidence });
 const webLock = z.strictObject({ id, revision, mode: z.enum(resumeLockModes) });
 type Command = { [Key in Operation]: {
   key: Key;
   args: z.output<(typeof catalog)[Key]["inputSchema"]>;
-} }[Operation] | { key: "draft_lock"; args: z.output<typeof webLock> };
+} }[Operation] | { key: "draft_lock"; args: z.output<typeof webLock> }
+  | { key: "draft_source_continuation_read"; args: z.output<typeof webSourceRead> }
+  | { key: "draft_source_continuation_accept"; args: z.output<typeof webSourceAccept> }
+  | { key: "draft_source_continuation_create"; args: z.output<typeof webSourceCreate> };
 
 function parseCommand(key: string, input: unknown): Command {
   if (!Object.hasOwn(catalog, key)) throw new Error("Unknown operation");
@@ -257,6 +278,15 @@ function parseStoredWorkspace(json: string): Workspace {
 }
 
 const uuid = () => crypto.randomUUID();
+// Reserved private pagination data is not part of any current API projection.
+// A future editor-only writer/reader must use a separate, explicitly gated path.
+function withoutPrivateContinuation<T extends object>(draft: T): T {
+  if (!Object.hasOwn(draft, "sourceContinuation")) return draft;
+  const visible = { ...draft };
+  Reflect.deleteProperty(visible, "sourceContinuation");
+  return visible;
+}
+
 export function operations(db: ResumeDatabase, uid: string, origin: string, demo = false, signedInEditor = false) {
   const sql = (q: string, ...args: SqlValue[]) => db.prepare(q).bind(...args);
   async function at(id: string, rev: number): Promise<StoredDraft> {
@@ -267,11 +297,15 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
       rev,
     ).first<StoredRow>();
     if (!row) throw Error("Revision unavailable");
-    return parseStoredDraft(row.data);
+    return withoutPrivateContinuation(parseStoredDraft(row.data));
   }
   return async function call(key: string, input: unknown) {
     const command: Command = key === "draft_lock" && signedInEditor
-      ? { key, args: webLock.parse(input) } : parseCommand(key, input);
+      ? { key, args: webLock.parse(input) }
+      : key === "draft_source_continuation_read" && signedInEditor ? { key, args: webSourceRead.parse(input) }
+      : key === "draft_source_continuation_accept" && signedInEditor ? { key, args: webSourceAccept.parse(input) }
+      : key === "draft_source_continuation_create" && signedInEditor ? {key,args:webSourceCreate.parse(input)}
+      : parseCommand(key, input);
     if (command.key === "account_identity") {
       const row = await sql("SELECT label FROM oauth_account_labels WHERE uid=?", uid).first<{ label: string }>();
       return { subject: uid, label: row?.label ?? `Resume AI account (${uid.slice(-8)})` };
@@ -337,15 +371,60 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
     let stagedPdf: { id: string; draft: string; revision: number; bytes: Uint8Array } | undefined;
     let previousPdfId: string | null | undefined;
     switch (command.key) {
+      case "draft_source_continuation_read": {
+        const d = current(command.args);
+        const marker: unknown = Reflect.get(d, "sourceContinuation");
+        if (!isRecord(marker) || marker.revision !== d.revision ||
+            typeof marker.beforeId !== "string" || typeof marker.afterId !== "string") return null;
+        return {revision:d.revision,beforeId:marker.beforeId,afterId:marker.afterId};
+      }
+      case "draft_source_continuation_create":
+      case "draft_source_continuation_accept": {
+        const a=command.args;
+        const d=command.key==="draft_source_continuation_accept" ? current(command.args) : null;
+        if (d && (d.lockMode ?? "unlocked") !== "unlocked") throw Error("Unlock the resume before accepting a source break.");
+        const design=command.key==="draft_source_continuation_create" ? command.args.design : d!.design;
+        if (a.format !== "pdf" || (design.layout && layouts[design.layout]?.side))
+          throw Error("Source continuation requires a one-column PDF import.");
+        const staged=stageImport(a);
+        const expected=children.parse(staged.children);
+        const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical)
+          : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key,canonical(value[key])])) : value;
+        const reviewed=command.key==="draft_source_continuation_create" ? command.args.expected : d!.children;
+        if (JSON.stringify(canonical(expected)) !== JSON.stringify(canonical(reviewed)))
+          throw Error("The reviewed source does not match this candidate.");
+        const anchor=confirmedSourceContinuation(expected,staged.provenance);
+        if (!anchor) throw Error("The source break must separate two visible adjacent paragraphs on consecutive pages.");
+        if (d) {
+          const revision=d.revision+1;
+          const updated={...d,revision,parents:[{draftId:d.id,revision:d.revision}],sourceContinuation:{revision,...anchor}};
+          replace(d,updated);
+        } else if (command.key==="draft_source_continuation_create") {
+          const {name,folderId,design}=command.args;
+          find(s.folders,folderId);
+          const data=createDraft({id:uuid(),name,folderId,design,children:expected});
+          const saved={...data,sourceContinuation:{revision:data.revision,...anchor}};
+          s.drafts.push(saved);
+        }
+        break;
+      }
       case "draft_lock": {
         const { mode, ...anchor } = command.args;
         const d = current(anchor);
-        if ((d.lockMode ?? "unlocked") === mode) return { ...s, version: row.version };
+        if ((d.lockMode ?? "unlocked") === mode) return { ...s, drafts: s.drafts.map(withoutPrivateContinuation), version: row.version };
         // New revision invalidates every stale editor or proposal, even after unlocking.
         d.parents = [{ draftId: d.id, revision: d.revision }];
         d.revision++;
         d.lockMode = mode === "unlocked" ? undefined : mode;
         break;
+      }
+      case "export_latex_zip": {
+        const { id, revision, includeContact = true, includeLinks = true, includeImages = false, filename = "resume-latex", ...options } = command.args;
+        const selected = selectResumeExport(await at(id, revision), { ...options, filename, includeContact, includeLinks, includeImages, format: "latex" });
+        if (selected.empty) throw Error("Select content to export");
+        const bytes = latexZip(selected.draft);
+        if (bytes.length > 1_000_000) throw Error("LaTeX export exceeds the 1 MB transfer limit");
+        return { filename: selected.filename, mimeType: selected.mime, revision: selected.revision, base64: Buffer.from(bytes).toString("base64") };
       }
       case "export_latex": {
         const a = command.args;
@@ -356,7 +435,7 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         return { design: importTemplate(a.source) };
       }
       case "workspace":
-        return { ...s, version: row.version };
+        return { ...s, drafts: s.drafts.map(withoutPrivateContinuation), version: row.version };
       case "history": {
         const a = command.args;
         return (
@@ -366,12 +445,23 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
             a.id,
             get(a.id).revision,
           ).all<StoredRow>()
-        ).results.map((x) => parseStoredDraft(x.data));
+        ).results.map((x) => withoutPrivateContinuation(parseStoredDraft(x.data)));
       }
       case "published_snapshot": {
         const draft = get(command.args.id);
         if (!draft.slug || !draft.publishedRevision) return null;
         return at(draft.id, draft.publishedRevision);
+      }
+      case "export_docx": {
+        const { id, revision, ...options } = command.args;
+        const selected = selectResumeExport(await at(id, revision), { ...options, format: "docx" });
+        if (selected.empty) throw Error("Select content to export");
+        const { bytes, warnings } = encodeResumeDocx(selected.draft);
+        if (bytes.length > 1_000_000) throw Error("Word export exceeds the 1 MB transfer limit");
+        return {
+          filename: selected.filename, mime: selected.mime, revision: selected.revision, warnings,
+          base64: Buffer.from(bytes).toString("base64"),
+        };
       }
       case "resume_preview": {
         const a = command.args;
@@ -432,7 +522,7 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         const d = current(a),
           old = await at(a.id, a.fromRevision);
         replace(d, {
-          ...d,
+          ...withoutPrivateContinuation(d),
           children: old.children,
           design: old.design,
           photo: old.photo,
@@ -617,6 +707,6 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
       throw error;
     }
     if (previousPdfId) await discard(previousPdfId);
-    return { ...s, version: row.version + 1 };
+    return { ...s, drafts: s.drafts.map(withoutPrivateContinuation), version: row.version + 1 };
   };
 }

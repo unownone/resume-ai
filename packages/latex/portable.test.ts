@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { importTemplate, latex, latexZip } from "./index.ts";
+import { portableJpeg } from "./portable-portrait.ts";
+import { selectResumeExport } from "../domain/export-selection.ts";
+import type { ResumeDraft } from "../domain/types.ts";
+
+const draft = {
+  design: { font: "Inter", size: 10, gap: 7, margin: 10, color: "#982020", align: "left", paper: "A4" },
+  children: [{
+    id: "section", type: "section", text: "Experience", children: [{
+      id: "bullet", type: "bullet", text: "José reviewed Link A & Link B: 50%.",
+      richText: [
+        { text: "José", bold: true }, { text: " reviewed ", italic: true },
+        { text: "Link A", href: "https://example.com/a?q=1&x=2" }, { text: " & " },
+        { text: "Link B", href: "https://example.org/b" }, { text: ": 50%." },
+      ],
+    }],
+  }],
+} as Pick<ResumeDraft, "children" | "design">;
+
+test("editable LaTeX preserves runs, safely escapes text, and keeps the design header", () => {
+  const output = latex(draft);
+  assert.deepEqual(importTemplate(output), draft.design);
+  for (const fragment of [
+    "\\textbf{José}", "\\textit{ reviewed }",
+    "\\href{https://example.com/a?q=1\\&x=2}{Link A}", "\\href{https://example.org/b}{Link B}",
+    "\\&", "50\\%", "\\textbullet{}", "a4paper",
+  ]) assert.ok(output.includes(fragment), fragment);
+});
+
+test("portable LaTeX ZIP is deterministic and only includes declared relative paths", () => {
+  const zip = latexZip(draft);
+  assert.deepEqual(zip, latexZip(draft));
+  const view = new DataView(zip.buffer);
+  const decoder = new TextDecoder();
+  const files = new Map<string, string>();
+  let offset = 0;
+  while (view.getUint32(offset, true) === 0x04034b50) {
+    const length = view.getUint32(offset + 18, true);
+    const nameLength = view.getUint16(offset + 26, true);
+    const start = offset + 30 + nameLength;
+    files.set(decoder.decode(zip.subarray(offset + 30, start)),
+      decoder.decode(zip.subarray(start, start + length)));
+    offset = start + length;
+  }
+  assert.equal(view.getUint32(offset, true), 0x02014b50);
+  assert.deepEqual([...files.keys()], ["main.tex", "fonts.json", "README.txt"]);
+  const portable = files.get("main.tex")!;
+  assert.ok(portable.includes("\\setmainfont{Latin Modern Roman}"));
+  assert.deepEqual(importTemplate(portable), draft.design);
+  assert.deepEqual(JSON.parse(files.get("fonts.json")!).bundledAssets, []);
+  if (process.env.RESUME_NATIVE_LATEX === "1") {
+    const directory = mkdtempSync(join(tmpdir(), "resume-ai-latex-"));
+    try {
+      writeFileSync(join(directory, "project.zip"), zip);
+      execFileSync("unzip", ["-q", "project.zip"], { cwd: directory });
+      const log = execFileSync("lualatex", ["--no-shell-escape", "-halt-on-error", "-interaction=nonstopmode", "main.tex"],
+        { cwd: directory, encoding: "utf8", timeout: 40_000 });
+      assert.doesNotMatch(log, /Missing character:/i);
+      const text = execFileSync("pdftotext", ["main.pdf", "-"], { cwd: directory, encoding: "utf8" });
+      assert.match(text, /José reviewed Link A & Link B: 50%\./);
+      const links = execFileSync("pdfinfo", ["-url", "main.pdf"], { cwd: directory, encoding: "utf8" });
+      assert.ok(links.includes("https://example.com/a?q=1&x=2"), links);
+      assert.ok(links.includes("https://example.org/b"), links);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
+});
+
+
+// Authored fixture: 4×6px solid RGB swatch; no person or external asset.
+const jpeg = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAAGAAQDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCCACqQ/9k=";
+const dataPrefix = "data:image/jpeg;base64,";
+const withPhoto = { ...draft, design: { ...draft.design, layout: "singlePhoto" }, id: "fixture", folderId: "fixture", revision: 2, name: "Synthetic" } satisfies ResumeDraft;
+const privateMarker = "Synthetic private APP metadata";
+function photoWithMetadata() {
+  const original = Buffer.from(jpeg, "base64");
+  const marker = Buffer.from(privateMarker);
+  const app = Buffer.concat([Buffer.from([0xff, 0xe1, 0, marker.length + 2]), marker]);
+  return dataPrefix + Buffer.concat([original.subarray(0,2), app, original.subarray(2)]).toString("base64");
+}
+
+test("portable LaTeX includes only selected eligible JPEGs, strips metadata, and renders a relative asset", () => {
+  const saved = {...withPhoto, photo: photoWithMetadata(), children: withPhoto.children.map((node) => ({...node, provenance:"Synthetic import provenance"}))};
+  const options = {format:"latex", includeContact:false, includeLinks:false, includeImages:true} as const;
+  const chosen = selectResumeExport(saved, options);
+  const excluded = selectResumeExport(saved, {...options, includeImages:false});
+  const bytes = latexZip(chosen.draft);
+  assert.deepEqual(bytes, latexZip(chosen.draft));
+  assert.deepEqual(bytes, latexZip({...chosen.draft, photo: dataPrefix + jpeg}));
+  assert.equal(excluded.excluded.images,1);
+  const styled = Buffer.from(bytes);
+  assert.ok(styled.includes("\\includegraphics[width=22mm,height=26mm,keepaspectratio]{assets/portrait.jpg}"));
+  assert.ok(styled.includes("\\usepackage{graphicx}"));
+  assert.ok(!styled.includes(privateMarker));
+  assert.ok(!styled.includes("Synthetic import provenance"));
+  assert.ok(!styled.includes("JFIF"));
+  assert.ok(!Buffer.from(latexZip(excluded.draft)).includes("assets/portrait.jpg"));
+  assert.ok(!Buffer.from(latexZip({...saved, design:{...saved.design, layout:undefined}})).includes("assets/portrait.jpg"));
+  assert.equal(latex(saved), latex(withPhoto), "Legacy source is unchanged and never references a portrait");
+  assert.throws(() => portableJpeg("https://example.invalid/portrait.jpg"), /valid baseline JPEG/u);
+  assert.throws(() => portableJpeg(dataPrefix + Buffer.concat([Buffer.from(jpeg,"base64"),Buffer.from("trailing")]).toString("base64")), /valid baseline JPEG/u);
+  if (process.env.RESUME_NATIVE_LATEX === "1") {
+    const cwd = mkdtempSync(join(tmpdir(), "resume-ai-latex-portrait-"));
+    try {
+      writeFileSync(join(cwd,"project.zip"), bytes);
+      execFileSync("unzip", ["-tq","project.zip"], {cwd});
+      execFileSync("unzip", ["-q","project.zip"], {cwd});
+      execFileSync("lualatex", ["--no-shell-escape","-halt-on-error","-interaction=nonstopmode","main.tex"], {cwd, timeout:40_000});
+      const out = execFileSync("pdfimages",["-list","main.pdf"], {cwd,encoding:"utf8"});
+      assert.match(out, /^\s+1\s+0\s+image\s+4\s+6\s+rgb\b/mu);
+      assert.match(execFileSync("pdftotext",["main.pdf","-"],{cwd,encoding:"utf8"}), /José reviewed Link A & Link B: 50%\./u);
+    } finally {
+      rmSync(cwd,{recursive:true,force:true});
+    }
+  }
+});
