@@ -38,8 +38,10 @@ try {
     const dialog=page.getByRole("dialog",{name:"Import resume"});
     const artifact=revised?{name:"edited.tex",mimeType:"text/plain",buffer:Buffer.from(tex.replace("Original report",wanted))}:
       {name:"export.zip",mimeType:"application/zip",buffer:zip};
+    const request = page.waitForRequest(r => r.url().endsWith("/api/import_stage"),{timeout:5000}).then(r=>r.postDataJSON(),()=>null);
     await dialog.getByLabel("Extracted resume evidence").setInputFiles(artifact);
-    await dialog.getByText("1 sections").waitFor();
+    try { await dialog.getByText("1 sections",{exact:true}).waitFor({timeout:8000}); }
+    catch(error) { console.error("Dialect stage mismatch",JSON.stringify({revised,body:await dialog.innerText(),outbound:await request,main:tex})); throw error; }
     await dialog.getByLabel("Draft name").fill("Reimport: "+wanted);
     await dialog.getByRole("checkbox",{name:/reviewed the candidate/i}).check();
     await dialog.getByRole("button",{name:"Create private draft"}).click();
