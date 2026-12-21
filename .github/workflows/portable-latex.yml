@@ -1,0 +1,23 @@
+name: Portable LaTeX acceptance
+on:
+  pull_request:
+    paths:
+      - 'packages/latex/**'
+      - '.github/workflows/portable-latex.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends texlive-luatex texlive-latex-extra lmodern poppler-utils unzip
+      - name: Compile and verify authored export
+        run: node --test packages/latex/portable.test.ts
+        env:
+          RESUME_NATIVE_LATEX: '1'
