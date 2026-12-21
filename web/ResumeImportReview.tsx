@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Input, Label, NativeDialog, Textarea } from "@unownone/destiny";
 import Preview from "./Preview.tsx";
+import { prepareTexImport } from "./tex-import-evidence.ts";
+import type { TexProjectIssue } from "../packages/latex/project-import.ts";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import type { ImportStage, WorkspaceCall } from "./workspace-actions.ts";
 
@@ -27,6 +29,13 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   const [accepted, setAccepted] = useState(false);
   const [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState(false);
+  const selected = useRef<File | null>(null);
+  const extras = useRef(new Map<string, Uint8Array>());
+  const [entries, setEntries] = useState<string[]>([]);
+  const [entry, setEntry] = useState("");
+  const [issues, setIssues] = useState<TexProjectIssue[]>([]);
+  const [assetPath, setAssetPath] = useState("");
+  const [rawProject, setRawProject] = useState(false);
   useEffect(() => {
     dialog.current?.showModal();
     return () => { generation.current++; };
@@ -45,15 +54,39 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
       if (token === generation.current) { setError(err instanceof Error ? err.message : "Import could not be staged."); setStep("Review"); }
     }
   }
-  async function read(file: File | undefined) {
+  async function read(file: File | undefined, choice?: string, retry = false) {
     if (!file) return;
     const token = ++generation.current;
     setCandidate(null);
     setSource("");
+    setIssues([]);
+    if (!retry) {
+      selected.current = file;
+      extras.current = new Map();
+      setEntries([]);
+      setEntry("");
+      setAssetPath("");
+      setRawProject(/\.(tex|zip)$/i.test(file.name));
+    }
     setError("");
     setAccepted(false);
     setStep("Read");
     try {
+      if (/\.(tex|zip)$/i.test(file.name)) {
+        const project = await prepareTexImport(file, { entry: choice, additionalFiles: extras.current });
+        if (token !== generation.current) return;
+        setEntries(project.entries);
+        setEntry(project.entry ?? "");
+        setIssues(project.issues);
+        setStep("Review");
+        if (!project.entries.length) throw Error("No TeX document entry was found.");
+        if (project.evidence) {
+          const staged = JSON.stringify(project.evidence, null, 2);
+          setSource(staged);
+          await review(staged, token);
+        }
+        return;
+      }
       if (file.size > 1_000_000) throw Error("Evidence file must be under 1 MB.");
       const raw = await file.text();
       if (token !== generation.current) return;
@@ -73,8 +106,41 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   return <NativeDialog ref={dialog} aria-label="Import resume" onCancel={(event) => { event.preventDefault(); dismiss(); }}>
     <h2>Import resume</h2>
     <p role="status">Choose file → Read → Match → Review · {step}</p>
-    <Label>Extracted resume evidence<Input type="file" accept=".json,application/json"
+    <p>Choose extracted resume evidence, a TeX source, or a ZIP project.</p>
+    <Label>Extracted resume evidence<Input type="file" accept=".json,.tex,.zip,application/json,application/zip"
       disabled={busy} onChange={(event) => void read(event.currentTarget.files?.[0])} /></Label>
+    {rawProject && entries.length > 1 && <section aria-label="TeX document entry">
+      <p>{entry ? "Document entry: " + entry : "Choose the document entry"}</p>
+      {entries.map((option) => <Button type="button" disabled={busy || entry === option} key={option}
+        onClick={() => { if (selected.current) void read(selected.current, option, true); }}>{option}</Button>)}
+    </section>}
+    {rawProject && issues.length > 0 && <section aria-label="TeX project issues">
+      <ul>{issues.map((issue, index) => <li key={index}>{issue.file}:{issue.line} · {issue.message}</li>)}</ul>
+      {issues.some((issue) => issue.kind === "missing-content") &&
+        <p role="alert">Add missing content before continuing.</p>}
+      {issues.some((issue) => issue.kind !== "unsupported") && <>
+        <Label>Project-relative recovery path (optional)<Input value={assetPath} disabled={busy}
+          onChange={(event) => setAssetPath(event.currentTarget.value)} /></Label>
+        <Label>Add project asset and retry<Input type="file" disabled={busy} onChange={async (event) => {
+          const additional = event.currentTarget.files?.[0];
+          const initial = selected.current;
+          if (!additional || !initial) return;
+          const token = ++generation.current;
+          const explicitPath = assetPath.trim();
+          const choice = entry;
+          if (additional.size > 24 * 1024 * 1024) { setError("Project asset exceeds the size limit."); return; }
+          setCandidate(null); setSource(""); setAccepted(false); setStep("Read");
+          try {
+            const bytes = new Uint8Array(await additional.arrayBuffer());
+            if (token !== generation.current || initial !== selected.current) return;
+            extras.current.set(explicitPath || additional.name, bytes);
+            void read(initial, choice || undefined, true);
+          } catch (err) {
+            if (token === generation.current) { setStep("Review"); setError(err instanceof Error ? err.message : "Could not read project asset."); }
+          }
+        }} /></Label>
+      </>}
+    </section>}
     {error && <p role="alert">{error}</p>}
     {source && <details><summary>Correct or omit extracted evidence</summary>
       <Label>Evidence JSON<Textarea value={source} rows={12} disabled={busy} onChange={(event) => {
