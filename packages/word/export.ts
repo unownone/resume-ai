@@ -1,3 +1,4 @@
+import { richTextForNode } from "../domain/rich-text.ts";
 import type { ResumeDraft, ResumeNode } from "../domain/types.ts";
 
 const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -75,7 +76,7 @@ export function encodeResumeDocx(draft: Pick<ResumeDraft,"children"|"design"|"ph
     if(node.style||node.typography) warnings.add("Custom styles use the closest editable Word defaults.");
     const style=node.type==="header"?"Title":node.type==="section"?"Heading1":
       ["subtitle","role","experience"].includes(node.type)?"Heading2":"Normal";
-    const runs=node.richText?.map(styled).join("") || textRun(node.text);
+    const runs=richTextForNode(node).map(styled).join("") || textRun(node.text);
     const date=node.trailingDetail ?? (node.dates?{text:node.dates}:undefined);
     const props=`<w:pStyle w:val="${style}"/>`+
       (node.pageBreakBefore?"<w:pageBreakBefore/>":"")+

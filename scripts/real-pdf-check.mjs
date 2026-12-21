@@ -126,6 +126,31 @@ try {
   assert.doesNotMatch(execFileSync("pdfinfo",["-url",filteredPath],{encoding:"utf8"}),/example.com/u);
   await options.getByLabel("Filename").fill("new-name");
   await selected.waitFor({state:"detached"});
+  await options.getByLabel("Format").selectOption("docx");
+  await options.getByRole("button",{name:"Prepare Word file"}).click();
+  const word = options.getByRole("link",{name:"Download Word"});
+  const mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  assert.equal(await word.getAttribute("type"), mime);
+  assert.equal(await word.getAttribute("download"), "new-name.docx");
+  const wordEvent = page.waitForEvent("download");
+  await word.click();
+  const wordPath = join(dir,"filtered.docx");
+  await (await wordEvent).saveAs(wordPath);
+  assert.equal(readFileSync(wordPath).readUInt32LE(), 0x04034b50);
+  const output = await api("export_docx", {id:draft.id, revision:draft.revision, includeContact:false, includeLinks:false,
+    includeImages:true, sectionIds:["pdf-section"], filename:"new-name", paper:"Letter"});
+  assert.equal(output.mime,mime);
+  assert.equal(output.filename,"new-name.docx");
+  assert.equal(output.revision,draft.revision);
+  const wordBytes = Buffer.from(output.base64,"base64");
+  assert.deepEqual(wordBytes,readFileSync(wordPath));
+  const archiveText = wordBytes.toString("utf8"); // Deterministic DOCX writer uses stored ZIP entries.
+  assert.match(archiveText,/Café Example/u);
+  assert.match(archiveText,/<w:b\/>/u);
+  assert.match(archiveText,/<w:pgSz w:w="12240" w:h="15840"/u);
+  assert.doesNotMatch(archiveText,/private-destination|resume@example.com|accessibility engineering/u);
+  await options.getByLabel("Filename").fill("third-name");
+  await word.waitFor({state:"detached"});
   await page.keyboard.press("Escape");
   await options.waitFor({state:"hidden"});
   assert.deepEqual(errors, []);

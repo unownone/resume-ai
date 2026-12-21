@@ -4,6 +4,7 @@ import type { ResumeDraft, PaperSize } from "../packages/domain/types.ts";
 import { selectResumeExport } from "../packages/domain/export-selection.ts";
 import Preview, { capturePrintPages } from "./Preview.tsx";
 import ResumePdfExport from "./ResumePdfExport.tsx";
+import ResumeDocxExport from "./ResumeDocxExport.tsx";
 
 export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirty: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -12,14 +13,15 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
   const [contact, setContact] = useState(true);
   const [links, setLinks] = useState(true);
   const [images, setImages] = useState(true);
+  const [format, setFormat] = useState<"pdf" | "docx">("pdf");
   const [filename, setFilename] = useState("");
   const [paper, setPaper] = useState<PaperSize | undefined>();
   const [pages, setPages] = useState<number | "error" | null>(null);
   const sections = useMemo(() => draft.children.filter(({type, hidden}) => type === "section" && !hidden), [draft.children]);
   const snapshot = useMemo(() => selectResumeExport(draft, {
-    format: "pdf", sectionIds: sections.length ? sections.filter(({id}) => !excluded.has(id)).map(({id}) => id) : undefined,
+    format, sectionIds: sections.length ? sections.filter(({id}) => !excluded.has(id)).map(({id}) => id) : undefined,
     includeContact: contact, includeLinks: links, includeImages: images, filename: filename || undefined, paper,
-  }), [draft, sections, excluded, contact, links, images, filename, paper]);
+  }), [draft, sections, excluded, contact, links, images, filename, paper, format]);
   useEffect(() => {
     setPages(null);
     if (!open || snapshot.empty) return;
@@ -39,7 +41,7 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
       {open && <div>
         <h2>Export options</h2>
         <p>{dirty ? "Includes unsaved edits" : `Saved revision ${snapshot.revision}`}. Export does not save or publish.</p>
-        <Label>Format <NativeSelect defaultValue="pdf"><NativeSelectOption value="pdf">PDF (.pdf)</NativeSelectOption></NativeSelect></Label>
+        <Label>Format <NativeSelect value={format} onChange={(event) => setFormat(event.target.value === "docx" ? "docx" : "pdf")}><NativeSelectOption value="pdf">PDF (.pdf)</NativeSelectOption><NativeSelectOption value="docx">Editable Word (.docx)</NativeSelectOption></NativeSelect></Label>
         {!!sections.length && <fieldset><legend>Include sections</legend>{sections.map(({id, text}) =>
           <Label key={id} style={{display:"block"}}><Checkbox checked={!excluded.has(id)} onClick={() => {
             setExcluded((prior) => {const next = new Set(prior); if (prior.has(id)) next.delete(id); else next.add(id); return next; });
@@ -55,9 +57,10 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
         </NativeSelect></Label>
         <Label>Filename <Input value={filename} placeholder={snapshot.filename} onChange={(event) => setFilename(event.target.value)}/></Label>
         <p role="status">{snapshot.empty ? "Select content to export" : pages === "error" ? "Could not measure pages. You can retry export." : pages === null ? "Measuring pages…" : `${pages} ${pages === 1 ? "page" : "pages"}`}. Excluded: {snapshot.excluded.sections} sections, {snapshot.excluded.contactBlocks} contact blocks, {snapshot.excluded.linkTargets} link targets, {snapshot.excluded.images} images.</p>
+        {format === "docx" && <p>Page count is for the browser preview. Word can wrap differently.</p>}
         {!snapshot.empty && <>
           <details><summary>Preview selected content</summary><Preview draft={snapshot.draft} readonly /></details>
-          <ResumePdfExport draft={snapshot.draft} filename={snapshot.filename}/>
+          {format === "pdf" ? <ResumePdfExport draft={snapshot.draft} filename={snapshot.filename}/> : <ResumeDocxExport snapshot={snapshot}/> }
         </>}
         <form method="dialog"><Button type="submit" variant="outline">Close</Button></form>
       </div>}

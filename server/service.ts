@@ -4,6 +4,8 @@ import { semanticTypographySchema } from "../packages/domain/date-typography-sch
 import { edgeMarginMm, nameSizePt } from "../packages/domain/page-design.ts";
 import { latex, importTemplate } from "../packages/latex/index.ts";
 import { z } from "zod";
+import { selectResumeExport } from "../packages/domain/export-selection.ts";
+import { encodeResumeDocx } from "../packages/word/export.ts";
 import { blockEdit, childrenSchema, id, projectVisibleNodes, resumeFont, verifyTree } from "./resume-contract.ts";
 import { discoverFonts, fontCatalogFields } from "./font-discovery.ts";
 import { skillRegistry } from "../skills/registry.ts";
@@ -189,6 +191,12 @@ export const catalog = {
     { requestId: id, accept: z.boolean() },
     "owner",
   ),
+  export_docx: schema(
+    "Return an editable Word document as base64 for an exact owned revision. Does not save or publish.",
+    { ...head, sectionIds: z.array(id).max(500).optional(), includeContact: z.boolean(), includeLinks: z.boolean(),
+      includeImages: z.boolean(), paper: z.enum(["A4", "Letter"]).optional(), filename: z.string().max(150).optional() },
+    "read",
+  ),
   resume_preview: schema(
     "Generate a private authenticated preview link for a revision.",
     { ...head },
@@ -372,6 +380,17 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         const draft = get(command.args.id);
         if (!draft.slug || !draft.publishedRevision) return null;
         return at(draft.id, draft.publishedRevision);
+      }
+      case "export_docx": {
+        const { id, revision, ...options } = command.args;
+        const selected = selectResumeExport(await at(id, revision), { ...options, format: "docx" });
+        if (selected.empty) throw Error("Select content to export");
+        const { bytes, warnings } = encodeResumeDocx(selected.draft);
+        if (bytes.length > 1_000_000) throw Error("Word export exceeds the 1 MB transfer limit");
+        return {
+          filename: selected.filename, mime: selected.mime, revision: selected.revision, warnings,
+          base64: Buffer.from(bytes).toString("base64"),
+        };
       }
       case "resume_preview": {
         const a = command.args;
