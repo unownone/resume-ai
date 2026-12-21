@@ -37,6 +37,15 @@ jobs:
           CHROME: /usr/bin/google-chrome
           FIDELITY_STRICT_PIXELS: '1'
         run: node scripts/run-resume-fidelity.mjs synthetic "$RUNNER_TEMP/resume-strict"
+      - name: Verify explicit two-page seam independently
+        if: always()
+        env:
+          CHROME: /usr/bin/google-chrome
+          FIDELITY_CORPUS: ${{ runner.temp }}/resume-seam
+        run: |
+          python scripts/fidelity-page-seam.py "$FIDELITY_CORPUS"
+          node scripts/ci-browser.mjs fidelity-loop-checks
+          python scripts/fidelity-page-seam.py "$FIDELITY_CORPUS" --check
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -44,5 +53,6 @@ jobs:
           path: |
             ${{ runner.temp }}/resume-strict/comparison.json
             ${{ runner.temp }}/resume-strict/run.json
+            ${{ runner.temp }}/resume-seam/seam/seam-metrics.json
           if-no-files-found: warn
           retention-days: 7
