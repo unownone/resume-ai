@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Input, Label, Textarea } from "@unownone/destiny";
 import { TransferDialog, TransferPaper, TransferSteps, type TransferState } from "./TransferUI.tsx";
 import Preview from "./Preview.tsx";
+import { layouts } from "../packages/templates/index.ts";
+import { acceptKnownSectionBoundaries } from "./source-section-break.ts";
 import type { PdfEvidence } from "./pdf-import.ts";
 import type { TexProjectIssue } from "../packages/latex/project-import.ts";
 import type { ResumeDraft } from "../packages/domain/types.ts";
@@ -36,6 +38,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   const [error, setError] = useState("");
   const [accepted, setAccepted] = useState(false);
   const [replace, setReplace] = useState(false);
+  const [preserveBreaks, setPreserveBreaks] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => () => { operation.current?.abort(); }, []);
 
@@ -53,6 +56,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
       const next = await call("import_stage", evidenceFromFile(JSON.parse(raw)), signal);
       if (signal.aborted) return;
       setCandidate(next);
+      setPreserveBreaks(false);
       setReviewedSource(raw);
       setStep("Review");
     } catch (err) {
@@ -145,9 +149,14 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     }
   }
 
+  const currentDesign = replace ? target?.design ?? design : design;
+  const columns = currentDesign.layout && layouts[currentDesign.layout]?.side ? 2 : 1;
+  const withBreaks = candidate && reviewedSource === source
+    ? acceptKnownSectionBoundaries(candidate.children, candidate.children, candidate.provenance, columns) : null;
+  const canPreserve = !!withBreaks?.some((node, i) => node.pageBreakBefore && !candidate?.children[i]?.pageBreakBefore);
   const preview: ResumeDraft | null = candidate ? {
-    id: "import-preview", folderId, revision: 0, children: candidate.children,
-    design: replace ? target?.design ?? design : design, name,
+    id: "import-preview", folderId, revision: 0, children: preserveBreaks && canPreserve && withBreaks ? withBreaks : candidate.children,
+    design: currentDesign, name,
   } : null;
   function dismiss() { if (!busy) { operation.current?.abort(); close(); } }
   const steps = ["Choose file", "Read", "Match", "Review"];
@@ -217,8 +226,12 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
         </li>;
       })}</ul>}
       <Label>Draft name<Input value={name} disabled={busy || replace} onChange={(event) => setName(event.currentTarget.value)} /></Label>
-      {target && <Label><Checkbox type="button" aria-label={"Replace content in " + target.name} checked={replace} disabled={busy} onCheckedChange={(value) => { setReplace(value === true); setAccepted(false); }} />
+      {target && <Label><Checkbox type="button" aria-label={"Replace content in " + target.name} checked={replace} disabled={busy} onCheckedChange={(value) => { setReplace(value === true); setPreserveBreaks(false); setAccepted(false); }} />
         Replace content in {target.name} (staged for undo and explicit save)</Label>}
+      {canPreserve && <Label><Checkbox type="button" aria-label="Keep confirmed source section breaks"
+        checked={preserveBreaks} disabled={busy} onCheckedChange={(value) => {
+          setPreserveBreaks(value === true); setAccepted(false);
+        }} />Keep confirmed source section breaks (editable; other content can reflow)</Label>}
       <Label><Checkbox type="button" aria-label="I reviewed the candidate and its warnings" checked={accepted} disabled={busy} onCheckedChange={(value) => setAccepted(value === true)} />
         I reviewed the candidate and its warnings.</Label>
 

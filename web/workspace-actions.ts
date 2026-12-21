@@ -26,6 +26,7 @@ type MutationInputs = {
   remove: { collection: "folders" | "facts" | "templates" | "drafts"; id: string };
 };
 export type ImportStage = {
+  provenance: Array<{blockId: string; page?: number}>;
   children: ResumeNode[];
   warnings: Array<{ sourceId: string; blockId: string; page?: number; code: string; runIndex?: number }>;
 };
@@ -88,7 +89,17 @@ const decoders: { [K in WorkspaceAction]: (value: unknown) => Results[K] } = {
   import_stage: (value) => {
     const data = jsonObject(value);
     if (!data || data.status !== "unverified_candidate" || !Array.isArray(data.children) || !Array.isArray(data.warnings)) return invalid();
-    return { children: data.children as ResumeNode[], warnings: data.warnings as ImportStage["warnings"] };
+    const entries = Array.isArray(data.provenance) ? data.provenance.map(jsonObject) : [];
+    const provenance: ImportStage["provenance"] = [];
+    for (const row of entries) {
+      if (!row || typeof row.blockId !== "string" ||
+          (row.page !== undefined && (typeof row.page !== "number" || !Number.isInteger(row.page) || row.page < 1))) {
+        provenance.length = 0;
+        break;
+      }
+      provenance.push({blockId:row.blockId,...(typeof row.page === "number" ? {page:row.page} : {})});
+    }
+    return {children:data.children as ResumeNode[],warnings:data.warnings as ImportStage["warnings"],provenance};
   },
   draft_verify: (value) => {
     const data = jsonObject(value);
