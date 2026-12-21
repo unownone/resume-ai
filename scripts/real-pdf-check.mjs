@@ -160,12 +160,48 @@ try {
   assert.match(files["main.tex"], /Case study/u);
   assert.doesNotMatch(Object.values(files).join("\n"), /private-destination|resume@example\.com|Hidden draft-only marker|Synthetic accessibility engineering/u);
   assert.deepEqual(JSON.parse(files["fonts.json"]).bundledAssets, []);
+  const zipOutput = await api("export_latex_zip", {id:draft.id, revision:draft.revision, includeContact:false,
+    includeLinks:false, sectionIds:["pdf-section"], filename:"fictional-tex", paper:"Letter"});
+  assert.equal(zipOutput.mimeType, "application/zip");
+  assert.equal(zipOutput.filename, "fictional-tex.zip");
+  assert.equal(zipOutput.revision, draft.revision);
+  assert.deepEqual(Buffer.from(zipOutput.base64,"base64"), archive);
   await options.getByLabel("Filename").fill("new-tex-name");
   await zipLink.waitFor({state:"detached"});
+  await options.getByLabel("Format").selectOption("docx");
+  await options.getByRole("status").getByText(/\d+ pages? in web preview\. Excluded:/u).waitFor();
+  assert.equal(await options.getByRole("checkbox", {name:"Portrait"}).isDisabled(), true);
+  await options.getByRole("button",{name:"Prepare Word file"}).click();
+  const word = options.getByRole("link",{name:"Download Word"});
+  const mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  assert.equal(await word.getAttribute("type"), mime);
+  assert.equal(await word.getAttribute("download"), "new-tex-name.docx");
+  const wordEvent = page.waitForEvent("download");
+  await word.click();
+  const wordPath = join(dir,"filtered.docx");
+  await (await wordEvent).saveAs(wordPath);
+  assert.equal(readFileSync(wordPath).readUInt32LE(), 0x04034b50);
+  const output = await api("export_docx", {id:draft.id, revision:draft.revision, includeContact:false, includeLinks:false,
+    includeImages:false, sectionIds:["pdf-section"], filename:"new-tex-name", paper:"Letter"});
+  assert.equal(output.mime,mime);
+  assert.equal(output.filename,"new-name.docx");
+  assert.equal(output.revision,draft.revision);
+  const wordBytes = Buffer.from(output.base64,"base64");
+  assert.deepEqual(wordBytes,readFileSync(wordPath));
+  const archiveText = wordBytes.toString("utf8"); // Deterministic DOCX writer uses stored ZIP entries.
+  assert.match(archiveText,/Café Example/u);
+  assert.match(archiveText,/<w:b\/>/u);
+  assert.match(archiveText,/<w:pgSz w:w="12240" w:h="15840"/u);
+  assert.doesNotMatch(archiveText,/private-destination|resume@example.com|accessibility engineering|Hidden draft-only marker/u);
+  await options.getByLabel("Filename").fill("third-name");
+  await word.waitFor({state:"detached"});
   await page.keyboard.press("Escape");
   await options.waitFor({state:"hidden"});
+  const final = (await api("workspace", {})).drafts.find((item) => item.id === draft.id);
+  assert.equal(final.revision,draft.revision,"Export did not save or publish");
+  assert.equal(final.publishedRevision,draft.publishedRevision);
   assert.deepEqual(errors, []);
-  console.log("Mobile browser made a real multipage PDF download with text and link annotations.");
+  console.log("Mobile browser downloaded PDF, DOCX and LaTeX ZIP with matching authorized selections.");
 } finally {
   await browser.close();
   rmSync(dir, { recursive:true, force:true });
