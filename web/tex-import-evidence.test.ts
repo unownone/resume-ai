@@ -18,6 +18,7 @@ test("missing content blocks staging; explicitly added assets can be retried wit
   assert.deepEqual(result.evidence?.rows.map((row) => row.kind), ["heading", "bullet"]);
   assert.deepEqual(result.evidence?.rows[1].runs.find((run) => run.link)?.link,
     { href: "https://example.com", evidence: "explicit-source" });
+  assert.equal(result.evidence?.rows[1].runs.map((run) => run.text).join(""), "See portfolio, 2022–2024");
   assert.equal("date" in result.evidence!.rows[1], false);
   assert.equal(result.issues[0].kind, "missing-asset");
 });

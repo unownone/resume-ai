@@ -43,8 +43,15 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   let expanded = 0;
   let section: ResumeNode | undefined;
   const emit = (type: ResumeNodeType, richText: RichTextRun[]) => {
-    const text = richText.map((r) => r.text).join("").trim();
-    if (!text) return;
+    const first = richText.findIndex((run) => run.text.trim() !== "");
+    if (first === -1) return;
+    // Keep extracted text and run text in sync. The staging API joins runs,
+    // so a TeX command's delimiter space must not survive at the block edge.
+    richText = richText.slice(first, richText.findLastIndex((run) => run.text.trim() !== "") + 1);
+    richText[0] = { ...richText[0], text: richText[0].text.trimStart() };
+    const last = richText.length - 1;
+    richText[last] = { ...richText[last], text: richText[last].text.trimEnd() };
+    const text = richText.map((run) => run.text).join("");
     if (expandedNodes >= 2000) throw new Error("Too many imported blocks");
     const node: ResumeNode = { id: "tex-" + (expandedNodes++), type, text, richText };
     if (type === "section") { section = node; nodes.push(node); }

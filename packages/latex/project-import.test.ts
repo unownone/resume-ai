@@ -17,6 +17,8 @@ test("nested project imports included rich list content and reports missing asse
   assert.equal(result.entry, "nested/main.tex");
   const bullet = result.nodes[0].children![0];
   assert.equal(bullet.type, "bullet");
+  assert.equal(bullet.text, "Built systems with links.");
+  assert.equal(bullet.richText?.map((run) => run.text).join(""), bullet.text);
   assert.ok(bullet.richText?.some((run) => run.bold && run.text === "systems"));
   assert.ok(bullet.richText?.some((run) => run.href === "https://example.com"));
   assert.equal(result.issues[0].kind, "missing-asset");
