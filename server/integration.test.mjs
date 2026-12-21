@@ -512,8 +512,15 @@ test("source continuation envelope needs owner-only gating, CAS and explicit JSO
   const publicResponse=await fetchFn("/api/public/synthetic-owner-continuation");
   assert.equal(publicResponse.status,200);
   assert(!JSON.stringify(await publicResponse.json()).includes("sourceContinuation"),"Public projection is allowlisted");
-  assert.deepEqual(pick(await agent.call("workspace",{})).sourceContinuation,marker,
-    "A naive envelope is returned by current scoped MCP workspace; explicit redaction is required");
-  assert.deepEqual((await agent.call("published_snapshot",{id:draft.id})).sourceContinuation,marker,
-    "A naive envelope is returned by current scoped MCP published_snapshot; explicit redaction is required");
+  assert.deepEqual(pick(await agent.call("workspace",{})).sourceContinuation,undefined,
+    "Owner-scoped MCP workspace must omit server-private envelope");
+  assert.deepEqual((await agent.call("published_snapshot",{id:draft.id})).sourceContinuation,undefined,
+    "Owner-scoped MCP published snapshot must omit server-private envelope");
+  const historicalRevision=draft.revision;
+  const fork=await agent.call("draft_fork",{...ref(),name:"Synthetic redacted fork"});
+  assert.equal(fork.drafts.find(d=>d.name==="Synthetic redacted fork").sourceContinuation,undefined);
+  draft=pick(await ok("draft_save",{...create,...ref()}));
+  assert.equal((await agent.call("history",{id:draft.id})).find(d=>d.revision===historicalRevision).sourceContinuation,undefined);
+  const restored=pick(await ok("restore",{...ref(),fromRevision:historicalRevision}));
+  assert.equal(restored.sourceContinuation,undefined);
 });

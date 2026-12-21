@@ -271,6 +271,15 @@ function parseStoredWorkspace(json: string): Workspace {
 }
 
 const uuid = () => crypto.randomUUID();
+// Reserved private pagination data is not part of any current API projection.
+// A future editor-only writer/reader must use a separate, explicitly gated path.
+function withoutPrivateContinuation<T extends object>(draft: T): T {
+  if (!Object.hasOwn(draft, "sourceContinuation")) return draft;
+  const visible = { ...draft };
+  Reflect.deleteProperty(visible, "sourceContinuation");
+  return visible;
+}
+
 export function operations(db: ResumeDatabase, uid: string, origin: string, demo = false, signedInEditor = false) {
   const sql = (q: string, ...args: SqlValue[]) => db.prepare(q).bind(...args);
   async function at(id: string, rev: number): Promise<StoredDraft> {
@@ -281,7 +290,7 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
       rev,
     ).first<StoredRow>();
     if (!row) throw Error("Revision unavailable");
-    return parseStoredDraft(row.data);
+    return withoutPrivateContinuation(parseStoredDraft(row.data));
   }
   return async function call(key: string, input: unknown) {
     const command: Command = key === "draft_lock" && signedInEditor
@@ -354,7 +363,7 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
       case "draft_lock": {
         const { mode, ...anchor } = command.args;
         const d = current(anchor);
-        if ((d.lockMode ?? "unlocked") === mode) return { ...s, version: row.version };
+        if ((d.lockMode ?? "unlocked") === mode) return { ...s, drafts: s.drafts.map(withoutPrivateContinuation), version: row.version };
         // New revision invalidates every stale editor or proposal, even after unlocking.
         d.parents = [{ draftId: d.id, revision: d.revision }];
         d.revision++;
@@ -378,7 +387,7 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         return { design: importTemplate(a.source) };
       }
       case "workspace":
-        return { ...s, version: row.version };
+        return { ...s, drafts: s.drafts.map(withoutPrivateContinuation), version: row.version };
       case "history": {
         const a = command.args;
         return (
@@ -388,7 +397,7 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
             a.id,
             get(a.id).revision,
           ).all<StoredRow>()
-        ).results.map((x) => parseStoredDraft(x.data));
+        ).results.map((x) => withoutPrivateContinuation(parseStoredDraft(x.data)));
       }
       case "published_snapshot": {
         const draft = get(command.args.id);
@@ -465,7 +474,7 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         const d = current(a),
           old = await at(a.id, a.fromRevision);
         replace(d, {
-          ...d,
+          ...withoutPrivateContinuation(d),
           children: old.children,
           design: old.design,
           photo: old.photo,
@@ -650,6 +659,6 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
       throw error;
     }
     if (previousPdfId) await discard(previousPdfId);
-    return { ...s, version: row.version + 1 };
+    return { ...s, drafts: s.drafts.map(withoutPrivateContinuation), version: row.version + 1 };
   };
 }
