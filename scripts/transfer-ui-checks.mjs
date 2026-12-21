@@ -21,8 +21,9 @@ try {
     const bounds=await dialog.boundingBox();
     assert.ok(bounds.x>=-1 && bounds.x+bounds.width<=width+1);
     const target=await dialog.getByRole("button",{name:"Continue to editable draft",exact:true}).boundingBox();
-    assert.ok(target.height>=44 && target.y+target.height<=height+1);
     await page.screenshot({path:`transfer-ui-screenshots/${width}.png`,animations:"disabled"});
+    assert.ok(target && target.height>=44 && target.y+target.height<=height+1,
+      `${width}×${height}: action must be at least 44px tall and fit the viewport (${JSON.stringify({bounds,target})})`);
     if (width===390) {
       const note=dialog.getByRole("textbox",{name:"Substitution note"});
       await note.focus();
