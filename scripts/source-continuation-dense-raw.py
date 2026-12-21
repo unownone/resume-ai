@@ -44,4 +44,6 @@ report={"eligible":data["eligible"],"anchor":data["anchor"],"revision":data["rev
 print("Dense raw metrics:",json.dumps(report))
 assert orig.keys()==export.keys()==preview.keys(),"Dense notes missing or added"
 assert {(v["uri"]) for v in links(src)}=={v["uri"] for v in links(out)},"Source link changed"
-assert len(src)==len(out) and all(x["pass"] for x in report["exactRaster96"]),"Dense strict raster comparison failed"
+assert len(src)==len(out)==len(data["pageTexts"])==2,"Raw continuation introduced an extra page"
+print("Dense no-extra-page regression passed; strict comparison evaluated separately.")
+assert all(x["pass"] for x in report["exactRaster96"]),"Dense strict raster comparison failed"

@@ -1,4 +1,4 @@
-import {withSourceContinuation, type SourceContinuation} from "./source-continuation.ts";
+import {paginateWithSourceContinuation, type SourceContinuation} from "./source-continuation.ts";
 import { nameSizePt, resolvePageMargins } from "../packages/domain/page-design.ts";
 import { Button } from "@unownone/destiny";
 import { layouts, flows } from "../packages/templates/index.ts";
@@ -593,23 +593,19 @@ function measurePages(model: ReturnType<typeof compose>, container: HTMLElement,
   const { height } = model.style;
   const [top, columns] = container.children;
   const full = height - model.verticalInsets - 2;
-  function flow(region: Element, index: 0 | 1 | 2, capacity = full) {
+  function flow(region: Element, index: 0 | 1 | 2, capacity = full, allowContinuation = false) {
     const elements = Array.from(region.children);
     const measured = model.groups[index].map((row, i) => ({
       ...row,
       index: i,
       height: elements[i].getBoundingClientRect().height,
     }));
-    return paginate(
-      index === 1 && model.oneColumn
-        ? withSourceContinuation(measured, full, continuation) : measured,
-      full,
-      (row, room) => {
-        const element = elements[row.index];
-        return element instanceof HTMLElement ? splitBlock(element, row, room) : [];
-      },
-      capacity,
-    );
+    const plan = (rows: MeasuredRow[]) => paginate(rows, full, (row, room) => {
+      const element = elements[row.index];
+      return element instanceof HTMLElement ? splitBlock(element, row, room) : [];
+    }, capacity);
+    return paginateWithSourceContinuation(measured, full, plan,
+      allowContinuation ? continuation : undefined);
   }
   const tops = flow(top, 0);
   const lastTop = tops.at(-1) ?? [];
@@ -626,7 +622,7 @@ function measurePages(model: ReturnType<typeof compose>, container: HTMLElement,
   // with a section.
   const breakAfterHeader = lastTop.length && model.groups[1][0]?.pageBreakBefore;
   const room = breakAfterHeader || first < full * 0.25 ? 0 : first;
-  const main = flow(columns.children[0], 1, room);
+  const main = flow(columns.children[0], 1, room, model.oneColumn && tops.length === 1);
   const side = flow(columns.children[1], 2, room);
   const result = tops.slice(0, -1).map<Groups>((rows) => [rows, [], []]);
   for (let i = 0; i < Math.max(main.length, side.length); i++)

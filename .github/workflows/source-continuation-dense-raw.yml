@@ -27,6 +27,12 @@ jobs:
           python-version: '3.12'
       - run: npm ci
       - run: python -m pip install -r scripts/fidelity-requirements.txt
+      - run: npm run typecheck
+      - run: node --test web/source-continuation-placement.test.ts
+      - name: Sparse binary PDF still preserves confirmed continuation
+        run: node scripts/ci-browser.mjs source-continuation-raw-pdf-checks
+        env:
+          CHROME: /usr/bin/google-chrome
       - name: Generate unchanged authored dense source and import real bytes
         env:
           CHROME: /usr/bin/google-chrome
