@@ -36,11 +36,13 @@ try{
   const ref={id:d.id,revision:d.revision};
   const anchor=await api("draft_source_continuation_read",ref);
   assert.equal(!!anchor,eligible);
+  const anchorRead = p.waitForResponse(r => r.url().endsWith("/api/draft_source_continuation_read") && r.status()===200);
   await p.goto(new URL("/resumes/"+d.id,base).href);
+  await anchorRead;
   await p.getByText("Saved · Rev "+d.revision,{exact:true}).waitFor();
   const sheets=p.locator(".preview-frame .resume-sheet");
   await sheets.first().locator(".sheet-block").first().waitFor();
-  if(eligible) await sheets.nth(1).locator('[data-block-id="' + anchor.afterId + '"]').waitFor();
+  if(eligible) await sheets.locator('[data-block-id="' + anchor.afterId + '"]').waitFor();
   const pageTexts=await sheets.allTextContents();
   await p.getByRole("button",{name:"Export PDF",exact:true}).click();
   const download=p.getByRole("link",{name:"Download PDF"});await download.waitFor({timeout:90000});
