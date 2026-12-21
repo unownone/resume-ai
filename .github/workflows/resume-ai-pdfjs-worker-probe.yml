@@ -1,0 +1,61 @@
+name: Resume AI PDF.js pin and worker proof
+on:
+  push:
+    branches: [roman/resume-ai-22-browser-probe]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Generate the lock from the verified branch baseline without running dependency scripts
+        run: |
+          cp package-lock.json "$RUNNER_TEMP/package-lock.before.json"
+          cp package.json "$RUNNER_TEMP/package.before.json"
+          npm view pdfjs-dist@6.5.438 version dist.integrity engines --json > "$RUNNER_TEMP/pdfjs-metadata.json"
+          npm install --package-lock-only --ignore-scripts --save-exact pdfjs-dist@6.5.438
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const read=(p)=>JSON.parse(fs.readFileSync(p,'utf8'));
+          const before=read(process.env.RUNNER_TEMP+'/package-lock.before.json');
+          const after=read('package-lock.json');
+          const metadata=read(process.env.RUNNER_TEMP+'/pdfjs-metadata.json');
+          assert.equal(metadata.version,'6.5.438');
+          const entry=after.packages['node_modules/pdfjs-dist'];
+          assert.equal(entry.version,metadata.version);
+          assert.equal(entry.integrity,metadata['dist.integrity'] ?? metadata.dist?.integrity);
+          assert.match(entry.resolved,/^https:\/\/registry\.npmjs\.org\/pdfjs-dist\//u);
+          const beforePackage=read(process.env.RUNNER_TEMP+'/package.before.json');
+          const afterPackage=read('package.json');
+          delete afterPackage.dependencies['pdfjs-dist'];
+          assert.deepEqual(afterPackage,beforePackage);
+          const changed=Object.keys(before.packages).filter(k=>k&&JSON.stringify(before.packages[k])!==JSON.stringify(after.packages[k]));
+          const added=Object.keys(after.packages).filter(k=>!(k in before.packages));
+          console.log(JSON.stringify({changed,added,version:entry.version,integrity:entry.integrity,engine:entry.engines},null,2));
+          assert.deepEqual(changed,[],'Existing lockfile dependencies changed unexpectedly.');
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-pdfjs-lock
+          path: |
+            package.json
+            package-lock.json
+          retention-days: 3
+          if-no-files-found: error
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: node --test web/pdf-import-evidence.test.mjs
+      - name: Test a real locally served worker in Chromium
+        run: node scripts/pdf-browser-worker-smoke.mjs
+        env:
+          CHROME: /usr/bin/google-chrome

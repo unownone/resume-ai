@@ -1,0 +1,99 @@
+export const PDF_LIMITS = Object.freeze({ bytes: 12 * 1024 * 1024, pages: 12, milliseconds: 20_000, rows: 60, pageItems: 2400, totalText: 100_000 });
+type Box = [number, number, number, number];
+type Run = { text: string; link?: { href: string; evidence: "exact-annotation-span" } };
+type Row = { sourceId: string; page: number; kind: "paragraph"; runs: Run[]; observedFont?: string };
+type Geometry = { sourceId: string; bbox: Box };
+export type PdfEvidence = { evidence: { format: "pdf"; rows: Row[] }; pages: { page: number; widthPt: number; heightPt: number; rotation: number; rows: Geometry[] }[]; warnings: { page: number; code: string }[] };
+type Item = { str: string; transform: number[]; width: number; height: number; fontName: string; hasEOL: boolean };
+type Annotation = { subtype?: string; url?: string; unsafeUrl?: string; rect?: number[] };
+type Page = { number: number; width: number; height: number; rotation: number; items: Item[]; annotations: Annotation[]; convert(x: number, y: number): number[]; fonts: Map<string, string> };
+export function emptyPdfEvidence(): PdfEvidence {
+  return {evidence:{format:"pdf",rows:[]}, pages:[],warnings:[]};
+}
+
+function safeURI(value: string | undefined): string | undefined {
+  if (!value || value.length > 2048 || /[\s\u0000-\u001f\u007f]/u.test(value)) return;
+  try {
+    const uri = new URL(value);
+    if (["http:", "https:"].includes(uri.protocol) && uri.hostname && !uri.username && !uri.password) return value;
+    if (["mailto:", "tel:"].includes(uri.protocol) && uri.pathname) return value;
+  } catch { /* Only explicit, supported absolute URIs. */ }
+}
+
+function projectedBox(a: number[], b: number[]): Box {
+  return [Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])];
+}
+function roundBox(box: Box): Box {
+  return box.map(n=>Math.round(n*1000)/1000) as Box;
+}
+
+export function appendPdfPage(out: PdfEvidence, input: Page): void {
+  const {number, width, height, rotation, items, annotations, convert, fonts} = input;
+  if (![width,height].every(n=>Number.isFinite(n)&&n>0&&n<=20_000)) throw Error("PDF contains an unsupported page size.");
+  if (items.length > PDF_LIMITS.pageItems || annotations.length > PDF_LIMITS.pageItems) throw Error("PDF exceeds the per-page evidence limit.");
+  const codes = new Set<string>(rotation ? ["rotated_text_order_unverified"] : []);
+  const links:{ rect:Box; href:string }[]=[];
+  for(const annotation of annotations) {
+    if(annotation.subtype!=="Link") continue;
+    const href=safeURI(annotation.unsafeUrl ?? annotation.url);
+    const b=annotation.rect;
+    if(!href || !b || b.length!==4 || !b.every(Number.isFinite)) {
+      codes.add("unsupported_link_annotation"); continue;
+    }
+    links.push({rect:projectedBox(convert(b[0],b[1]),convert(b[2],b[3])),href});
+  }
+
+  const geometry:Geometry[]=[];
+  let line:{runs:Run[]; box:Box; baseline:number; font?:string; eol:boolean}|undefined;
+  function flush() {
+    if (!line) return;
+    if(line.runs.some(run=>run.text.trim())) {
+      if(line.runs.length>40 || line.runs.reduce((n,r)=>n+r.text.length+(r.link?.href.length??0),0)>10_000) throw Error("PDF line exceeds the staging evidence limit.");
+      if(out.evidence.rows.length>=PDF_LIMITS.rows) throw Error("PDF exceeds the 60-row staging limit. Split the file before importing.");
+      const sourceId="pdf-row-"+(out.evidence.rows.length+1);
+      out.evidence.rows.push({sourceId,page:number,kind:"paragraph",runs:line.runs,...(line.font ? {observedFont:line.font}:{})});
+      geometry.push({sourceId,bbox:roundBox(line.box)});
+    }
+    line=undefined;
+  }
+
+  for(const item of items) {
+    const {str,transform:t,width:w,height:h,fontName,hasEOL}=item;
+    if(!str || !str.trim()) { if(hasEOL) flush(); else if(line && str && line.runs.length<40) line.runs.push({text:" "}); continue; }
+    if(str.length>2000 || !t || t.length!==6 || ![...t,w,h].every(Number.isFinite) || w<0 || h<0) throw Error("PDF contains malformed or oversized text evidence.");
+    const font=fonts.get(fontName)?.replace(/^[A-Z]{6}\+/,"").trim().slice(0,150);
+    const [,,,,x,y]=t;
+    // Only horizontal text direction supports the simple item bounds used for link attribution.
+    const horizontal=rotation===0&&t[0]>0&&Math.abs(t[1])<0.01&&Math.abs(t[2])<0.01;
+    if(!horizontal) codes.add("rotated_text_order_unverified");
+    const box=projectedBox(convert(x,y),convert(x+w,y+h));
+    const baseline=convert(x,y)[1];
+    const touching= links.filter(({rect})=>box[2]>rect[0]&&box[0]<rect[2]&&box[3]>=rect[1]&&box[1]<rect[3]);
+    const certain = new Set(touching.filter(({rect})=>horizontal&&rect[0]<=box[0]+0.2&&rect[2]>=box[2]-0.2&&rect[1]<=baseline&&rect[3]>=baseline).map(x=>x.href));
+    const href=certain.size===1&&touching.every(x=>certain.has(x.href)) ? [...certain][0] : undefined;
+    if(touching.length&&!href) codes.add("link_range_requires_review");
+    const run:Run={text:str,...(href?{link:{href,evidence:"exact-annotation-span" as const}}:{})};
+    const gap = line ? box[0]-line.box[2] : 0;
+    if(line && (line.eol || Math.abs(baseline-line.baseline)>0.75 || gap<-0.75 || gap>Math.max(18,h*1.5))) flush();
+    if(!line) { line={runs:[run],box,baseline,font,eol:hasEOL}; continue; }
+    const last=line.runs.at(-1)!;
+    if(gap>Math.max(1,h*.12)&&!/\s$/u.test(last.text)&&!/^\s/u.test(run.text)) line.runs.push({text:" "});
+    const contiguous=line.runs.at(-1);
+    if(contiguous?.link?.href===run.link?.href && contiguous && contiguous.text.length+run.text.length<=2000) contiguous.text+=run.text;
+    else line.runs.push(run);
+    line.box=[Math.min(line.box[0],box[0]),Math.min(line.box[1],box[1]),Math.max(line.box[2],box[2]),Math.max(line.box[3],box[3])];
+    if(line.font!==font) line.font=undefined;
+    line.eol=hasEOL;
+  }
+  flush();
+  if(!geometry.length) codes.add("page_has_no_extractable_text");
+  if(geometry.some(r=>r.bbox[2]<width/2)&&geometry.some(r=>r.bbox[0]>width/2)) codes.add("multi_column_reading_order_requires_review");
+  out.pages.push({page:number,widthPt:width,heightPt:height,rotation,rows:geometry});
+  out.warnings.push(...[...codes].map(code=>({page:number,code})));
+}
+
+export function finishPdfEvidence(out: PdfEvidence): PdfEvidence {
+  if(!out.evidence.rows.length) throw Error("No extractable text. An image-only PDF needs OCR before import.");
+  if(out.evidence.rows.reduce((n,row)=>n+row.runs.reduce((s,run)=>s+run.text.length+(run.link?.href.length??0),0),0)>PDF_LIMITS.totalText) throw Error("PDF exceeds the total staging evidence limit.");
+  return out;
+}
