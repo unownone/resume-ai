@@ -1,3 +1,4 @@
+import {withSourceContinuation, type SourceContinuation} from "./source-continuation.ts";
 import { nameSizePt, resolvePageMargins } from "../packages/domain/page-design.ts";
 import { Button } from "@unownone/destiny";
 import { layouts, flows } from "../packages/templates/index.ts";
@@ -60,6 +61,7 @@ type PreviewProps = {
   onCopyBlock?: BlockHandler;
   readonly?: boolean;
   publicPages?: boolean;
+  sourceContinuation?: SourceContinuation;
   zoomOverride?: number | null;
   onZoomChange?: (zoom: number | null) => void;
 };
@@ -586,7 +588,7 @@ const defaultDesign: ResumeDesign = {
 };
 
 // Both the editor and PDF plan use the same measured, unscaled DOM pagination.
-function measurePages(model: ReturnType<typeof compose>, container: HTMLElement): Groups[] {
+function measurePages(model: ReturnType<typeof compose>, container: HTMLElement, continuation?: SourceContinuation): Groups[] {
   const { height } = model.style;
   const [top, columns] = container.children;
   const full = height - model.verticalInsets - 2;
@@ -598,7 +600,8 @@ function measurePages(model: ReturnType<typeof compose>, container: HTMLElement)
       height: elements[i].getBoundingClientRect().height,
     }));
     return paginate(
-      measured,
+      index === 1 && model.oneColumn
+        ? withSourceContinuation(measured, full, continuation) : measured,
       full,
       (row, room) => {
         const element = elements[row.index];
@@ -630,7 +633,7 @@ function measurePages(model: ReturnType<typeof compose>, container: HTMLElement)
   return result;
 }
 
-export async function capturePrintPages(draft: PreviewProps["draft"]) {
+export async function capturePrintPages(draft: PreviewProps["draft"], sourceContinuation?: SourceContinuation) {
   const model = compose(draft.children, { ...defaultDesign, ...draft.design }, draft.photo);
   const host = document.createElement("div");
   host.setAttribute("aria-hidden", "true");
@@ -650,7 +653,7 @@ export async function capturePrintPages(draft: PreviewProps["draft"]) {
       face.status === "error" && face.family.replace(/^["']|["']$/gu, "") === name + " Resume"));
     if (failed) throw Error("Could not load " + failed + " for the PDF. Try again or choose a different family.");
     if (!probe.current) throw Error("Could not measure the resume.");
-    const pages = measurePages(model, probe.current);
+    const pages = measurePages(model, probe.current, sourceContinuation);
     flushSync(() => root.render(<>{pages.map((groups, i) => <Sheet key={i} model={model} groups={groups} />)}</>));
     return Array.from(host.querySelectorAll<HTMLElement>(".resume-sheet"), measurePrintPage);
   } finally {
@@ -666,6 +669,7 @@ export default function Preview({
   onCopyBlock,
   readonly = false,
   publicPages = false,
+  sourceContinuation,
   zoomOverride,
   onZoomChange,
 }: PreviewProps) {
@@ -718,7 +722,7 @@ export default function Preview({
     if (!container) return;
     function refresh() {
       if (!container) return;
-      setPages(measurePages(model, container));
+      setPages(measurePages(model, container, publicPages ? undefined : sourceContinuation));
     }
     refresh();
     const observer = new ResizeObserver(refresh);
@@ -728,7 +732,7 @@ export default function Preview({
       observer.disconnect();
       document.fonts.removeEventListener("loadingdone", refresh);
     };
-  }, [model, fontStatus]);
+  }, [model, fontStatus, publicPages, sourceContinuation]);
 
   useLayoutEffect(() => {
     let current = true;

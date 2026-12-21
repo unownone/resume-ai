@@ -1,3 +1,4 @@
+import type {SourceContinuation} from "./source-continuation.ts";
 import React from "react";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import { Document, Font, Image, Link, Page, Text, View, pdf } from "@react-pdf/renderer";
@@ -112,7 +113,7 @@ export function ResumePdfDocument({ draft, pages, remote = new Map() }: { draft:
 
 const registeredRemote = new Set<string>();
 
-export async function resumePdfBlob(draft: ResumePdfDraft): Promise<Blob> {
+export async function resumePdfBlob(draft: ResumePdfDraft, sourceContinuation?: SourceContinuation): Promise<Blob> {
   const names = usedRemoteFamilies(draft.design.font, draft.children, draft.design.typography?.date?.font, draft.design.typography?.emphasisFont);
   const unsupported = names.find((name) => !pdfSupportedFamily(name));
   if (unsupported) throw new Error(unsupported + " is a color font. Choose a different Google font to export a PDF.");
@@ -123,7 +124,7 @@ export async function resumePdfBlob(draft: ResumePdfDraft): Promise<Blob> {
       ({ src, fontStyle: style, fontWeight: weight })) });
     registeredRemote.add(family.name);
   }
-  const pages = await capturePrintPages(draft);
+  const pages = await capturePrintPages(draft, sourceContinuation);
   try {
     return await pdf(<ResumePdfDocument draft={draft} pages={pages} remote={new Map(families.map((font) => [font.name, font]))} />).toBlob();
   } catch (error) {

@@ -26,3 +26,11 @@ jobs:
       - run: node --test web/source-continuation-proof.test.ts
 
       - run: node --test --test-name-pattern='source continuation envelope' server/integration.test.mjs
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r scripts/fidelity-requirements.txt
+      - run: node scripts/ci-browser.mjs source-continuation-browser-checks
+        env:
+          CHROME: /usr/bin/google-chrome

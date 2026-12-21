@@ -1,3 +1,4 @@
+import type {SourceContinuation} from "./source-continuation.ts";
 import type { ResumeChange, ResumeDesign, ResumeDraft, ResumeNode } from "../packages/domain/types.ts";
 import { arrayOf, isWorkspaceDraft, isWorkspaceGrant, jsonObject, workspaceData } from "./api-contract.ts";
 import type { Workspace, WorkspaceGrant } from "./api-contract.ts";
@@ -32,6 +33,7 @@ export type ImportStage = {
 };
 type Inputs = MutationInputs & {
   import_stage: Record<string, unknown>;
+  draft_source_continuation_read: Revision;
   draft_verify: Revision & { expected: ResumeNode[] };
   history: { id: string };
   published_snapshot: { id: string };
@@ -41,6 +43,7 @@ type Inputs = MutationInputs & {
 };
 type Results = { [K in keyof MutationInputs]: Workspace } & {
   import_stage: ImportStage;
+  draft_source_continuation_read: SourceContinuation | null;
   draft_verify: Revision & { matches: boolean };
   history: ResumeDraft[];
   published_snapshot: ResumeDraft | null;
@@ -52,7 +55,7 @@ export type WorkspaceAction = keyof Inputs;
 export type WorkspaceActionInput<K extends WorkspaceAction> = Inputs[K];
 export type WorkspaceArgs<K extends WorkspaceAction> = K extends "grants"
   ? [args?: undefined]
-  : K extends "import_stage" ? [args: WorkspaceActionInput<K>, signal?: AbortSignal]
+  : K extends "import_stage" | "draft_source_continuation_read" ? [args: WorkspaceActionInput<K>, signal?: AbortSignal]
   : [args: WorkspaceActionInput<K>];
 export type WorkspaceResult<K extends WorkspaceAction> = Results[K];
 export type WorkspaceCall = <K extends WorkspaceAction>(
@@ -100,6 +103,13 @@ const decoders: { [K in WorkspaceAction]: (value: unknown) => Results[K] } = {
       provenance.push({blockId:row.blockId,...(typeof row.page === "number" ? {page:row.page} : {})});
     }
     return {children:data.children as ResumeNode[],warnings:data.warnings as ImportStage["warnings"],provenance};
+  },
+  draft_source_continuation_read: (value) => {
+    if (value === null) return null;
+    const data = jsonObject(value);
+    if (!data || typeof data.revision !== "number" || !Number.isInteger(data.revision) ||
+        typeof data.beforeId !== "string" || typeof data.afterId !== "string") return invalid();
+    return {revision:data.revision,beforeId:data.beforeId,afterId:data.afterId};
   },
   draft_verify: (value) => {
     const data = jsonObject(value);

@@ -1,5 +1,6 @@
+import type {SourceContinuation} from "./source-continuation.ts";
 import { Button } from "@unownone/destiny";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import "./pdf-actions.css";
 import type { ReactNode } from "react";
@@ -14,24 +15,27 @@ export default function ResumePdfExport({
   className,
   notify,
   filename,
+  sourceContinuation,
 }: {
   draft: ResumePdfDraft;
   children?: ReactNode;
   className?: string;
   filename?: string;
+  sourceContinuation?: SourceContinuation;
   notify?: (message: string) => void;
 }) {
+  const request = useMemo(() => ({draft,sourceContinuation}), [draft,sourceContinuation]);
   const [file, setFile] = useState<{
     url: string;
-    draft: ResumePdfDraft;
+    request: typeof request;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const alive = useRef(true);
   const preparing = useRef(false);
   const objectUrl = useRef<string | null>(null);
-  const current = useRef(draft);
-  current.current = draft;
+  const current = useRef(request);
+  current.current = request;
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -40,12 +44,12 @@ export default function ResumePdfExport({
     };
   }, []);
   useEffect(() => {
-    if (file && file.draft !== draft) {
+    if (file && file.request !== request) {
       URL.revokeObjectURL(file.url);
       objectUrl.current = null;
       setFile(null);
     }
-  }, [draft, file]);
+  }, [request, file]);
 
   async function prepare() {
     if (preparing.current) return;
@@ -54,7 +58,7 @@ export default function ResumePdfExport({
     setError(false);
     try {
       const { resumePdfBlob } = await import("./resume-pdf.tsx");
-      const blob = await resumePdfBlob(draft);
+      const blob = await resumePdfBlob(request.draft,request.sourceContinuation);
       if (
         blob.type !== "application/pdf" ||
         blob.size < 10 ||
@@ -62,10 +66,10 @@ export default function ResumePdfExport({
       ) {
         throw new Error("Invalid PDF");
       }
-      if (!alive.current || current.current !== draft) return;
+      if (!alive.current || current.current !== request) return;
       if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
       const url = (objectUrl.current = URL.createObjectURL(blob));
-      setFile({ url, draft });
+      setFile({ url, request });
     } catch {
       if (alive.current) {
         setError(true);
@@ -77,7 +81,7 @@ export default function ResumePdfExport({
     }
   }
 
-  if (file?.draft === draft) {
+  if (file?.request === request) {
     return (
       <div className="resume-pdf-actions" role="group" aria-label="Final PDF">
         <Button asChild variant="outline" className={className}>

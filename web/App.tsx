@@ -1,3 +1,4 @@
+import type {SourceContinuation} from "./source-continuation.ts";
 import { assertResumeEdit, resumeLockModes } from "../packages/domain/resume-lock.ts";
 import { LockedTextEditor } from "./LockedTextEditor.tsx";
 import {
@@ -243,6 +244,19 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     previousEdit = useRef<{ key?: string; time: number }>({ time: 0 }),
     messages = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const dirty = !!pending || saving;
+  const [ownerContinuation, setOwnerContinuation] = useState<{draftId:string;anchor:SourceContinuation}|null>(null);
+  const exactId = !guest && !dirty ? current?.id : undefined;
+  const exactRevision = !guest && !dirty ? current?.revision : undefined;
+  useEffect(() => {
+    if (!exactId || exactRevision === undefined) return;
+    const controller = new AbortController();
+    void call("draft_source_continuation_read", {id:exactId,revision:exactRevision}, controller.signal).then(anchor => {
+      if (!controller.signal.aborted) setOwnerContinuation(anchor ? {draftId:exactId,anchor} : null);
+    }).catch(() => { if (!controller.signal.aborted) setOwnerContinuation(null); });
+    return () => controller.abort();
+  }, [call,exactId,exactRevision]);
+  const sourceContinuation = ownerContinuation?.draftId === exactId && ownerContinuation?.anchor.revision === exactRevision
+    ? ownerContinuation?.anchor : undefined;
   // Scroll is deliberately kept outside the high-frequency Redux render path.
   // The same-tab recovery snapshot still includes the last offset on each tab.
   const scroll = useRef<Partial<Record<WorkspaceTab, number>>>(restored.paneScroll);
@@ -1686,7 +1700,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               <GitFork size={16} />
               Fork resume
             </Button>
-            <ResumePdfExport draft={draft} className="line export" notify={toast}>
+            <ResumePdfExport draft={draft} sourceContinuation={sourceContinuation} className="line export" notify={toast}>
               <FileDown size={16} />
             </ResumePdfExport>
             <ResumeExportOptions key={draft.id} draft={draft} dirty={dirty} />
@@ -1830,7 +1844,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               initial={false}
             >
               <Preview
-                draft={draft} zoomOverride={zoom} onZoomChange={(next) => editorStore.change("zoom", next)}
+                draft={draft} sourceContinuation={sourceContinuation} zoomOverride={zoom} onZoomChange={(next) => editorStore.change("zoom", next)}
                 onCopyBlock={guest ? undefined : copyBlock}
                 selectedId={selected}
                 onSelect={select}
