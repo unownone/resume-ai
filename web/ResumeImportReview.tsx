@@ -98,7 +98,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     {error && <p role="alert">{error}</p>}
     {pdfSource && <details><summary>Original PDF page geometry and warnings</summary>
       <p>Page dimensions and text positions are evidence only. The editable draft can reflow.</p>
-      <ul>{pdfSource.pages.map((page) => <li key={page.page}>Page {page.page}: {page.widthPt} × {page.heightPt} pt
+      <ul>{pdfSource.pages.map((page) => <li key={page.page}><span>Page {page.page}: {page.widthPt} × {page.heightPt} pt</span>
         <ol>{page.rows.map((row) => <li key={row.sourceId}>{row.sourceId}: {row.bbox.join(", ")} pt</li>)}</ol>
       </li>)}</ul>
       {pdfSource.warnings.length > 0 && <ul>{pdfSource.warnings.map((warning) => <li key={warning.page + ":" + warning.code}>
