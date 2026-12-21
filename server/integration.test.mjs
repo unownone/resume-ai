@@ -524,3 +524,45 @@ test("source continuation envelope needs owner-only gating, CAS and explicit JSO
   const restored=pick(await ok("restore",{...ref(),fromRevision:historicalRevision}));
   assert.equal(restored.sourceContinuation,undefined);
 });
+
+test("source continuation envelope owner-only acceptance and read", async t => {
+  const db=database(), fetchFn=harness(db), agent=await connect(t,fetchFn,"read write publish");
+  const send=(key,args={},sourceOrigin=origin,headers=dev)=>fetchFn("/api/"+key,{
+    method:"POST",headers:{...headers,Origin:sourceOrigin,"Content-Type":"application/json"},body:JSON.stringify(args),
+  });
+  const ok=async(key,args={})=>{const res=await send(key,args);assert.equal(res.status,200,await res.clone().text());return res.json();};
+  const w=await ok("workspace");
+  const evidence={format:"pdf",rows:[
+    {sourceId:"owner-first-sentinel",kind:"paragraph",page:1,runs:[{text:"Note 37"}]},
+    {sourceId:"owner-second-sentinel",kind:"paragraph",page:2,runs:[{text:"Note 38"}]},
+  ]};
+  const stage=await ok("import_stage",evidence);
+  let draft=(await ok("draft_save",{folderId:w.folders[0].id,name:"Owner continuation fixture",
+    design:{paper:"A4",font:"Inter",size:10,margin:6,gap:7,align:"left",color:"#9c243a"},children:stage.children})).drafts.at(-1);
+  const pick=w=>w.drafts.find(x=>x.id===draft.id);
+  const head=()=>({id:draft.id,revision:draft.revision});
+  const accept="draft_source_continuation_accept", read="draft_source_continuation_read";
+  for(const [key,args] of [[accept,{...head(),...evidence}],[read,head()]]){
+    assert(!agent.tools.includes(key));
+    assert((await agent.raw(key,args)).isError);
+    assert.equal((await send(key,args,"https://elsewhere.example")).status,403);
+    assert.equal((await send(key,args,origin,{Authorization:"Bearer "+agent.token.access_token})).status,401);
+  }
+  draft=pick(await ok("draft_lock",{...head(),mode:"template"}));
+  assert.equal((await send(accept,{...head(),...evidence})).status,400);
+  draft=pick(await ok("draft_lock",{...head(),mode:"unlocked"}));
+  assert.equal(await ok(read,head()),null);
+  const pinned=head();
+  const invalid={...evidence,rows:evidence.rows.map((r,i)=>i?{...r,page:4}:r)};
+  assert.equal((await send(accept,{...pinned,...invalid})).status,400);
+  const replies=await Promise.all([send(accept,{...pinned,...evidence}),send(accept,{...pinned,...evidence})]);
+  assert.deepEqual(replies.map(x=>x.status).sort(),[200,400]);
+  draft=pick(await ok("workspace"));
+  assert.equal(draft.revision,pinned.revision+1);
+  assert.equal(draft.sourceContinuation,undefined);
+  assert.equal((await send(read,pinned)).status,400);
+  assert.deepEqual(await ok(read,head()),{revision:draft.revision,beforeId:"import-row-1",afterId:"import-row-2"});
+  assert.equal(pick(await agent.call("workspace",{})).sourceContinuation,undefined);
+  const stored=await db.prepare("SELECT data FROM revisions WHERE draft=? AND revision=?").bind(draft.id,draft.revision).first();
+  assert(!stored.data.includes("owner-first-sentinel")&&!stored.data.includes("owner-second-sentinel"));
+});
