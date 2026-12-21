@@ -4,7 +4,8 @@ import type { ResumeNode, RichTextRun } from "../packages/domain/types.ts";
 type BrowserFile = Pick<File, "name" | "size" | "arrayBuffer">;
 type ReviewRow = {
   sourceId: string;
-  kind: "header" | "heading" | "bullet" | "paragraph";
+  kind: "header" | "heading" | "bullet" | "paragraph" | "role";
+  date?: { text: string; basis: "explicit-field" };
   runs: Array<Omit<RichTextRun, "href"> & { link?: { href: string; evidence: "explicit-source" } }>;
 };
 type Options = { entry?: string; additionalFiles?: ReadonlyMap<string, Uint8Array>; signal?: AbortSignal };
@@ -32,14 +33,14 @@ export async function prepareTexImport(file: BrowserFile, options: Options = {})
     }
     if (rows.length >= 60) throw new Error("The project exceeds the import review row limit");
     const kind = node.type === "section" ? "heading" :
-      node.type === "bullet" || node.type === "header" ? node.type : "paragraph";
+      node.type === "bullet" || node.type === "header" || node.type === "role" ? node.type : "paragraph";
     const runs: ReviewRow["runs"] = (node.richText ?? [{ text: node.text }]).filter((run) => run.text !== "")
       .map(({ href, ...run }) => href ? { ...run, link: { href, evidence: "explicit-source" as const } } : run);
     if (!runs.length || runs.length > 40 ||
         runs.some((run) => run.text.length > 2000 || (run.link?.href.length ?? 0) > 2048)) {
       throw new Error("A TeX section exceeds the import review text limit");
     }
-    rows.push({ sourceId: node.id, kind, runs });
+    rows.push({ sourceId: node.id, kind, runs, ...(kind==="role" && node.dates ? {date:{text:node.dates,basis:"explicit-field" as const}} : {}) });
     for (const child of node.children ?? []) visit(child);
   }
   for (const node of project.nodes) visit(node);

@@ -1,0 +1,28 @@
+name: Portable role/date source dialect
+on:
+  pull_request:
+    paths:
+      - 'scripts/portable-role-source-checks.mjs'
+      - '.github/workflows/portable-role-source.yml'
+permissions:
+  contents: read
+jobs:
+  reimport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ format('refs/pull/{0}/head', github.event.number) }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:browser -- portable-role-source-checks
+        env:
+          CHROME: /usr/bin/google-chrome

@@ -155,3 +155,38 @@ test("a portable section/list uses editable native commands and follows source e
     }finally{rmSync(cwd,{recursive:true,force:true});}
   }
 });
+
+
+test("portable role dates stay editable and native macro expansion is visually identical",async()=>{
+  const tree={...draft,children:[{type:"section",id:"work",text:"Experience",children:[
+    {type:"role",id:"role",text:"Platform Engineer",dates:"2020–2024",children:[
+      {type:"list",id:"list",text:"",children:[{type:"bullet",id:"item",text:"A native bullet"}]}
+    ]}
+  ]}]} satisfies Pick<ResumeDraft,"children"|"design">;
+  const files=await readTexZip(latexZip(tree));
+  const source=new TextDecoder().decode(files.get("main.tex"));
+  assert.match(source,/\\ResumeAIRole\{Platform Engineer\}/u);
+  assert.equal(parseTexProject(files).nodes[0].children?.[0].dates,"2020–2024");
+  const edited=source.replace("2020–2024","2021–2025");
+  files.set("main.tex",new TextEncoder().encode(edited));
+  assert.equal(parseTexProject(files).nodes[0].children?.[0].dates,"2021–2025");
+  files.set("main.tex",new TextEncoder().encode(edited.replace("\\pagestyle{empty}","\\pagestyle{plain}")));
+  assert.match(parseTexProject(files).issues[0].message,/no longer matches/u);
+  if(process.env.RESUME_NATIVE_LATEX==="1"){
+    const cwd=mkdtempSync(join(tmpdir(),"resume-ai-latex-role-"));
+    try{
+      const literal=source.replace(/\\ResumeAIRole\{Platform Engineer\}\{(.*)\}\\par\}/u,"Platform Engineer\\hfill {$1}\\par}");
+      assert.notEqual(literal,source);
+      for(const [file,raw] of [["macro",source],["literal",literal],["edited",edited]]){
+        writeFileSync(join(cwd,file+".tex"),raw);
+        const log=execFileSync("lualatex",["--no-shell-escape","-halt-on-error","-interaction=nonstopmode",file+".tex"],{cwd,timeout:40_000,encoding:"utf8"});
+        assert.doesNotMatch(log,/Missing character:/iu);
+        const text=execFileSync("pdftotext",[file+".pdf","-"],{cwd,encoding:"utf8"});
+        assert.match(text,/Platform Engineer/u);
+        assert.match(text,file==="edited"?/2021–2025/u:/2020–2024/u);
+      }
+      const raster=(file:string)=>execFileSync("pdftoppm",["-r","72","-singlefile",file+".pdf"],{cwd,maxBuffer:4*1024*1024});
+      assert.deepEqual(raster("macro"),raster("literal"),"Native role macro preserves exact title/date pixels");
+    } finally{rmSync(cwd,{recursive:true,force:true});}
+  }
+});

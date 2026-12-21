@@ -9,7 +9,7 @@ import { layoutIds, layouts } from "../templates/index.ts";
 import type { ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun } from "../domain/types.ts";
 import { z } from "zod";
 
-import { portableSectionCommands, portableSectionDialect } from "./portable-section-source.ts";
+import { portableRoleCommand, portableRoleDialect, portableSectionCommands, portableSectionDialect } from "./portable-section-source.ts";
 import { portableJpeg, portablePortraitPath } from "./portable-portrait.ts";
 
 // This portable profile carries only the global design. Imported document
@@ -97,14 +97,20 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
   const design = profile.parse(draft.design);
   const fonts = new Set([design.font]);
   const selectedFont = (font: string) => portable ? "Latin Modern Roman" : font;
-  const dialectRow = (node: ResumeNode) => !node.pageBreakBefore && !node.dates && !node.trailingDetail &&
+  const visible = (nodes: readonly ResumeNode[] = []) => nodes.filter(node=>!node.hidden);
+  const dialectRow = (node: ResumeNode) => !node.pageBreakBefore && !node.trailingDetail &&
     node.text.trim().length>0 && !richTextForNode(node).some(run=>/[\r\n]/u.test(run.text));
-  const dialect = portable && !hasPortrait && draft.children.filter(node=>!node.hidden).length>0 &&
-    draft.children.filter(node=>!node.hidden).every(section=>section.type==="section" && dialectRow(section) &&
-      (section.children??[]).filter(node=>!node.hidden).length===1 &&
-      (section.children??[]).filter(node=>!node.hidden).every(list=>list.type==="list" && !list.text && !list.pageBreakBefore &&
-        (list.children??[]).filter(node=>!node.hidden).length>0 &&
-        (list.children??[]).filter(node=>!node.hidden).every(bullet=>bullet.type==="bullet" && dialectRow(bullet) && !bullet.children?.length)));
+  const listEligible = (list: ResumeNode) => list.type==="list" && !list.text && !list.pageBreakBefore &&
+    !list.dates && !list.trailingDetail && visible(list.children).length>0 &&
+    visible(list.children).every(bullet=>bullet.type==="bullet" && !bullet.dates && dialectRow(bullet) && !bullet.children?.length);
+  const sections=visible(draft.children);
+  const matches = (subtree: (node:ResumeNode)=>boolean) => portable && !hasPortrait && sections.length>0 &&
+    sections.every(section=>section.type==="section" && !section.dates && dialectRow(section) &&
+      visible(section.children).length===1 && visible(section.children).every(subtree));
+  const roleDialect = matches(role=>role.type==="role" && dialectRow(role) && !!role.dates?.trim() &&
+    role.dates.length<=150 && !/[\r\n]/u.test(role.dates) && !role.text.includes(role.dates) &&
+    visible(role.children).length===1 && visible(role.children).every(listEligible));
+  const dialect = roleDialect || matches(listEligible);
   const rows: string[] = [];
   function visit(node: ResumeNode, inherited: ResumeDesign, root = false) {
     if (node.hidden) return;
@@ -136,14 +142,13 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
       if (dateFont) fonts.add(dateFont);
       const roleFont = parts && isResumeFont(node.typography?.font) ? node.typography.font : style.font;
       fonts.add(roleFont);
-      const text = title + (date
-        ? String.raw`\hfill {${dateFont ? String.raw`\fontspec{${selectedFont(dateFont)}}` : ""}\fontseries{m}\fontshape{${dateType.italic ? "it" : "n"}}\fontsize{${length(dateType.size)}}{${length(dateType.size * 1.4)}}\selectfont ${date}}`
-        : trailing ? String.raw`\hfill {${trailing}}` : "");
+      const styledDate = date ? String.raw`${dateFont ? String.raw`\fontspec{${selectedFont(dateFont)}}` : ""}\fontseries{m}\fontshape{${dateType.italic ? "it" : "n"}}\fontsize{${length(dateType.size)}}{${length(dateType.size * 1.4)}}\selectfont ${date}` : "";
+      const text = title + (styledDate ? "\\hfill {" + styledDate + "}" : trailing ? String.raw`\hfill {${trailing}}` : "");
       const before = bounded(node.typography?.spaceBefore, 0, 80) ?? style.gap * spacing;
       const tracking = bounded(node.typography?.letterSpacing, -2, 6);
       const trackingCommand = tracking === undefined ? "" :
         String.raw`\addfontfeatures{LetterSpace=${Number((100 * tracking / size).toFixed(4))}}`;
-      const outputText = dialect && (node.type==="section" || node.type==="bullet")
+      const outputText = roleDialect && node.type==="role" ? "\\ResumeAIRole{"+title+"}{"+styledDate+"}" : dialect && (node.type==="section" || node.type==="bullet")
         ? "\\"+(node.type==="section"?"ResumeAISection":"ResumeAIBullet")+"{"+text+"}"
         : (node.type==="bullet"?"\\textbullet{} ":"")+text;
       rows.push(String.raw`\vspace{${length(before)}}
@@ -159,7 +164,7 @@ ${outputText}\par}`);
     ? "margin=" + top + "mm"
     : "top=" + top + "mm,right=" + right + "mm,bottom=" + bottom + "mm,left=" + left + "mm";
   return String.raw`${marker}${JSON.stringify(design)}
-${dialect ? portableSectionDialect + "\n" : ""}
+${dialect ? (roleDialect ? portableRoleDialect : portableSectionDialect) + "\n" : ""}
 % Compile with LuaLaTeX. ${portable ? "This archive uses the standard Latin Modern fallback." : `Install these Google Fonts locally first: ${[...fonts].join(", ")}.`}
 % The import profile reads only the first line. TeX pagination can differ from the web preview.
 \documentclass{article}
@@ -167,7 +172,7 @@ ${dialect ? portableSectionDialect + "\n" : ""}
 \usepackage{fontspec,xcolor}
 ${hasPortrait ? String.raw`\usepackage{graphicx}` + "\n" : ""}\usepackage[normalem]{ulem}
 \usepackage[hidelinks]{hyperref}
-${dialect ? portableSectionCommands + "\n" : ""}\setmainfont{${selectedFont(design.font)}}
+${dialect ? portableSectionCommands + "\n" + (roleDialect ? portableRoleCommand + "\n" : "") : ""}\setmainfont{${selectedFont(design.font)}}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0pt}

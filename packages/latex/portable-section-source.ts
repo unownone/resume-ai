@@ -1,21 +1,26 @@
 import { safeHref } from "../domain/rich-text.ts";
 import type { ResumeNode, RichTextRun } from "../domain/types.ts";
 
+export const portableRoleDialect = "% resume-ai/source-dialect-v1 section-role-date-list";
 export const portableSectionDialect = "% resume-ai/source-dialect-v1 section-list";
 export const portableSectionCommands = String.raw`\newcommand{\ResumeAISection}[1]{#1}
 \newcommand{\ResumeAIBullet}[1]{\textbullet{} #1}`;
 
+export const portableRoleCommand = String.raw`\newcommand{\ResumeAIRole}[2]{#1\hfill {#2}}`;
+
 export function parsePortableSectionSource(source: string): ResumeNode[] | null {
-  if (!source.split(/\r?\n/, 8).includes(portableSectionDialect) ||
+  const prefix=source.split(/\r?\n/,8);
+  const withRole=prefix.includes(portableRoleDialect);
+  if (withRole === prefix.includes(portableSectionDialect) ||
       !source.includes(portableSectionCommands) || source.length > 512 * 1024) return null;
   const preamble = source.slice(0,source.indexOf("\\begin{document}")).split(/\r?\n/u);
   const payload = preamble.filter(line => line && !line.startsWith("%"));
-  if (payload.length !== 11 ||
+  if (payload.length !== (withRole ? 12 : 11) ||
       payload[0] !== "\\documentclass{article}" ||
       !/^\\usepackage\[(?:a4paper|letterpaper),[a-z=0-9.,]+mm\]\{geometry\}$/u.test(payload[1]) ||
       payload.slice(2).join("\n") !== [
         "\\usepackage{fontspec,xcolor}","\\usepackage[normalem]{ulem}","\\usepackage[hidelinks]{hyperref}",
-        portableSectionCommands,"\\setmainfont{Latin Modern Roman}","\\pagestyle{empty}",
+        portableSectionCommands,...(withRole ? [portableRoleCommand] : []),"\\setmainfont{Latin Modern Roman}","\\pagestyle{empty}",
         "\\setlength{\\parindent}{0pt}","\\setlength{\\parskip}{0pt}",
       ].join("\n")) return null;
   const boundary = source.match(/\\begin\{document\}\r?\n([\s\S]*?)\\end\{document\}\s*$/u);
@@ -26,31 +31,62 @@ export function parsePortableSectionSource(source: string): ResumeNode[] | null 
   const nodes: ResumeNode[] = [];
   let section: ResumeNode | undefined;
   let list: ResumeNode | undefined;
+  let role: ResumeNode | undefined;
   for (let i=0;i<rows.length;i+=4) {
     if (!/^\\vspace\{\d+(?:\.\d+)?bp\}$/u.test(rows[i]) ||
         !/^\{\\fontspec\{Latin Modern Roman\}\\fontsize\{\d+(?:\.\d+)?bp\}\{\d+(?:\.\d+)?bp\}\\selectfont$/u.test(rows[i+1]) ||
         !/^\\(?:raggedright|centering)(?:\\addfontfeatures\{LetterSpace=-?\d+(?:\.\d+)?\})?(?:\\bfseries)?\\color\[HTML\]\{[0-9a-f]{6}\}$/iu.test(rows[i+2])) return null;
+    const id="tex-dialect-"+i/4;
+    if(withRole && rows[i+3].startsWith("\\ResumeAIRole")) {
+      if (!section || role || list) return null;
+      const payload=rows[i+3].slice("\\ResumeAIRole".length);
+      const title=readGroup(payload);
+      const detail=title && readGroup(title.rest);
+      if (!title || !detail || detail.rest!=="\\par}") return null;
+      const richText=parseInline(title.inner);
+      const date=detail.inner.match(/^(?:\\fontspec\{Latin Modern Roman\})?\\fontseries\{m\}\\fontshape\{(?:it|n)\}\\fontsize\{\d+(?:\.\d+)?bp\}\{\d+(?:\.\d+)?bp\}\\selectfont (.+)$/u);
+      const runs=date&&parseInline(date[1]);
+      const text=richText?.map(r=>r.text).join("");
+      if(!text?.trim() || !runs || runs.length!==1 || Object.keys(runs[0]).length!==1 ||
+        !runs[0].text.trim() || runs[0].text.length>150 || text.includes(runs[0].text)) return null;
+      role={id,type:"role",text,richText:richText!,dates:runs[0].text,children:[]};
+      section.children!.push(role);
+      continue;
+    }
     const row=rows[i+3].match(/^\\ResumeAI(Section|Bullet)\{([\s\S]*)\}\\par\}$/u);
     if (!row) return null;
     const richText = parseInline(row[2]);
     if (!richText?.length) return null;
     const text=richText.map(r=>r.text).join("");
     if (!text.trim()) return null;
-    const id="tex-dialect-"+i/4;
     if (row[1]==="Section") {
       section={id, type:"section", text, richText, children:[]};
       nodes.push(section);
       list=undefined;
+      role=undefined;
     } else {
-      if (!section) return null;
+      if (!section || (withRole && !role)) return null;
       if (!list) {
         list={id:id+"-list",type:"list",text:"",children:[]};
-        section.children!.push(list);
+        (role ?? section).children!.push(list);
       }
       list.children!.push({id,type:"bullet",text,richText});
     }
   }
+  if(withRole && nodes.some(section=>section.children?.length!==1 || section.children[0].type!=="role" ||
+      section.children[0].children?.length!==1)) return null;
   return nodes;
+}
+function readGroup(source:string) {
+  if(source[0]!=="{") return null;
+  let nested=1;
+  for(let i=1;i<source.length;i++){
+    if(source[i]==="\\"){i++; continue;}
+    if(source[i]==="{")nested++;
+    if(source[i]==="}"&&--nested===0)return {inner:source.slice(1,i),rest:source.slice(i+1)};
+    if(nested>16)return null;
+  }
+  return null;
 }
 
 function parseInline(value: string): RichTextRun[] | null {
