@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Input, Label, NativeDialog, Textarea } from "@unownone/destiny";
 import Preview from "./Preview.tsx";
-import type { ResumeDraft } from "../packages/domain/types.ts";
+import type { ResumeDraft, ResumeNode } from "../packages/domain/types.ts";
 import type { ImportStage, WorkspaceCall } from "./workspace-actions.ts";
 import type { PdfEvidence } from "./pdf-import.ts";
 import { proposePdfGeometry } from "./pdf-import-evidence.ts";
+import { suggestPdfRoles } from "./pdf-role-suggestions.ts";
 
 export function evidenceFromFile(value: unknown): Record<string, unknown> {
   const object = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
@@ -12,6 +13,10 @@ export function evidenceFromFile(value: unknown): Record<string, unknown> {
   if (!object(input) || !Array.isArray(input.rows) || typeof input.format !== "string")
     throw Error("Choose an extracted resume evidence JSON file.");
   return { format: input.format, rows: input.rows };
+}
+
+function sourceOrder(nodes:readonly ResumeNode[]):ResumeNode[] {
+  return nodes.flatMap(node=>[node,...sourceOrder(node.children ?? [])]);
 }
 
 export default function ResumeImportReview({ call, folderId, target, design, close, apply }: {
@@ -31,7 +36,13 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   const [accepted, setAccepted] = useState(false);
   const [measuredSizes, setMeasuredSizes] = useState<ReadonlyMap<string,number>>(new Map());
   const [useMeasuredSizes, setUseMeasuredSizes] = useState(false);
-  function clearMeasuredSizes() { setMeasuredSizes(new Map()); setUseMeasuredSizes(false); }
+  const [sectionChoices, setSectionChoices] = useState<Array<{sourceId:string;blockId:string}>>([]);
+  const [originalCandidate,setOriginalCandidate] = useState<ImportStage|null>(null);
+  const [useSuggestedSections,setUseSuggestedSections] = useState(false);
+  function resetPdfChoices() {
+    setMeasuredSizes(new Map()); setUseMeasuredSizes(false);
+    setSectionChoices([]); setOriginalCandidate(null); setUseSuggestedSections(false);
+  }
   const [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -55,6 +66,12 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
               staged.text===original.runs.map(run=>run.text).join("")) sizes.set(blockId,sizePt);
         }
         setMeasuredSizes(sizes);
+        const sections = suggestPdfRoles(localPdf,next.provenance ?? []).suggestions
+          .filter(item=>item.role==="section");
+        if (sections.length) {
+          setOriginalCandidate(next);
+          setSectionChoices(sections);
+        }
       }
       setCandidate(next);
       setReviewedSource(raw);
@@ -63,6 +80,39 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
       if (token === generation.current) { setError(err instanceof Error ? err.message : "Import could not be staged."); setStep("Review"); }
     }
   }
+  async function normalizeSections(enabled:boolean) {
+    if (busy || replace || !originalCandidate || !sectionChoices.length || source!==reviewedSource) return;
+    setAccepted(false);
+    setError("");
+    if (!enabled) {
+      setUseSuggestedSections(false); setCandidate(originalCandidate); return;
+    }
+    const token=++generation.current;
+    setBusy(true);
+    try {
+      const raw=evidenceFromFile(JSON.parse(source));
+      const selectedIds=new Set(sectionChoices.map(choice=>choice.sourceId));
+      const selectedBlocks=new Set(sectionChoices.map(choice=>choice.blockId));
+      const next=await call("import_stage",{format:raw.format,rows:(raw.rows as Record<string,unknown>[]).map(row=>
+        typeof row.sourceId==="string" && row.kind==="paragraph" && selectedIds.has(row.sourceId)
+          ? {...row,kind:"heading"} : row)});
+      if (token!==generation.current) return;
+      const before=sourceOrder(originalCandidate.children), after=sourceOrder(next.children);
+      if (before.length!==after.length || after.some((node,index)=>{
+        const prior=before[index];
+        return node.id!==prior.id || node.text!==prior.text ||
+          node.type!==(selectedBlocks.has(prior.id) ? "section" : prior.type) ||
+          JSON.stringify(node.richText)!==JSON.stringify(prior.richText);
+      })) throw new Error("Suggested sections changed the extracted content or order. The original draft is still selected.");
+      setCandidate(next); setUseSuggestedSections(true);
+    } catch(err) {
+      if (token===generation.current) { setCandidate(originalCandidate); setUseSuggestedSections(false);
+        setError(err instanceof Error ? err.message : "Could not review suggested sections."); }
+    } finally {
+      if (token===generation.current) setBusy(false);
+    }
+  }
+
   async function read(file: File | undefined) {
     if (!file) return;
     extraction.current?.abort();
@@ -70,7 +120,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     extraction.current = controller;
     const token = ++generation.current;
     setCandidate(null);
-    clearMeasuredSizes();
+    resetPdfChoices();
     setPdfSource(null);
     setSource("");
     setError("");
@@ -102,12 +152,14 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     }
   }
 
+  const applyMeasuredSizes = (nodes:ResumeNode[]):ResumeNode[] => nodes.map(node=>{
+    const size=measuredSizes.get(node.id);
+    return {...node,...(size===undefined ? {} : {typography:{...node.typography,size}}),
+      ...(node.children ? {children:applyMeasuredSizes(node.children)} : {})};
+  });
   const preview: ResumeDraft | null = candidate ? {
     id: "import-preview", folderId, revision: 0,
-    children: useMeasuredSizes && !replace ? candidate.children.map(node=>{
-      const size=measuredSizes.get(node.id);
-      return size===undefined ? node : {...node,typography:{...node.typography,size}};
-    }) : candidate.children,
+    children: useMeasuredSizes && !replace ? applyMeasuredSizes(candidate.children) : candidate.children,
     design: replace ? target?.design ?? design : design, name,
   } : null;
   function dismiss() { if (!busy) { extraction.current?.abort(); generation.current++; close(); } }
@@ -128,9 +180,9 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     </details>}
     {source && <details><summary>Correct or omit extracted evidence</summary>
       <Label>Evidence JSON<Textarea value={source} rows={12} disabled={busy} onChange={(event) => {
-        generation.current++; clearMeasuredSizes(); setSource(event.currentTarget.value); setAccepted(false); setCandidate(null); setStep("Review");
+        generation.current++; resetPdfChoices(); setSource(event.currentTarget.value); setAccepted(false); setCandidate(null); setStep("Review");
       }} /></Label>
-      <Button type="button" disabled={busy} onClick={() => { clearMeasuredSizes(); setAccepted(false); setCandidate(null); setError(""); void review(source, ++generation.current); }}>Review corrected evidence</Button>
+      <Button type="button" disabled={busy} onClick={() => { resetPdfChoices(); setAccepted(false); setCandidate(null); setError(""); void review(source, ++generation.current); }}>Review corrected evidence</Button>
     </details>}
     {preview && candidate && <section>
       <p>{candidate.children.filter((node) => node.type === "section").length} sections</p>
@@ -145,6 +197,11 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
             "Evidence remains visible where safe; unsupported structure or field association is not asserted."}</p></details>
         </li>;
       })}</ul>}
+      {!replace && sectionChoices.length > 0 && <Label>
+        <Checkbox type="button" aria-label="Use suggested PDF section headings" checked={useSuggestedSections} disabled={busy}
+          onCheckedChange={(value) => { void normalizeSections(value===true); }} />
+        Use suggested PDF section headings ({sectionChoices.length}). This groups the following lines without changing their wording or links.
+      </Label>}
       {!replace && measuredSizes.size > 0 && <Label>
         <Checkbox type="button" aria-label="Use measured PDF text sizes" checked={useMeasuredSizes} disabled={busy}
           onCheckedChange={(value) => { setUseMeasuredSizes(value===true); setAccepted(false); }} />
@@ -152,7 +209,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
       </Label>}
       <div className="canvas" style={{ height: "min(54vh, 600px)" }}><Preview draft={preview} readonly /></div>
       <Label>Draft name<Input value={name} disabled={busy || replace} onChange={(event) => setName(event.currentTarget.value)} /></Label>
-      {target && <Label><Checkbox type="button" aria-label={"Replace content in " + target.name} checked={replace} disabled={busy} onCheckedChange={(value) => { setReplace(value === true); setUseMeasuredSizes(false); setAccepted(false); }} />
+      {target && <Label><Checkbox type="button" aria-label={"Replace content in " + target.name} checked={replace} disabled={busy} onCheckedChange={(value) => { setReplace(value === true); setUseMeasuredSizes(false); setAccepted(false); if (value === true && originalCandidate) { setCandidate(originalCandidate); setUseSuggestedSections(false); } }} />
         Replace content in {target.name} (staged for undo and explicit save)</Label>}
       <Label><Checkbox type="button" aria-label="I reviewed the candidate and its warnings" checked={accepted} disabled={busy} onCheckedChange={(value) => setAccepted(value === true)} />
         I reviewed the candidate and its warnings.</Label>
