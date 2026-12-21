@@ -2,14 +2,30 @@ name: Transfer UI component screenshots
 on:
   push:
     branches: [roman/resume-ai-20-transfer-ui]
+  pull_request:
+    paths:
+      - 'web/TransferUI*'
+      - 'web/transfer-ui.css'
+      - 'scripts/transfer-ui-checks.mjs'
+      - '.github/workflows/transfer-ui.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.number) || github.ref }}
+          persist-credentials: false
+      - name: Verify checked-out revision
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
