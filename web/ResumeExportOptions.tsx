@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Button } from "@unownone/destiny";
+import { Button, Checkbox, Input, Label, NativeDialog, NativeSelect, NativeSelectOption } from "@unownone/destiny";
 import type { ResumeDraft, PaperSize } from "../packages/domain/types.ts";
 import { selectResumeExport } from "../packages/domain/export-selection.ts";
 import Preview, { capturePrintPages } from "./Preview.tsx";
@@ -35,26 +35,26 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
   }, [open, snapshot]);
   return <>
     <Button type="button" variant="outline" onClick={() => { ref.current?.showModal(); setOpen(true); }}>Export options</Button>
-    <dialog ref={ref} aria-label="Export options" onClose={() => setOpen(false)}>
+    <NativeDialog className="appearance-dialog" ref={ref} aria-label="Export options" onClose={() => setOpen(false)}>
       {open && <div>
         <h2>Export options</h2>
         <p>{dirty ? "Includes unsaved edits" : `Saved revision ${snapshot.revision}`}. Export does not save or publish.</p>
-        <label>Format <select defaultValue="pdf"><option value="pdf">PDF (.pdf)</option></select></label>
+        <Label>Format <NativeSelect defaultValue="pdf"><NativeSelectOption value="pdf">PDF (.pdf)</NativeSelectOption></NativeSelect></Label>
         {!!sections.length && <fieldset><legend>Include sections</legend>{sections.map(({id, text}) =>
-          <label key={id} style={{display:"block"}}><input type="checkbox" checked={!excluded.has(id)} onChange={(event) => {
+          <Label key={id} style={{display:"block"}}><Checkbox checked={!excluded.has(id)} onChange={(event) => {
             const checked = event.target.checked;
             setExcluded((prior) => {const next = new Set(prior); if (checked) next.delete(id); else next.add(id); return next; });
-          }}/>{text || "Untitled section"}</label>
+          }}/>{text || "Untitled section"}</Label>
         )}</fieldset>}
         <fieldset><legend>Content</legend>
-          <label style={{display:"block"}}><input type="checkbox" checked={contact} onChange={(event) => setContact(event.target.checked)}/>Contact blocks</label>
-          <label style={{display:"block"}}><input type="checkbox" checked={links} onChange={(event) => setLinks(event.target.checked)}/>Clickable link targets</label>
-          <label style={{display:"block"}}><input type="checkbox" checked={images} onChange={(event) => setImages(event.target.checked)}/>Portrait</label>
+          <Label style={{display:"block"}}><Checkbox checked={contact} onChange={(event) => setContact(event.target.checked)}/>Contact blocks</Label>
+          <Label style={{display:"block"}}><Checkbox checked={links} onChange={(event) => setLinks(event.target.checked)}/>Clickable link targets</Label>
+          <Label style={{display:"block"}}><Checkbox checked={images} onChange={(event) => setImages(event.target.checked)}/>Portrait</Label>
         </fieldset>
-        <label>Page size <select value={paper ?? ""} onChange={(event) => setPaper(event.target.value === "Letter" ? "Letter" : event.target.value === "A4" ? "A4" : undefined)}>
-          <option value="">Use resume setting</option><option value="A4">A4</option><option value="Letter">Letter</option>
-        </select></label>
-        <label>Filename <input value={filename} placeholder={snapshot.filename} onChange={(event) => setFilename(event.target.value)}/></label>
+        <Label>Page size <NativeSelect value={paper ?? ""} onChange={(event) => setPaper(event.target.value === "Letter" ? "Letter" : event.target.value === "A4" ? "A4" : undefined)}>
+          <NativeSelectOption value="">Use resume setting</NativeSelectOption><NativeSelectOption value="A4">A4</NativeSelectOption><NativeSelectOption value="Letter">Letter</NativeSelectOption>
+        </NativeSelect></Label>
+        <Label>Filename <Input value={filename} placeholder={snapshot.filename} onChange={(event) => setFilename(event.target.value)}/></Label>
         <p role="status">{snapshot.empty ? "Select content to export" : pages === "error" ? "Could not measure pages. You can retry export." : pages === null ? "Measuring pages…" : `${pages} ${pages === 1 ? "page" : "pages"}`}. Excluded: {snapshot.excluded.sections} sections, {snapshot.excluded.contactBlocks} contact blocks, {snapshot.excluded.linkTargets} link targets, {snapshot.excluded.images} images.</p>
         {!snapshot.empty && <>
           <details><summary>Preview selected content</summary><Preview draft={snapshot.draft} readonly /></details>
@@ -62,6 +62,6 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
         </>}
         <form method="dialog"><Button type="submit" variant="outline">Close</Button></form>
       </div>}
-    </dialog>
+    </NativeDialog>
   </>;
 }
