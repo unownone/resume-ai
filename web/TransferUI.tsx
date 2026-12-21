@@ -1,4 +1,4 @@
-import { Button, Dialog, DialogContent, DialogTitle } from "@unownone/destiny";
+import { Button, Dialog, DialogContent, DialogTitle, Label, NativeSelect, NativeSelectOption } from "@unownone/destiny";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import "./transfer-ui.css";
 
@@ -66,11 +66,11 @@ export function TransferFinding({ title, severity, children }: { title: string; 
 export function TransferFormatPicker({ value, options, onChange }: {
   value: string; options: readonly { value: string; label: string; disabled?: boolean }[]; onChange: (value: string) => void;
 }) {
-  return <label className="transfer-format">Format
-    <select value={value} onChange={(event) => onChange(event.currentTarget.value)}>
-      {options.map((option) => <option key={option.value} disabled={option.disabled} value={option.value}>{option.label}</option>)}
-    </select>
-  </label>;
+  return <Label className="transfer-format">Format
+    <NativeSelect value={value} onChange={(event) => onChange(event.currentTarget.value)}>
+      {options.map((option) => <NativeSelectOption key={option.value} disabled={option.disabled} value={option.value}>{option.label}</NativeSelectOption>)}
+    </NativeSelect>
+  </Label>;
 }
 export function TransferSummary({ items }: { items: readonly { label: string; value: string }[] }) {
   return <dl className="transfer-summary">{items.map(({label,value},index) => <div key={index}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
