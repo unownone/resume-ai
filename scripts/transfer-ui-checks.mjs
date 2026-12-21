@@ -24,6 +24,15 @@ try {
     await page.screenshot({path:`transfer-ui-screenshots/${width}.png`,animations:"disabled"});
     assert.ok(target && target.height>=44 && target.y+target.height<=height+1,
       `${width}×${height}: action must be at least 44px tall and fit the viewport (${JSON.stringify({bounds,target})})`);
+    if (width===1440) {
+      assert.ok(Math.abs(bounds.x+bounds.width/2-width/2)<=1 && Math.abs(bounds.y+bounds.height/2-height/2)<=1,
+        `desktop dialog must be centered (${JSON.stringify(bounds)})`);
+    }
+    if (width===320) {
+      const stateBounds=await dialog.locator(".transfer-state").boundingBox();
+      assert.ok(stateBounds && stateBounds.y+stateBounds.height<target.y,
+        `review status must be visible above the action at 320px (${JSON.stringify({stateBounds,target})})`);
+    }
     if (width===390) {
       const note=dialog.getByRole("textbox",{name:"Substitution note"});
       await note.focus();
