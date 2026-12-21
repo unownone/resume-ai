@@ -46,6 +46,7 @@ try {
       { id: "pdf-skills", type: "section", text: "Skills", children: [
         { id: "pdf-skill", type: "paragraph", text: "Synthetic accessibility engineering" },
       ] },
+      { id: "pdf-hidden", type: "paragraph", text: "Hidden draft-only marker", hidden: true },
       ...Array.from({ length: 24 }, (_, i) => ({
         id: "pdf-long-" + i, type: "paragraph",
         text: Array.from({ length: 10 }, () => "Built accessible reporting tools for synthetic businesses.").join(" ") + (i === 23 ? " Last export sentence." : ""),
@@ -126,6 +127,41 @@ try {
   assert.doesNotMatch(execFileSync("pdfinfo",["-url",filteredPath],{encoding:"utf8"}),/example.com/u);
   await options.getByLabel("Filename").fill("new-name");
   await selected.waitFor({state:"detached"});
+  await options.getByLabel("Format").selectOption("latex");
+  await options.getByRole("status").getByText(/\d+ pages? in web preview\. Excluded:/u).waitFor();
+  assert.equal(await options.getByRole("checkbox", {name:"Portrait"}).isDisabled(), true);
+  await options.getByLabel("Filename").fill("fictional-tex");
+  await options.getByRole("button",{name:"Export LaTeX ZIP", exact:true}).click();
+  const zipLink = options.getByRole("link",{name:"Download LaTeX ZIP"});
+  await zipLink.waitFor();
+  assert.equal(await zipLink.getAttribute("download"), "fictional-tex.zip");
+  assert.equal(await zipLink.getAttribute("type"), "application/zip");
+  const zipEvent = page.waitForEvent("download");
+  await zipLink.click();
+  const zipPath = join(dir, "fictional-tex.zip");
+  await (await zipEvent).saveAs(zipPath);
+  const archive = readFileSync(zipPath);
+  assert.equal(archive.readUInt32LE(0), 0x04034b50);
+  const files = Object.create(null);
+  let offset = 0;
+  while (archive.readUInt32LE(offset) === 0x04034b50) {
+    assert.equal(archive.readUInt16LE(offset + 8), 0, "Fixed-format ZIP uses stored entries");
+    const length = archive.readUInt32LE(offset + 18);
+    const nameLength = archive.readUInt16LE(offset + 26);
+    const extraLength = archive.readUInt16LE(offset + 28);
+    const name = archive.toString("utf8", offset + 30, offset + 30 + nameLength);
+    const start = offset + 30 + nameLength + extraLength;
+    files[name] = archive.toString("utf8", start, start + length);
+    offset = start + length;
+  }
+  assert.deepEqual(Object.keys(files).sort(), ["README.txt","fonts.json","main.tex"]);
+  assert.match(files["main.tex"], /letterpaper/u);
+  assert.match(files["main.tex"], /Built \\textbf\{reliable\} pipelines/u);
+  assert.match(files["main.tex"], /Case study/u);
+  assert.doesNotMatch(Object.values(files).join("\n"), /private-destination|resume@example\.com|Hidden draft-only marker|Synthetic accessibility engineering/u);
+  assert.deepEqual(JSON.parse(files["fonts.json"]).bundledAssets, []);
+  await options.getByLabel("Filename").fill("new-tex-name");
+  await zipLink.waitFor({state:"detached"});
   await page.keyboard.press("Escape");
   await options.waitFor({state:"hidden"});
   assert.deepEqual(errors, []);
