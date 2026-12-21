@@ -41,15 +41,14 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
         <p>{dirty ? "Includes unsaved edits" : `Saved revision ${snapshot.revision}`}. Export does not save or publish.</p>
         <Label>Format <NativeSelect defaultValue="pdf"><NativeSelectOption value="pdf">PDF (.pdf)</NativeSelectOption></NativeSelect></Label>
         {!!sections.length && <fieldset><legend>Include sections</legend>{sections.map(({id, text}) =>
-          <Label key={id} style={{display:"block"}}><Checkbox checked={!excluded.has(id)} onChange={(event) => {
-            const checked = event.target.checked;
-            setExcluded((prior) => {const next = new Set(prior); if (checked) next.delete(id); else next.add(id); return next; });
+          <Label key={id} style={{display:"block"}}><Checkbox checked={!excluded.has(id)} onClick={() => {
+            setExcluded((prior) => {const next = new Set(prior); if (prior.has(id)) next.delete(id); else next.add(id); return next; });
           }}/>{text || "Untitled section"}</Label>
         )}</fieldset>}
         <fieldset><legend>Content</legend>
-          <Label style={{display:"block"}}><Checkbox checked={contact} onChange={(event) => setContact(event.target.checked)}/>Contact blocks</Label>
-          <Label style={{display:"block"}}><Checkbox checked={links} onChange={(event) => setLinks(event.target.checked)}/>Clickable link targets</Label>
-          <Label style={{display:"block"}}><Checkbox checked={images} onChange={(event) => setImages(event.target.checked)}/>Portrait</Label>
+          <Label style={{display:"block"}}><Checkbox checked={contact} onClick={() => setContact((value) => !value)}/>Contact blocks</Label>
+          <Label style={{display:"block"}}><Checkbox checked={links} onClick={() => setLinks((value) => !value)}/>Clickable link targets</Label>
+          <Label style={{display:"block"}}><Checkbox checked={images} onClick={() => setImages((value) => !value)}/>Portrait</Label>
         </fieldset>
         <Label>Page size <NativeSelect value={paper ?? ""} onChange={(event) => setPaper(event.target.value === "Letter" ? "Letter" : event.target.value === "A4" ? "A4" : undefined)}>
           <NativeSelectOption value="">Use resume setting</NativeSelectOption><NativeSelectOption value="A4">A4</NativeSelectOption><NativeSelectOption value="Letter">Letter</NativeSelectOption>
