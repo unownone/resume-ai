@@ -2,14 +2,20 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 
 function fixture() {
-  const stream = "BT /F1 12 Tf 40 760 Td (Local PDF evidence) Tj ET";
+  const stream = [
+    "BT /F1 12 Tf 40 760 Td (Local PDF evidence) Tj ET",
+    "BT /F1 12 Tf 230 705 Td (Body) Tj /F2 12 Tf 30 0 Td (Styled) Tj ET",
+    "BT /F1 12 Tf 24 703 Td (Sidebar) Tj ET",
+    "0.6 0.1 0.2 RG 0.5 w 205 690 m 205 738 l S",
+  ].join("\n");
   const body = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R /Annots [6 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 7 0 R >> >> /Contents 5 0 R /Annots [6 0 R] >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     "<< /Length "+stream.length+" >>\nstream\n"+stream+"\nendstream",
     "<< /Type /Annot /Subtype /Link /Rect [39 757 180 775] /A << /S /URI /URI (https://example.com/fixture) >> >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
   ];
   let pdf = "%PDF-1.4\n";
   const offsets = [0];
@@ -57,10 +63,14 @@ try {
   await dialog.getByText("Original PDF page geometry and warnings", { exact: true }).click();
   await dialog.getByText("Page 1: 595 × 842 pt", { exact: true }).waitFor();
   await dialog.getByText(/^pdf-row-1: 40, 70, .*82 pt$/u).waitFor();
+  await dialog.getByText("Page 1: multi column reading order requires review", { exact: true }).waitFor();
+  await dialog.getByText("Page 1: original font unverified", { exact: true }).waitFor();
   assert.equal(staging.length, 1);
   assert.deepEqual(Object.keys(staging[0]).sort(), ["format", "rows"]);
   assert.equal(staging[0].format, "pdf");
   assert.equal(staging[0].rows[0].runs[0].text, text);
+  assert.deepEqual(staging[0].rows.map(row => row.runs.map(run => run.text).join("").replace(/\s+/g," ").trim()), [text, "Body Styled", "Sidebar"]);
+  assert(staging[0].rows.every(row => row.observedFont === undefined));
   assert.equal(staging[0].rows[0].runs[0].link.href, href);
   assert.equal((await api("workspace", {})).drafts.length, baseline.drafts.length);
   await dialog.getByLabel("Draft name").fill(name);
