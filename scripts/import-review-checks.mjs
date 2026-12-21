@@ -42,10 +42,10 @@ const flatten = (nodes) => nodes.flatMap((node) => [node, ...flatten(node.childr
 const baseline = await api("workspace", {});
 const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/chromium", args: ["--no-sandbox"] });
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
+  let page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
   await page.goto(new URL("/resumes", origin).href);
   const open = () => page.getByRole("button", { name: "Import", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Import resume" });
+  let dialog = page.getByRole("dialog", { name: "Import resume" });
   const upload = (label) => dialog.getByLabel("Extracted resume evidence").setInputFiles(fixture(label));
   await open();
   let release;
@@ -109,6 +109,11 @@ try {
   assert.equal(unchanged.revision, concurrent.revision);
   assert.equal(unchanged.children[0].text, "Concurrent save");
 
+  // Do not carry the deliberately unsaved stale replacement into raw file review.
+  await page.close();
+  page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
+  await page.goto(new URL("/resumes", origin).href);
+  dialog = page.getByRole("dialog", { name: "Import resume" });
   const rawUpload = (selected) => dialog.getByLabel("Extracted resume evidence").setInputFiles(selected);
   const beforeRaw = await api("workspace", {});
   async function saveCandidate(name) {
@@ -116,6 +121,7 @@ try {
     await dialog.getByRole("checkbox", { name: /reviewed the candidate/i }).check();
     await dialog.getByRole("button", { name: "Create private draft" }).click();
     await dialog.waitFor({ state: "hidden" });
+    await page.getByRole("status").filter({ hasText: "Private draft created and verified" }).waitFor();
     const saved = (await api("workspace", {})).drafts.find(draft => draft.name === name);
     assert(saved, "review created the named private draft");
     await page.reload();
