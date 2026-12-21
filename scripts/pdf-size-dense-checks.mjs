@@ -62,7 +62,8 @@ try {
     const preview=await title.evaluate(el=>{
       const sheet=el.closest(".resume-sheet");const origin=sheet.getBoundingClientRect();const block=el.closest(".sheet-block");
       const style=getComputedStyle(block);const box=el.getBoundingClientRect();const pt=72/96;
-      return {nameSizePt:parseFloat(style.fontSize)*pt,xPt:(box.left-origin.left)*pt,yPt:(box.top-origin.top)*pt,
+      const scale=origin.width/parseFloat(getComputedStyle(sheet).width);
+      return {nameSizePt:parseFloat(style.fontSize)*pt,xPt:(box.left-origin.left)*pt/scale,yPt:(box.top-origin.top)*pt/scale,
         color:style.color,font:style.fontFamily,weight:style.fontWeight};
     });
     preview.pages=await sheets.count();
