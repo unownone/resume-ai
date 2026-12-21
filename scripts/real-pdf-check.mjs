@@ -107,6 +107,16 @@ try {
   await options.getByRole("checkbox",{name:"Clickable link targets"}).uncheck();
   await options.getByRole("checkbox",{name:"Skills"}).uncheck();
   await options.getByLabel("Page size").selectOption("Letter");
+  await options.getByText(`Saved revision ${draft.revision}. Export does not save or publish.`, {exact:true}).waitFor();
+  await options.getByRole("checkbox",{name:"Experience"}).uncheck();
+  for (const format of ["pdf","docx","latex"]) {
+    await options.getByLabel("Format").selectOption(format);
+    await options.getByRole("status").getByText(/Select content to export/u).waitFor();
+    assert.equal(await options.getByRole("button",{name:/Export PDF|Prepare Word file|Export LaTeX ZIP/u}).count(),0);
+    assert.equal(await options.getByRole("link",{name:/Download PDF|Download Word|Download LaTeX ZIP/u}).count(),0);
+  }
+  await options.getByLabel("Format").selectOption("pdf");
+  await options.getByRole("checkbox",{name:"Experience"}).check();
   await options.getByLabel("Filename").fill("fictional-filtered");
   await options.getByRole("status").getByText(/\d+ pages?\. Excluded:/u).waitFor();
   await options.getByRole("button",{name:"Export PDF",exact:true}).click();

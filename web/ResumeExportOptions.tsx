@@ -21,31 +21,32 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
   const canIncludeLatexPortrait = Boolean(draft.photo && draft.design.layout && layouts[draft.design.layout]?.photo);
   const [filename, setFilename] = useState("");
   const [paper, setPaper] = useState<PaperSize | undefined>();
-  const [pages, setPages] = useState<number | "error" | null>(null);
+  const [attempt, retryMeasurement] = useState(0);
+  const [measurement, setMeasurement] = useState<{ snapshot: ReturnType<typeof selectResumeExport>; attempt: number; pages: number | "error" }>();
   const sections = useMemo(() => draft.children.filter(({type, hidden}) => type === "section" && !hidden), [draft.children]);
   const snapshot = useMemo(() => selectResumeExport(draft, {
     format, sectionIds: sections.length ? sections.filter(({id}) => !excluded.has(id)).map(({id}) => id) : undefined,
     includeContact: contact, includeLinks: links, includeImages: format === "pdf" ? images : format === "latex" && canIncludeLatexPortrait && latexImages, filename: filename || undefined, paper,
   }), [draft, format, sections, excluded, contact, links, images, canIncludeLatexPortrait, latexImages, filename, paper]);
+  const pages = open && measurement?.snapshot === snapshot && measurement.attempt === attempt ? measurement.pages : null;
   useEffect(() => {
-    setPages(null);
     if (!open || snapshot.empty) return;
     let live = true;
     // Measurement mounts a temporary React root with flushSync; start outside this effect.
     const pending = window.setTimeout(() => {
       void capturePrintPages(snapshot.draft).then(
-        (result) => { if (live) setPages(result.length); },
-        () => { if (live) setPages("error"); },
+        (result) => { if (live) setMeasurement({ snapshot, attempt, pages: result.length }); },
+        () => { if (live) setMeasurement({ snapshot, attempt, pages: "error" }); },
       );
     }, 0);
     return () => { live = false; window.clearTimeout(pending); };
-  }, [open, snapshot]);
+  }, [open, snapshot, attempt]);
   return <>
     <Button type="button" variant="outline" onClick={() => { ref.current?.showModal(); setOpen(true); }}>Export options</Button>
-    <NativeDialog className="appearance-dialog" ref={ref} aria-label="Export options" onClose={() => { setOpen(false); setLatexImages(false); }}>
+    <NativeDialog className="appearance-dialog" ref={ref} aria-label="Export options" onClose={() => { setOpen(false); setLatexImages(false); setMeasurement(undefined); }}>
       {open && <div>
         <h2>Export options</h2>
-        <p>{dirty ? "Includes unsaved edits" : `Saved revision ${snapshot.revision}`}. Export does not save or publish.</p>
+        <p>{dirty ? `Includes unsaved edits to revision ${snapshot.revision}` : `Saved revision ${snapshot.revision}`}. Export does not save or publish.</p>
         <Label>Format <NativeSelect value={format} onChange={(event) => setFormat(event.target.value === "latex" || event.target.value === "docx" ? event.target.value : "pdf")}><NativeSelectOption value="pdf">PDF (.pdf)</NativeSelectOption><NativeSelectOption value="docx">Editable Word (.docx)</NativeSelectOption><NativeSelectOption value="latex">Editable LaTeX (.zip)</NativeSelectOption></NativeSelect></Label>
         {!!sections.length && <fieldset><legend>Include sections</legend>{sections.map(({id, text}) =>
           <Label key={id} style={{display:"block"}}><Checkbox checked={!excluded.has(id)} onClick={() => {
@@ -65,7 +66,8 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
           <NativeSelectOption value="">Use resume setting</NativeSelectOption><NativeSelectOption value="A4">A4</NativeSelectOption><NativeSelectOption value="Letter">Letter</NativeSelectOption>
         </NativeSelect></Label>
         <Label>Filename <Input value={filename} placeholder={snapshot.filename} onChange={(event) => setFilename(event.target.value)}/></Label>
-        <p role="status">{snapshot.empty ? "Select content to export" : pages === "error" ? "Could not measure pages. You can retry export." : pages === null ? "Measuring pages…" : `${pages} ${pages === 1 ? "page" : "pages"}${format !== "pdf" ? " in web preview" : ""}`}. Excluded: {snapshot.excluded.sections} sections, {snapshot.excluded.contactBlocks} contact blocks, {snapshot.excluded.linkTargets} link targets, {snapshot.excluded.images} images.</p>
+        <p role="status">{snapshot.empty ? "Select content to export" : pages === "error" ? "Could not measure preview pages." : pages === null ? "Measuring pages…" : `${pages} ${pages === 1 ? "page" : "pages"}${format !== "pdf" ? " in web preview" : ""}`}. Excluded: {snapshot.excluded.sections} sections, {snapshot.excluded.contactBlocks} contact blocks, {snapshot.excluded.linkTargets} link targets, {snapshot.excluded.images} images.</p>
+        {pages === "error" && !snapshot.empty && <Button type="button" variant="outline" onClick={() => retryMeasurement((value) => value + 1)}>Retry page count</Button>}
         {!snapshot.empty && <>
           <details><summary>Preview selected content</summary><Preview draft={snapshot.draft} readonly /></details>
           {format === "pdf" ? <ResumePdfExport draft={snapshot.draft} filename={snapshot.filename}/> :
