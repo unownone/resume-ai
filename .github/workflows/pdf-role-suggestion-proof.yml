@@ -1,7 +1,7 @@
-name: Conservative PDF role proposal acceptance
+name: Explicit PDF section heading acceptance
 on:
   push:
-    branches: [roman/resume-ai-22-local-role-proposals]
+    branches: [roman/resume-ai-22-confirm-section-suggestions]
 permissions:
   contents: read
 jobs:
