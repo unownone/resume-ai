@@ -1,0 +1,48 @@
+name: Strict synthetic PDF fidelity (#27)
+on:
+  push:
+    branches: [roman/resume-ai-27-strict-native]
+permissions:
+  contents: read
+jobs:
+  strict-synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - name: Verify exact revision
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: scripts/fidelity-requirements.txt
+      - run: npm ci
+      - run: python -m pip install -r scripts/fidelity-requirements.txt
+      - name: Test strict boundary
+        run: python -m unittest discover -s scripts -p 'test_fidelity_*.py'
+      - name: Evaluate existing fictional synthetic PDF fixture
+        env:
+          CHROME: /usr/bin/google-chrome
+          FIDELITY_STRICT_PIXELS: '1'
+        run: node scripts/run-resume-fidelity.mjs synthetic "$RUNNER_TEMP/resume-strict"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strict-synthetic-metrics
+          path: |
+            ${{ runner.temp }}/resume-strict/comparison.json
+            ${{ runner.temp }}/resume-strict/run.json
+          if-no-files-found: warn
+          retention-days: 7
