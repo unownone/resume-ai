@@ -13,10 +13,12 @@ export default function ResumePdfExport({
   children,
   className,
   notify,
+  filename,
 }: {
   draft: ResumePdfDraft;
   children?: ReactNode;
   className?: string;
+  filename?: string;
   notify?: (message: string) => void;
 }) {
   const [file, setFile] = useState<{
@@ -86,7 +88,7 @@ export default function ResumePdfExport({
           </a>
         </Button>
         <Button asChild variant="outline" className={className}>
-          <a href={file.url} type="application/pdf" download={resumePdfFilename(draft.name)}
+          <a href={file.url} type="application/pdf" download={filename ?? resumePdfFilename(draft.name)}
            aria-label="Download PDF" title="Download PDF">
           {children}<span>Download PDF</span>
           </a>

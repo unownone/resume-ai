@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
 
 function fixture() {
@@ -36,7 +37,7 @@ const href = "https://example.com/fixture";
 const baseline = await api("workspace", {});
 const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/chromium", args: ["--no-sandbox"] });
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1024 }, acceptDownloads: true });
   const staging = [];
   page.on("request", request => {
     if (request.url() === new URL("/api/import_stage", origin).href) staging.push(request.postDataJSON());
@@ -87,4 +88,48 @@ try {
   assert.equal(await after.getAttribute("href"), href);
   assert.deepEqual(await verify(), children);
   console.log("PDF fixture: local extraction, geometry review, no file upload, private save and exact-revision browser reload verified.");
+
+  // Export the freshly imported private revision, not a second unrelated authored draft.
+  await page.getByRole("button", { name: "Export options", exact: true }).click();
+  const options = page.getByRole("dialog", { name: "Export options" });
+  const revisionLabel = "Saved revision " + saved.revision + ". Export does not save or publish.";
+  await options.getByText(revisionLabel, { exact: true }).waitFor();
+  await options.getByLabel("Format").selectOption("docx");
+  await options.getByLabel("Page size").selectOption("Letter");
+  await options.getByLabel("Filename").fill("fictional-pdf-import");
+  const linkOption = options.getByRole("checkbox", { name: "Clickable link targets" });
+  const wordLink = options.getByRole("link", { name: "Download Word", exact: true });
+  const mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  async function downloadWord(includeLinks) {
+    await options.getByRole("button", { name: "Prepare Word file", exact: true }).click();
+    await wordLink.waitFor();
+    assert.equal(await wordLink.getAttribute("type"), mime);
+    const received = page.waitForEvent("download");
+    await wordLink.click();
+    const download = await received;
+    assert.equal(download.suggestedFilename(), "fictional-pdf-import.docx");
+    const bytes = await readFile(await download.path());
+    assert.equal(bytes.readUInt32LE(), 0x04034b50);
+    const authorized = await api("export_docx", { id: saved.id, revision: saved.revision, includeContact: true,
+      includeLinks, includeImages: false, filename: "fictional-pdf-import", paper: "Letter" });
+    assert.equal(authorized.mime, mime);
+    assert.equal(authorized.revision, saved.revision);
+    assert.deepEqual(bytes, Buffer.from(authorized.base64, "base64"));
+    return bytes.toString("utf8"); // Our deterministic writer uses stored ZIP entries.
+  }
+  assert.equal(await linkOption.isChecked(), true);
+  const linkedWord = await downloadWord(true);
+  assert.ok(linkedWord.includes(text) && linkedWord.includes(href));
+  assert.match(linkedWord, /<w:hyperlink\b/u);
+  await linkOption.uncheck();
+  await wordLink.waitFor({ state: "detached" });
+  const redactedWord = await downloadWord(false);
+  assert.ok(redactedWord.includes(text) && !redactedWord.includes(href));
+  assert.match(redactedWord, /<w:pgSz w:w="12240" w:h="15840"/u);
+  const current = (await api("workspace", {})).drafts.find(draft => draft.id === saved.id);
+  assert.equal(current.revision, saved.revision);
+  assert.equal(current.slug ?? null, null);
+  assert.equal(current.publishedRevision ?? null, null);
+  assert.deepEqual(await verify(), children);
+  console.log("Joint transfer: imported private PDF revision exported to identical browser/API Word bytes; link redaction retained text without changing the saved revision.");
 } finally { await browser.close(); }

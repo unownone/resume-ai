@@ -40,12 +40,13 @@ try {
       { id: "pdf-header", type: "header", text: "Avery Example" },
       { id: "pdf-contact", type: "contact", text: "[Portfolio](https://example.com/portfolio) · [Email](mailto:resume@example.com)" },
       { id: "pdf-section", type: "section", text: "Experience", children: [
-        { id: "pdf-paragraph", type: "paragraph", text: "Built **reliable** pipelines for Café Example. Budget ₹200." },
+        { id: "pdf-paragraph", type: "paragraph", text: "Built **reliable** pipelines for Café Example. Budget ₹200. [Case study](https://example.com/private-destination)" },
         { id: "pdf-role", type: "role", text: "Backend Engineer | 2024–Present" },
       ] },
       { id: "pdf-skills", type: "section", text: "Skills", children: [
         { id: "pdf-skill", type: "paragraph", text: "Synthetic accessibility engineering" },
       ] },
+      { id: "pdf-hidden", type: "paragraph", text: "Hidden draft-only marker", hidden: true },
       ...Array.from({ length: 24 }, (_, i) => ({
         id: "pdf-long-" + i, type: "paragraph",
         text: Array.from({ length: 10 }, () => "Built accessible reporting tools for synthetic businesses.").join(" ") + (i === 23 ? " Last export sentence." : ""),
@@ -98,8 +99,109 @@ try {
   const urls = execFileSync("pdfinfo", ["-url", path], {encoding: "utf8"});
   assert.match(urls, /https:\/\/example\.com\/portfolio/u);
   assert.match(urls, /mailto:resume@example\.com/u);
+  // The options dialog uses keyboard entry and a second explicit tap on a phone.
+  await page.getByRole("button", {name:"Export options",exact:true}).press("Enter");
+  const options = page.getByRole("dialog",{name:"Export options"});
+  await options.waitFor();
+  await options.getByRole("checkbox",{name:"Contact blocks"}).uncheck();
+  await options.getByRole("checkbox",{name:"Clickable link targets"}).uncheck();
+  await options.getByRole("checkbox",{name:"Skills"}).uncheck();
+  await options.getByLabel("Page size").selectOption("Letter");
+  await options.getByLabel("Filename").fill("fictional-filtered");
+  await options.getByRole("status").getByText(/\d+ pages?\. Excluded:/u).waitFor();
+  await options.getByRole("button",{name:"Export PDF",exact:true}).click();
+  const selected = options.getByRole("link",{name:"Download PDF"});
+  await selected.waitFor();
+  assert.equal(await selected.getAttribute("download"), "fictional-filtered.pdf");
+  assert.equal(await selected.getAttribute("type"), "application/pdf");
+  const selectedEvent = page.waitForEvent("download");
+  await selected.click();
+  const filteredPath = join(dir,"filtered.pdf");
+  await (await selectedEvent).saveAs(filteredPath);
+  const filteredText=execFileSync("pdftotext",[filteredPath,"-"],{encoding:"utf8"});
+  assert.match(filteredText,/Built reliable pipelines for Café Example/u);
+  assert.doesNotMatch(filteredText,/Portfolio|Email|Synthetic accessibility engineering/u);
+  const filteredInfo=execFileSync("pdfinfo",[filteredPath],{encoding:"utf8"});
+  assert.match(filteredInfo,/^Title:\s+Resume$/mu);
+  assert.match(filteredInfo,/^Page size:\s+612 x 792 pts/mu);
+  assert.doesNotMatch(execFileSync("pdfinfo",["-url",filteredPath],{encoding:"utf8"}),/example.com/u);
+  await options.getByLabel("Filename").fill("new-name");
+  await selected.waitFor({state:"detached"});
+  await options.getByLabel("Format").selectOption("latex");
+  await options.getByRole("status").getByText(/\d+ pages? in web preview\. Excluded:/u).waitFor();
+  assert.equal(await options.getByRole("checkbox", {name:"Portrait"}).isDisabled(), true);
+  await options.getByLabel("Filename").fill("fictional-tex");
+  await options.getByRole("button",{name:"Export LaTeX ZIP", exact:true}).click();
+  const zipLink = options.getByRole("link",{name:"Download LaTeX ZIP"});
+  await zipLink.waitFor();
+  assert.equal(await zipLink.getAttribute("download"), "fictional-tex.zip");
+  assert.equal(await zipLink.getAttribute("type"), "application/zip");
+  const zipEvent = page.waitForEvent("download");
+  await zipLink.click();
+  const zipPath = join(dir, "fictional-tex.zip");
+  await (await zipEvent).saveAs(zipPath);
+  const archive = readFileSync(zipPath);
+  assert.equal(archive.readUInt32LE(0), 0x04034b50);
+  const files = Object.create(null);
+  let offset = 0;
+  while (archive.readUInt32LE(offset) === 0x04034b50) {
+    assert.equal(archive.readUInt16LE(offset + 8), 0, "Fixed-format ZIP uses stored entries");
+    const length = archive.readUInt32LE(offset + 18);
+    const nameLength = archive.readUInt16LE(offset + 26);
+    const extraLength = archive.readUInt16LE(offset + 28);
+    const name = archive.toString("utf8", offset + 30, offset + 30 + nameLength);
+    const start = offset + 30 + nameLength + extraLength;
+    files[name] = archive.toString("utf8", start, start + length);
+    offset = start + length;
+  }
+  assert.deepEqual(Object.keys(files).sort(), ["README.txt","fonts.json","main.tex"]);
+  assert.match(files["main.tex"], /letterpaper/u);
+  assert.match(files["main.tex"], /Built \\textbf\{reliable\} pipelines/u);
+  assert.match(files["main.tex"], /Case study/u);
+  assert.doesNotMatch(Object.values(files).join("\n"), /private-destination|resume@example\.com|Hidden draft-only marker|Synthetic accessibility engineering/u);
+  assert.deepEqual(JSON.parse(files["fonts.json"]).bundledAssets, []);
+  const zipOutput = await api("export_latex_zip", {id:draft.id, revision:draft.revision, includeContact:false,
+    includeLinks:false, sectionIds:["pdf-section"], filename:"fictional-tex", paper:"Letter"});
+  assert.equal(zipOutput.mimeType, "application/zip");
+  assert.equal(zipOutput.filename, "fictional-tex.zip");
+  assert.equal(zipOutput.revision, draft.revision);
+  assert.deepEqual(Buffer.from(zipOutput.base64,"base64"), archive);
+  await options.getByLabel("Filename").fill("new-tex-name");
+  await zipLink.waitFor({state:"detached"});
+  await options.getByLabel("Format").selectOption("docx");
+  await options.getByRole("status").getByText(/\d+ pages? in web preview\. Excluded:/u).waitFor();
+  assert.equal(await options.getByRole("checkbox", {name:"Portrait"}).isDisabled(), true);
+  await options.getByRole("button",{name:"Prepare Word file"}).click();
+  const word = options.getByRole("link",{name:"Download Word"});
+  const mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  assert.equal(await word.getAttribute("type"), mime);
+  assert.equal(await word.getAttribute("download"), "new-tex-name.docx");
+  const wordEvent = page.waitForEvent("download");
+  await word.click();
+  const wordPath = join(dir,"filtered.docx");
+  await (await wordEvent).saveAs(wordPath);
+  assert.equal(readFileSync(wordPath).readUInt32LE(), 0x04034b50);
+  const output = await api("export_docx", {id:draft.id, revision:draft.revision, includeContact:false, includeLinks:false,
+    includeImages:false, sectionIds:["pdf-section"], filename:"new-tex-name", paper:"Letter"});
+  assert.equal(output.mime,mime);
+  assert.equal(output.filename,"new-tex-name.docx");
+  assert.equal(output.revision,draft.revision);
+  const wordBytes = Buffer.from(output.base64,"base64");
+  assert.deepEqual(wordBytes,readFileSync(wordPath));
+  const archiveText = wordBytes.toString("utf8"); // Deterministic DOCX writer uses stored ZIP entries.
+  assert.match(archiveText,/Café Example/u);
+  assert.match(archiveText,/<w:b\/>/u);
+  assert.match(archiveText,/<w:pgSz w:w="12240" w:h="15840"/u);
+  assert.doesNotMatch(archiveText,/private-destination|resume@example.com|accessibility engineering|Hidden draft-only marker/u);
+  await options.getByLabel("Filename").fill("third-name");
+  await word.waitFor({state:"detached"});
+  await page.keyboard.press("Escape");
+  await options.waitFor({state:"hidden"});
+  const final = (await api("workspace", {})).drafts.find((item) => item.id === draft.id);
+  assert.equal(final.revision,draft.revision,"Export did not save or publish");
+  assert.equal(final.publishedRevision,draft.publishedRevision);
   assert.deepEqual(errors, []);
-  console.log("Mobile browser made a real multipage PDF download with text and link annotations.");
+  console.log("Mobile browser downloaded PDF, DOCX and LaTeX ZIP with matching authorized selections.");
 } finally {
   await browser.close();
   rmSync(dir, { recursive:true, force:true });
