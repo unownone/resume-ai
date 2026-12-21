@@ -2,6 +2,7 @@
 import argparse, json, pathlib, re
 import fitz
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
+from fidelity_pixel_gate import changed_pixels
 
 p = argparse.ArgumentParser()
 p.add_argument("folder", type=pathlib.Path)
@@ -78,13 +79,14 @@ def raster(page, path):
     return Image.open(path).convert("RGB")
 
 def image_comparison(a, b):
+    exact = changed_pixels(a,b)
     width, height = min(a.width,b.width), min(a.height,b.height)
     a,b = a.crop((0,0,width,height)), b.crop((0,0,width,height))
     diff = ImageChops.difference(a,b)
     masks = [ImageOps.grayscale(im).point(lambda y: 255 if y < 220 else 0) for im in [a,b]]
     matches = [ImageStat.Stat(ImageChops.multiply(masks[i], masks[1-i].filter(ImageFilter.MaxFilter(5)))).sum[0] / max(1,ImageStat.Stat(masks[i]).sum[0]) for i in [0,1]]
     mean=round(sum(ImageStat.Stat(diff).mean)/3,3)
-    return dict(mean_rgb=mean, ink_recall_2px=round(min(matches),4),
+    return dict(**exact, mean_rgb=mean, ink_recall_2px=round(min(matches),4),
                 strict_rgb_pass=mean < tolerances["raster_max_mean_rgb_0_255"])
 
 ref_data, exp, pre = pdf_geometry(reference), pdf_geometry(exports), dom_geometry()
@@ -129,4 +131,6 @@ if args.assert_parity or args.strict_pixels:
         result = pair["preview_to_export"]
         if args.strict_pixels:
             assert result["strict_rgb_pass"], pair
+            for stage in ("source_to_preview", "preview_to_export", "source_to_export"):
+                assert pair[stage]["strict_changed_pixels_pass"], (stage, pair)
         assert result["ink_recall_2px"] >= tolerances["raster_min_ink_recall_at_2px"], pair
