@@ -1,5 +1,5 @@
 import "@unownone/destiny/style.css";
-import { Button } from "@unownone/destiny";
+import { Button, Input, Label } from "@unownone/destiny";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { TransferDialog, TransferFileTile, TransferFinding, TransferFormatPicker, TransferPaper, TransferSteps, TransferSummary, type TransferState } from "./TransferUI.tsx";
@@ -20,7 +20,7 @@ function Demo() {
       {state !== "empty" && <TransferFileTile name="really-long-filename-without-a-natural-break-for-an-import-review-on-a-phone.pdf" detail="Synthetic PDF · 3 pages"/>}
       {state === "warning" && ["Heading font","Portrait image","Accent font"].map((asset) => <TransferFinding key={asset} title={asset} severity="warning">Missing source asset</TransferFinding>)}
       {state === "blocked" && <TransferFinding severity="blocked" title="Unsupported file">Choose a PDF or an editable project archive.</TransferFinding>}
-      {state === "warning" && <label>Substitution note <input placeholder="Check keyboard accessibility" /></label>}
+      {state === "warning" && <Label>Substitution note <Input placeholder="Check keyboard accessibility" /></Label>}
       <TransferFormatPicker value={format} options={[{value:"pdf",label:"PDF document"},{value:"tex",label:"Editable LaTeX project with accompanying assets"}]} onChange={setFormat}/>
       <TransferSummary items={[{label:"Pages",value:state === "empty" ? "None" : "3"}]}/>
     </TransferDialog>
