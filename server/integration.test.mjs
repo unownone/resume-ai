@@ -458,3 +458,62 @@ test("only the signed-in editor can unlock; locks cover API and MCP mutations, r
   assert.equal((await send("draft_save", valid)).status, 400, "unlock never revives a stale write");
   assert.equal((await send("draft_save", input())).status, 200);
 });
+
+// Architecture proof only. This seeds a hypothetical field directly on an isolated
+// fixture DB to test existing projections. No supported API persists this field.
+test("source continuation envelope needs owner-only gating, CAS and explicit JSON projections", async t => {
+  const db=database();
+  const fetchFn=harness(db);
+  const agent=await connect(t,fetchFn,"read write publish");
+  const send=(key,args={},sameOrigin=true,headers=dev)=>fetchFn("/api/"+key,{
+    method:"POST",headers:{...headers,...(sameOrigin?{Origin:origin}:{}),"Content-Type":"application/json"},
+    body:JSON.stringify(args),
+  });
+  const ok=async(key,args={})=>{
+    const res=await send(key,args);
+    assert.equal(res.status,200,await res.clone().text());
+    return res.json();
+  };
+  const stage=await ok("import_stage",{format:"pdf",rows:[
+    {sourceId:"fictional-note-37",kind:"paragraph",page:1,runs:[{text:"Project sample 37"}]},
+    {sourceId:"fictional-note-38",kind:"paragraph",page:2,runs:[{text:"Project sample 38"}]},
+  ]});
+  assert.deepEqual(stage.provenance.map(x=>[x.blockId,x.page]),[["import-row-1",1],["import-row-2",2]]);
+  assert(!agent.tools.includes("draft_lock"));
+  assert(!agent.tools.includes("draft_accept_source_continuation"));
+  const ws=await ok("workspace");
+  const create={name:"Synthetic owner continuation",folderId:ws.folders[0].id,design:ws.templates[0].design,children:stage.children};
+  assert((await agent.raw("draft_save",{...create,sourceContinuation:{beforeId:"import-row-1",afterId:"import-row-2"}})).isError);
+  assert((await agent.raw("draft_save",{...create,children:stage.children.map((n,i)=>i===1?{...n,sourceContinuation:true}:n)})).isError);
+  assert((await agent.raw("draft_accept_source_continuation",{})).isError);
+  let draft=(await ok("draft_save",create)).drafts.find(d=>d.name===create.name);
+  const ref=()=>({id:draft.id,revision:draft.revision});
+  const pick=ws=>ws.drafts.find(x=>x.id===draft.id);
+  const stale={...create,...ref()};
+  const lock=()=>({...ref(),mode:"resume"});
+  assert.equal((await send("draft_lock",lock(),false)).status,403);
+  assert.equal((await send("draft_lock",lock(),true,{Authorization:"Bearer "+agent.token.access_token})).status,401);
+  draft=pick(await ok("draft_lock",lock()));
+  assert.equal((await send("draft_save",stale)).status,400);
+  assert.equal((await send("draft_save",{...create,...ref()})).status,400);
+  draft=pick(await ok("draft_lock",{...ref(),mode:"unlocked"}));
+  const launch=await Promise.all([send("draft_save",{...create,...ref()}),send("draft_save",{...create,...ref()})]);
+  assert.deepEqual(launch.map(x=>x.status).sort(),[200,400]);
+  draft=pick(await ok("workspace"));
+  draft=pick(await ok("publish",{...ref(),slug:"synthetic-owner-continuation",pdfBase64:btoa(publicationPdf())}));
+  const marker={beforeId:"import-row-1",afterId:"import-row-2",revision:draft.revision};
+  const rev=await db.prepare("SELECT uid,data FROM revisions WHERE draft=? AND revision=?").bind(draft.id,draft.revision).first();
+  const privateJSON=JSON.stringify({...JSON.parse(rev.data),sourceContinuation:marker});
+  await db.prepare("UPDATE revisions SET data=? WHERE uid=? AND draft=? AND revision=?").bind(privateJSON,rev.uid,draft.id,draft.revision).run();
+  const state=await db.prepare("SELECT data FROM workspaces WHERE uid=?").bind(rev.uid).first();
+  const data=JSON.parse(state.data);
+  data.drafts=data.drafts.map(d=>d.id===draft.id?{...d,sourceContinuation:marker}:d);
+  await db.prepare("UPDATE workspaces SET data=? WHERE uid=?").bind(JSON.stringify(data),rev.uid).run();
+  const publicResponse=await fetchFn("/api/public/synthetic-owner-continuation");
+  assert.equal(publicResponse.status,200);
+  assert(!JSON.stringify(await publicResponse.json()).includes("sourceContinuation"),"Public projection is allowlisted");
+  assert.deepEqual(pick(await agent.call("workspace",{})).sourceContinuation,marker,
+    "A naive envelope is returned by current scoped MCP workspace; explicit redaction is required");
+  assert.deepEqual((await agent.call("published_snapshot",{id:draft.id})).sourceContinuation,marker,
+    "A naive envelope is returned by current scoped MCP published_snapshot; explicit redaction is required");
+});
