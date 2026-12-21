@@ -44,7 +44,7 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
   }
 
   const geometry:Geometry[]=[];
-  let line:{runs:Run[]; box:Box; baseline:number; font?:string; eol:boolean}|undefined;
+  let line:{runs:Run[]; box:Box; baseline:number; font?:string; lastFontId:string; eol:boolean}|undefined;
   function flush() {
     if (!line) return;
     if(line.runs.some(run=>run.text.trim())) {
@@ -75,19 +75,32 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
     const run:Run={text:str,...(href?{link:{href,evidence:"exact-annotation-span" as const}}:{})};
     const gap = line ? box[0]-line.box[2] : 0;
     if(line && (line.eol || Math.abs(baseline-line.baseline)>0.75 || gap<-0.75 || gap>Math.max(18,h*1.5))) flush();
-    if(!line) { line={runs:[run],box,baseline,font,eol:hasEOL}; continue; }
+    if(!line) { line={runs:[run],box,baseline,font,lastFontId:fontName,eol:hasEOL}; continue; }
     const last=line.runs.at(-1)!;
     if(gap>Math.max(1,h*.12)&&!/\s$/u.test(last.text)&&!/^\s/u.test(run.text)) line.runs.push({text:" "});
     const contiguous=line.runs.at(-1);
-    if(contiguous?.link?.href===run.link?.href && contiguous && contiguous.text.length+run.text.length<=2000) contiguous.text+=run.text;
+    if(line.lastFontId===fontName && contiguous?.link?.href===run.link?.href && contiguous && contiguous.text.length+run.text.length<=2000) contiguous.text+=run.text;
     else line.runs.push(run);
     line.box=[Math.min(line.box[0],box[0]),Math.min(line.box[1],box[1]),Math.max(line.box[2],box[2]),Math.max(line.box[3],box[3])];
     if(line.font!==font) line.font=undefined;
+    line.lastFontId=fontName;
     line.eol=hasEOL;
   }
   flush();
   if(!geometry.length) codes.add("page_has_no_extractable_text");
+  else if (items.some(item => item.str.trim() && !fonts.has(item.fontName))) codes.add("original_font_unverified");
+  // A gutter need not bisect the page (e.g. a compact left sidebar).
+  // Ignore spanning rows when looking for a *possible* gutter; never reorder on this heuristic.
   if(geometry.some(r=>r.bbox[2]<width/2)&&geometry.some(r=>r.bbox[0]>width/2)) codes.add("multi_column_reading_order_requires_review");
+  for (const {bbox:[left, , right]} of geometry) {
+    const gutter = right + Math.max(18, width * .035);
+    if (left > width * .42 || gutter > width * .82) continue;
+    const lhs = geometry.filter(row => row.bbox[2] <= right);
+    const rhs = geometry.filter(row => row.bbox[0] >= gutter);
+    if (lhs.length && rhs.length && lhs.some(a => rhs.some(b => Math.abs(a.bbox[3]-b.bbox[3]) <= 24))) {
+      codes.add("multi_column_reading_order_requires_review"); break;
+    }
+  }
   out.pages.push({page:number,widthPt:width,heightPt:height,rotation,rows:geometry});
   out.warnings.push(...[...codes].map(code=>({page:number,code})));
 }
