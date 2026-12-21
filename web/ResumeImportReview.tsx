@@ -46,10 +46,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
       const next = await call("import_stage", evidenceFromFile(JSON.parse(raw)));
       if (token !== generation.current) return;
       if (localPdf) {
-        const {provenance} = next as ImportStage & {
-          provenance?: Array<{sourceId:string;blockId:string;page?:number}>;
-        };
-        const proposal = proposePdfGeometry(localPdf,Array.isArray(provenance) ? provenance : []);
+        const proposal = proposePdfGeometry(localPdf,next.provenance ?? []);
         const sizes = new Map<string,number>();
         for (const {sourceId,blockId,sizePt} of proposal.typography) {
           const original = localPdf.evidence.rows.find(row=>row.sourceId===sourceId);
