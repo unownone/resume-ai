@@ -34,6 +34,7 @@ try{
   const d=(await api("workspace")).drafts.find(x=>x.name==="Dense raw synthetic only");
   assert(d);assert.equal(d.revision,1);
   const ref={id:d.id,revision:d.revision};
+  const before=(await api("resume_preview",ref)).draft;
   const anchor=await api("draft_source_continuation_read",ref);
   assert.equal(!!anchor,eligible);
   const anchorRead = p.waitForResponse(r => r.url().endsWith("/api/draft_source_continuation_read") && r.status()===200);
@@ -49,7 +50,7 @@ try{
   const event=p.waitForEvent("download");await download.click();await (await event).saveAs(join(dir,"imported.pdf"));
   const after=(await api("resume_preview",ref)).draft;
   assert.equal(after.revision,d.revision);
-  assert.deepEqual(after.children,d.children);
+  assert.deepEqual(after,before);
   writeFileSync(join(dir,"capture.json"),JSON.stringify({eligible,anchor,evidence,pageTexts,revision:d.revision,children:d.children},null,2));
   console.log("Dense raw capture:",JSON.stringify({eligible,anchor,pageCount:pageTexts.length,sourceRows:evidence.rows.length,revision:d.revision}));
 }finally{await context.close();}
