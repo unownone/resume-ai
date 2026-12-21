@@ -65,7 +65,52 @@ for (const dir of cases) {
   `});
   const frames = page.locator(".preview-frame");
   const pages = await frames.count();
-  for (let i = 0; i < pages; i++) await frames.nth(i).locator(".resume-sheet").screenshot({path: resolve(dir, "preview-" + (i + 1) + ".png")});
+  for (let i = 0; i < pages; i++) {
+    const frame = frames.nth(i);
+    const sheet = frame.locator(".resume-sheet");
+    await sheet.scrollIntoViewIfNeeded();
+    const capture = await frame.evaluate((element) => {
+      const sheet = element.querySelector(".resume-sheet");
+      const geometry = () => {
+        const { x, y, width, height } = sheet.getBoundingClientRect();
+        return { x: x + window.scrollX, y: y + window.scrollY, width, height,
+          blocks: [...sheet.querySelectorAll(".sheet-block")].map((block) => {
+            const box = block.getBoundingClientRect();
+            return [box.x - x, box.y - y, box.width, box.height];
+          }) };
+      };
+      const original = element.getAttribute("style");
+      const before = geometry();
+      // Every native PDF page is rasterized at its own origin. Place the
+      // DOM sheet on the same integer CSS-pixel grid without resizing it.
+      element.style.setProperty("translate", `${Math.round(before.x) - before.x}px ${Math.round(before.y) - before.y}px`, "important");
+      return { original, before, after: geometry() };
+    });
+    try {
+      const { before, after } = capture;
+      assert.equal(after.x, Math.round(before.x), "Capture paper x must be pixel-aligned");
+      assert.equal(after.y, Math.round(before.y), "Capture paper y must be pixel-aligned");
+      assert.equal(after.width, before.width, "Capture alignment must not change paper width");
+      assert.equal(after.height, before.height, "Capture alignment must not change paper height");
+      assert.equal(after.blocks.length, before.blocks.length);
+      for (let j = 0; j < after.blocks.length; j++) {
+        for (let k = 0; k < 4; k++) {
+          assert(Math.abs(after.blocks[j][k] - before.blocks[j][k]) < 0.001,
+            "Capture alignment must not change relative block geometry");
+        }
+      }
+      const png = await sheet.screenshot({
+        path: resolve(dir, "preview-" + (i + 1) + ".png"), scale: "css",
+      });
+      assert.equal(png.readUInt32BE(16), Math.ceil(after.width), "Capture width rounds once at the page origin");
+      assert.equal(png.readUInt32BE(20), Math.ceil(after.height), "Capture height rounds once at the page origin");
+    } finally {
+      await frame.evaluate((element, style) => {
+        if (style === null) element.removeAttribute("style");
+        else element.setAttribute("style", style);
+      }, capture.original);
+    }
+  }
   const preview = await frames.evaluateAll((els) => els.map((frame, idx) => {
     const sheet = frame.querySelector(".resume-sheet");
     const paper = sheet.getBoundingClientRect();
