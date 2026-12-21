@@ -25,7 +25,12 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends texlive-luatex texlive-latex-extra lmodern poppler-utils unzip
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends texlive-luatex texlive-latex-extra texlive-plain-generic lmodern poppler-utils unzip
+      - name: Verify LaTeX runtime dependencies
+        run: |
+          for dependency in fontspec.sty geometry.sty xcolor.sty ulem.sty hyperref.sty; do
+            kpsewhich "$dependency" || { echo "Missing LaTeX dependency: $dependency" >&2; exit 1; }
+          done
       - name: Compile and verify authored export
         run: node --test packages/latex/portable.test.ts
         env:
