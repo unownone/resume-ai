@@ -99,6 +99,52 @@ for i in range(min(len(dom["pages"]), len(exports), len(reference))):
                             preview_to_export=image_comparison(preview,pdf), source_to_export=image_comparison(source,pdf)))
 summary = dict(revision=dom["revision"], design=dom["design"], tolerances=tolerances,
                reference=ref_data, preview=pre, export=exp, raster=image_pairs)
+# Contract diagnostics only: never align, shift, regenerate, or replace the reference.
+feature_nodes = {n["id"]: n for n in fixture["children"]}
+def point_deltas(a,b):
+    return {key:round(b[key]-a[key],3) for key in ("x0","y0","x1","size")}
+def paginate_notes(document):
+    locations = {}
+    for i, page in enumerate(document, 1):
+        for label in re.findall(r"Project sample [0-9]{2}", page.get_text()):
+            hits = page.search_for(label)
+            assert len(hits)==1, ("Duplicate note in fixture output", label)
+            assert label not in locations, ("Duplicate note across pages", label)
+            locations[label]=(i,hits[0].y0)
+    return locations
+source_notes,export_notes = paginate_notes(reference),paginate_notes(exports)
+note_pairs = [(label,a,export_notes[label]) for label,a in source_notes.items() if label in export_notes]
+from statistics import median
+notes = {
+    "paired":len(note_pairs),"source_only":sorted(source_notes.keys()-export_notes.keys()),
+    "export_only":sorted(export_notes.keys()-source_notes.keys()),
+    "page_changes":[label for label,a,b in note_pairs if a[0]!=b[0]],
+    "first_last_y_delta_pt_by_page":{
+        str(i):[round(rows[0],3),round(rows[-1],3)] for i in (1,2)
+        if (rows:=[b[1]-a[1] for _,a,b in note_pairs if a[0]==b[0]==i])},
+    "median_y_delta_pt_by_page":{
+        str(i):round(median(rows),3) for i in (1,2)
+        if (rows:=[b[1]-a[1] for _,a,b in note_pairs if a[0]==b[0]==i])}
+}
+contracts = dict(
+    input=dict(design=fixture["design"],headerTypography=feature_nodes["fidelity-name"].get("typography",{}),
+               headingTypography=feature_nodes["fidelity-education"].get("typography",{}),
+               portraitAuthored=False),
+    paper=dict(reference=[(p["width"],p["height"]) for p in ref_data["pages"]],
+               preview=[p["size"] for p in dom["pages"]],export=[(p["width"],p["height"]) for p in exp["pages"]]),
+    anchorDeltasPt={name:point_deltas(ref_data["anchors"][name],exp["anchors"][name])
+                    for name in ref_data["anchors"].keys() & exp["anchors"].keys()},
+    sourceNoteToExport=notes,
+    portfolioAnnotation=dict(reference=[x for x in ref_data["links"] if x["target"]==annotation],
+                             export=[x for x in exp["links"] if x["target"]==annotation]))
+control_path=root/"chromium-control.pdf"
+if control_path.exists():
+    control=pdf_geometry(fitz.open(control_path))
+    contracts["chromiumPrintToExportMatchedAnchorsPt"]={
+        name:point_deltas(control["anchors"][name],exp["anchors"][name])
+        for name in control["anchors"].keys() & exp["anchors"].keys() if exp["anchors"][name]["page"]==1}
+summary["contractDiagnostics"]=contracts
+print("Dense fixture contract diagnostics:", json.dumps(contracts,sort_keys=True))
 (root / "comparison.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False))
 print(json.dumps({ "revision": dom["revision"], "pages": [len(reference), len(dom["pages"]),len(exports)],
     "reference":ref_data["anchors"], "preview":pre, "export":exp["anchors"], "raster":image_pairs}, ensure_ascii=False, indent=2))
