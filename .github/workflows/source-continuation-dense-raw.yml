@@ -8,9 +8,6 @@ jobs:
   dense-raw:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    env:
-      CHROME: /usr/bin/google-chrome
-      DENSE_RAW_DIR: ${{ runner.temp }}/dense-raw
     steps:
       - uses: actions/checkout@v4
         env:
@@ -31,6 +28,9 @@ jobs:
       - run: npm ci
       - run: python -m pip install -r scripts/fidelity-requirements.txt
       - name: Generate unchanged authored dense source and import real bytes
+        env:
+          CHROME: /usr/bin/google-chrome
+          DENSE_RAW_DIR: ${{ runner.temp }}/dense-raw
         run: |
           mkdir -p "$DENSE_RAW_DIR"
           node --input-type=module -e 'import {children,design} from "./test/fixtures/fidelity-resume.mjs"; console.log(JSON.stringify({children,design}))' > "$DENSE_RAW_DIR/fixture.json"
