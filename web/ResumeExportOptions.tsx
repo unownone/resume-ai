@@ -24,11 +24,14 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
     setPages(null);
     if (!open || snapshot.empty) return;
     let live = true;
-    void capturePrintPages(snapshot.draft).then(
-      (result) => { if (live) setPages(result.length); },
-      () => { if (live) setPages("error"); },
-    );
-    return () => { live = false; };
+    // Measurement mounts a temporary React root with flushSync; start outside this effect.
+    const pending = window.setTimeout(() => {
+      void capturePrintPages(snapshot.draft).then(
+        (result) => { if (live) setPages(result.length); },
+        () => { if (live) setPages("error"); },
+      );
+    }, 0);
+    return () => { live = false; window.clearTimeout(pending); };
   }, [open, snapshot]);
   return <>
     <Button type="button" variant="outline" onClick={() => { ref.current?.showModal(); setOpen(true); }}>Export options</Button>
