@@ -12,7 +12,10 @@ self.addEventListener("message", async ({data}:MessageEvent<ArrayBuffer>)=>{
   }
   // Explicit same-origin real worker rather than PDF.js's automatic fake-worker fallback.
   const port=new Worker(pdfWorkerUrl,{type:"module"});
-  const worker=new PDFWorker({port});
+  // PDF.js 6.5.438 accepts a transferred external Worker at runtime, but its
+  // generated declaration narrows the nullable constructor port to null.
+  const ExternalPdfWorker=PDFWorker as unknown as new (options:{port:Worker})=>PDFWorker;
+  const worker=new ExternalPdfWorker({port});
   const task=getDocument({
     data:new Uint8Array(data),worker,stopAtErrors:true,useWasm:false,useWorkerFetch:false,
     disableFontFace:true,disableAutoFetch:true,disableStream:true,disableRange:true,
@@ -35,7 +38,11 @@ self.addEventListener("message", async ({data}:MessageEvent<ArrayBuffer>)=>{
         for(;;){
           const {done,value}=await reader.read();
           if(done)break;
-          for(const [name,style] of Object.entries(value.styles)) if(style.fontFamily) fonts.set(name,style.fontFamily);
+          for(const [name,style] of Object.entries(value.styles)) {
+            if(style&&typeof style==="object"&&"fontFamily" in style&&typeof style.fontFamily==="string"&&style.fontFamily) {
+              fonts.set(name,style.fontFamily);
+            }
+          }
           for(const item of value.items) if("str" in item){
             if(items.length>=PDF_LIMITS.pageItems) throw Error("PDF exceeds the per-page evidence limit.");
             items.push(item);
