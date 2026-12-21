@@ -6,6 +6,7 @@ function fixture() {
     "BT /F1 12 Tf 40 760 Td (Local PDF evidence) Tj ET",
     "BT /F1 12 Tf 230 705 Td (Body) Tj /F2 12 Tf 30 0 Td (Styled) Tj ET",
     "BT /F1 12 Tf 24 703 Td (Sidebar) Tj ET",
+    "BT /F2 24.5 Tf 24 660 Td (Heading) Tj ET",
     "0.6 0.1 0.2 RG 0.5 w 205 690 m 205 738 l S",
   ].join("\n");
   const body = [
@@ -44,6 +45,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME || "/
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
   const staging = [];
+  const stageResponse = page.waitForResponse(response => response.url() === new URL("/api/import_stage", origin).href);
   page.on("request", request => {
     if (request.url() === new URL("/api/import_stage", origin).href) staging.push(request.postDataJSON());
   });
@@ -68,8 +70,21 @@ try {
   assert.equal(staging.length, 1);
   assert.deepEqual(Object.keys(staging[0]).sort(), ["format", "rows"]);
   assert.equal(staging[0].format, "pdf");
+  const candidate = await (await stageResponse).json();
+  // Test the local capability without composing it into the review UI or the API payload.
+  const proposal = await page.evaluate(async ({ bytes, provenance }) => {
+    const { extractBrowserPdfEvidence } = await import("/web/pdf-import.ts");
+    const { proposePdfGeometry } = await import("/web/pdf-import-evidence.ts");
+    const file = new File([bytes], "fictional.pdf", {type:"application/pdf"});
+    return proposePdfGeometry(await extractBrowserPdfEvidence(file), provenance);
+  }, {bytes:fixture(), provenance:candidate.provenance});
+  assert.equal(proposal.paper, "A4");
+  assert.deepEqual(proposal.typography.map(row=>[row.blockId,row.sizePt]),[
+    ["import-row-1",12],["import-row-2",12],["import-row-3",12],["import-row-4",24.5],
+  ]);
+  assert(candidate.children.every(row=>row.typography === undefined));
   assert.equal(staging[0].rows[0].runs[0].text, text);
-  assert.deepEqual(staging[0].rows.map(row => row.runs.map(run => run.text).join("").replace(/\s+/g," ").trim()), [text, "Body Styled", "Sidebar"]);
+  assert.deepEqual(staging[0].rows.map(row => row.runs.map(run => run.text).join("").replace(/\s+/g," ").trim()), [text, "Body Styled", "Sidebar", "Heading"]);
   assert(staging[0].rows.every(row => row.observedFont === undefined));
   assert.equal(staging[0].rows[0].runs[0].link.href, href);
   assert.equal((await api("workspace", {})).drafts.length, baseline.drafts.length);
