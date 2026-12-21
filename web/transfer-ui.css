@@ -1,4 +1,5 @@
 .transfer-dialog.destiny {
+  position:fixed; inset:50% auto auto 50%; translate:-50% -50%; transform:none; z-index:50;
   display:grid; box-sizing:border-box; grid-template-rows:auto minmax(0,1fr) auto; gap:0; padding:0;
   width:min(58rem, calc(100% - 2rem)); max-width:none; max-height:calc(100dvh - 2rem);
   overflow:hidden; overflow-wrap:anywhere;
@@ -42,6 +43,9 @@
   }
   .transfer-body { grid-template-columns:minmax(0,1fr); }
   .transfer-paper { max-width:15rem; }
+}
+@media (max-width:22.5rem) {
+  .transfer-paper { max-width:9rem; font-size:.875rem; padding:.75rem; }
 }
 @media (prefers-reduced-motion:reduce) {
   .transfer-dialog,.transfer-skeleton,.transfer-sparkle { animation:none !important; transition:none !important; }
