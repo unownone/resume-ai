@@ -9,7 +9,7 @@ import {children,design} from "../test/fixtures/fidelity-resume.mjs";
 const origin=new URL(process.env.BASE_URL);
 assert.equal(origin.hostname,"127.0.0.1");
 const dir=mkdtempSync(join(tmpdir(),"pdf-measured-types-dense-"));
-const output=process.env.PDF_STYLE_DIAGNOSTIC_ARTIFACTS && resolve(process.env.PDF_MEASURED_ARTIFACTS);
+const output=process.env.PDF_STYLE_DIAGNOSTIC_ARTIFACTS && resolve(process.env.PDF_STYLE_DIAGNOSTIC_ARTIFACTS);
 const href="https://example.com/portfolio";
 const authoredInsetMm=6;
 if(output) mkdirSync(output,{recursive:true});
