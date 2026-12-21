@@ -1,0 +1,27 @@
+name: Transfer UI component screenshots
+on:
+  push:
+    branches: [roman/resume-ai-20-transfer-ui]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run audit:destiny
+      - run: npm run test:browser -- transfer-ui-checks
+        env:
+          CHROME: /usr/bin/google-chrome
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-transfer-ui
+          path: transfer-ui-screenshots/
