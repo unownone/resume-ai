@@ -24,6 +24,12 @@ export async function prepareTexImport(file: BrowserFile, options: Options = {})
   }
   const rows: ReviewRow[] = [];
   function visit(node: ResumeNode) {
+    // List structure is reconstructed from adjacent bullet rows at staging.
+    // Its empty wrapper is not a paragraph, but its children still need full validation.
+    if (node.type === "list" && !node.text && !node.richText?.length) {
+      for (const child of node.children ?? []) visit(child);
+      return;
+    }
     if (rows.length >= 60) throw new Error("The project exceeds the import review row limit");
     const kind = node.type === "section" ? "heading" :
       node.type === "bullet" || node.type === "header" ? node.type : "paragraph";
