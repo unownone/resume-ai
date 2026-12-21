@@ -52,4 +52,34 @@ try {
   assert.equal(after.drafts.length, baseline.drafts.length + 1);
   const preview = await api("resume_preview", { id: saved.id, revision: saved.revision });
   assert.equal(preview.draft.children[0].text, "Reviewed candidate");
+  await open();
+  await upload("Replacement to undo");
+  await dialog.getByText("0 sections").waitFor();
+  await dialog.getByRole("checkbox", { name: /replace content in/i }).check();
+  await dialog.getByRole("checkbox", { name: /reviewed the candidate/i }).check();
+  await dialog.getByRole("button", { name: "Stage replacement" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  const afterUndo = await api("workspace", {});
+  assert.equal(afterUndo.drafts.find(draft => draft.id === saved.id).revision, saved.revision);
+  await open();
+  await upload("Pending replacement");
+  await dialog.getByText("0 sections").waitFor();
+  await dialog.getByRole("checkbox", { name: /replace content in/i }).check();
+  await dialog.getByRole("checkbox", { name: /reviewed the candidate/i }).check();
+  await dialog.getByRole("button", { name: "Stage replacement" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await api("draft_save", { id: saved.id, name: saved.name, folderId: saved.folderId,
+    children: [{ id: "concurrent-source", type: "header", text: "Concurrent save" }],
+    design: saved.design, revision: saved.revision });
+  const newer = await api("workspace", {});
+  const concurrent = newer.drafts.find(draft => draft.id === saved.id);
+  assert.equal(concurrent.revision, saved.revision + 1);
+  const conflict = page.waitForResponse(r => r.url().endsWith("/api/draft_save") && r.status() === 400);
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await conflict;
+  const afterConflict = await api("workspace", {});
+  const unchanged = afterConflict.drafts.find(draft => draft.id === saved.id);
+  assert.equal(unchanged.revision, concurrent.revision);
+  assert.equal(unchanged.children[0].text, "Concurrent save");
 } finally { await browser.close(); }
