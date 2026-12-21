@@ -75,3 +75,18 @@ test("reads authored archive and validates entry type and path", async () => {
   await assert.rejects(readTexZip(storedZip("../resume.tex", main)), /path/);
   await assert.rejects(readTexZip(storedZip("resume.tex", main, 0xa000)), /ZIP/);
 });
+
+
+test("reimport restores standard URL punctuation escapes but discards unsafe targets", () => {
+  const source = String.raw`\documentclass{article}
+\begin{document}
+\href{https://example.test/a\_b?q=1\&x=\%20\#notes}{valid}
+\href{https://example.test/a\bad}{unknown}
+\href{javascript:alert(1)}{script}
+\href{https://example.test/\%0a}{control}
+\end{document}`;
+  const parsed = parseTexProject(files({"main.tex": source}));
+  const runs = parsed.nodes.flatMap(n=>n.richText ?? []);
+  assert.deepEqual(runs.flatMap(r=>r.href?[r.href]:[]),["https://example.test/a_b?q=1&x=%20#notes"]);
+  assert.equal(parsed.issues.filter(x=>x.message==="Unsafe or relative link omitted").length,3);
+});

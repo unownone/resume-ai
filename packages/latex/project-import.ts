@@ -1,3 +1,4 @@
+import { safeHref } from "../domain/rich-text.ts";
 import type { ResumeNode, ResumeNodeType, RichTextRun } from "../domain/types.ts";
 
 export interface TexProjectIssue {
@@ -124,7 +125,10 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       } else if (/^(textbf|textit|emph|underline)$/.test(cmd) && a !== undefined) {
         runs.push({ text: a, ...(cmd === "textbf" ? { bold: true } : cmd === "underline" ? { underline: true } : { italic: true }) });
       } else if (/^(href|url)$/.test(cmd) && a !== undefined) {
-        if (/^(https?:\/\/|mailto:|tel:)[^\s\\]+$/i.test(a)) runs.push({ text: b ?? a, href: a });
+        // Undo only the punctuation escapes emitted by the portable writer,
+        // then validate the reconstructed destination. Never expand TeX macros.
+        const href = safeHref(a.replace(/\\([%#&_])/gu, "$1"));
+        if (href) runs.push({ text: b ?? a, href });
         else { report(index, "unsupported", "Unsafe or relative link omitted"); runs.push({ text: b ?? a }); }
       } else if (/^[%$#&_{}]$/.test(cmd)) {
         runs.push({ text: cmd });
