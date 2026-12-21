@@ -42,3 +42,21 @@ test("blank or over-budget extraction errors instead of staging partial success"
   assert.throws(()=>appendPdfPage(emptyPdfEvidence(),page({items:Array.from({length:61},(_,index)=>item("Row",40,760-index,15,true))})),/60-row/);
   assert.throws(()=>appendPdfPage(emptyPdfEvidence(),page({items:[item("Unsupported",40,760,Infinity,true)]})),/malformed/);
 });
+
+test("off-center gutter retains stream order, font boundaries, and linked label",()=>{
+  const result=emptyPdfEvidence();
+  appendPdfPage(result,page({
+    items:[
+      {...item("Body",230,760,28),fontName:"regular"},
+      {...item("Bold",263,760,24,true),fontName:"bold"},
+      {...item("Sidebar",20,758,36,true),fontName:"regular"},
+      {...item("Portfolio",230,732,48,true),fontName:"regular"},
+    ],fonts:new Map(),
+    annotations:[{subtype:"Link",url:"https://example.com/portfolio",rect:[230,730,278,744]}],
+  }));
+  assert.deepEqual(result.evidence.rows.map(row=>row.runs.map(run=>run.text).join("")),["Body Bold","Sidebar","Portfolio"]);
+  assert.deepEqual(result.evidence.rows[0].runs.map(run=>run.text),["Body"," ","Bold"]);
+  assert.equal(result.evidence.rows[2].runs[0].link.href,"https://example.com/portfolio");
+  assert(result.evidence.rows.every(row=>row.observedFont===undefined));
+  assert.deepEqual(result.warnings.map(w=>w.code).sort(), ["multi_column_reading_order_requires_review","original_font_unverified"]);
+});
