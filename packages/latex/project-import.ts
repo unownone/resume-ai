@@ -1,3 +1,4 @@
+import { parsePortableSectionSource, portableSectionDialect } from "./portable-section-source.ts";
 import { safeHref } from "../domain/rich-text.ts";
 import type { ResumeNode, ResumeNodeType, RichTextRun } from "../domain/types.ts";
 
@@ -40,6 +41,12 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const nodes: ResumeNode[] = [];
   const issues: TexProjectIssue[] = [];
   if (!entry) return { entries, nodes, issues };
+  const editableSource=decoder.decode(files.get(entry));
+  if (editableSource.split(/\r?\n/u,8).includes(portableSectionDialect)) {
+    const recovered=parsePortableSectionSource(editableSource);
+    if(recovered) return {entries,entry,nodes:recovered,issues};
+    issues.push({kind:"unsupported", file:entry, line:2, message:"Portable source no longer matches the section/list dialect; using general TeX review."});
+  }
   const active = new Set<string>();
   let expanded = 0;
   let section: ResumeNode | undefined;

@@ -9,6 +9,7 @@ import { layoutIds, layouts } from "../templates/index.ts";
 import type { ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun } from "../domain/types.ts";
 import { z } from "zod";
 
+import { portableSectionCommands, portableSectionDialect } from "./portable-section-source.ts";
 import { portableJpeg, portablePortraitPath } from "./portable-portrait.ts";
 
 // This portable profile carries only the global design. Imported document
@@ -96,6 +97,14 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
   const design = profile.parse(draft.design);
   const fonts = new Set([design.font]);
   const selectedFont = (font: string) => portable ? "Latin Modern Roman" : font;
+  const dialectRow = (node: ResumeNode) => !node.pageBreakBefore && !node.dates && !node.trailingDetail &&
+    node.text.trim().length>0 && !richTextForNode(node).some(run=>/[\r\n]/u.test(run.text));
+  const dialect = portable && !hasPortrait && draft.children.filter(node=>!node.hidden).length>0 &&
+    draft.children.filter(node=>!node.hidden).every(section=>section.type==="section" && dialectRow(section) &&
+      (section.children??[]).filter(node=>!node.hidden).length===1 &&
+      (section.children??[]).filter(node=>!node.hidden).every(list=>list.type==="list" && !list.text && !list.pageBreakBefore &&
+        (list.children??[]).filter(node=>!node.hidden).length>0 &&
+        (list.children??[]).filter(node=>!node.hidden).every(bullet=>bullet.type==="bullet" && dialectRow(bullet) && !bullet.children?.length)));
   const rows: string[] = [];
   function visit(node: ResumeNode, inherited: ResumeDesign, root = false) {
     if (node.hidden) return;
@@ -134,10 +143,13 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
       const tracking = bounded(node.typography?.letterSpacing, -2, 6);
       const trackingCommand = tracking === undefined ? "" :
         String.raw`\addfontfeatures{LetterSpace=${Number((100 * tracking / size).toFixed(4))}}`;
+      const outputText = dialect && (node.type==="section" || node.type==="bullet")
+        ? "\\"+(node.type==="section"?"ResumeAISection":"ResumeAIBullet")+"{"+text+"}"
+        : (node.type==="bullet"?"\\textbullet{} ":"")+text;
       rows.push(String.raw`\vspace{${length(before)}}
 {\fontspec{${selectedFont(roleFont)}}\fontsize{${length(size)}}{${length(size * leading)}}\selectfont
 ${alignment}${trackingCommand}${bold ? "\\bfseries" : ""}\color[HTML]{${color.slice(1)}}
-${node.type === "bullet" ? "\\textbullet{} " : ""}${text}\par}`);
+${outputText}\par}`);
     }
     for (const child of node.children ?? []) visit(child, style);
   }
@@ -147,6 +159,7 @@ ${node.type === "bullet" ? "\\textbullet{} " : ""}${text}\par}`);
     ? "margin=" + top + "mm"
     : "top=" + top + "mm,right=" + right + "mm,bottom=" + bottom + "mm,left=" + left + "mm";
   return String.raw`${marker}${JSON.stringify(design)}
+${dialect ? portableSectionDialect + "\n" : ""}
 % Compile with LuaLaTeX. ${portable ? "This archive uses the standard Latin Modern fallback." : `Install these Google Fonts locally first: ${[...fonts].join(", ")}.`}
 % The import profile reads only the first line. TeX pagination can differ from the web preview.
 \documentclass{article}
@@ -154,7 +167,7 @@ ${node.type === "bullet" ? "\\textbullet{} " : ""}${text}\par}`);
 \usepackage{fontspec,xcolor}
 ${hasPortrait ? String.raw`\usepackage{graphicx}` + "\n" : ""}\usepackage[normalem]{ulem}
 \usepackage[hidelinks]{hyperref}
-\setmainfont{${selectedFont(design.font)}}
+${dialect ? portableSectionCommands + "\n" : ""}\setmainfont{${selectedFont(design.font)}}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0pt}

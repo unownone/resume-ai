@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { importTemplate, latex, latexZip } from "./index.ts";
+import { readTexZip, parseTexProject } from "./project-import.ts";
 import { portableJpeg } from "./portable-portrait.ts";
 import { selectResumeExport } from "../domain/export-selection.ts";
 import type { ResumeDraft } from "../domain/types.ts";
@@ -119,5 +120,38 @@ test("portable LaTeX includes only selected eligible JPEGs, strips metadata, and
     } finally {
       rmSync(cwd,{recursive:true,force:true});
     }
+  }
+});
+
+test("a portable section/list uses editable native commands and follows source edits",async()=>{
+  const tree={...draft,children:[{type:"section",id:"skills",text:"Skills",children:[
+    {type:"list",id:"list",text:"",children:[{type:"bullet",id:"item",text:"Original item",richText:[{text:"Original item",bold:true,italic:true,href:"https://example.test/?a=1&b=2"}]}]}
+  ]}]} satisfies Pick<ResumeDraft,"children"|"design">;
+  const zip=latexZip(tree);
+  const files=await readTexZip(zip);
+  const original=new TextDecoder().decode(files.get("main.tex"));
+  assert.match(original,/\\ResumeAISection\{Skills\}/u);
+  const expected=(value:string)=>[{id:"tex-dialect-0",type:"section",text:"Skills",richText:[{text:"Skills"}],children:[
+    {id:"tex-dialect-1-list",type:"list",text:"",children:[{id:"tex-dialect-1",type:"bullet",text:value,richText:[{text:value,bold:true,italic:true,href:"https://example.test/?a=1&b=2"}]}]}
+  ]}];
+  assert.deepEqual(parseTexProject(files).nodes,expected("Original item"));
+  const edited=original.replace("Original item","Edited item");
+  files.set("main.tex",new TextEncoder().encode(edited));
+  assert.deepEqual(parseTexProject(files).nodes,expected("Edited item"));
+  const unsupported=edited.replace("\\pagestyle{empty}","\\pagestyle{empty}\n\\newcommand{\\Unverified}{changed}");
+  files.set("main.tex",new TextEncoder().encode(unsupported));
+  assert.match(parseTexProject(files).issues[0].message,/no longer matches/u);
+  if(process.env.RESUME_NATIVE_LATEX==="1"){
+    const cwd=mkdtempSync(join(tmpdir(),"resume-ai-portable-dialect-"));
+    try{
+      for(const [name,source] of [["original",original],["edited",edited]]){
+        writeFileSync(join(cwd,name+".tex"),source);
+        const log=execFileSync("lualatex",["--no-shell-escape","-halt-on-error","-interaction=nonstopmode",name+".tex"],{cwd,timeout:40_000,encoding:"utf8"});
+        assert.doesNotMatch(log,/Missing character:/iu);
+        const text=execFileSync("pdftotext",[name+".pdf","-"],{cwd,encoding:"utf8"});
+        assert.match(text,name==="original"?/Original item/u:/Edited item/u);
+        assert.match(execFileSync("pdfinfo",["-url",name+".pdf"],{cwd,encoding:"utf8"}),/https:\/\/example\.test\/\?a=1&b=2/u);
+      }
+    }finally{rmSync(cwd,{recursive:true,force:true});}
   }
 });
