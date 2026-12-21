@@ -50,7 +50,9 @@ type Results = { [K in keyof MutationInputs]: Workspace } & {
 export type WorkspaceAction = keyof Inputs;
 export type WorkspaceActionInput<K extends WorkspaceAction> = Inputs[K];
 export type WorkspaceArgs<K extends WorkspaceAction> = K extends "grants"
-  ? [args?: undefined] : [args: WorkspaceActionInput<K>];
+  ? [args?: undefined]
+  : K extends "import_stage" ? [args: WorkspaceActionInput<K>, signal?: AbortSignal]
+  : [args: WorkspaceActionInput<K>];
 export type WorkspaceResult<K extends WorkspaceAction> = Results[K];
 export type WorkspaceCall = <K extends WorkspaceAction>(
   key: K, ...args: WorkspaceArgs<K>

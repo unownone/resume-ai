@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Checkbox, Input, Label, NativeDialog, Textarea } from "@unownone/destiny";
+import { Button, Checkbox, Input, Label, Textarea } from "@unownone/destiny";
+import { TransferDialog, TransferPaper, TransferSteps, type TransferState } from "./TransferUI.tsx";
 import Preview from "./Preview.tsx";
+import type { PdfEvidence } from "./pdf-import.ts";
+import type { TexProjectIssue } from "../packages/latex/project-import.ts";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import type { ImportStage, WorkspaceCall } from "./workspace-actions.ts";
-import type { PdfEvidence } from "./pdf-import.ts";
 
 export function evidenceFromFile(value: unknown): Record<string, unknown> {
   const object = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
@@ -17,12 +19,17 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   call: WorkspaceCall; folderId: string; design: ResumeDraft["design"]; target?: ResumeDraft; close: () => void;
   apply: (candidate: ResumeDraft, replacing: boolean) => Promise<void>;
 }) {
-  const generation = useRef(0);
-  const extraction = useRef<AbortController | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const operation = useRef<AbortController | null>(null);
+  const selected = useRef<File | null>(null);
+  const extras = useRef(new Map<string, Uint8Array>());
   const [source, setSource] = useState("");
-  const [pdfSource, setPdfSource] = useState<Pick<PdfEvidence, "pages" | "warnings"> | null>(null);
   const [reviewedSource, setReviewedSource] = useState("");
+  const [pdfSource, setPdfSource] = useState<Pick<PdfEvidence, "pages" | "warnings"> | null>(null);
+  const [entries, setEntries] = useState<string[]>([]);
+  const [entry, setEntry] = useState("");
+  const [issues, setIssues] = useState<TexProjectIssue[]>([]);
+  const [assetPath, setAssetPath] = useState("");
+  const [rawProject, setRawProject] = useState(false);
   const [candidate, setCandidate] = useState<ImportStage | null>(null);
   const [step, setStep] = useState("Choose file");
   const [name, setName] = useState("Imported resume");
@@ -30,57 +37,111 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   const [accepted, setAccepted] = useState(false);
   const [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    dialog.current?.showModal();
-    return () => { extraction.current?.abort(); generation.current++; };
-  }, []);
+  useEffect(() => () => { operation.current?.abort(); }, []);
 
-  async function review(raw: string, token: number) {
-    if (token !== generation.current) return;
+  function beginOperation() {
+    operation.current?.abort();
+    const controller = new AbortController();
+    operation.current = controller;
+    return controller;
+  }
+
+  async function review(raw: string, signal: AbortSignal) {
+    if (signal.aborted) return;
     setStep("Match");
     try {
-      const next = await call("import_stage", evidenceFromFile(JSON.parse(raw)));
-      if (token !== generation.current) return;
+      const next = await call("import_stage", evidenceFromFile(JSON.parse(raw)), signal);
+      if (signal.aborted) return;
       setCandidate(next);
       setReviewedSource(raw);
       setStep("Review");
     } catch (err) {
-      if (token === generation.current) { setError(err instanceof Error ? err.message : "Import could not be staged."); setStep("Review"); }
+      if (!signal.aborted) {
+        setError(err instanceof Error ? err.message : "Import could not be staged.");
+        setStep("Review");
+      }
     }
   }
-  async function read(file: File | undefined) {
+
+  async function read(file: File | undefined, choice?: string, recovery?: AbortController) {
     if (!file) return;
-    extraction.current?.abort();
-    const controller = new AbortController();
-    extraction.current = controller;
-    const token = ++generation.current;
+    const { signal } = recovery ?? beginOperation();
+    if (signal.aborted) return;
+    const projectFile = /\.(tex|zip)$/iu.test(file.name);
     setCandidate(null);
     setPdfSource(null);
     setSource("");
+    setIssues([]);
+    if (!recovery && choice === undefined) {
+      selected.current = file;
+      extras.current = new Map();
+      setEntries([]);
+      setEntry("");
+      setAssetPath("");
+      setRawProject(projectFile);
+    }
     setError("");
     setAccepted(false);
     setStep("Read");
     try {
       let evidence: Record<string, unknown>;
-      if (/\.pdf$/iu.test(file.name) || file.type === "application/pdf") {
+      if (projectFile) {
+        const { prepareTexImport } = await import("./tex-import-evidence.ts");
+        const project = await prepareTexImport(file, { entry: choice, additionalFiles: extras.current, signal });
+        signal.throwIfAborted();
+        setEntries(project.entries);
+        setEntry(project.entry ?? "");
+        setIssues(project.issues);
+        setStep("Review");
+        if (!project.entries.length) throw Error("No TeX document entry was found.");
+        if (!project.evidence) return;
+        evidence = evidenceFromFile(project.evidence);
+      } else if (/\.pdf$/iu.test(file.name) || file.type === "application/pdf") {
         const { extractBrowserPdfEvidence } = await import("./pdf-import.ts");
-        const result = await extractBrowserPdfEvidence(file, { signal: controller.signal });
-        if (token !== generation.current) return;
+        const result = await extractBrowserPdfEvidence(file, { signal });
+        signal.throwIfAborted();
         setPdfSource({ pages: result.pages, warnings: result.warnings });
         evidence = evidenceFromFile(result.evidence);
       } else {
         if (file.size > 1_000_000) throw Error("Evidence file must be under 1 MB.");
         const raw = await file.text();
-        if (token !== generation.current) return;
+        signal.throwIfAborted();
         evidence = evidenceFromFile(JSON.parse(raw));
       }
       const parsed = JSON.stringify(evidence, null, 2);
       setSource(parsed);
-      await review(parsed, token);
+      await review(parsed, signal);
     } catch (err) {
-      if (token === generation.current) { setStep("Choose file"); setError(err instanceof Error ? err.message : "Could not read the file."); }
-    } finally {
-      if (extraction.current === controller) extraction.current = null;
+      if (!signal.aborted) {
+        setStep("Choose file");
+        setError(err instanceof Error ? err.message : "Could not read the file.");
+      }
+    }
+  }
+
+  async function recover(additional: File | undefined) {
+    const initial = selected.current;
+    if (!additional || !initial) return;
+    if (additional.size > 24 * 1024 * 1024) { setError("Project asset exceeds the size limit."); return; }
+    // One cancellation scope covers reading the extra file, retrying the project, and staging evidence.
+    const controller = beginOperation();
+    const explicitPath = assetPath.trim();
+    const choice = entry || undefined;
+    setCandidate(null);
+    setSource("");
+    setAccepted(false);
+    setError("");
+    setStep("Read");
+    try {
+      const bytes = new Uint8Array(await additional.arrayBuffer());
+      controller.signal.throwIfAborted();
+      extras.current.set(explicitPath || additional.name, bytes);
+      await read(initial, choice, controller);
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setStep("Review");
+        setError(err instanceof Error ? err.message : "Could not read project asset.");
+      }
     }
   }
 
@@ -88,13 +149,45 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     id: "import-preview", folderId, revision: 0, children: candidate.children,
     design: replace ? target?.design ?? design : design, name,
   } : null;
-  function dismiss() { if (!busy) { extraction.current?.abort(); generation.current++; close(); } }
-  return <NativeDialog ref={dialog} aria-label="Import resume" onCancel={(event) => { event.preventDefault(); dismiss(); }}>
-    <h2>Import resume</h2>
-    <p role="status">Choose file → Read → Match → Review · {step}</p>
-    <Label>Extracted resume evidence or PDF<Input type="file" accept=".json,.pdf,application/json,application/pdf"
+  function dismiss() { if (!busy) { operation.current?.abort(); close(); } }
+  const steps = ["Choose file", "Read", "Match", "Review"];
+  const state: TransferState = busy || step === "Read" || step === "Match" ? "loading"
+    : error ? "retry" : issues.some((issue) => issue.kind === "missing-content") ? "blocked"
+    : candidate?.warnings.length || issues.length || pdfSource?.warnings.length || (!entry && entries.length > 1) ? "warning"
+    : candidate ? "success" : "empty";
+  return <TransferDialog open title="Import resume" stage={`Import resume · ${step}`} state={state} onClose={dismiss}
+    dismissible={!busy} dismissOnOutside={false}
+    preview={preview
+      ? <div className="canvas" style={{ height: "min(54dvh, 600px)" }}><Preview draft={preview} readonly /></div>
+      : <TransferPaper working={state === "loading"}>No page to preview</TransferPaper>}
+    actions={<><Button type="button" disabled={busy} onClick={dismiss}>Cancel</Button>
+      {preview && candidate && <Button type="button" disabled={!accepted || busy || !name.trim() || reviewedSource !== source}
+        onClick={async () => {
+          setBusy(true); setError("");
+          try { await apply({ ...preview, name: name.trim() }, replace); close(); }
+          catch (err) { setError(err instanceof Error ? err.message : "Could not apply import."); }
+          finally { setBusy(false); }
+        }}>{replace ? "Stage replacement" : "Create private draft"}</Button>}</>}>
+    <TransferSteps labels={steps} current={steps.indexOf(step)} />
+    <Label>Extracted resume evidence or PDF, TeX, ZIP<Input type="file" accept=".json,.pdf,.tex,.zip,application/json,application/pdf,application/zip"
       disabled={busy} onChange={(event) => void read(event.currentTarget.files?.[0])} /></Label>
-    <p>PDF files are read on this device. Only extracted evidence, such as text and links, is sent for review. The original file and geometry stay on this device.</p>
+    <p>Original files are read on this device. Only extracted evidence is sent for review. PDF geometry and original project files stay on this device.</p>
+    {rawProject && entries.length > 1 && <section aria-label="TeX document entry">
+      <p>{entry ? "Document entry: " + entry : "Choose the document entry"}</p>
+      {entries.map((option) => <Button type="button" disabled={busy || entry === option} key={option}
+        onClick={() => { if (selected.current) void read(selected.current, option); }}>{option}</Button>)}
+    </section>}
+    {rawProject && issues.length > 0 && <section aria-label="TeX project issues">
+      <ul>{issues.map((issue, index) => <li key={index}>{issue.file}:{issue.line} · {issue.message}</li>)}</ul>
+      {issues.some((issue) => issue.kind === "missing-content") &&
+        <p role="alert">Add missing content before continuing.</p>}
+      {issues.some((issue) => issue.kind !== "unsupported") && <>
+        <Label>Project-relative recovery path (optional)<Input value={assetPath} disabled={busy}
+          onChange={(event) => setAssetPath(event.currentTarget.value)} /></Label>
+        <Label>Add project asset and retry<Input type="file" disabled={busy}
+          onChange={(event) => void recover(event.currentTarget.files?.[0])} /></Label>
+      </>}
+    </section>}
     {error && <p role="alert">{error}</p>}
     {pdfSource && <details><summary>Original PDF page geometry and warnings</summary>
       <p>Page dimensions and text positions are evidence only. The editable draft can reflow.</p>
@@ -106,9 +199,9 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     </details>}
     {source && <details><summary>Correct or omit extracted evidence</summary>
       <Label>Evidence JSON<Textarea value={source} rows={12} disabled={busy} onChange={(event) => {
-        generation.current++; setSource(event.currentTarget.value); setAccepted(false); setCandidate(null); setStep("Review");
+        operation.current?.abort(); setSource(event.currentTarget.value); setAccepted(false); setCandidate(null); setStep("Review");
       }} /></Label>
-      <Button type="button" disabled={busy} onClick={() => { setAccepted(false); setError(""); void review(source, ++generation.current); }}>Review corrected evidence</Button>
+      <Button type="button" disabled={busy} onClick={() => { setAccepted(false); setError(""); void review(source, beginOperation().signal); }}>Review corrected evidence</Button>
     </details>}
     {preview && candidate && <section>
       <p>{candidate.children.filter((node) => node.type === "section").length} sections</p>
@@ -123,20 +216,12 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
             "Evidence remains visible where safe; unsupported structure or field association is not asserted."}</p></details>
         </li>;
       })}</ul>}
-      <div className="canvas" style={{ height: "min(54vh, 600px)" }}><Preview draft={preview} readonly /></div>
       <Label>Draft name<Input value={name} disabled={busy || replace} onChange={(event) => setName(event.currentTarget.value)} /></Label>
       {target && <Label><Checkbox type="button" aria-label={"Replace content in " + target.name} checked={replace} disabled={busy} onCheckedChange={(value) => { setReplace(value === true); setAccepted(false); }} />
         Replace content in {target.name} (staged for undo and explicit save)</Label>}
       <Label><Checkbox type="button" aria-label="I reviewed the candidate and its warnings" checked={accepted} disabled={busy} onCheckedChange={(value) => setAccepted(value === true)} />
         I reviewed the candidate and its warnings.</Label>
-      <Button type="button" disabled={!accepted || busy || !name.trim() || reviewedSource !== source}
-        onClick={async () => {
-          setBusy(true); setError("");
-          try { await apply({ ...preview, name: name.trim() }, replace); close(); }
-          catch (err) { setError(err instanceof Error ? err.message : "Could not apply import."); }
-          finally { setBusy(false); }
-        }}>{replace ? "Stage replacement" : "Create private draft"}</Button>
+
     </section>}
-    <Button type="button" disabled={busy} onClick={dismiss}>Cancel</Button>
-  </NativeDialog>;
+  </TransferDialog>;
 }
