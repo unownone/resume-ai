@@ -97,9 +97,9 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
       })}</ul>}
       <div className="canvas" style={{ height: "min(54vh, 600px)" }}><Preview draft={preview} readonly /></div>
       <Label>Draft name<Input value={name} disabled={busy || replace} onChange={(event) => setName(event.currentTarget.value)} /></Label>
-      {target && <Label><Checkbox checked={replace} disabled={busy} onChange={(event) => { setReplace(event.currentTarget.checked); setAccepted(false); }} />
+      {target && <Label><Checkbox type="button" aria-label={"Replace content in " + target.name} checked={replace} disabled={busy} onCheckedChange={(value) => { setReplace(value === true); setAccepted(false); }} />
         Replace content in {target.name} (staged for undo and explicit save)</Label>}
-      <Label><Checkbox checked={accepted} disabled={busy} onChange={(event) => setAccepted(event.currentTarget.checked)} />
+      <Label><Checkbox type="button" aria-label="I reviewed the candidate and its warnings" checked={accepted} disabled={busy} onCheckedChange={(value) => setAccepted(value === true)} />
         I reviewed the candidate and its warnings.</Label>
       <Button type="button" disabled={!accepted || busy || !name.trim() || reviewedSource !== source}
         onClick={async () => {
