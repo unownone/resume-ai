@@ -103,7 +103,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
       </li>)}</ul>
       {pdfSource.warnings.length > 0 && <ul>{pdfSource.warnings.map((warning) => <li key={warning.page + ":" + warning.code}>
         Page {warning.page}: {warning.code.replaceAll("_", " ")}</li>)}</ul>}
-    </details>
+    </details>}
     {source && <details><summary>Correct or omit extracted evidence</summary>
       <Label>Evidence JSON<Textarea value={source} rows={12} disabled={busy} onChange={(event) => {
         generation.current++; setSource(event.currentTarget.value); setAccepted(false); setCandidate(null); setStep("Review");
