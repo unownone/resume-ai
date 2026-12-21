@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Input, Label, Textarea } from "@unownone/destiny";
-import { TransferDialog, TransferPaper, TransferSteps, type TransferState } from "./TransferUI.tsx";
+import { TransferDialog, TransferFileTile, TransferFinding, TransferPaper, TransferSteps, TransferSummary, type TransferState } from "./TransferUI.tsx";
 import Preview from "./Preview.tsx";
 import { layouts } from "../packages/templates/index.ts";
 import { acceptKnownSectionBoundaries } from "./source-section-break.ts";
@@ -180,6 +180,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     <TransferSteps labels={steps} current={steps.indexOf(step)} />
     <Label>Extracted resume evidence or PDF, TeX, ZIP<Input type="file" accept=".json,.pdf,.tex,.zip,application/json,application/pdf,application/zip"
       disabled={busy} onChange={(event) => void read(event.currentTarget.files?.[0])} /></Label>
+    {selected.current && <TransferFileTile name={selected.current.name} detail={`${Math.max(1, Math.ceil(selected.current.size / 1024))} KB`} />}
     <p>Original files are read on this device. Only extracted evidence is sent for review. PDF geometry and original project files stay on this device.</p>
     {rawProject && entries.length > 1 && <section aria-label="TeX document entry">
       <p>{entry ? "Document entry: " + entry : "Choose the document entry"}</p>
@@ -187,7 +188,9 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
         onClick={() => { if (selected.current) void read(selected.current, option); }}>{option}</Button>)}
     </section>}
     {rawProject && issues.length > 0 && <section aria-label="TeX project issues">
-      <ul>{issues.map((issue, index) => <li key={index}>{issue.file}:{issue.line} · {issue.message}</li>)}</ul>
+      <ul>{issues.map((issue, index) => <li key={index}>
+        <TransferFinding severity={issue.kind === "missing-content" ? "blocked" : "warning"} title={`${issue.file}:${issue.line}`}>{issue.message}</TransferFinding>
+      </li>)}</ul>
       {issues.some((issue) => issue.kind === "missing-content") &&
         <p role="alert">Add missing content before continuing.</p>}
       {issues.some((issue) => issue.kind !== "unsupported") && <>
@@ -213,7 +216,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
       <Button type="button" disabled={busy} onClick={() => { setAccepted(false); setError(""); void review(source, beginOperation().signal); }}>Review corrected evidence</Button>
     </details>}
     {preview && candidate && <section>
-      <p>{candidate.children.filter((node) => node.type === "section").length} sections</p>
+      <TransferSummary items={[{ label: "Contents", value: `${candidate.children.filter((node) => node.type === "section").length} sections` }]} />
       {candidate.warnings.length > 0 && <ul>{candidate.warnings.map((warning, index) => {
         const original = evidenceFromFile(JSON.parse(reviewedSource)).rows as Array<Record<string, unknown>>;
         const row = original.find((item) => item.sourceId === warning.sourceId);
