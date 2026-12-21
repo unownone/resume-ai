@@ -2,7 +2,7 @@ export const PDF_LIMITS = Object.freeze({ bytes: 12 * 1024 * 1024, pages: 12, mi
 type Box = [number, number, number, number];
 type Run = { text: string; link?: { href: string; evidence: "exact-annotation-span" } };
 type Row = { sourceId: string; page: number; kind: "paragraph"; runs: Run[]; observedFont?: string };
-type Geometry = { sourceId: string; bbox: Box };
+type Geometry = { sourceId: string; bbox: Box; measuredSizePt?: number };
 export type PdfEvidence = { evidence: { format: "pdf"; rows: Row[] }; pages: { page: number; widthPt: number; heightPt: number; rotation: number; rows: Geometry[] }[]; warnings: { page: number; code: string }[] };
 type Item = { str: string; transform: number[]; width: number; height: number; fontName: string; hasEOL: boolean };
 type Annotation = { subtype?: string; url?: string; unsafeUrl?: string; rect?: number[] };
@@ -44,7 +44,9 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
   }
 
   const geometry:Geometry[]=[];
-  let line:{runs:Run[]; box:Box; baseline:number; font?:string; lastFontId:string; eol:boolean}|undefined;
+  const [originX,originY]=convert(0,0), [unitX,unitY]=convert(0,1);
+  const pointScale=Math.hypot(unitX-originX,unitY-originY);
+  let line:{runs:Run[]; box:Box; baseline:number; font?:string; lastFontId:string; measuredSizePt?:number; eol:boolean}|undefined;
   function flush() {
     if (!line) return;
     if(line.runs.some(run=>run.text.trim())) {
@@ -52,7 +54,7 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
       if(out.evidence.rows.length>=PDF_LIMITS.rows) throw Error("PDF exceeds the 60-row staging limit. Split the file before importing.");
       const sourceId="pdf-row-"+(out.evidence.rows.length+1);
       out.evidence.rows.push({sourceId,page:number,kind:"paragraph",runs:line.runs,...(line.font ? {observedFont:line.font}:{})});
-      geometry.push({sourceId,bbox:roundBox(line.box)});
+      geometry.push({sourceId,bbox:roundBox(line.box),...(line.measuredSizePt===undefined ? {} : {measuredSizePt:line.measuredSizePt})});
     }
     line=undefined;
   }
@@ -66,6 +68,8 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
     // Only horizontal text direction supports the simple item bounds used for link attribution.
     const horizontal=rotation===0&&t[0]>0&&Math.abs(t[1])<0.01&&Math.abs(t[2])<0.01;
     if(!horizontal) codes.add("rotated_text_order_unverified");
+    const physicalSize=t[3]*pointScale;
+    const measuredSizePt = horizontal && physicalSize>=6 && physicalSize<=60 && Math.abs((t[0]-t[3])*pointScale)<=.01 ? Math.round(physicalSize*100)/100 : undefined;
     const box=projectedBox(convert(x,y),convert(x+w,y+h));
     const baseline=convert(x,y)[1];
     const touching= links.filter(({rect})=>box[2]>rect[0]&&box[0]<rect[2]&&box[3]>=rect[1]&&box[1]<rect[3]);
@@ -75,7 +79,7 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
     const run:Run={text:str,...(href?{link:{href,evidence:"exact-annotation-span" as const}}:{})};
     const gap = line ? box[0]-line.box[2] : 0;
     if(line && (line.eol || Math.abs(baseline-line.baseline)>0.75 || gap<-0.75 || gap>Math.max(18,h*1.5))) flush();
-    if(!line) { line={runs:[run],box,baseline,font,lastFontId:fontName,eol:hasEOL}; continue; }
+    if(!line) { line={runs:[run],box,baseline,font,lastFontId:fontName,measuredSizePt,eol:hasEOL}; continue; }
     const last=line.runs.at(-1)!;
     if(gap>Math.max(1,h*.12)&&!/\s$/u.test(last.text)&&!/^\s/u.test(run.text)) line.runs.push({text:" "});
     const contiguous=line.runs.at(-1);
@@ -84,6 +88,7 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
     line.box=[Math.min(line.box[0],box[0]),Math.min(line.box[1],box[1]),Math.max(line.box[2],box[2]),Math.max(line.box[3],box[3])];
     if(line.font!==font) line.font=undefined;
     line.lastFontId=fontName;
+    if(line.measuredSizePt!==measuredSizePt) line.measuredSizePt=undefined;
     line.eol=hasEOL;
   }
   flush();
@@ -109,4 +114,27 @@ export function finishPdfEvidence(out: PdfEvidence): PdfEvidence {
   if(!out.evidence.rows.length) throw Error("No extractable text. An image-only PDF needs OCR before import.");
   if(out.evidence.rows.reduce((n,row)=>n+row.runs.reduce((s,run)=>s+run.text.length+(run.link?.href.length??0),0),0)>PDF_LIMITS.totalText) throw Error("PDF exceeds the total staging evidence limit.");
   return out;
+}
+
+// Local advisory data only. Never send source geometry or save these proposals automatically.
+export function proposePdfGeometry(
+  source: PdfEvidence,
+  provenance: readonly {sourceId:string;blockId:string;page?:number}[],
+) {
+  const {pages}=source;
+  if (!pages.length || pages.length>PDF_LIMITS.pages || !pages.every((page,index)=>page.page===index+1))
+    return {typography:[]};
+  const near = (actual:number,expected:number) => Number.isFinite(actual) && Math.abs(actual-expected)<=.35;
+  const paper = pages.every(p=>!p.rotation && near(p.widthPt,595.276) && near(p.heightPt,841.89)) ? "A4" as const :
+    pages.every(p=>!p.rotation && near(p.widthPt,612) && near(p.heightPt,792)) ? "Letter" as const : undefined;
+  const typography = pages.flatMap(page=>page.rotation ? [] : page.rows.flatMap(row=>{
+    const {sourceId,measuredSizePt:sizePt}=row;
+    if (typeof sizePt!=="number" || !Number.isFinite(sizePt) || sizePt<6 || sizePt>60) return [];
+    const matches = provenance.filter(item=>item.sourceId===sourceId && item.page===page.page);
+    if (matches.length!==1) return [];
+    const [match]=matches;
+    if (!match.blockId || provenance.filter(item=>item.blockId===match.blockId).length!==1) return [];
+    return [{sourceId,blockId:match.blockId,sizePt}];
+  }));
+  return { ...(paper ? {paper} : {}), typography };
 }
