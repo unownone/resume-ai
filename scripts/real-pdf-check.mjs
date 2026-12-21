@@ -184,7 +184,7 @@ try {
   const output = await api("export_docx", {id:draft.id, revision:draft.revision, includeContact:false, includeLinks:false,
     includeImages:false, sectionIds:["pdf-section"], filename:"new-tex-name", paper:"Letter"});
   assert.equal(output.mime,mime);
-  assert.equal(output.filename,"new-name.docx");
+  assert.equal(output.filename,"new-tex-name.docx");
   assert.equal(output.revision,draft.revision);
   const wordBytes = Buffer.from(output.base64,"base64");
   assert.deepEqual(wordBytes,readFileSync(wordPath));
