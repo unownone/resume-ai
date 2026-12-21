@@ -32,3 +32,11 @@ test("empty selection cannot render; filename cannot switch writer",()=>{
   assert.equal(selectResumeExport(draft,{...opts,sectionIds:[]}).empty,true);
   assert.equal(resumeExportFilename("../proof.pdf","latex"),"_proof.zip");
 });
+
+test("legacy Markdown link target never reaches a stripped resume or its metadata",()=>{
+  const legacy = {...draft,children:[{id:"legacy",type:"paragraph" as const,text:"[Case study](https://private.test)"}]};
+  const projected = selectResumeExport(legacy,{...opts,sectionIds:undefined});
+  assert.doesNotMatch(JSON.stringify(projected),/private\.test/);
+  assert.equal(projected.draft.children[0]?.text,"Case study");
+  assert.equal(projected.excluded.linkTargets,1);
+});
