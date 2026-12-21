@@ -25,7 +25,13 @@ type MutationInputs = {
   draft_merge: Fork & { blockIds: (string | null)[] };
   remove: { collection: "folders" | "facts" | "templates" | "drafts"; id: string };
 };
+export type ImportStage = {
+  children: ResumeNode[];
+  warnings: Array<{ sourceId: string; blockId: string; page?: number; code: string; runIndex?: number }>;
+};
 type Inputs = MutationInputs & {
+  import_stage: Record<string, unknown>;
+  draft_verify: Revision & { expected: ResumeNode[] };
   history: { id: string };
   published_snapshot: { id: string };
   draft_compare: Fork;
@@ -33,6 +39,8 @@ type Inputs = MutationInputs & {
   revoke: { id: string };
 };
 type Results = { [K in keyof MutationInputs]: Workspace } & {
+  import_stage: ImportStage;
+  draft_verify: Revision & { matches: boolean };
   history: ResumeDraft[];
   published_snapshot: ResumeDraft | null;
   draft_compare: ResumeChange[];
@@ -75,6 +83,16 @@ const decoders: { [K in WorkspaceAction]: (value: unknown) => Results[K] } = {
   review_ai: workspaceData,
   draft_merge: workspaceData,
   remove: workspaceData,
+  import_stage: (value) => {
+    const data = jsonObject(value);
+    if (!data || data.status !== "unverified_candidate" || !Array.isArray(data.children) || !Array.isArray(data.warnings)) return invalid();
+    return { children: data.children as ResumeNode[], warnings: data.warnings as ImportStage["warnings"] };
+  },
+  draft_verify: (value) => {
+    const data = jsonObject(value);
+    if (!data || typeof data.id !== "string" || !Number.isInteger(data.revision) || typeof data.matches !== "boolean") return invalid();
+    return { id: data.id, revision: data.revision as number, matches: data.matches };
+  },
   history: (value) => arrayOf(value, isWorkspaceDraft) ? value : invalid(),
   published_snapshot: (value) => value === null || isWorkspaceDraft(value) ? value : invalid(),
   draft_compare: (value) => arrayOf(value, isChange) ? value : invalid(),

@@ -1,0 +1,114 @@
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@unownone/destiny";
+import Preview from "./Preview.tsx";
+import type { ResumeDraft } from "../packages/domain/types.ts";
+import type { ImportStage, WorkspaceCall } from "./workspace-actions.ts";
+
+export function evidenceFromFile(value: unknown): Record<string, unknown> {
+  const object = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
+  const input = object(value) && object(value.evidence) ? value.evidence : value;
+  if (!object(input) || !Array.isArray(input.rows) || typeof input.format !== "string")
+    throw Error("Choose an extracted resume evidence JSON file.");
+  return { format: input.format, rows: input.rows };
+}
+
+export default function ResumeImportReview({ call, folderId, target, design, close, apply }: {
+  call: WorkspaceCall; folderId: string; design: ResumeDraft["design"]; target?: ResumeDraft; close: () => void;
+  apply: (candidate: ResumeDraft, replacing: boolean) => Promise<void>;
+}) {
+  const generation = useRef(0);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [source, setSource] = useState("");
+  const [reviewedSource, setReviewedSource] = useState("");
+  const [candidate, setCandidate] = useState<ImportStage | null>(null);
+  const [step, setStep] = useState("Choose file");
+  const [name, setName] = useState("Imported resume");
+  const [error, setError] = useState("");
+  const [accepted, setAccepted] = useState(false);
+  const [replace, setReplace] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    dialog.current?.showModal();
+    return () => { generation.current++; };
+  }, []);
+
+  async function review(raw: string, token: number) {
+    if (token !== generation.current) return;
+    setStep("Match");
+    try {
+      const next = await call("import_stage", evidenceFromFile(JSON.parse(raw)));
+      if (token !== generation.current) return;
+      setCandidate(next);
+      setReviewedSource(raw);
+      setStep("Review");
+    } catch (err) {
+      if (token === generation.current) { setError(err instanceof Error ? err.message : "Import could not be staged."); setStep("Review"); }
+    }
+  }
+  async function read(file: File | undefined) {
+    if (!file) return;
+    const token = ++generation.current;
+    setCandidate(null);
+    setSource("");
+    setError("");
+    setAccepted(false);
+    setStep("Read");
+    try {
+      if (file.size > 1_000_000) throw Error("Evidence file must be under 1 MB.");
+      const raw = await file.text();
+      if (token !== generation.current) return;
+      const parsed = JSON.stringify(evidenceFromFile(JSON.parse(raw)), null, 2);
+      setSource(parsed);
+      await review(parsed, token);
+    } catch (err) {
+      if (token === generation.current) { setStep("Choose file"); setError(err instanceof Error ? err.message : "Could not read the file."); }
+    }
+  }
+
+  const preview: ResumeDraft | null = candidate ? {
+    id: "import-preview", folderId, revision: 0, children: candidate.children,
+    design: replace ? target?.design ?? design : design, name,
+  } : null;
+  function dismiss() { if (!busy) { generation.current++; close(); } }
+  return <dialog ref={dialog} aria-label="Import resume" onCancel={(event) => { event.preventDefault(); dismiss(); }}>
+    <h2>Import resume</h2>
+    <p role="status">Choose file → Read → Match → Review · {step}</p>
+    <label>Extracted resume evidence<input type="file" accept=".json,application/json"
+      disabled={busy} onChange={(event) => void read(event.currentTarget.files?.[0])} /></label>
+    {error && <p role="alert">{error}</p>}
+    {source && <details><summary>Correct or omit extracted evidence</summary>
+      <label>Evidence JSON<textarea value={source} rows={12} disabled={busy} onChange={(event) => {
+        generation.current++; setSource(event.currentTarget.value); setAccepted(false); setCandidate(null); setStep("Review");
+      }} /></label>
+      <Button type="button" disabled={busy} onClick={() => { setAccepted(false); setError(""); void review(source, ++generation.current); }}>Review corrected evidence</Button>
+    </details>}
+    {preview && candidate && <section>
+      <p>{candidate.children.filter((node) => node.type === "section").length} sections</p>
+      {candidate.warnings.length > 0 && <ul>{candidate.warnings.map((warning, index) => {
+        const original = evidenceFromFile(JSON.parse(reviewedSource)).rows as Array<Record<string, unknown>>;
+        const row = original.find((item) => item.sourceId === warning.sourceId);
+        return <li key={index}>
+          {warning.page ? `Page ${warning.page} · ` : ""}{warning.sourceId}: {warning.code.replaceAll("_", " ")}.
+          <details><summary>Original evidence and proposed treatment</summary><pre>{JSON.stringify(row, null, 2)}</pre>
+          <p>{warning.code.startsWith("link") ? "Link omitted from the candidate." :
+            warning.code.includes("font") ? "Original font is not applied; the preview uses its configured font." :
+            "Evidence remains visible where safe; unsupported structure or field association is not asserted."}</p></details>
+        </li>;
+      })}</ul>}
+      <div className="canvas" style={{ height: "min(54vh, 600px)" }}><Preview draft={preview} readonly /></div>
+      <label>Draft name<input value={name} disabled={busy || replace} onChange={(event) => setName(event.currentTarget.value)} /></label>
+      {target && <label><input type="checkbox" checked={replace} disabled={busy} onChange={(event) => { setReplace(event.currentTarget.checked); setAccepted(false); }} />
+        Replace content in {target.name} (staged for undo and explicit save)</label>}
+      <label><input type="checkbox" checked={accepted} disabled={busy} onChange={(event) => setAccepted(event.currentTarget.checked)} />
+        I reviewed the candidate and its warnings.</label>
+      <Button type="button" disabled={!accepted || busy || !name.trim() || reviewedSource !== source}
+        onClick={async () => {
+          setBusy(true); setError("");
+          try { await apply({ ...preview, name: name.trim() }, replace); close(); }
+          catch (err) { setError(err instanceof Error ? err.message : "Could not apply import."); }
+          finally { setBusy(false); }
+        }}>{replace ? "Stage replacement" : "Create private draft"}</Button>
+    </section>}
+    <Button type="button" disabled={busy} onClick={dismiss}>Cancel</Button>
+  </dialog>;
+}
