@@ -1,0 +1,48 @@
+name: Independent dense raw PDF continuation diagnostic
+on:
+  push:
+    branches: [roman/resume-ai-54-dense-raw-proof]
+permissions:
+  contents: read
+jobs:
+  dense-raw:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CHROME: /usr/bin/google-chrome
+      DENSE_RAW_DIR: ${{ runner.temp }}/dense-raw
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: python -m pip install -r scripts/fidelity-requirements.txt
+      - name: Generate unchanged authored dense source and import real bytes
+        run: |
+          mkdir -p "$DENSE_RAW_DIR"
+          node --input-type=module -e 'import {children,design} from "./test/fixtures/fidelity-resume.mjs"; console.log(JSON.stringify({children,design}))' > "$DENSE_RAW_DIR/fixture.json"
+          python scripts/fidelity-reference.py "$DENSE_RAW_DIR"
+          node scripts/ci-browser.mjs source-continuation-dense-raw-checks
+          python scripts/source-continuation-dense-raw.py "$DENSE_RAW_DIR"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dense-raw-diagnostic
+          path: |
+            ${{ runner.temp }}/dense-raw/dense-raw-metrics.json
+            ${{ runner.temp }}/dense-raw/capture.json
+          if-no-files-found: warn
+          retention-days: 7
