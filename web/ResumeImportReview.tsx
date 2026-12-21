@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Input, Label, Textarea } from "@unownone/destiny";
 import { TransferDialog, TransferPaper, TransferSteps, type TransferState } from "./TransferUI.tsx";
 import Preview from "./Preview.tsx";
+import { describeImportWarning, indexReviewBlocks, omitImportWarning, reviewSectionCounts, type WarningReview } from "./import-warning-review.ts";
 import { layouts } from "../packages/templates/index.ts";
 import { acceptKnownSectionBoundaries } from "./source-section-break.ts";
 import type { PdfEvidence } from "./pdf-import.ts";
@@ -22,6 +23,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   apply: (candidate: ResumeDraft, replacing: boolean) => Promise<void>;
 }) {
   const operation = useRef<AbortController | null>(null);
+  const evidenceDetails = useRef<HTMLDetailsElement>(null);
   const selected = useRef<File | null>(null);
   const extras = useRef(new Map<string, Uint8Array>());
   const [source, setSource] = useState("");
@@ -158,6 +160,34 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     id: "import-preview", folderId, revision: 0, children: preserveBreaks && canPreserve && withBreaks ? withBreaks : candidate.children,
     design: currentDesign, name,
   } : null;
+  const sourceEvidence = candidate ? evidenceFromFile(JSON.parse(reviewedSource)) : null;
+  const rows = sourceEvidence?.rows as Record<string, unknown>[] | undefined;
+  const blocks = preview ? indexReviewBlocks(preview.children) : null;
+  const counts = preview ? reviewSectionCounts(preview.children) : [];
+
+  function focusEvidence() {
+    const details = evidenceDetails.current;
+    if (!details) return;
+    details.open = true;
+    details.querySelector("textarea")?.focus();
+  }
+  function editEvidence(value: string) {
+    operation.current?.abort();
+    setSource(value);
+    setAccepted(false);
+    setCandidate(null);
+    setError("");
+    setStep("Review");
+  }
+  function omit(warning: ImportStage["warnings"][number], omission: NonNullable<WarningReview["omission"]>) {
+    if (!sourceEvidence || reviewedSource !== source) return;
+    try {
+      editEvidence(JSON.stringify(omitImportWarning(sourceEvidence, warning, omission.kind), null, 2));
+      focusEvidence();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not omit the source evidence.");
+    }
+  }
   function dismiss() { if (!busy) { operation.current?.abort(); close(); } }
   const steps = ["Choose file", "Read", "Match", "Review"];
   const state: TransferState = busy || step === "Read" || step === "Match" ? "loading"
@@ -206,23 +236,35 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
       {pdfSource.warnings.length > 0 && <ul>{pdfSource.warnings.map((warning) => <li key={warning.page + ":" + warning.code}>
         Page {warning.page}: {warning.code.replaceAll("_", " ")}</li>)}</ul>}
     </details>}
-    {source && <details><summary>Correct or omit extracted evidence</summary>
-      <Label>Evidence JSON<Textarea value={source} rows={12} disabled={busy} onChange={(event) => {
-        operation.current?.abort(); setSource(event.currentTarget.value); setAccepted(false); setCandidate(null); setStep("Review");
-      }} /></Label>
+    {source && <details ref={evidenceDetails}><summary>Correct or omit extracted evidence</summary>
+      <p>Correct only facts supported by the source, then review again. Do not guess a date or link.</p>
+      <Label>Evidence JSON<Textarea value={source} rows={12} disabled={busy}
+        onChange={(event) => editEvidence(event.currentTarget.value)} /></Label>
       <Button type="button" disabled={busy} onClick={() => { setAccepted(false); setError(""); void review(source, beginOperation().signal); }}>Review corrected evidence</Button>
     </details>}
-    {preview && candidate && <section>
-      <p>{candidate.children.filter((node) => node.type === "section").length} sections</p>
-      {candidate.warnings.length > 0 && <ul>{candidate.warnings.map((warning, index) => {
-        const original = evidenceFromFile(JSON.parse(reviewedSource)).rows as Array<Record<string, unknown>>;
-        const row = original.find((item) => item.sourceId === warning.sourceId);
+    {preview && candidate && <section aria-label="Candidate review">
+      <p>{counts.length} sections</p>
+      {counts.length > 0 && <details><summary>Blocks per section</summary>
+        <ul>{counts.map(({ id, label, count }) => <li key={id}>{label}: {count} {count === 1 ? "block" : "blocks"}</li>)}</ul>
+      </details>}
+      {candidate.warnings.length > 0 && <ul aria-label="Import warnings">{candidate.warnings.map((warning, index) => {
+        const row = rows?.find((item) => item.sourceId === warning.sourceId);
+        const details = describeImportWarning(warning, row, blocks?.get(warning.blockId), currentDesign.font ?? "default");
+        const location = (warning.page ? "Page " + warning.page + " · " : "") + warning.sourceId +
+          (warning.runIndex === undefined ? "" : " · text run " + (warning.runIndex + 1));
+        const omission = details.omission;
         return <li key={index}>
-          {warning.page ? `Page ${warning.page} · ` : ""}{warning.sourceId}: {warning.code.replaceAll("_", " ")}.
-          <details><summary>Original evidence and proposed treatment</summary><pre>{JSON.stringify(row, null, 2)}</pre>
-          <p>{warning.code.startsWith("link") ? "Link omitted from the candidate." :
-            warning.code.includes("font") ? "Original font is not applied; the preview uses its configured font." :
-            "Evidence remains visible where safe; unsupported structure or field association is not asserted."}</p></details>
+          <details>
+            <summary>{location}: {warning.code.replaceAll("_", " ")}.</summary>
+            <dl>
+              <div><dt>Original</dt><dd>{details.original}</dd></div>
+              <div><dt>Proposed</dt><dd>{details.proposed}</dd></div>
+              <div><dt>Impact</dt><dd>{details.impact}</dd></div>
+            </dl>
+            <Button type="button" disabled={busy} onClick={focusEvidence}>Edit this source evidence</Button>
+            {omission && <Button type="button" disabled={busy || (omission.kind === "row" && (rows?.length ?? 0) <= 1)}
+              onClick={() => omit(warning, omission)}>{omission.label}</Button>}
+          </details>
         </li>;
       })}</ul>}
       <Label>Draft name<Input value={name} disabled={busy || replace} onChange={(event) => setName(event.currentTarget.value)} /></Label>

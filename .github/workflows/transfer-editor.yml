@@ -9,6 +9,8 @@ on:
       - 'web/transfer-ui.css'
       - 'scripts/import-review-checks.mjs'
       - 'scripts/pdf-editor-import-checks.mjs'
+      - 'scripts/import-warning-review-checks.mjs'
+      - 'web/import-warning-review.ts'
       - 'web/pdf-import*'
       - 'web/tex-import*'
       - '.github/workflows/transfer-editor.yml'
@@ -37,7 +39,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run audit:destiny
-      - run: npm run test:browser -- import-review-checks pdf-editor-import-checks
+      - run: npm run test:browser -- import-review-checks pdf-editor-import-checks import-warning-review-checks
         env:
           CHROME: /usr/bin/google-chrome
           TRANSFER_EDITOR_SCREENSHOTS: '1'
