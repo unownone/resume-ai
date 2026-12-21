@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@unownone/destiny";
+import { Button, Checkbox, Input, Label, NativeDialog, Textarea } from "@unownone/destiny";
 import Preview from "./Preview.tsx";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import type { ImportStage, WorkspaceCall } from "./workspace-actions.ts";
@@ -70,16 +70,16 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     design: replace ? target?.design ?? design : design, name,
   } : null;
   function dismiss() { if (!busy) { generation.current++; close(); } }
-  return <dialog ref={dialog} aria-label="Import resume" onCancel={(event) => { event.preventDefault(); dismiss(); }}>
+  return <NativeDialog ref={dialog} aria-label="Import resume" onCancel={(event) => { event.preventDefault(); dismiss(); }}>
     <h2>Import resume</h2>
     <p role="status">Choose file → Read → Match → Review · {step}</p>
-    <label>Extracted resume evidence<input type="file" accept=".json,application/json"
-      disabled={busy} onChange={(event) => void read(event.currentTarget.files?.[0])} /></label>
+    <Label>Extracted resume evidence<Input type="file" accept=".json,application/json"
+      disabled={busy} onChange={(event) => void read(event.currentTarget.files?.[0])} /></Label>
     {error && <p role="alert">{error}</p>}
     {source && <details><summary>Correct or omit extracted evidence</summary>
-      <label>Evidence JSON<textarea value={source} rows={12} disabled={busy} onChange={(event) => {
+      <Label>Evidence JSON<Textarea value={source} rows={12} disabled={busy} onChange={(event) => {
         generation.current++; setSource(event.currentTarget.value); setAccepted(false); setCandidate(null); setStep("Review");
-      }} /></label>
+      }} /></Label>
       <Button type="button" disabled={busy} onClick={() => { setAccepted(false); setError(""); void review(source, ++generation.current); }}>Review corrected evidence</Button>
     </details>}
     {preview && candidate && <section>
@@ -96,11 +96,11 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
         </li>;
       })}</ul>}
       <div className="canvas" style={{ height: "min(54vh, 600px)" }}><Preview draft={preview} readonly /></div>
-      <label>Draft name<input value={name} disabled={busy || replace} onChange={(event) => setName(event.currentTarget.value)} /></label>
-      {target && <label><input type="checkbox" checked={replace} disabled={busy} onChange={(event) => { setReplace(event.currentTarget.checked); setAccepted(false); }} />
-        Replace content in {target.name} (staged for undo and explicit save)</label>}
-      <label><input type="checkbox" checked={accepted} disabled={busy} onChange={(event) => setAccepted(event.currentTarget.checked)} />
-        I reviewed the candidate and its warnings.</label>
+      <Label>Draft name<Input value={name} disabled={busy || replace} onChange={(event) => setName(event.currentTarget.value)} /></Label>
+      {target && <Label><Checkbox checked={replace} disabled={busy} onChange={(event) => { setReplace(event.currentTarget.checked); setAccepted(false); }} />
+        Replace content in {target.name} (staged for undo and explicit save)</Label>}
+      <Label><Checkbox checked={accepted} disabled={busy} onChange={(event) => setAccepted(event.currentTarget.checked)} />
+        I reviewed the candidate and its warnings.</Label>
       <Button type="button" disabled={!accepted || busy || !name.trim() || reviewedSource !== source}
         onClick={async () => {
           setBusy(true); setError("");
@@ -110,5 +110,5 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
         }}>{replace ? "Stage replacement" : "Create private draft"}</Button>
     </section>}
     <Button type="button" disabled={busy} onClick={dismiss}>Cancel</Button>
-  </dialog>;
+  </NativeDialog>;
 }
