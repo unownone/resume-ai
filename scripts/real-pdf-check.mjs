@@ -200,8 +200,54 @@ try {
   const final = (await api("workspace", {})).drafts.find((item) => item.id === draft.id);
   assert.equal(final.revision,draft.revision,"Export did not save or publish");
   assert.equal(final.publishedRevision,draft.publishedRevision);
+
+  // A second synthetic saved revision tests portrait opt-in and redaction without changing the main PDF fixture.
+  const portraitSample = "Fictional Portable Portrait";
+  const portraitSource = await api("draft_save", {
+    name: portraitSample, folderId: draft.folderId,
+    design: {...draft.design,layout:"singlePhoto"},
+    photo: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAAGAAQDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCCACqQ/9k=",
+    children: [{id:"portrait-header",type:"header",text:"Sample portrait test"}],
+  });
+  const portraitDraft = portraitSource.drafts.find((item) => item.name === portraitSample);
+  await page.goto(new URL("?draft=" + portraitDraft.id, origin).href);
+  await page.getByRole("button", {name:"Export options",exact:true}).click();
+  await options.getByLabel("Format").selectOption("latex");
+  const toggle = options.getByRole("checkbox",{name:"Portrait"});
+  assert.equal(await toggle.isEnabled(),true);
+  assert.equal(await toggle.isChecked(),false,"LaTeX does not include a portrait unless selected");
+  const downloadPortraitZip = async (basename) => {
+    await options.getByRole("button",{name:"Export LaTeX ZIP"}).click();
+    const archiveLink = options.getByRole("link",{name:"Download LaTeX ZIP"});
+    const event = page.waitForEvent("download");
+    await archiveLink.click();
+    const target = join(dir,basename);
+    await (await event).saveAs(target);
+    return readFileSync(target);
+  };
+  const omitted = await downloadPortraitZip("portrait-default.zip");
+  assert.ok(!omitted.includes("assets/portrait.jpg"));
+  await toggle.check();
+  await options.getByRole("link",{name:"Download LaTeX ZIP"}).waitFor({state:"detached"});
+  const included = await downloadPortraitZip("portrait-opt-in.zip");
+  assert.ok(included.includes("assets/portrait.jpg"));
+  const archiveRequest = {id:portraitDraft.id,revision:portraitDraft.revision};
+  const apiIncluded = await api("export_latex_zip",{...archiveRequest,includeImages:true});
+  assert.deepEqual(Buffer.from(apiIncluded.base64,"base64"),included);
+  const apiDefault = await api("export_latex_zip",archiveRequest);
+  assert.deepEqual(Buffer.from(apiDefault.base64,"base64"),omitted);
+  for (const includeImages of [false,true]) {
+    const wordPortrait = await api("export_docx",{...archiveRequest,includeImages,includeContact:true,includeLinks:true});
+    assert.equal(Buffer.from(wordPortrait.base64,"base64").includes("word/media/portrait.jpg"),includeImages);
+  }
+  await page.keyboard.press("Escape");
+  await options.waitFor({state:"hidden"});
+  await page.getByRole("button", {name:"Export options",exact:true}).click();
+  assert.equal(await toggle.isChecked(),false,"Closing the dialog resets the LaTeX opt-in");
+  await page.keyboard.press("Escape");
+  await options.waitFor({state:"hidden"});
   assert.deepEqual(errors, []);
-  console.log("Mobile browser downloaded PDF, DOCX and LaTeX ZIP with matching authorized selections.");
+  console.log("Mobile browser downloaded PDF, DOCX and LaTeX ZIP with matching authorized selections and verified portable portrait opt-in.");
 } finally {
   await browser.close();
   rmSync(dir, { recursive:true, force:true });

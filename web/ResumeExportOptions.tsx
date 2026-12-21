@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, Input, Label, NativeDialog, NativeSelect, NativeSelectOption } from "@unownone/destiny";
+import { layouts } from "../packages/templates/index.ts";
 import type { ResumeDraft, PaperSize } from "../packages/domain/types.ts";
 import type { ResumeExportFormat } from "../packages/domain/export-selection.ts";
 import { ResumeLatexExport } from "./ResumeLatexExport.tsx";
@@ -16,14 +17,16 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
   const [contact, setContact] = useState(true);
   const [links, setLinks] = useState(true);
   const [images, setImages] = useState(true);
+  const [latexImages, setLatexImages] = useState(false);
+  const canIncludeLatexPortrait = Boolean(draft.photo && draft.design.layout && layouts[draft.design.layout]?.photo);
   const [filename, setFilename] = useState("");
   const [paper, setPaper] = useState<PaperSize | undefined>();
   const [pages, setPages] = useState<number | "error" | null>(null);
   const sections = useMemo(() => draft.children.filter(({type, hidden}) => type === "section" && !hidden), [draft.children]);
   const snapshot = useMemo(() => selectResumeExport(draft, {
     format, sectionIds: sections.length ? sections.filter(({id}) => !excluded.has(id)).map(({id}) => id) : undefined,
-    includeContact: contact, includeLinks: links, includeImages: format === "pdf" && images, filename: filename || undefined, paper,
-  }), [draft, format, sections, excluded, contact, links, images, filename, paper]);
+    includeContact: contact, includeLinks: links, includeImages: format === "pdf" ? images : format === "latex" && canIncludeLatexPortrait && latexImages, filename: filename || undefined, paper,
+  }), [draft, format, sections, excluded, contact, links, images, canIncludeLatexPortrait, latexImages, filename, paper]);
   useEffect(() => {
     setPages(null);
     if (!open || snapshot.empty) return;
@@ -39,7 +42,7 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
   }, [open, snapshot]);
   return <>
     <Button type="button" variant="outline" onClick={() => { ref.current?.showModal(); setOpen(true); }}>Export options</Button>
-    <NativeDialog className="appearance-dialog" ref={ref} aria-label="Export options" onClose={() => setOpen(false)}>
+    <NativeDialog className="appearance-dialog" ref={ref} aria-label="Export options" onClose={() => { setOpen(false); setLatexImages(false); }}>
       {open && <div>
         <h2>Export options</h2>
         <p>{dirty ? "Includes unsaved edits" : `Saved revision ${snapshot.revision}`}. Export does not save or publish.</p>
@@ -52,9 +55,11 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
         <fieldset><legend>Content</legend>
           <Label style={{display:"block"}}><Checkbox checked={contact} onClick={() => setContact((value) => !value)}/>Contact blocks</Label>
           <Label style={{display:"block"}}><Checkbox checked={links} onClick={() => setLinks((value) => !value)}/>Clickable link targets</Label>
-          <Label style={{display:"block"}}><Checkbox checked={format === "pdf" && images} disabled={format !== "pdf"} onClick={() => setImages((value) => !value)}/>Portrait</Label>
+          <Label style={{display:"block"}}><Checkbox checked={format === "pdf" ? images : format === "latex" && canIncludeLatexPortrait && latexImages}
+            disabled={format === "docx" || (format === "latex" && !canIncludeLatexPortrait)}
+            onClick={() => format === "latex" ? setLatexImages((value) => !value) : setImages((value) => !value)}/>Portrait</Label>
           {format === "docx" && <p>Word uses local fonts and does not include portraits. Pagination may differ from the web preview.</p>}
-          {format === "latex" && <p>LaTeX uses Latin Modern and does not include portraits or custom font files. Pagination may differ from the web preview.</p>}
+          {format === "latex" && <p>LaTeX uses Latin Modern and does not include custom font files. Portraits are optional and must use a supported JPEG. Pagination may differ from the web preview.</p>}
         </fieldset>
         <Label>Page size <NativeSelect value={paper ?? ""} onChange={(event) => setPaper(event.target.value === "Letter" ? "Letter" : event.target.value === "A4" ? "A4" : undefined)}>
           <NativeSelectOption value="">Use resume setting</NativeSelectOption><NativeSelectOption value="A4">A4</NativeSelectOption><NativeSelectOption value="Letter">Letter</NativeSelectOption>

@@ -5,9 +5,11 @@ import { roleParts, supportsDateRow } from "../domain/role-parts.ts";
 import { semanticTypographySchema } from "../domain/date-typography-schema.ts";
 import { edgeMarginMm, nameSizePt, resolvePageMargins } from "../domain/page-design.ts";
 import { isResumeFont } from "../fonts/catalog.ts";
-import { layoutIds } from "../templates/index.ts";
+import { layoutIds, layouts } from "../templates/index.ts";
 import type { ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun } from "../domain/types.ts";
 import { z } from "zod";
+
+import { portableJpeg, portablePortraitPath } from "./portable-portrait.ts";
 
 // This portable profile carries only the global design. Imported document
 // bodies, private content, and TeX instructions never enter the application.
@@ -90,7 +92,7 @@ export function latex(draft: Pick<ResumeDraft, "children" | "design">): string {
   return renderLatex(draft);
 }
 
-function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable = false): string {
+function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable = false, hasPortrait = false): string {
   const design = profile.parse(draft.design);
   const fonts = new Set([design.font]);
   const selectedFont = (font: string) => portable ? "Latin Modern Roman" : font;
@@ -150,20 +152,20 @@ ${node.type === "bullet" ? "\\textbullet{} " : ""}${text}\par}`);
 \documentclass{article}
 \usepackage[${design.paper === "A4" ? "a4paper" : "letterpaper"},${marginOptions}]{geometry}
 \usepackage{fontspec,xcolor}
-\usepackage[normalem]{ulem}
+${hasPortrait ? String.raw`\usepackage{graphicx}` + "\n" : ""}\usepackage[normalem]{ulem}
 \usepackage[hidelinks]{hyperref}
 \setmainfont{${selectedFont(design.font)}}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0pt}
 \begin{document}
-${rows.join("\n")}
+${hasPortrait ? String.raw`\noindent\hfill\includegraphics[width=22mm,height=26mm,keepaspectratio]{${portablePortraitPath}}\par` + "\n" : ""}${rows.join("\n")}
 \end{document}
 `;
 }
 
 /** Deterministic ZIP32 using stored entries; all paths are fixed ASCII literals. */
-function storedZip(entries: ReadonlyArray<readonly [string, string]>): Uint8Array<ArrayBuffer> {
+function storedZip(entries: ReadonlyArray<readonly [string, string | Uint8Array]>): Uint8Array<ArrayBuffer> {
   const encoder = new TextEncoder();
   const chunks: Uint8Array[] = [];
   const directory: Uint8Array[] = [];
@@ -175,7 +177,7 @@ function storedZip(entries: ReadonlyArray<readonly [string, string]>): Uint8Arra
   let directorySize = 0;
   for (const [path, content] of entries) {
     const name = encoder.encode(path);
-    const body = encoder.encode(content);
+    const body = typeof content === "string" ? encoder.encode(content) : content;
     let crc = 0xffffffff;
     for (const byte of body) crc = (crc >>> 8) ^ table[(crc ^ byte) & 255];
     crc ^= 0xffffffff;
@@ -222,9 +224,10 @@ function storedZip(entries: ReadonlyArray<readonly [string, string]>): Uint8Arra
   return archive;
 }
 
-export function latexZip(draft: Pick<ResumeDraft, "children" | "design">): Uint8Array<ArrayBuffer> {
+export function latexZip(draft: Pick<ResumeDraft, "children" | "design" | "photo">): Uint8Array<ArrayBuffer> {
   const requested = new Set<string>();
   const design = profile.parse(draft.design);
+  const portrait = draft.photo && design.layout && layouts[design.layout].photo ? portableJpeg(draft.photo) : undefined;
   requested.add(design.font);
   if (design.typography?.date?.font) requested.add(design.typography.date.font);
   function collect(nodes: readonly ResumeNode[]) {
@@ -244,14 +247,16 @@ export function latexZip(draft: Pick<ResumeDraft, "children" | "design">): Uint8
     substitution: "No custom font assets are redistributed. LuaLaTeX uses Latin Modern from the local TeX distribution.",
   };
   return storedZip([
-    ["main.tex", renderLatex(draft, true)],
+    ["main.tex", renderLatex(draft, true, Boolean(portrait))],
+    ...(portrait ? [[portablePortraitPath, portrait] as const] : []),
     ["fonts.json", JSON.stringify(manifest, null, 2) + "\n"],
     ["README.txt", [
       "Resume AI — editable LaTeX project",
       "Extract to an empty directory. Run offline: lualatex --no-shell-escape main.tex",
       "Install LuaLaTeX, Latin Modern, fontspec, geometry, xcolor, ulem, and hyperref with your TeX distribution before going offline.",
       "Build only source you trust. The Resume AI import profile does not execute TeX.",
-      "See fonts.json for font substitutions. This ZIP does not bundle portrait or custom font assets.",
+      "See fonts.json for font substitutions. This ZIP does not bundle font files.",
+      ...(portrait ? ["The selected portrait is included as assets/portrait.jpg (graphicx; JPEG metadata was removed). Its placement may differ from the web layout."] : []),
       "Editor pagination, unsupported glyphs and rich typography can differ from this editable project.",
       "",
     ].join("\n")],

@@ -1,3 +1,5 @@
+import { cleanPortrait } from "../packages/word/portrait.ts";
+import { selectResumeExport } from "../packages/domain/export-selection.ts";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {encodeResumeDocx} from "../packages/word/export.ts";
@@ -55,4 +57,26 @@ test("Word writer recognizes legacy inline typography and keeps relationships ed
   assert.match(entries.get("word/document.xml")!, /<w:b\/>/);
   assert.match(entries.get("word/document.xml")!, /<w:pgSz w:w="12240" w:h="15840"/);
   assert.match(entries.get("word/_rels/document.xml.rels")!, /https:\/\/example.org\/docs/);
+});
+
+test("Word portrait is internally related, metadata-free, and removed when excluded", () => {
+  const photo = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4QAXRXhpZgAAUFJJVkFURS1GSVhUVVJF/9sAQwAIBgYHBgUIBwcHCQkICgwUDQwLCwwZEhMPFB0aHx4dGhwcICQuJyAiLCMcHCg3KSwwMTQ0NB8nOT04MjwuMzQy/9sAQwEJCQkMCwwYDQ0YMiEcITIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIy/8AAEQgAIAAYAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/aAAwDAQACEQMRAD8A46iiitD50KKKKACiiigAooooA//Z";
+  const draft: ResumeDraft = {id:"fixture",folderId:"fixture",revision:1,name:"Example",design:{paper:"A4"},photo,
+    children:[{id:"n",type:"header",text:"Fictional"}]};
+  const options = {format:"docx",includeContact:false,includeLinks:false,includeImages:true} as const;
+  const image = cleanPortrait(photo)!;
+  assert.deepEqual([image.width,image.height],[24,32]);
+  const { bytes } = encodeResumeDocx(selectResumeExport(draft,options).draft);
+  const parts = storedEntries(bytes);
+  assert.ok(parts.has("word/media/portrait.jpg"));
+  assert.match(parts.get("word/document.xml")!, /r:embed="rIdPortrait"/);
+  assert.match(parts.get("word/_rels/document.xml.rels")!, /Target="media\/portrait.jpg"\/>/);
+  assert.doesNotMatch(new TextDecoder().decode(bytes), /PRIVATE-FIXTURE|Exif/);
+  for (const unsafe of ["https://example.invalid/avatar.jpg",photo.slice(0,-8),photo+"AAAA"]) {
+    const output=encodeResumeDocx({...draft,photo:unsafe});
+    assert.match(output.warnings.join(" "), /Portrait omitted/);
+    assert.equal(storedEntries(output.bytes).has("word/media/portrait.jpg"),false);
+  }
+  const excluded = encodeResumeDocx(selectResumeExport(draft,{...options,includeImages:false}).draft);
+  assert.doesNotMatch(new TextDecoder().decode(excluded.bytes), /portrait\.jpg|rIdPortrait/);
 });
