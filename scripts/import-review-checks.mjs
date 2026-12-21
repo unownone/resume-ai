@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { crc32 } from "node:zlib";
 import { chromium } from "playwright-core";
 
 const origin = new URL(process.env.BASE_URL || "http://127.0.0.1:5253");
@@ -13,6 +14,31 @@ async function api(key, body) {
 const fixture = (text) => ({ name: "fictional.resume.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
   evidence: { format: "pdf", rows: [{ sourceId: "first", page: 1, kind: "header", observedFont: "Unverified Example Font", runs: [{ text }] }] }
 })) });
+
+const document = (body) => [String.raw`\documentclass{article}`, String.raw`\begin{document}`, body, String.raw`\end{document}`].join("\n");
+const file = (name, contents, mimeType = "text/plain") => ({ name, buffer: Buffer.from(contents), mimeType });
+function storedZip(files) {
+  const local = [], central = [];
+  let offset = 0;
+  for (const [filename, text] of Object.entries(files)) {
+    const name = Buffer.from(filename), body = Buffer.from(text), crc = crc32(body);
+    const entry = Buffer.alloc(30);
+    entry.writeUInt32LE(0x04034b50, 0); entry.writeUInt16LE(20, 4);
+    entry.writeUInt32LE(crc, 14); entry.writeUInt32LE(body.length, 18); entry.writeUInt32LE(body.length, 22);
+    entry.writeUInt16LE(name.length, 26); local.push(entry, name, body);
+    const index = Buffer.alloc(46);
+    index.writeUInt32LE(0x02014b50, 0); index.writeUInt16LE(0x0314, 4); index.writeUInt16LE(20, 6);
+    index.writeUInt32LE(crc, 16); index.writeUInt32LE(body.length, 20); index.writeUInt32LE(body.length, 24);
+    index.writeUInt16LE(name.length, 28); index.writeUInt32LE(0x80000000, 38); index.writeUInt32LE(offset, 42);
+    central.push(index, name); offset += entry.length + name.length + body.length;
+  }
+  const index = Buffer.concat(central), end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(central.length / 2, 8); end.writeUInt16LE(central.length / 2, 10);
+  end.writeUInt32LE(index.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...local, index, end]);
+}
+const flatten = (nodes) => nodes.flatMap((node) => [node, ...flatten(node.children ?? [])]);
+
 const baseline = await api("workspace", {});
 const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/chromium", args: ["--no-sandbox"] });
 try {
@@ -82,4 +108,45 @@ try {
   const unchanged = afterConflict.drafts.find(draft => draft.id === saved.id);
   assert.equal(unchanged.revision, concurrent.revision);
   assert.equal(unchanged.children[0].text, "Concurrent save");
+
+  const rawUpload = (selected) => dialog.getByLabel("Extracted resume evidence").setInputFiles(selected);
+  const beforeRaw = await api("workspace", {});
+  async function saveCandidate(name) {
+    await dialog.getByLabel("Draft name").fill(name);
+    await dialog.getByRole("checkbox", { name: /reviewed the candidate/i }).check();
+    await dialog.getByRole("button", { name: "Create private draft" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    const saved = (await api("workspace", {})).drafts.find(draft => draft.name === name);
+    assert(saved, "review created the named private draft");
+    await page.reload();
+    const exact = await api("resume_preview", { id: saved.id, revision: saved.revision });
+    assert.equal(exact.draft.revision, saved.revision);
+    return flatten(exact.draft.children);
+  }
+  await open();
+  await rawUpload(file("standalone.tex", document(String.raw`\section{Experience}
+\input{roles}`)));
+  await dialog.getByRole("alert").filter({ hasText: "Add missing content before continuing" }).waitFor();
+  assert.equal(await dialog.getByRole("button", { name: "Create private draft" }).count(), 0);
+  await dialog.getByLabel("Add project asset and retry").setInputFiles(file("roles.tex",
+    String.raw`\item Built \textbf{fictional systems} with \href{https://example.com/resume}{portfolio}`));
+  await dialog.getByText("1 sections").waitFor();
+  const tex = await saveCandidate("Recovered standalone TeX");
+  assert(tex.some(node => node.type === "bullet" && node.richText?.some(run => run.text === "fictional systems" && run.bold)));
+  assert(tex.some(node => node.richText?.some(run => run.text === "portfolio" && run.href === "https://example.com/resume")));
+  await open();
+  await rawUpload(file("fictional.zip", storedZip({
+    "nested/main.tex": document(String.raw`\section{Skills}
+\input{skill}`),
+    "nested/skill.tex": String.raw`\item Recovered archive skill`,
+    "other.tex": document("Wrong archive entry"),
+  }), "application/zip"));
+  await dialog.getByText("Choose the document entry").waitFor();
+  assert.equal(await dialog.getByRole("button", { name: "Create private draft" }).count(), 0);
+  await dialog.getByRole("button", { name: "nested/main.tex", exact: true }).click();
+  await dialog.getByText("1 sections").waitFor();
+  const zipped = await saveCandidate("Chosen ZIP entry");
+  assert(zipped.some(node => node.type === "bullet" && node.text === "Recovered archive skill"));
+  assert(!zipped.some(node => node.text.includes("Wrong archive entry")));
+  assert.equal((await api("workspace", {})).drafts.length, beforeRaw.drafts.length + 2);
 } finally { await browser.close(); }
