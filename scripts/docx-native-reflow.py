@@ -40,9 +40,15 @@ def inspect(pdf):
     root = ET.fromstring(xml)
     locations = {}
     for index, page in enumerate(root.findall(".//{*}page"), 1):
-        for word in page.findall(".//{*}word"):
-            if word.text in ("Engineer", "Second", "Education"):
-                locations[word.text] = (index, float(word.attrib["yMin"]))
+        for line in page.findall(".//{*}line"):
+            words = [(word.text or "") for word in line.findall("./{*}word")]
+            label = " ".join(words)
+            if "Engineer" in words:
+                locations["Engineer"] = (index, float(line.attrib["yMin"]))
+            if re.fullmatch(r"2\.[ \t]*Second fictional item", label):
+                locations["Second"] = (index, float(line.attrib["yMin"]))
+            if label == "Education":
+                locations["Education"] = (index, float(line.attrib["yMin"]))
     body = subprocess.check_output(["pdftotext", "-layout", str(pdf), "-"], text=True)
     # Poppler may join an adjacent native list label to its text (e.g. 1.First).
     assert re.search(r"^[ \t]*1\.[ \t]*First fixture link", body, re.M), body
@@ -54,6 +60,9 @@ def inspect(pdf):
 
 before = inspect(folder / "fixture.pdf")
 after = inspect(folder / "edited.pdf")
+print(f"LibreOffice anchor coordinates (page, yMin pt): {before} -> {after}", flush=True)
+for anchor in ("Engineer", "Second", "Education"):
+    assert anchor in before and anchor in after, (anchor, before, after)
 for anchor in ("Engineer", "Second"):
     p1, y1 = before[anchor]
     p2, y2 = after[anchor]
