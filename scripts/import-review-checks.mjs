@@ -190,7 +190,8 @@ try {
   await open();
   await rawUpload(file("fictional.zip", storedZip({
     "nested/main.tex": document(String.raw`\section{Skills}
-\input{skill}`),
+\input{skill}
+\includegraphics{avatar.png}`).replace("\\documentclass{article}", "\\documentclass{fictional-class}\n\\usepackage{fictional-style}\n\\setmainfont{FictionalFont}"),
     "nested/skill.tex": String.raw`\item Recovered archive skill`,
     "other.tex": document("Wrong archive entry"),
   }), "application/zip"));
@@ -198,6 +199,16 @@ try {
   assert.equal(await dialog.getByRole("button", { name: "Create private draft" }).count(), 0);
   await dialog.getByRole("button", { name: "nested/main.tex", exact: true }).click();
   await dialog.getByText("1 sections").waitFor();
+  const diagnostics = dialog.getByRole("region", { name: "TeX project issues" });
+  await diagnostics.getByText("nested/main.tex:1 · Class fictional-class missing", { exact: false }).waitFor();
+  await diagnostics.getByText("nested/main.tex:2 · Style fictional-style missing", { exact: false }).waitFor();
+  await diagnostics.getByText("nested/main.tex:3 · Font FictionalFont missing", { exact: false }).waitFor();
+  await diagnostics.getByText("nested/main.tex:7 · avatar.png missing · photo omitted", { exact: true }).waitFor();
+  await dialog.getByLabel("Project-relative recovery path (optional)").fill("nested/avatar.png");
+  await dialog.getByLabel("Add project asset and retry").setInputFiles(file("avatar.png",
+    Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jH94AAAAASUVORK5CYII=", "base64"), "image/png"));
+  await diagnostics.getByText("nested/main.tex:7 · nested/avatar.png found · photo not automatically applied", { exact: true }).waitFor();
+  await dialog.getByText("Document entry: nested/main.tex", { exact: true }).waitFor();
   const zipped = await saveCandidate("Chosen ZIP entry");
   assert(zipped.some(node => node.type === "bullet" && node.text === "Recovered archive skill"));
   assert(!zipped.some(node => node.text.includes("Wrong archive entry")));

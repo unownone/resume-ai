@@ -89,8 +89,11 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           if (command !== "setmainfont" && builtin.test(name)) continue;
           const suffixes = command === "documentclass" ? ["", ".cls"] : command === "usepackage" ? ["", ".sty"] : ["", ".otf", ".ttf"];
           const found = resolve(name, suffixes);
+          const kind = command === "documentclass" ? "Class" : command === "usepackage" ? "Style" : "Font";
+          const consequence = command === "setmainfont" ? "configured resume font used" : "not applied; supported body still parsed";
           report(dependency.index!, found ? "unsupported" : "missing-asset",
-            found ? "Local dependency found; it is never executed" : "Dependency not found; review the proposed substitution", name);
+            found ? `${kind} ${found} found · ${consequence}`
+              : `${kind} ${name} missing · ${consequence}`, found ?? dir + name);
         }
       }
     }
@@ -113,7 +116,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       } else if (cmd === "includegraphics") {
         const path = a && resolve(a, ["", ".png", ".jpg", ".jpeg", ".pdf"]);
         report(index, path ? "unsupported" : "missing-asset",
-          path ? "Graphic found; photo not automatically applied" : (a ?? "Graphic") + " missing · photo omitted", path || a);
+          path ? `${path} found · photo not automatically applied` : (a ?? "Graphic") + " missing · photo omitted", path || a);
       } else if (/^(section|subsection|paragraph)\*?$/.test(cmd) && a !== undefined) {
         flush(); emit(cmd.startsWith("sub") ? "subtitle" : "section", [{ text: a }]);
       } else if (cmd === "item" || cmd === "par") {
