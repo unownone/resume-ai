@@ -45,15 +45,17 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME || "/
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
   const staging = [];
+  const saves = [];
   const stageResponse = page.waitForResponse(response => response.url() === new URL("/api/import_stage", origin).href);
   page.on("request", request => {
     if (request.url() === new URL("/api/import_stage", origin).href) staging.push(request.postDataJSON());
+    if (request.url() === new URL("/api/draft_save", origin).href) saves.push(request.postDataJSON());
   });
   await page.goto(new URL("/resumes", origin).href);
   await page.getByRole("button", { name: "Import", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Import resume" });
   const upload = dialog.getByLabel("Extracted resume evidence or PDF");
-  const select = (buffer) => upload.setInputFiles({ name: "fictional.pdf", mimeType: "application/pdf", buffer });
+  const select = (buffer, filename="fictional.pdf") => upload.setInputFiles({ name:filename, mimeType:"application/pdf", buffer });
   await select(Buffer.from("this is not a PDF"));
   await dialog.getByRole("alert").filter({ hasText: "valid PDF header" }).waitFor();
   assert.deepEqual(staging, []);
@@ -89,9 +91,39 @@ try {
   assert.equal(staging[0].rows[0].runs[0].link.href, href);
   assert.equal((await api("workspace", {})).drafts.length, baseline.drafts.length);
   await dialog.getByLabel("Draft name").fill(name);
-  await dialog.getByRole("checkbox", { name: /reviewed the candidate/i }).check();
+  const measured = dialog.getByRole("checkbox", {name:"Use measured PDF text sizes"});
+  const reviewed = dialog.getByRole("checkbox", {name:/reviewed the candidate/i});
+  const heading = dialog.locator('.preview-frame [data-block-id="import-row-4"]').first();
+  const size = () => heading.evaluate(node=>parseFloat(getComputedStyle(node).fontSize));
+  assert.equal(await measured.isChecked(), false);
+  const previousSize = await size();
+  await reviewed.check();
+  await measured.check();
+  assert.equal(await reviewed.isChecked(), false);
+  assert(Math.abs(await size()-24.5*96/72)<.1);
+  await measured.uncheck();
+  assert.equal(await size(),previousSize);
+
+  // A changed JSON source loses all local PDF size proposals, even if row IDs are unchanged.
+  await dialog.getByText("Correct or omit extracted evidence",{exact:true}).click();
+  const json=dialog.getByLabel("Evidence JSON");
+  const previousSource=await json.inputValue();
+  await json.fill(previousSource+" ");
+  await dialog.getByRole("button", {name:"Review corrected evidence"}).click();
+  await dialog.getByRole("status").filter({hasText:"· Review"}).waitFor();
+  await dialog.getByRole("button", {name:"Create private draft",exact:true}).waitFor();
+  assert.equal(await measured.count(),0);
+  await select(Buffer.from(fixture(),"ascii"),"fictional-again.pdf");
+  await measured.waitFor();
+  assert.equal(await measured.isChecked(),false);
+  await measured.check();
+  await reviewed.check();
   await dialog.getByRole("button", { name: "Create private draft", exact: true }).click();
   await page.getByRole("status").filter({ hasText: "Private draft created and verified" }).waitFor();
+  assert.equal(saves.length,1);
+  assert.deepEqual(Object.keys(saves[0]).sort(),["children","design","folderId","name"]);
+  assert.deepEqual(saves[0].children.find(row=>row.id==="import-row-4").typography,{size:24.5});
+  assert(staging.every(payload=>Object.keys(payload).sort().join(",")==="format,rows"));
   const workspace = await api("workspace", {});
   assert.equal(workspace.drafts.length, baseline.drafts.length + 1);
   const saved = workspace.drafts.find(draft => draft.name === name);
@@ -103,6 +135,7 @@ try {
     assert.equal(draft.revision, saved.revision);
     assert.equal(draft.children[0].text, text);
     assert.equal(draft.children[0].richText[0].href, href);
+    assert.deepEqual(draft.children.find(row=>row.id==="import-row-4").typography,{size:24.5});
     return draft.children;
   };
   const children = await verify();
