@@ -158,8 +158,7 @@ for (const dir of cases) {
     // Optional diagnostic, after the real export. Retain original DOM ancestry
     // so inherited styles and selectors remain the same in the Chromium control.
     try {
-      await page.emulateMedia({ media: "screen" });
-      const fingerprint = () => frames.first().locator(".resume-sheet").evaluate((sheet) => {
+      const fingerprint = (frame) => frame.locator(".resume-sheet").evaluate((sheet) => {
         const paper = sheet.getBoundingClientRect();
         return [...sheet.querySelectorAll(".sheet-block")].map((block) => {
           const box = block.getBoundingClientRect();
@@ -168,15 +167,29 @@ for (const dir of cases) {
             style.fontFamily, style.fontWeight, style.color];
         });
       });
-      const before = await fingerprint();
-      await frames.first().evaluate((frame) => {
+      const before = await fingerprint(frames.first());
+      const dom = await page.evaluate(() => {
+        const clone = document.documentElement.cloneNode(true);
+        clone.querySelectorAll("script").forEach((script) => script.remove());
+        const base = document.createElement("base");
+        base.href = document.baseURI;
+        clone.querySelector("head").prepend(base);
+        return "<!doctype html>" + clone.outerHTML;
+      });
+      const print = await page.context().newPage();
+      await print.goto(origin.href);
+      await print.setContent(dom, {waitUntil:"load"});
+      await print.emulateMedia({media:"screen"});
+      await print.evaluate(() => document.fonts.ready);
+      const first = print.locator(".preview-frame").first();
+      await first.evaluate((frame) => {
         frame.dataset.printControl = "";
         for (let element = frame.parentElement; element; element = element.parentElement) {
           element.dataset.printChain = "";
           if (element === document.body) break;
         }
       });
-      await page.addStyleTag({content:`
+      await print.addStyleTag({content:`
         @page { size:${input.design.paper === "Letter" ? "Letter" : "A4"}; margin:0; }
         html { overflow:visible !important; }
         [data-print-chain] { display:block !important; overflow:visible !important; position:static !important;
@@ -186,7 +199,7 @@ for (const dir of cases) {
         [data-print-control] { position:absolute !important; top:0 !important; left:0 !important;
           margin:0 !important; overflow:visible !important; }
       `});
-      const after = await fingerprint();
+      const after = await fingerprint(first);
       assert.equal(before.length, after.length);
       for (let j = 0; j < before.length; j++) {
         assert.equal(before[j][0], after[j][0]);
@@ -194,7 +207,8 @@ for (const dir of cases) {
         assert.deepEqual(before[j].slice(5), after[j].slice(5));
       }
       const control = resolve(dir, "chromium-control.pdf");
-      await page.pdf({path: control, preferCSSPageSize: true, printBackground: true});
+      await print.pdf({path: control, preferCSSPageSize: true, printBackground: true});
+      await print.close();
       const inspect = spawnSync(process.env.PYTHON || "python3", ["-c", `
 import json,sys,fitz
 from PIL import Image,ImageChops,ImageStat
