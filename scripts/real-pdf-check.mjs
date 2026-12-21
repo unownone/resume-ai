@@ -40,7 +40,7 @@ try {
       { id: "pdf-header", type: "header", text: "Avery Example" },
       { id: "pdf-contact", type: "contact", text: "[Portfolio](https://example.com/portfolio) · [Email](mailto:resume@example.com)" },
       { id: "pdf-section", type: "section", text: "Experience", children: [
-        { id: "pdf-paragraph", type: "paragraph", text: "Built **reliable** pipelines for Café Example. Budget ₹200." },
+        { id: "pdf-paragraph", type: "paragraph", text: "Built **reliable** pipelines for Café Example. Budget ₹200. [Case study](https://example.com/private-destination)" },
         { id: "pdf-role", type: "role", text: "Backend Engineer | 2024–Present" },
       ] },
       { id: "pdf-skills", type: "section", text: "Skills", children: [
@@ -98,6 +98,36 @@ try {
   const urls = execFileSync("pdfinfo", ["-url", path], {encoding: "utf8"});
   assert.match(urls, /https:\/\/example\.com\/portfolio/u);
   assert.match(urls, /mailto:resume@example\.com/u);
+  // The options dialog uses keyboard entry and a second explicit tap on a phone.
+  await page.getByRole("button", {name:"Export options",exact:true}).press("Enter");
+  const options = page.getByRole("dialog",{name:"Export options"});
+  await options.waitFor();
+  await options.getByRole("checkbox",{name:"Contact blocks"}).uncheck();
+  await options.getByRole("checkbox",{name:"Clickable link targets"}).uncheck();
+  await options.getByRole("checkbox",{name:"Skills"}).uncheck();
+  await options.getByLabel("Page size").selectOption("Letter");
+  await options.getByLabel("Filename").fill("fictional-filtered");
+  await options.getByRole("status").getByText(/\d+ pages?\. Excluded:/u).waitFor();
+  await options.getByRole("button",{name:"Export PDF",exact:true}).click();
+  const selected = options.getByRole("link",{name:"Download PDF"});
+  await selected.waitFor();
+  assert.equal(await selected.getAttribute("download"), "fictional-filtered.pdf");
+  assert.equal(await selected.getAttribute("type"), "application/pdf");
+  const selectedEvent = page.waitForEvent("download");
+  await selected.click();
+  const filteredPath = join(dir,"filtered.pdf");
+  await (await selectedEvent).saveAs(filteredPath);
+  const filteredText=execFileSync("pdftotext",[filteredPath,"-"],{encoding:"utf8"});
+  assert.match(filteredText,/Built reliable pipelines for Café Example/u);
+  assert.doesNotMatch(filteredText,/Portfolio|Email|Synthetic accessibility engineering/u);
+  const filteredInfo=execFileSync("pdfinfo",[filteredPath],{encoding:"utf8"});
+  assert.match(filteredInfo,/^Title:\s+Resume$/mu);
+  assert.match(filteredInfo,/^Page size:\s+612 x 792 pts/mu);
+  assert.doesNotMatch(execFileSync("pdfinfo",["-url",filteredPath],{encoding:"utf8"}),/example.com/u);
+  await options.getByLabel("Filename").fill("new-name");
+  await selected.waitFor({state:"detached"});
+  await page.keyboard.press("Escape");
+  await options.waitFor({state:"hidden"});
   assert.deepEqual(errors, []);
   console.log("Mobile browser made a real multipage PDF download with text and link annotations.");
 } finally {
