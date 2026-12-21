@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { createServer } from "vite";
+import { build, createServer } from "vite";
+import { createServer as createHttpServer } from "node:http";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 function fixture() {
   const stream = "BT /F1 12 Tf 40 760 Td (Local PDF evidence) Tj ET";
@@ -21,39 +25,72 @@ function fixture() {
   return pdf;
 }
 
-const server=await createServer({configFile:false,server:{host:"127.0.0.1",port:0}});
-await server.listen();
-const base=server.resolvedUrls.local[0];
+
 const browser=await chromium.launch({executablePath:process.env.CHROME||"/usr/bin/google-chrome",headless:true,args:["--no-sandbox"]});
-try{
+async function check(base,entry,mode){
   const page=await browser.newPage();
-  const outgoing=[];
-  await page.route("**/*",route=>{
-    if(!route.request().url().startsWith(base)) {outgoing.push(route.request().url()); return route.abort();}
-    if(route.request().url()===base+"pdf-import-proof") return route.fulfill({contentType:"text/html",body:"<!doctype html><title>Local PDF proof</title>"});
-    return route.continue();
-  });
-  await page.goto(base+"pdf-import-proof");
-  const result=await page.evaluate(async (source)=>{
-    const {extractBrowserPdfEvidence}=await import("/web/pdf-import.ts");
-    const value=await extractBrowserPdfEvidence(new File([source],"fixture.pdf",{type:"application/pdf"}));
-    let malformed=false;
-    try {await extractBrowserPdfEvidence(new File(["not PDF"],"wrong.pdf"));}
-    catch(e){malformed=/PDF header/.test(String(e));}
-    const controller=new AbortController(); controller.abort();
-    let canceled=false;
-    try {await extractBrowserPdfEvidence(new File([source],"fixture.pdf"),{signal:controller.signal});}
-    catch(e){canceled=e.name==="AbortError";}
-    return {value,malformed,canceled};
-  },fixture());
-  assert.equal(result.value.evidence.rows.length,1);
-  assert.equal(result.value.evidence.rows[0].runs[0].text,"Local PDF evidence");
-  assert.equal(result.value.evidence.rows[0].runs[0].link?.href,"https://example.com/fixture");
-  assert.equal(result.value.pages[0].widthPt,595);
-  assert.ok(result.malformed&&result.canceled);
-  assert.deepEqual(outgoing,[]);
-  console.log("Native Chromium local PDF.js worker: valid fixture, bounded failures, no outbound requests.");
-}finally{
-  await browser.close();
-  await server.close();
+  try{
+    const outgoing=[];
+    await page.route("**/*",route=>{
+      if(!route.request().url().startsWith(base)) {outgoing.push(route.request().url()); return route.abort();}
+      if(route.request().url()===base+"pdf-import-proof") return route.fulfill({contentType:"text/html",body:"<!doctype html><title>Local PDF proof</title>"});
+      return route.continue();
+    });
+    await page.goto(base+"pdf-import-proof");
+    const result=await page.evaluate(async ({source,entry})=>{
+      const {extractBrowserPdfEvidence}=await import(entry);
+      const value=await extractBrowserPdfEvidence(new File([source],"fixture.pdf",{type:"application/pdf"}));
+      let malformed=false;
+      try {await extractBrowserPdfEvidence(new File(["not PDF"],"wrong.pdf"));}
+      catch(e){malformed=/PDF header/.test(String(e));}
+      const controller=new AbortController(); controller.abort();
+      let canceled=false;
+      try {await extractBrowserPdfEvidence(new File([source],"fixture.pdf"),{signal:controller.signal});}
+      catch(e){canceled=e.name==="AbortError";}
+      return {value,malformed,canceled};
+    },{source:fixture(),entry});
+    assert.equal(result.value.evidence.rows.length,1);
+    assert.equal(result.value.evidence.rows[0].runs[0].text,"Local PDF evidence");
+    assert.equal(result.value.evidence.rows[0].runs[0].link?.href,"https://example.com/fixture");
+    assert.equal(result.value.pages[0].widthPt,595);
+    assert.ok(result.malformed&&result.canceled);
+    assert.deepEqual(outgoing,[]);
+    console.log(`Native Chromium local PDF.js worker (${mode}): fixture, bounded failures, no outbound requests.`);
+  }finally{await page.close();}
 }
+try{
+  const dev=await createServer({configFile:false,server:{host:"127.0.0.1",port:0}});
+  try{
+    await dev.listen();
+    await check(dev.resolvedUrls.local[0],"/web/pdf-import.ts","dev");
+  }finally{await dev.close();}
+  const dir=await mkdtemp(join(tmpdir(),"resume-ai-pdf-build-"));
+  const requested=[];
+  try{
+    const entry=join(dir,"entry.mjs");
+    const output=join(dir,"site");
+    await writeFile(entry,`export {extractBrowserPdfEvidence} from ${JSON.stringify(resolve("web/pdf-import.ts"))};\n`);
+    await build({
+      configFile:false,
+      build:{outDir:output,rolldownOptions:{input:entry,preserveEntrySignatures:"exports-only",output:{entryFileNames:"pdf-proof.mjs"}}},
+    });
+    const server=createHttpServer(async (req,res)=>{
+      const path=req.url?.split("?")[0]||"";
+      if(!/^\/(?:assets\/)?[\w.-]+\.m?js$/u.test(path)) {res.writeHead(404).end();return;}
+      try{
+        const bytes=await readFile(join(output,path.slice(1)));
+        requested.push(path);
+        res.writeHead(200,{"Content-Type":"text/javascript","Content-Security-Policy":"worker-src 'self'; script-src 'self'"}).end(bytes);
+      }catch{res.writeHead(404).end();}
+    });
+    try{
+      await new Promise((resolve,reject)=>{
+        server.once("error",reject);
+        server.listen(0,"127.0.0.1",resolve);
+      });
+      await check(`http://127.0.0.1:${server.address().port}/`,"/pdf-proof.mjs","bundled");
+      assert.ok(requested.some(path=>/^\/assets\/pdf-import\.worker-/u.test(path)),"Load the emitted same-origin extraction worker");
+      assert.ok(requested.some(path=>/^\/assets\/pdf\.worker-/u.test(path)),"Load the emitted same-origin PDF.js worker");
+    }finally{await new Promise(resolve=>server.close(resolve));}
+  }finally{await rm(dir,{force:true,recursive:true});}
+}finally{await browser.close();}
