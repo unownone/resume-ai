@@ -16,15 +16,35 @@ const evidence={format:"pdf",rows:[
   {sourceId:"seam-37",kind:"paragraph",page:1,runs:[{text:"Synthetic note 37"}]},
   {sourceId:"seam-38",kind:"paragraph",page:2,runs:[{text:"Synthetic note 38"}]},
 ]};
-const stage=await api("import_stage",evidence);
-let d=(await api("draft_save",{folderId:ws.folders[0].id,name:"Owner flow continuation",children:stage.children,
-  design:{paper:"A4",font:"Inter",size:10,gap:7,margin:6,align:"left",color:"#9c243a"}})).drafts.at(-1);
-d=(await api("draft_source_continuation_accept",{id:d.id,revision:d.revision,...evidence})).drafts.find(x=>x.id===d.id);
-const ref={id:d.id,revision:d.revision};
 const b=await chromium.launch({executablePath:process.env.CHROME||"/usr/bin/chromium",args:["--no-sandbox"]});
 const p=await b.newPage({acceptDownloads:true});
 const dir=mkdtempSync(join(tmpdir(),"source-cont-browser-"));
 try{
+  await p.goto(new URL("/resumes",origin).href);
+  const dialog=p.getByRole("dialog",{name:"Import resume"});
+  const preserve=dialog.getByRole("checkbox",{name:"Keep confirmed source continuation"});
+  async function start(input){
+    await p.getByRole("button",{name:"Import",exact:true}).click();
+    await dialog.getByLabel("Extracted resume evidence or PDF, TeX, ZIP").setInputFiles({
+      name:"authored-fictional-pdf-evidence.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(input)),
+    });
+    await dialog.getByText("1 sections",{exact:true}).waitFor();
+  }
+  await start({...evidence,rows:evidence.rows.map((row,i)=>i===2?{...row,page:4}:row)});
+  assert.equal(await preserve.count(),0,"Ambiguous source transition must not offer preservation");
+  await dialog.getByRole("button",{name:"Cancel",exact:true}).click();
+  await start(evidence);
+  assert.equal(await preserve.getAttribute("aria-checked"),"false");
+  await preserve.check();
+  await dialog.getByLabel("Draft name").fill("Owner flow continuation");
+  await dialog.getByRole("checkbox",{name:/reviewed the candidate/i}).check();
+  await dialog.getByRole("button",{name:"Create private draft"}).click();
+  await dialog.waitFor({state:"hidden"});
+  const d=(await api("workspace")).drafts.find(x=>x.name==="Owner flow continuation");
+  assert(d);
+  assert.equal(d.revision,1,"Review and marker must be created atomically in one revision");
+  assert.equal(d.sourceContinuation,undefined);
+  const ref={id:d.id,revision:d.revision};
   await p.goto(new URL("/resumes/"+d.id,origin).href);
   const pages=p.locator(".preview-frame .resume-sheet");
   await pages.nth(1).getByText("Synthetic note 38",{exact:true}).waitFor();

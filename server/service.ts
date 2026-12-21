@@ -1,4 +1,4 @@
-import type {ResumeNode} from "../packages/domain/types.ts";
+import {confirmedSourceContinuation} from "../packages/domain/source-continuation-evidence.ts";
 import { assertResumeEdit, assertResumeWritable, resumeLockModes } from "../packages/domain/resume-lock.ts";
 import { importEvidence, stageImport } from "./import-evidence.ts";
 import { semanticTypographySchema } from "../packages/domain/date-typography-schema.ts";
@@ -242,6 +242,7 @@ interface StoredRow { data: string }
 interface WorkspaceRow extends StoredRow { version: number }
 type Operation = keyof typeof catalog;
 const webSourceRead = z.strictObject({ id, revision });
+const webSourceCreate = z.strictObject({name,folderId:id,design:style,expected:children,...importEvidence});
 const webSourceAccept = z.strictObject({ id, revision, ...importEvidence });
 const webLock = z.strictObject({ id, revision, mode: z.enum(resumeLockModes) });
 type Command = { [Key in Operation]: {
@@ -249,7 +250,8 @@ type Command = { [Key in Operation]: {
   args: z.output<(typeof catalog)[Key]["inputSchema"]>;
 } }[Operation] | { key: "draft_lock"; args: z.output<typeof webLock> }
   | { key: "draft_source_continuation_read"; args: z.output<typeof webSourceRead> }
-  | { key: "draft_source_continuation_accept"; args: z.output<typeof webSourceAccept> };
+  | { key: "draft_source_continuation_accept"; args: z.output<typeof webSourceAccept> }
+  | { key: "draft_source_continuation_create"; args: z.output<typeof webSourceCreate> };
 
 function parseCommand(key: string, input: unknown): Command {
   if (!Object.hasOwn(catalog, key)) throw new Error("Unknown operation");
@@ -302,6 +304,7 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
       ? { key, args: webLock.parse(input) }
       : key === "draft_source_continuation_read" && signedInEditor ? { key, args: webSourceRead.parse(input) }
       : key === "draft_source_continuation_accept" && signedInEditor ? { key, args: webSourceAccept.parse(input) }
+      : key === "draft_source_continuation_create" && signedInEditor ? {key,args:webSourceCreate.parse(input)}
       : parseCommand(key, input);
     if (command.key === "account_identity") {
       const row = await sql("SELECT label FROM oauth_account_labels WHERE uid=?", uid).first<{ label: string }>();
@@ -375,40 +378,34 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
             typeof marker.beforeId !== "string" || typeof marker.afterId !== "string") return null;
         return {revision:d.revision,beforeId:marker.beforeId,afterId:marker.afterId};
       }
+      case "draft_source_continuation_create":
       case "draft_source_continuation_accept": {
-        const a = command.args;
-        const d = current(a);
-        if ((d.lockMode ?? "unlocked") !== "unlocked") throw Error("Unlock the resume before accepting a source break.");
-        if (a.format !== "pdf" || (d.design.layout && layouts[d.design.layout]?.side))
+        const a=command.args;
+        const d=command.key==="draft_source_continuation_accept" ? current(command.args) : null;
+        if (d && (d.lockMode ?? "unlocked") !== "unlocked") throw Error("Unlock the resume before accepting a source break.");
+        const design=command.key==="draft_source_continuation_create" ? command.args.design : d!.design;
+        if (a.format !== "pdf" || (design.layout && layouts[design.layout]?.side))
           throw Error("Source continuation requires a one-column PDF import.");
-        const staged = stageImport(a);
-        const expected = children.parse(staged.children);
+        const staged=stageImport(a);
+        const expected=children.parse(staged.children);
         const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical)
           : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key,canonical(value[key])])) : value;
-        if (JSON.stringify(canonical(expected)) !== JSON.stringify(canonical(d.children)))
-          throw Error("The reviewed source does not match this saved revision.");
-        let previous = 1;
-        const cuts: number[] = [];
-        for (const [i,item] of staged.provenance.entries()) {
-          const p = item.page;
-          if (p === undefined || (i === 0 && p !== 1) || p < previous || p > previous + 1)
-            throw Error("Source page order is ambiguous.");
-          if (p !== previous) cuts.push(i);
-          previous = p;
+        const reviewed=command.key==="draft_source_continuation_create" ? command.args.expected : d!.children;
+        if (JSON.stringify(canonical(expected)) !== JSON.stringify(canonical(reviewed)))
+          throw Error("The reviewed source does not match this candidate.");
+        const anchor=confirmedSourceContinuation(expected,staged.provenance);
+        if (!anchor) throw Error("The source break must separate two visible adjacent paragraphs on consecutive pages.");
+        if (d) {
+          const revision=d.revision+1;
+          const updated={...d,revision,parents:[{draftId:d.id,revision:d.revision}],sourceContinuation:{revision,...anchor}};
+          replace(d,updated);
+        } else if (command.key==="draft_source_continuation_create") {
+          const {name,folderId,design}=command.args;
+          find(s.folders,folderId);
+          const data=createDraft({id:uuid(),name,folderId,design,children:expected});
+          const saved={...data,sourceContinuation:{revision:data.revision,...anchor}};
+          s.drafts.push(saved);
         }
-        if (cuts.length !== 1) throw Error("Choose a source with one unambiguous continuation.");
-        const beforeId = staged.provenance[cuts[0] - 1].blockId;
-        const afterId = staged.provenance[cuts[0]].blockId;
-        function adjacentParagraphs(nodes: readonly ResumeNode[]): boolean {
-          if (nodes.some((n,i) => n.id === beforeId && n.type === "paragraph" && !n.hidden &&
-              nodes[i+1]?.id === afterId && nodes[i+1]?.type === "paragraph" && !nodes[i+1]?.hidden)) return true;
-          return nodes.some(n => !n.hidden && adjacentParagraphs(n.children ?? []));
-        }
-        if (!adjacentParagraphs(d.children)) throw Error("The source break must separate two visible adjacent paragraphs.");
-        const revision = d.revision + 1;
-        const updated = {...d,revision,parents:[{draftId:d.id,revision:d.revision}],
-          sourceContinuation:{revision,beforeId,afterId}};
-        replace(d, updated);
         break;
       }
       case "draft_lock": {

@@ -15,6 +15,7 @@ type MutationInputs = {
     photo?: string | null;
     design: Partial<ResumeDesign>;
   };
+  draft_source_continuation_create: {name:string;folderId:string;design:Partial<ResumeDesign>;expected:ResumeNode[];format:unknown;rows:unknown};
   draft_lock: Revision & { mode: import("../packages/domain/resume-lock.ts").ResumeLockMode };
   draft_fork: Revision & { name: string };
   template_save: Rename & { design: Partial<ResumeDesign> };
@@ -80,6 +81,7 @@ const decoders: { [K in WorkspaceAction]: (value: unknown) => Results[K] } = {
   folder_save: workspaceData,
   draft_save: workspaceData,
   draft_lock: workspaceData,
+  draft_source_continuation_create: workspaceData,
   draft_fork: workspaceData,
   template_save: workspaceData,
   fact_save: workspaceData,

@@ -1859,7 +1859,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         {importTarget !== undefined && folder && <Suspense fallback={<p role="status">Opening import review…</p>}>
           <ResumeImportReview call={call} folderId={folder.id} target={importTarget ?? undefined} design={base}
             close={() => setImportTarget(undefined)}
-            apply={async (preview, replacing) => {
+            apply={async (preview, replacing, continuation) => {
               if (dirty || saveLock.current) throw Error("Save or discard your unsaved edits before importing.");
               if (replacing) {
                 if (!importTarget || !current || current.id !== importTarget.id || current.revision !== importTarget.revision ||
@@ -1870,7 +1870,10 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 return;
               }
               const known = new Set(drafts.map((item) => item.id));
-              const result = await call("draft_save", { name: preview.name, folderId: folder.id, children: preview.children, design: preview.design });
+              const result = continuation
+                ? await call("draft_source_continuation_create", {name:preview.name,folderId:folder.id,design:preview.design,
+                  expected:preview.children,...continuation})
+                : await call("draft_save", { name: preview.name, folderId: folder.id, children: preview.children, design: preview.design });
               const saved = result.drafts.at(-1);
               if (!saved || known.has(saved.id) || saved.name !== preview.name || saved.folderId !== folder.id)
                 throw Error("The saved draft could not be identified. Refresh the workspace before retrying.");

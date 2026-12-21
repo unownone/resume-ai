@@ -1,3 +1,4 @@
+import {confirmedSourceContinuation} from "../packages/domain/source-continuation-evidence.ts";
 import { useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Input, Label, Textarea } from "@unownone/destiny";
 import { TransferDialog, TransferPaper, TransferSteps, type TransferState } from "./TransferUI.tsx";
@@ -19,7 +20,7 @@ export function evidenceFromFile(value: unknown): Record<string, unknown> {
 
 export default function ResumeImportReview({ call, folderId, target, design, close, apply }: {
   call: WorkspaceCall; folderId: string; design: ResumeDraft["design"]; target?: ResumeDraft; close: () => void;
-  apply: (candidate: ResumeDraft, replacing: boolean) => Promise<void>;
+  apply: (candidate: ResumeDraft, replacing: boolean, continuation?: {format:unknown;rows:unknown}) => Promise<void>;
 }) {
   const operation = useRef<AbortController | null>(null);
   const selected = useRef<File | null>(null);
@@ -38,6 +39,8 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   const [error, setError] = useState("");
   const [accepted, setAccepted] = useState(false);
   const [replace, setReplace] = useState(false);
+  const [preserveContinuation, setPreserveContinuation] = useState(false);
+  const [corrected, setCorrected] = useState(false);
   const [preserveBreaks, setPreserveBreaks] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => () => { operation.current?.abort(); }, []);
@@ -57,6 +60,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
       if (signal.aborted) return;
       setCandidate(next);
       setPreserveBreaks(false);
+      setPreserveContinuation(false);
       setReviewedSource(raw);
       setStep("Review");
     } catch (err) {
@@ -77,6 +81,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     setSource("");
     setIssues([]);
     if (!recovery && choice === undefined) {
+      setCorrected(false);
       selected.current = file;
       extras.current = new Map();
       setEntries([]);
@@ -154,6 +159,10 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   const withBreaks = candidate && reviewedSource === source
     ? acceptKnownSectionBoundaries(candidate.children, candidate.children, candidate.provenance, columns) : null;
   const canPreserve = !!withBreaks?.some((node, i) => node.pageBreakBefore && !candidate?.children[i]?.pageBreakBefore);
+  const currentEvidence = candidate && reviewedSource === source && !corrected && source
+    ? evidenceFromFile(JSON.parse(source)) : undefined;
+  const continuation = !replace && columns===1 && currentEvidence?.format==="pdf" && candidate
+    ? confirmedSourceContinuation(candidate.children,candidate.provenance) : null;
   const preview: ResumeDraft | null = candidate ? {
     id: "import-preview", folderId, revision: 0, children: preserveBreaks && canPreserve && withBreaks ? withBreaks : candidate.children,
     design: currentDesign, name,
@@ -167,13 +176,14 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   return <TransferDialog open title="Import resume" stage={`Import resume · ${step}`} state={state} onClose={dismiss}
     dismissible={!busy} dismissOnOutside={false}
     preview={preview
-      ? <div className="canvas" style={{ height: "min(54dvh, 600px)" }}><Preview draft={preview} readonly /></div>
+      ? <div className="canvas" style={{ height: "min(54dvh, 600px)" }}><Preview draft={preview} readonly sourceContinuation={preserveContinuation && continuation ? {revision:0,...continuation} : undefined} /></div>
       : <TransferPaper working={state === "loading"}>No page to preview</TransferPaper>}
     actions={<><Button type="button" disabled={busy} onClick={dismiss}>Cancel</Button>
       {preview && candidate && <Button type="button" disabled={!accepted || busy || !name.trim() || reviewedSource !== source}
         onClick={async () => {
           setBusy(true); setError("");
-          try { await apply({ ...preview, name: name.trim() }, replace); close(); }
+          try { await apply({ ...preview, name: name.trim() }, replace, preserveContinuation && continuation && currentEvidence
+            ? {format:currentEvidence.format,rows:currentEvidence.rows} : undefined); close(); }
           catch (err) { setError(err instanceof Error ? err.message : "Could not apply import."); }
           finally { setBusy(false); }
         }}>{replace ? "Stage replacement" : "Create private draft"}</Button>}</>}>
@@ -208,7 +218,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     </details>}
     {source && <details><summary>Correct or omit extracted evidence</summary>
       <Label>Evidence JSON<Textarea value={source} rows={12} disabled={busy} onChange={(event) => {
-        operation.current?.abort(); setSource(event.currentTarget.value); setAccepted(false); setCandidate(null); setStep("Review");
+        operation.current?.abort(); setSource(event.currentTarget.value); setAccepted(false); setCandidate(null); setCorrected(true); setPreserveContinuation(false); setStep("Review");
       }} /></Label>
       <Button type="button" disabled={busy} onClick={() => { setAccepted(false); setError(""); void review(source, beginOperation().signal); }}>Review corrected evidence</Button>
     </details>}
@@ -226,8 +236,12 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
         </li>;
       })}</ul>}
       <Label>Draft name<Input value={name} disabled={busy || replace} onChange={(event) => setName(event.currentTarget.value)} /></Label>
-      {target && <Label><Checkbox type="button" aria-label={"Replace content in " + target.name} checked={replace} disabled={busy} onCheckedChange={(value) => { setReplace(value === true); setPreserveBreaks(false); setAccepted(false); }} />
+      {target && <Label><Checkbox type="button" aria-label={"Replace content in " + target.name} checked={replace} disabled={busy} onCheckedChange={(value) => { setReplace(value === true); setPreserveContinuation(false); setPreserveBreaks(false); setAccepted(false); }} />
         Replace content in {target.name} (staged for undo and explicit save)</Label>}
+      {continuation && <Label><Checkbox type="button" aria-label="Keep confirmed source continuation"
+        checked={preserveContinuation} disabled={busy} onCheckedChange={(value) => {
+          setPreserveContinuation(value === true); setAccepted(false);
+        }} />Keep confirmed source continuation (private editor and direct PDF only)</Label>}
       {canPreserve && <Label><Checkbox type="button" aria-label="Keep confirmed source section breaks"
         checked={preserveBreaks} disabled={busy} onCheckedChange={(value) => {
           setPreserveBreaks(value === true); setAccepted(false);

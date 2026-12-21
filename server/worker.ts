@@ -162,7 +162,7 @@ export async function handle(
     if (key === "publish" && Number(req.headers.get("Content-Length")) > maxPublishedPdfBase64 + 4096)
       return json({ error: "Publish requires a PDF under 1.5 MB" }, 413);
     const input: unknown = await req.json();
-    if ((key === "draft_lock" || key === "draft_source_continuation_read" || key === "draft_source_continuation_accept") && req.headers.get("Origin") !== origin)
+    if ((key === "draft_lock" || key === "draft_source_continuation_read" || key === "draft_source_continuation_accept" || key === "draft_source_continuation_create") && req.headers.get("Origin") !== origin)
       return json({ error: key === "draft_lock" ? "Change the lock from the signed-in editor" : "Use the signed-in editor" }, 403);
     const result = await operations(db, uid, origin, local, true)(key, input);
     queuePdfWarm(edge, db, origin, key, input);
