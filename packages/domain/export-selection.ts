@@ -1,4 +1,5 @@
 import type { PaperSize, ResumeDraft, ResumeNode } from "./types.ts";
+import { plainInlineText, richTextForNode } from "./rich-text.ts";
 
 export type ResumeExportFormat = "pdf" | "docx" | "latex";
 export interface ResumeExportOptions {
@@ -37,12 +38,16 @@ export function selectResumeExport(draft: ResumeDraft, options: ResumeExportOpti
       excluded.contactBlocks += 1;
       return null;
     }
-    const { id, type, text, kind, dates, pageBreakBefore, typography, listStyle, style } = input;
+    const { id, type, kind, dates, pageBreakBefore, typography, listStyle, style } = input;
     const children = input.children?.map(node).filter((child): child is ResumeNode => child !== null);
-    const richText = input.richText?.map(({ href, ...run }) => {
+    // Resolve legacy Markdown before removing link destinations: otherwise a writer
+    // would parse the original Markdown again, reintroducing those targets.
+    const runs = options.includeLinks ? input.richText : richTextForNode(input);
+    const richText = runs?.map(({ href, ...run }) => {
       if (href && !options.includeLinks) excluded.linkTargets += 1;
       return href && options.includeLinks ? { ...run, href } : run;
     });
+    const text = options.includeLinks ? input.text : plainInlineText(richText ?? []);
     const trailingDetail = input.trailingDetail ? { text: input.trailingDetail.text } as NonNullable<ResumeNode["trailingDetail"]> : undefined;
     if (input.trailingDetail?.href && trailingDetail) {
       if (options.includeLinks) trailingDetail.href = input.trailingDetail.href;
