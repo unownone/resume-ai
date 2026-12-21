@@ -4,6 +4,7 @@ import Preview from "./Preview.tsx";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import type { ImportStage, WorkspaceCall } from "./workspace-actions.ts";
 import type { PdfEvidence } from "./pdf-import.ts";
+import { proposePdfGeometry } from "./pdf-import-evidence.ts";
 
 export function evidenceFromFile(value: unknown): Record<string, unknown> {
   const object = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
@@ -28,6 +29,9 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   const [name, setName] = useState("Imported resume");
   const [error, setError] = useState("");
   const [accepted, setAccepted] = useState(false);
+  const [measuredSizes, setMeasuredSizes] = useState<ReadonlyMap<string,number>>(new Map());
+  const [useMeasuredSizes, setUseMeasuredSizes] = useState(false);
+  function clearMeasuredSizes() { setMeasuredSizes(new Map()); setUseMeasuredSizes(false); }
   const [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -35,12 +39,26 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     return () => { extraction.current?.abort(); generation.current++; };
   }, []);
 
-  async function review(raw: string, token: number) {
+  async function review(raw: string, token: number, localPdf?: PdfEvidence) {
     if (token !== generation.current) return;
     setStep("Match");
     try {
       const next = await call("import_stage", evidenceFromFile(JSON.parse(raw)));
       if (token !== generation.current) return;
+      if (localPdf) {
+        const {provenance} = next as ImportStage & {
+          provenance?: Array<{sourceId:string;blockId:string;page?:number}>;
+        };
+        const proposal = proposePdfGeometry(localPdf,Array.isArray(provenance) ? provenance : []);
+        const sizes = new Map<string,number>();
+        for (const {sourceId,blockId,sizePt} of proposal.typography) {
+          const original = localPdf.evidence.rows.find(row=>row.sourceId===sourceId);
+          const staged = next.children.find(node=>node.id===blockId);
+          if (staged?.type==="paragraph" && original?.kind==="paragraph" &&
+              staged.text===original.runs.map(run=>run.text).join("")) sizes.set(blockId,sizePt);
+        }
+        setMeasuredSizes(sizes);
+      }
       setCandidate(next);
       setReviewedSource(raw);
       setStep("Review");
@@ -55,6 +73,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     extraction.current = controller;
     const token = ++generation.current;
     setCandidate(null);
+    clearMeasuredSizes();
     setPdfSource(null);
     setSource("");
     setError("");
@@ -62,10 +81,12 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     setStep("Read");
     try {
       let evidence: Record<string, unknown>;
+      let localPdf: PdfEvidence | undefined;
       if (/\.pdf$/iu.test(file.name) || file.type === "application/pdf") {
         const { extractBrowserPdfEvidence } = await import("./pdf-import.ts");
         const result = await extractBrowserPdfEvidence(file, { signal: controller.signal });
         if (token !== generation.current) return;
+        localPdf = result;
         setPdfSource({ pages: result.pages, warnings: result.warnings });
         evidence = evidenceFromFile(result.evidence);
       } else {
@@ -76,7 +97,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
       }
       const parsed = JSON.stringify(evidence, null, 2);
       setSource(parsed);
-      await review(parsed, token);
+      await review(parsed, token, localPdf);
     } catch (err) {
       if (token === generation.current) { setStep("Choose file"); setError(err instanceof Error ? err.message : "Could not read the file."); }
     } finally {
@@ -85,7 +106,11 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   }
 
   const preview: ResumeDraft | null = candidate ? {
-    id: "import-preview", folderId, revision: 0, children: candidate.children,
+    id: "import-preview", folderId, revision: 0,
+    children: useMeasuredSizes && !replace ? candidate.children.map(node=>{
+      const size=measuredSizes.get(node.id);
+      return size===undefined ? node : {...node,typography:{...node.typography,size}};
+    }) : candidate.children,
     design: replace ? target?.design ?? design : design, name,
   } : null;
   function dismiss() { if (!busy) { extraction.current?.abort(); generation.current++; close(); } }
@@ -106,9 +131,9 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     </details>}
     {source && <details><summary>Correct or omit extracted evidence</summary>
       <Label>Evidence JSON<Textarea value={source} rows={12} disabled={busy} onChange={(event) => {
-        generation.current++; setSource(event.currentTarget.value); setAccepted(false); setCandidate(null); setStep("Review");
+        generation.current++; clearMeasuredSizes(); setSource(event.currentTarget.value); setAccepted(false); setCandidate(null); setStep("Review");
       }} /></Label>
-      <Button type="button" disabled={busy} onClick={() => { setAccepted(false); setError(""); void review(source, ++generation.current); }}>Review corrected evidence</Button>
+      <Button type="button" disabled={busy} onClick={() => { clearMeasuredSizes(); setAccepted(false); setCandidate(null); setError(""); void review(source, ++generation.current); }}>Review corrected evidence</Button>
     </details>}
     {preview && candidate && <section>
       <p>{candidate.children.filter((node) => node.type === "section").length} sections</p>
@@ -123,9 +148,14 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
             "Evidence remains visible where safe; unsupported structure or field association is not asserted."}</p></details>
         </li>;
       })}</ul>}
+      {!replace && measuredSizes.size > 0 && <Label>
+        <Checkbox type="button" aria-label="Use measured PDF text sizes" checked={useMeasuredSizes} disabled={busy}
+          onCheckedChange={(value) => { setUseMeasuredSizes(value===true); setAccepted(false); }} />
+        Use measured PDF text sizes. Keeps the current font and page settings.
+      </Label>}
       <div className="canvas" style={{ height: "min(54vh, 600px)" }}><Preview draft={preview} readonly /></div>
       <Label>Draft name<Input value={name} disabled={busy || replace} onChange={(event) => setName(event.currentTarget.value)} /></Label>
-      {target && <Label><Checkbox type="button" aria-label={"Replace content in " + target.name} checked={replace} disabled={busy} onCheckedChange={(value) => { setReplace(value === true); setAccepted(false); }} />
+      {target && <Label><Checkbox type="button" aria-label={"Replace content in " + target.name} checked={replace} disabled={busy} onCheckedChange={(value) => { setReplace(value === true); setUseMeasuredSizes(false); setAccepted(false); }} />
         Replace content in {target.name} (staged for undo and explicit save)</Label>}
       <Label><Checkbox type="button" aria-label="I reviewed the candidate and its warnings" checked={accepted} disabled={busy} onCheckedChange={(value) => setAccepted(value === true)} />
         I reviewed the candidate and its warnings.</Label>
