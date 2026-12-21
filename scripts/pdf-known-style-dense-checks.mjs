@@ -102,7 +102,9 @@ try {
     const variantDesign=useInset ? {...baselineDesign,margin:authoredInsetMm,
       marginTop:authoredInsetMm,marginRight:authoredInsetMm,marginBottom:authoredInsetMm,marginLeft:authoredInsetMm,
     } : baselineDesign;
-    const created=await api("draft_save",{folderId:baseline.folderId,name:"Fictional control "+label,
+    const folderId=saves[1].folderId;
+    assert.equal(typeof folderId,"string");
+    const created=await api("draft_save",{folderId,name:"Fictional control "+label,
       children:variantChildren,design:variantDesign});
     const saved=created.drafts.find(d=>d.name==="Fictional control "+label);
     assert(saved?.id && saved.publishedRevision==null);
