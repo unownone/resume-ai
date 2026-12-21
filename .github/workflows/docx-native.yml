@@ -2,6 +2,7 @@ name: Native editable Word smoke
 on:
   pull_request:
     paths:
+      - 'web/ResumeImportReview.tsx'
       - 'packages/word/**'
       - 'test/docx-export.test.ts'
       - '.github/workflows/docx-native.yml'

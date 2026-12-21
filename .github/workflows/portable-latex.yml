@@ -2,6 +2,7 @@ name: Portable LaTeX acceptance
 on:
   pull_request:
     paths:
+      - 'web/ResumeImportReview.tsx'
       - 'packages/latex/**'
       - '.github/workflows/portable-latex.yml'
 permissions:

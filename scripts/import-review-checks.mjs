@@ -43,15 +43,41 @@ const flatten = (nodes) => nodes.flatMap((node) => [node, ...flatten(node.childr
 const baseline = await api("workspace", {});
 const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/chromium", args: ["--no-sandbox"] });
 try {
-  const mobile = await browser.newPage({ viewport: { width: 320, height: 568 }, reducedMotion: "reduce" });
+  const mobile = await browser.newPage({ viewport: { width: 320, height: 568 }, colorScheme: "dark", reducedMotion: "reduce", isMobile: true, hasTouch: true });
   await mobile.goto(new URL("/resumes", origin).href);
   const mobileOpener = mobile.getByRole("button", { name: "Import", exact: true });
   await mobileOpener.focus();
   await mobile.keyboard.press("Enter");
   const mobileDialog = mobile.getByRole("dialog", { name: "Import resume" });
   await mobileDialog.waitFor();
-  await mobileDialog.getByLabel("Extracted resume evidence").setInputFiles(fixture("Fictional mobile review"));
+  const mobileState = state => mobileDialog.locator('.transfer-state[data-state="' + state + '"]').waitFor();
+  const mobileInput = mobileDialog.getByLabel("Extracted resume evidence");
+  await mobile.locator(".shell.dark").waitFor();
+  await mobileState("empty");
+  const paperColor = node => getComputedStyle(node).backgroundColor;
+  assert.equal(await mobileDialog.locator(".transfer-paper").evaluate(paperColor), "rgb(255, 255, 255)");
+  await mobileInput.setInputFiles(file("broken.json", "{", "application/json"));
+  await mobileState("retry");
+  const longName = "fictional-resume-with-an-intentionally-unbroken-long-filename-for-testing-320-pixel-layout.tex";
+  await mobileInput.setInputFiles(file(longName, document("\\input{roles}\n\\input{education}\n\\input{projects}")));
+  await mobileState("blocked");
+  await mobileDialog.getByText(longName, { exact: true }).waitFor();
+  assert.equal(await mobileDialog.locator(".transfer-finding[data-state=blocked]").count(), 3);
+  assert.ok(await mobileDialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  if (process.env.TRANSFER_EDITOR_SCREENSHOTS === "1") {
+    await mkdir("transfer-editor-screenshots", { recursive: true });
+    await mobileDialog.getByText(longName, { exact: true }).scrollIntoViewIfNeeded();
+    await mobile.screenshot({ path: "transfer-editor-screenshots/editor-320-blocked.png", animations: "disabled" });
+  }
+  await mobileInput.setInputFiles(file("clean.json", JSON.stringify({ format: "pdf", rows: [{ sourceId: "clean", kind: "header", runs: [{ text: "Fictional clean candidate" }] }] }), "application/json"));
+  await mobileState("success");
+  await mobileInput.setInputFiles(fixture("Fictional mobile review"));
+  await mobileState("warning");
   await mobileDialog.getByText("0 sections").waitFor();
+  const paper = mobileDialog.locator(".preview-frame .resume-sheet").first();
+  await paper.waitFor();
+  assert.equal(await paper.evaluate(paperColor), "rgb(255, 255, 255)");
+  await mobileDialog.getByLabel("Draft name").focus();
   const action = mobileDialog.getByRole("button", { name: "Create private draft", exact: true });
   assert.equal(await action.isEnabled(), false);
   await mobile.setViewportSize({ width: 320, height: 460 });
@@ -99,8 +125,18 @@ try {
     }
     await route.continue();
   });
+  await dialog.getByRole("status").filter({ hasText: "· Choose file" }).waitFor();
+  await dialog.getByRole("status").evaluate(el => {
+    window.__transferAnnouncements = [];
+    new MutationObserver(() => window.__transferAnnouncements.push(el.textContent))
+      .observe(el, { childList: true, characterData: true, subtree: true });
+  });
   await upload("Cancelled candidate");
   await dialog.getByRole("status").filter({ hasText: "· Match" }).waitFor();
+  assert.equal(await dialog.locator(".transfer-skeleton").count(), 1);
+  assert.equal(await dialog.locator(".transfer-sparkle").count(), 1);
+  const announcements = await page.evaluate(() => window.__transferAnnouncements);
+  assert.equal(announcements.filter(value => value.includes("· Match")).length, 1);
   await page.waitForFunction(() => document.documentElement.dataset.importReviewCancellation === "attached");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await page.waitForFunction(() => document.documentElement.dataset.importReviewCancellation === "aborted");
@@ -110,6 +146,7 @@ try {
   await open();
   await upload("Reviewed candidate");
   await dialog.getByText("0 sections").waitFor();
+  assert.equal(await dialog.locator(".transfer-skeleton,.transfer-sparkle").count(), 0);
   await dialog.getByText(/Page 1.*observed font not in catalog/).waitFor();
   await dialog.getByRole("checkbox", { name: /reviewed the candidate/i }).check();
   const fail = route => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "Synthetic save failed" }) });
