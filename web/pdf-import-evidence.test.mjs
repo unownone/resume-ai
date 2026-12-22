@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {appendPdfPage,emptyPdfEvidence,finishPdfEvidence} from "./pdf-import-evidence.ts";
+import {appendPdfPage,emptyPdfEvidence,finishPdfEvidence,proposePdfGeometry} from "./pdf-import-evidence.ts";
 
 function item(str,x,y,width,hasEOL=false){
   return {str,transform:[10,0,0,10,x,y],fontName:"real",width,height:10,hasEOL};
@@ -41,4 +41,38 @@ test("blank or over-budget extraction errors instead of staging partial success"
   assert.throws(()=>finishPdfEvidence(emptyPdfEvidence()),/OCR/);
   assert.throws(()=>appendPdfPage(emptyPdfEvidence(),page({items:Array.from({length:61},(_,index)=>item("Row",40,760-index,15,true))})),/60-row/);
   assert.throws(()=>appendPdfPage(emptyPdfEvidence(),page({items:[item("Unsupported",40,760,Infinity,true)]})),/malformed/);
+});
+
+test("off-center gutter retains stream order, font boundaries, and linked label",()=>{
+  const result=emptyPdfEvidence();
+  appendPdfPage(result,page({
+    items:[
+      {...item("Body",230,760,28),fontName:"regular"},
+      {...item("Bold",263,760,24,true),fontName:"bold"},
+      {...item("Sidebar",20,758,36,true),fontName:"regular"},
+      {...item("Portfolio",230,732,48,true),fontName:"regular"},
+    ],fonts:new Map(),
+    annotations:[{subtype:"Link",url:"https://example.com/portfolio",rect:[230,730,278,744]}],
+  }));
+  assert.deepEqual(result.evidence.rows.map(row=>row.runs.map(run=>run.text).join("")),["Body Bold","Sidebar","Portfolio"]);
+  assert.deepEqual(result.evidence.rows[0].runs.map(run=>run.text),["Body"," ","Bold"]);
+  assert.equal(result.evidence.rows[2].runs[0].link.href,"https://example.com/portfolio");
+  assert(result.evidence.rows.every(row=>row.observedFont===undefined));
+  assert.deepEqual(result.warnings.map(w=>w.code).sort(), ["multi_column_reading_order_requires_review","original_font_unverified"]);
+});
+
+test("PDF size evidence is advisory and excludes non-uniform or mixed matrices",()=>{
+  const result=emptyPdfEvidence();
+  const stretched={...item("Stretched",210,710,60,true),transform:[20,0,0,10,210,710]};
+  const mixed={...item("Large",42,687,22,true),transform:[14,0,0,14,42,687]};
+  appendPdfPage(result,page({items:[item("Text",20,740,25,true),stretched,item("Small",15,687,24),mixed]}));
+  finishPdfEvidence(result);
+  const mappings = result.evidence.rows.map(row=>({sourceId:row.sourceId,blockId:row.sourceId+"-draft",page:row.page}));
+  assert.deepEqual(proposePdfGeometry(result,mappings),{
+    paper:"A4",typography:[{sourceId:"pdf-row-1",blockId:"pdf-row-1-draft",sizePt:10}],
+  });
+  assert.deepEqual(proposePdfGeometry(result,[mappings[0],mappings[0]]),{paper:"A4",typography:[]});
+  assert.deepEqual(proposePdfGeometry({...result,pages:[{...result.pages[0],rotation:90}]},mappings),{typography:[]});
+  assert.deepEqual(proposePdfGeometry({...result,pages:[{...result.pages[0],widthPt:612,heightPt:792}]},[]),{paper:"Letter",typography:[]});
+  assert.deepEqual(Object.keys(result.evidence).sort(),["format","rows"]);
 });

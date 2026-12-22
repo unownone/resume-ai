@@ -1,0 +1,71 @@
+name: Authored equivalent of permissive public CV layout
+on:
+  push:
+    branches: [roman/resume-ai-27-transfer-matrix-gate]
+  pull_request:
+    paths:
+      - 'web/ResumeImportReview.tsx'
+      - 'web/import-paper*'
+      - 'test/fixtures/fictional-public-layout*'
+      - 'scripts/*transfer-public-layout*'
+      - '.github/workflows/transfer-public-layout.yml'
+permissions:
+  contents: read
+jobs:
+  native-layout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.number) || github.ref }}
+          persist-credentials: false
+      - env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends texlive-latex-recommended
+      - run: npm ci
+      - run: npm run typecheck
+      - run: node --test web/import-paper.test.ts
+      - run: python -m pip install -r scripts/fidelity-requirements.txt
+      - name: Independently compile only the fictional authored fixture
+        env:
+          MATRIX_LAYOUT_DIR: ${{ runner.temp }}/public-layout
+          SOURCE_DATE_EPOCH: '1735689600'
+          FORCE_SOURCE_DATE: '1'
+        run: |
+          mkdir -p "$MATRIX_LAYOUT_DIR"
+          pdflatex --version > "$MATRIX_LAYOUT_DIR/renderer.txt"
+          dir="$PWD"
+          cd "$MATRIX_LAYOUT_DIR"
+          pdflatex -no-shell-escape -interaction=nonstopmode -halt-on-error "$dir/test/fixtures/fictional-public-layout.tex"
+          sha256sum "$dir/test/fixtures/fictional-public-layout.tex" fictional-public-layout.pdf > checksums.txt
+      - name: Exercise actual browser imports and downloads
+        env:
+          CHROME: /usr/bin/google-chrome
+          MATRIX_LAYOUT_DIR: ${{ runner.temp }}/public-layout
+        run: node scripts/ci-browser.mjs transfer-public-layout-checks
+      - name: Inspect both outputs with unchanged strict threshold
+        if: always()
+        env:
+          MATRIX_LAYOUT_DIR: ${{ runner.temp }}/public-layout
+        run: python scripts/check-transfer-public-layout.py "$MATRIX_LAYOUT_DIR"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: authored-layout-results
+          path: |
+            ${{ runner.temp }}/public-layout/layout-lanes.json
+            ${{ runner.temp }}/public-layout/*-error.txt
+            ${{ runner.temp }}/public-layout/*-preview.json
+            ${{ runner.temp }}/public-layout/checksums.txt
+            ${{ runner.temp }}/public-layout/renderer.txt

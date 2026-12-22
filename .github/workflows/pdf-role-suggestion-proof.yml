@@ -1,0 +1,41 @@
+name: Explicit PDF section heading acceptance
+on:
+  push:
+    branches: [roman/resume-ai-22-confirm-section-suggestions]
+  pull_request:
+    paths:
+      - 'web/ResumeImportReview.tsx'
+      - 'web/pdf-import*'
+      - 'web/pdf-role-suggestions*'
+      - 'scripts/pdf-role-suggestion-checks.mjs'
+      - 'scripts/pdf-measured-import-checks.mjs'
+      - '.github/workflows/pdf-role-suggestion-proof.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.number) || github.ref }}
+          persist-credentials: false
+      - env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: python -m pip install -r scripts/fidelity-requirements.txt
+      - run: npm run typecheck
+      - run: node --test web/pdf-role-suggestions.test.mjs web/pdf-import-evidence.test.mjs
+      - run: node scripts/ci-browser.mjs pdf-measured-import-checks pdf-role-suggestion-checks
+        env:
+          CHROME: /usr/bin/google-chrome

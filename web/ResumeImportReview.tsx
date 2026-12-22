@@ -1,3 +1,4 @@
+import { literalTexPaper, uniformPdfPaper } from "./import-paper.ts";
 import {confirmedSourceContinuation} from "../packages/domain/source-continuation-evidence.ts";
 import { useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Input, Label, Textarea } from "@unownone/destiny";
@@ -7,8 +8,10 @@ import { describeImportWarning, indexReviewBlocks, omitImportWarning, reviewSect
 import { layouts } from "../packages/templates/index.ts";
 import { acceptKnownSectionBoundaries } from "./source-section-break.ts";
 import type { PdfEvidence } from "./pdf-import.ts";
+import { proposePdfGeometry } from "./pdf-import-evidence.ts";
+import { suggestPdfRoles } from "./pdf-role-suggestions.ts";
 import type { TexProjectIssue } from "../packages/latex/project-import.ts";
-import type { ResumeDraft } from "../packages/domain/types.ts";
+import type { PaperSize, ResumeDraft, ResumeNode } from "../packages/domain/types.ts";
 import type { ImportStage, WorkspaceCall } from "./workspace-actions.ts";
 
 export function evidenceFromFile(value: unknown): Record<string, unknown> {
@@ -17,6 +20,28 @@ export function evidenceFromFile(value: unknown): Record<string, unknown> {
   if (!object(input) || !Array.isArray(input.rows) || typeof input.format !== "string")
     throw Error("Choose an extracted resume evidence JSON file.");
   return { format: input.format, rows: input.rows };
+}
+
+type PdfChoices = {
+  original: ImportStage;
+  sizes: ReadonlyMap<string, number>;
+  sections: Array<{ sourceId: string; blockId: string }>;
+};
+
+function sourceOrder(nodes: readonly ResumeNode[]): ResumeNode[] {
+  return nodes.flatMap(node => [node, ...sourceOrder(node.children ?? [])]);
+}
+function pdfReviewChoices(source: PdfEvidence, candidate: ImportStage): PdfChoices {
+  const sizes = new Map<string, number>();
+  const rows = sourceOrder(candidate.children);
+  for (const { sourceId, blockId, sizePt } of proposePdfGeometry(source, candidate.provenance).typography) {
+    const original = source.evidence.rows.find(row => row.sourceId === sourceId);
+    const staged = rows.find(node => node.id === blockId);
+    if (staged?.type === "paragraph" && original?.kind === "paragraph" &&
+        staged.text === original.runs.map(run => run.text).join("")) sizes.set(blockId, sizePt);
+  }
+  return { original: candidate, sizes,
+    sections: suggestPdfRoles(source, candidate.provenance).suggestions.filter(item => item.role === "section") };
 }
 
 export default function ResumeImportReview({ call, folderId, target, design, close, apply }: {
@@ -42,6 +67,12 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   const [accepted, setAccepted] = useState(false);
   const [replace, setReplace] = useState(false);
   const [preserveContinuation, setPreserveContinuation] = useState(false);
+  const [sourcePaper, setSourcePaper] = useState<PaperSize>();
+  const [preservePaper, setPreservePaper] = useState(false);
+  const [pdfChoices, setPdfChoices] = useState<PdfChoices | null>(null);
+  const [useMeasuredSizes, setUseMeasuredSizes] = useState(false);
+  const [useSuggestedSections, setUseSuggestedSections] = useState(false);
+  const [stagingHeadings, setStagingHeadings] = useState(false);
   const [corrected, setCorrected] = useState(false);
   const [preserveBreaks, setPreserveBreaks] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -54,13 +85,27 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     return controller;
   }
 
-  async function review(raw: string, signal: AbortSignal) {
+  function discardSourceChoices() {
+    setSourcePaper(undefined);
+    setPreservePaper(false);
+    setPdfChoices(null);
+    setUseMeasuredSizes(false);
+    setUseSuggestedSections(false);
+    setStagingHeadings(false);
+    setPreserveBreaks(false);
+    setPreserveContinuation(false);
+  }
+
+  async function review(raw: string, signal: AbortSignal, localPdf?: PdfEvidence) {
     if (signal.aborted) return;
     setStep("Match");
     try {
       const next = await call("import_stage", evidenceFromFile(JSON.parse(raw)), signal);
       if (signal.aborted) return;
       setCandidate(next);
+      setPdfChoices(localPdf ? pdfReviewChoices(localPdf, next) : null);
+      setUseMeasuredSizes(false);
+      setUseSuggestedSections(false);
       setPreserveBreaks(false);
       setPreserveContinuation(false);
       setReviewedSource(raw);
@@ -73,6 +118,54 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     }
   }
 
+  async function normalizeSections(enabled: boolean) {
+    if (busy || stagingHeadings || replace || !pdfChoices?.sections.length || source !== reviewedSource || corrected) return;
+    setAccepted(false);
+    setError("");
+    setPreserveBreaks(false);
+    setPreserveContinuation(false);
+    setUseMeasuredSizes(false);
+    const original = pdfChoices.original;
+    if (!enabled) {
+      setUseSuggestedSections(false);
+      setCandidate(original);
+      return;
+    }
+    const { signal } = beginOperation();
+    setStagingHeadings(true);
+    setStep("Match");
+    try {
+      const raw = evidenceFromFile(JSON.parse(source));
+      const selectedIds = new Set(pdfChoices.sections.map(choice => choice.sourceId));
+      const selectedBlocks = new Set(pdfChoices.sections.map(choice => choice.blockId));
+      const next = await call("import_stage", { format: raw.format, rows: (raw.rows as Record<string, unknown>[]).map(row =>
+        typeof row.sourceId === "string" && row.kind === "paragraph" && selectedIds.has(row.sourceId)
+          ? { ...row, kind: "heading" } : row) }, signal);
+      signal.throwIfAborted();
+      const before = sourceOrder(original.children), after = sourceOrder(next.children);
+      if (before.length !== after.length || after.some((node, index) => {
+        const prior = before[index];
+        return node.id !== prior.id || node.text !== prior.text || node.dates !== prior.dates ||
+          node.type !== (selectedBlocks.has(prior.id) ? "section" : prior.type) ||
+          JSON.stringify(node.typography) !== JSON.stringify(prior.typography) ||
+          JSON.stringify(node.richText) !== JSON.stringify(prior.richText);
+      })) throw Error("Suggested sections changed the extracted content or order. The original draft is still selected.");
+      setCandidate(next);
+      setUseSuggestedSections(true);
+    } catch (err) {
+      if (!signal.aborted) {
+        setCandidate(original);
+        setUseSuggestedSections(false);
+        setError(err instanceof Error ? err.message : "Could not review suggested sections.");
+      }
+    } finally {
+      if (!signal.aborted) {
+        setStagingHeadings(false);
+        setStep("Review");
+      }
+    }
+  }
+
   async function read(file: File | undefined, choice?: string, recovery?: AbortController) {
     if (!file) return;
     const { signal } = recovery ?? beginOperation();
@@ -80,6 +173,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     const projectFile = /\.(tex|zip)$/iu.test(file.name);
     setCandidate(null);
     setPdfSource(null);
+    discardSourceChoices();
     setSource("");
     setIssues([]);
     if (!recovery && choice === undefined) {
@@ -96,6 +190,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     setStep("Read");
     try {
       let evidence: Record<string, unknown>;
+      let localPdf: PdfEvidence | undefined;
       if (projectFile) {
         const { prepareTexImport } = await import("./tex-import-evidence.ts");
         const project = await prepareTexImport(file, { entry: choice, additionalFiles: extras.current, signal });
@@ -106,12 +201,19 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
         setStep("Review");
         if (!project.entries.length) throw Error("No TeX document entry was found.");
         if (!project.evidence) return;
+        if (/\.tex$/iu.test(file.name) && !recovery && !extras.current.size) {
+          const text = await file.text();
+          signal.throwIfAborted();
+          setSourcePaper(literalTexPaper(text));
+        }
         evidence = evidenceFromFile(project.evidence);
       } else if (/\.pdf$/iu.test(file.name) || file.type === "application/pdf") {
         const { extractBrowserPdfEvidence } = await import("./pdf-import.ts");
         const result = await extractBrowserPdfEvidence(file, { signal });
         signal.throwIfAborted();
+        localPdf = result;
         setPdfSource({ pages: result.pages, warnings: result.warnings });
+        setSourcePaper(uniformPdfPaper(result.pages));
         evidence = evidenceFromFile(result.evidence);
       } else {
         if (file.size > 1_000_000) throw Error("Evidence file must be under 1 MB.");
@@ -121,7 +223,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
       }
       const parsed = JSON.stringify(evidence, null, 2);
       setSource(parsed);
-      await review(parsed, signal);
+      await review(parsed, signal, localPdf);
     } catch (err) {
       if (!signal.aborted) {
         setStep("Choose file");
@@ -156,17 +258,31 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     }
   }
 
-  const currentDesign = replace ? target?.design ?? design : design;
+  const paperOption = !replace && !corrected && reviewedSource === source && sourcePaper !== design.paper
+    ? sourcePaper : undefined;
+  const paperSelected = preservePaper && !!paperOption;
+  const currentDesign = replace ? target?.design ?? design : preservePaper && paperOption ? { ...design, paper: paperOption } : design;
   const columns = currentDesign.layout && layouts[currentDesign.layout]?.side ? 2 : 1;
-  const withBreaks = candidate && reviewedSource === source
+  const withBreaks = candidate && reviewedSource === source && !corrected && !useSuggestedSections
     ? acceptKnownSectionBoundaries(candidate.children, candidate.children, candidate.provenance, columns) : null;
   const canPreserve = !!withBreaks?.some((node, i) => node.pageBreakBefore && !candidate?.children[i]?.pageBreakBefore);
   const currentEvidence = candidate && reviewedSource === source && !corrected && source
     ? evidenceFromFile(JSON.parse(source)) : undefined;
-  const continuation = !replace && columns===1 && currentEvidence?.format==="pdf" && candidate
-    ? confirmedSourceContinuation(candidate.children,candidate.provenance) : null;
-  const preview: ResumeDraft | null = candidate ? {
-    id: "import-preview", folderId, revision: 0, children: preserveBreaks && canPreserve && withBreaks ? withBreaks : candidate.children,
+  // Private continuation is issued only for the unchanged confirmed candidate and layout.
+  const continuation = !replace && !paperSelected && !useMeasuredSizes && !useSuggestedSections && !preserveBreaks &&
+    columns === 1 && currentEvidence?.format === "pdf" && candidate
+    ? confirmedSourceContinuation(candidate.children, candidate.provenance) : null;
+  function applyMeasuredSizes(nodes: ResumeNode[]): ResumeNode[] {
+    return nodes.map(node => {
+      const size = node.type === "paragraph" ? pdfChoices?.sizes.get(node.id) : undefined;
+      return { ...node, ...(size === undefined ? {} : { typography: { ...node.typography, size } }),
+        ...(node.children ? { children: applyMeasuredSizes(node.children) } : {}) };
+    });
+  }
+  const chosenChildren = candidate && (preserveBreaks && canPreserve && withBreaks ? withBreaks : candidate.children);
+  const preview: ResumeDraft | null = chosenChildren ? {
+    id: "import-preview", folderId, revision: 0,
+    children: useMeasuredSizes && !replace ? applyMeasuredSizes(chosenChildren) : chosenChildren,
     design: currentDesign, name,
   } : null;
   const sourceEvidence = candidate ? evidenceFromFile(JSON.parse(reviewedSource)) : null;
@@ -186,7 +302,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     setAccepted(false);
     setCandidate(null);
     setCorrected(true);
-    setPreserveContinuation(false);
+    discardSourceChoices();
     setError("");
     setStep("Review");
   }
@@ -211,7 +327,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
       ? <div className="canvas" style={{ height: "min(54dvh, 600px)" }}><Preview draft={preview} readonly sourceContinuation={preserveContinuation && continuation ? {revision:0,...continuation} : undefined} /></div>
       : <TransferPaper working={state === "loading"}>No page to preview</TransferPaper>}
     actions={<><Button type="button" disabled={busy} onClick={dismiss}>Cancel</Button>
-      {preview && candidate && <Button type="button" disabled={!accepted || busy || !name.trim() || reviewedSource !== source}
+      {preview && candidate && <Button type="button" disabled={!accepted || busy || stagingHeadings || !name.trim() || reviewedSource !== source}
         onClick={async () => {
           setBusy(true); setError("");
           try { await apply({ ...preview, name: name.trim() }, replace, preserveContinuation && continuation && currentEvidence
@@ -255,7 +371,7 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
       <p>Correct only facts supported by the source, then review again. Do not guess a date or link.</p>
       <Label>Evidence JSON<Textarea value={source} rows={12} disabled={busy}
         onChange={(event) => editEvidence(event.currentTarget.value)} /></Label>
-      <Button type="button" disabled={busy} onClick={() => { setAccepted(false); setError(""); void review(source, beginOperation().signal); }}>Review corrected evidence</Button>
+      <Button type="button" disabled={busy} onClick={() => { editEvidence(source); void review(source, beginOperation().signal); }}>Review corrected evidence</Button>
     </details>}
     {preview && candidate && <section aria-label="Candidate review">
       <TransferSummary items={[{ label: "Contents", value: `${counts.length} sections` }]} />
@@ -283,15 +399,34 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
         </li>;
       })}</ul>}
       <Label>Draft name<Input value={name} disabled={busy || replace} onChange={(event) => setName(event.currentTarget.value)} /></Label>
-      {target && <Label><Checkbox type="button" aria-label={"Replace content in " + target.name} checked={replace} disabled={busy} onCheckedChange={(value) => { setReplace(value === true); setPreserveContinuation(false); setPreserveBreaks(false); setAccepted(false); }} />
-        Replace content in {target.name} (staged for undo and explicit save)</Label>}
+      {target && <Label><Checkbox type="button" aria-label={"Replace content in " + target.name}
+        checked={replace} disabled={busy || stagingHeadings} onCheckedChange={(value) => {
+          if (value === true && useSuggestedSections && pdfChoices) setCandidate(pdfChoices.original);
+          setReplace(value === true); setUseMeasuredSizes(false); setUseSuggestedSections(false);
+          setPreservePaper(false); setPreserveContinuation(false); setPreserveBreaks(false); setAccepted(false);
+        }} />Replace content in {target.name} (staged for undo and explicit save)</Label>}
+      {paperOption && <Label><Checkbox type="button" aria-label={"Use source paper size: " + paperOption}
+        checked={preservePaper} disabled={busy || stagingHeadings} onCheckedChange={(value) => {
+          setPreservePaper(value === true); setPreserveContinuation(false); setAccepted(false);
+        }} />Use source paper size: {paperOption} (margins stay as configured)</Label>}
+      {!replace && !!pdfChoices?.sections.length && <Label>
+        <Checkbox type="button" aria-label="Use suggested PDF section headings" checked={useSuggestedSections}
+          disabled={busy || stagingHeadings} onCheckedChange={(value) => void normalizeSections(value === true)} />
+        Use suggested PDF section headings ({pdfChoices.sections.length}). This groups the following lines without changing their wording or links.
+      </Label>}
+      {!replace && !!pdfChoices?.sizes.size && <Label>
+        <Checkbox type="button" aria-label="Use measured PDF text sizes" checked={useMeasuredSizes}
+          disabled={busy || stagingHeadings} onCheckedChange={(value) => {
+            setUseMeasuredSizes(value === true); setPreserveContinuation(false); setAccepted(false);
+          }} />Use measured PDF text sizes. Keeps the current font and page settings.
+      </Label>}
       {continuation && <Label><Checkbox type="button" aria-label="Keep confirmed source continuation"
         checked={preserveContinuation} disabled={busy} onCheckedChange={(value) => {
           setPreserveContinuation(value === true); setAccepted(false);
         }} />Keep confirmed source continuation (private editor and direct PDF only)</Label>}
       {canPreserve && <Label><Checkbox type="button" aria-label="Keep confirmed source section breaks"
-        checked={preserveBreaks} disabled={busy} onCheckedChange={(value) => {
-          setPreserveBreaks(value === true); setAccepted(false);
+        checked={preserveBreaks} disabled={busy || stagingHeadings} onCheckedChange={(value) => {
+          setPreserveBreaks(value === true); setPreserveContinuation(false); setAccepted(false);
         }} />Keep confirmed source section breaks (editable; other content can reflow)</Label>}
       <Label><Checkbox type="button" aria-label="I reviewed the candidate and its warnings" checked={accepted} disabled={busy} onCheckedChange={(value) => setAccepted(value === true)} />
         I reviewed the candidate and its warnings.</Label>

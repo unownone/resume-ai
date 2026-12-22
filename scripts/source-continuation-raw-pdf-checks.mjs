@@ -40,6 +40,14 @@ try{
   assert.equal(await preserve.count(),1, "Raw two-page paragraph source did not qualify");
   assert.equal(await preserve.getAttribute("aria-checked"),"false");
   await preserve.check();
+  const typeSize=dialog.getByRole("checkbox",{name:"Use measured PDF text sizes"});
+  assert.equal(await typeSize.isChecked(),false);
+  await typeSize.check();
+  assert.equal(await preserve.count(),0,"Measured text size can reflow; it cannot carry the private continuation");
+  await typeSize.uncheck();
+  await preserve.waitFor();
+  assert.equal(await preserve.isChecked(),false,"Restored continuation still needs fresh explicit approval");
+  await preserve.check();
   await dialog.getByLabel("Draft name").fill("Owner raw PDF continuation");
   await dialog.getByRole("checkbox",{name:/reviewed the candidate/i}).check();
   await dialog.getByRole("button",{name:"Create private draft"}).click();

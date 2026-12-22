@@ -38,11 +38,8 @@ self.addEventListener("message", async ({data}:MessageEvent<ArrayBuffer>)=>{
         for(;;){
           const {done,value}=await reader.read();
           if(done)break;
-          for(const [name,style] of Object.entries(value.styles)) {
-            if(style&&typeof style==="object"&&"fontFamily" in style&&typeof style.fontFamily==="string"&&style.fontFamily) {
-              fonts.set(name,style.fontFamily);
-            }
-          }
+          // TextStyle.fontFamily is PDF.js's fallback family, not the PDF's BaseFont.
+          // Preserve per-item resource identity for run boundaries; never advertise the fallback as source evidence.
           for(const item of value.items) if("str" in item){
             if(items.length>=PDF_LIMITS.pageItems) throw Error("PDF exceeds the per-page evidence limit.");
             items.push(item);
