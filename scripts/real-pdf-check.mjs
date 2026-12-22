@@ -124,7 +124,7 @@ try {
   await options.getByRole("checkbox",{name:"Contact details"}).uncheck();
   await options.getByRole("checkbox",{name:"Clickable links"}).uncheck();
   await options.getByRole("checkbox",{name:"Skills"}).uncheck();
-  await options.getByLabel("Page size").selectOption("Letter");
+  await options.getByLabel("Paper size").selectOption("Letter");
   await options.getByText(`Saved revision ${draft.revision}`, {exact:false}).waitFor();
   await options.getByRole("checkbox",{name:"Experience"}).uncheck();
   for (const format of ["pdf","latex"]) {

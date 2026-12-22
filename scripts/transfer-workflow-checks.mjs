@@ -56,6 +56,12 @@ try{
  assert.equal(status.revision,draft.revision+1);
  assert.equal(await api("private_pdf_get",{id:draft.id,revision:draft.revision}),null);
  await page.reload();
+ for(const width of [320,390]){
+   await page.setViewportSize({width,height:844});
+   const trigger=page.getByRole("button",{name:"Export",exact:true});await trigger.waitFor();
+   assert.ok((await trigger.boundingBox()).width>=44,"Mobile export tap target");
+   assert.ok((await page.locator(".top .name").boundingBox()).width>=36,"Saved resume title remains visible");
+ }
  await page.getByRole("button",{name:"Export",exact:true}).click();
  await sheet.getByRole("button",{name:"Copy link"}).waitFor();
  console.log("Transfer workflow: single entry, three real downloads, dirty save guard, immutable hosted owner copy.");

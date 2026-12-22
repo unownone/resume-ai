@@ -85,7 +85,7 @@ export function ResumeExportOptions({draft,dirty,save,guest,hosted,hostingError,
     finally{running.current=false;if(alive.current)setBusy(false);}
   }
   return <Sheet open={open} onOpenChange={next=>{if(!busy){setOpen(next);if(!next){setLatexImages(false);setLatexFonts(false);setAdvanced(false)}}}}>
-    <SheetTrigger asChild><Button type="button" variant="default"><Download size={16}/>Export</Button></SheetTrigger>
+    <SheetTrigger asChild><Button type="button" variant="outline" className="line export" aria-label="Export"><Download size={16} aria-hidden="true"/><span>Export</span></Button></SheetTrigger>
     <SheetContent container={portal} className="resume-export-sheet" side="right" showCloseButton={false}>
       <SheetHeader><SheetTitle>Export resume</SheetTitle><SheetDescription>{draft.name} · {dirty?"Unsaved changes":guest?"Guest draft":"Saved revision "+draft.revision}</SheetDescription></SheetHeader>
       <div className="resume-export-scroll">

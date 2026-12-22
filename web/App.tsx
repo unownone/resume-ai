@@ -1693,7 +1693,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               type="button" disabled={fullyLocked || !pending || dragging || busy || saving} onClick={() => void saveDraft()}>
               <Save size={16} aria-hidden="true" /><span>Save</span>
             </Button>
-            {hosted?.id === draft.id && !guest && <Icon icon={FileText} label={"Copy private saved PDF · Rev "+hosted.revision}
+            {hosted?.id === draft.id && !guest && <Icon icon={FileText} className="private-pdf-shortcut" label={"Copy private saved PDF · Rev "+hosted.revision}
               onClick={()=>copy(location.origin+hostedPdfPath(hosted))}/>}
             {draft.slug && !guest && <Icon icon={Link2} className="icon copy-public" label="Copy public link"
               onClick={() => copy(location.origin + "/r/" + draft.slug)} />}
