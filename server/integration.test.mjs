@@ -5,6 +5,9 @@ import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { handle } from "./worker.ts";
 import { database } from "./local-db.ts";
+import { operations } from "./service.ts";
+import { selectResumeExport } from "../packages/domain/export-selection.ts";
+import { encodeResumeDocx } from "../packages/word/export.ts";
 import { publicationPdf } from "../test/fixtures/publication-pdf.mjs";
 
 const origin = "https://resume.example";
@@ -457,4 +460,63 @@ test("only the signed-in editor can unlock; locks cover API and MCP mutations, r
   assert.equal(draft.lockMode, undefined);
   assert.equal((await send("draft_save", valid)).status, 400, "unlock never revives a stale write");
   assert.equal((await send("draft_save", input())).status, 200);
+});
+
+
+test("Word export uses the same exact owner revision across signed-in API and MCP, never selection/public", async t => {
+  const db=database(), fetchFn=harness(db);
+  const read=await connect(t,fetchFn,"read");
+  const selection=await connect(t,fetchFn,"selection");
+  assert.ok(read.tools.includes("export_docx"));
+  assert.ok(!selection.tools.includes("export_docx"));
+  const own=async (tool,args={})=>{
+    const response=await fetchFn("/api/"+tool,{...post(args),headers:{...post(args).headers,Origin:origin}});
+    assert.equal(response.status,200,await response.clone().text());
+    assert.equal(response.headers.get("Cache-Control"),"private, no-store");
+    return response.json();
+  };
+  const workspace=await own("workspace"), initial=workspace.drafts[0];
+  const design=workspace.templates[0].design;
+  const data={name:"Synthetic Word SDK fixture",folderId:initial.folderId,design,children:[
+    {id:"name",type:"header",text:"Person Synthetic"},
+    {id:"private-contact",type:"contact",text:"private@example.invalid"},
+    {id:"work",type:"section",text:"Work",children:[{id:"role",type:"paragraph",text:"Read this",richText:[{text:"Read this",href:"https://example.invalid/hide"}]}]},
+    {id:"extra",type:"section",text:"EXCLUDED SECTION"}
+  ]};
+  const draft=(await own("draft_save",data)).drafts.find(d=>d.name===data.name);
+  const locked=(await own("draft_lock",{id:draft.id,revision:draft.revision,mode:"resume"})).drafts.find(d=>d.id===draft.id);
+  assert.equal(locked.lockMode,"resume");
+  const args={id:draft.id,revision:draft.revision,sectionIds:["work"],includeContact:false,includeLinks:false,includeImages:false,filename:"example",paper:"Letter"};
+  const expected=selectResumeExport(draft,{...args,format:"docx"});
+  const before=await own("workspace");
+  const preflight=await read.call("export_docx",{...args,preflightOnly:true});
+  assert.equal(Object.hasOwn(preflight,"base64"),false);
+  const out=await read.call("export_docx",args);
+  assert.deepEqual(out,await own("export_docx",args));
+  assert.deepEqual(out.warnings,preflight.warnings);
+  assert.deepEqual(Buffer.from(out.base64,"base64"),Buffer.from(encodeResumeDocx(expected.draft).bytes));
+  assert.doesNotMatch(Buffer.from(out.base64,"base64").toString("utf8"),/EXCLUDED SECTION|private@example.invalid|example.invalid\/hide/);
+  assert.equal((await selection.raw("export_docx",args)).isError,true);
+  const other=operations(db,"other-fictitious-owner",origin,true);
+  const otherWorkspace=await other("workspace",{});
+  const stranger=(await other("draft_save",{...data,folderId:otherWorkspace.folders[0].id,name:"Other owner's synthetic draft"})).drafts.find(d=>d.name==="Other owner's synthetic draft");
+  for(const preflightOnly of [false,true]){
+    assert.equal((await read.raw("export_docx",{...args,id:stranger.id,revision:stranger.revision,preflightOnly})).isError,true);
+    assert.equal((await read.raw("export_docx",{...args,revision:draft.revision+100,preflightOnly})).isError,true);
+  }
+  const oauthHeaders={Authorization:"Bearer "+read.token.access_token,"Content-Type":"application/json"};
+  assert.equal((await fetchFn("/api/export_docx",{method:"POST",headers:oauthHeaders,body:JSON.stringify(args)})).status,401);
+  assert.equal((await fetchFn("/api/export_docx",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(args)})).status,401);
+  assert.equal((await fetchFn("/api/public/"+draft.id+"/docx")).status,404);
+  assert.equal((await fetchFn("/api/public/"+draft.id)).status,404);
+  assert.equal((await fetchFn(serverUrl,{method:"POST",headers:{...oauthHeaders,Origin:"https://unrelated.example"},body:JSON.stringify(args)})).status,403);
+  assert.deepEqual(await own("workspace"),before);
+  assert.equal((await db.prepare("SELECT count(*) AS total FROM private_resume_pdfs").first()).total,0);
+  // Revoking the exact read grant blocks future tool calls without changing a saved revision.
+  const {grants}=await (await fetchFn("/api/grants",{headers:dev})).json();
+  const grant=grants.find(g=>g.scope==="read");
+  assert.ok(grant);
+  const revoked=await fetchFn("/api/grants?id="+grant.id,{method:"DELETE",headers:dev});
+  assert.equal((await revoked.json()).revoked,true);
+  assert.equal((await fetchFn(serverUrl,{method:"POST",headers:oauthHeaders,body:JSON.stringify(args)})).status,401);
 });

@@ -2,7 +2,7 @@
 name: resume-ai
 description: Use the Resume AI MCP server to review selections, tailor private forks and share approved revisions.
 metadata:
-  version: 1.2.0
+  version: 1.3.0
 ---
 # Resume AI agent guide
 
@@ -28,4 +28,7 @@ Use resume_preview with the exact draft ID and revision. Return the private link
 
 ## Export a selection
 
-For a local PDF, use Export options in the editor. It includes any unsaved edits shown in the preview. For an editable LaTeX ZIP, call `export_latex_zip` with read scope and an owned draft's exact `id` and `revision`. Pass the requested visible `sectionIds`, `includeContact`, `includeLinks`, `includeImages`, `paper` (A4 or Letter) and `filename`. Omit sectionIds for all visible sections. An empty list is rejected. Contact blocks and link targets default on. Supported JPEG portraits require explicit opt-in. The result contains base64 ZIP bytes, filename, MIME type and revision. Export does not save or publish. Do not switch revisions on failure.
+For a local PDF, use Export in the editor. Save any unsaved edits before exporting so the exact saved revision is selected. For an editable LaTeX ZIP, call `export_latex_zip` with read scope and an owned draft's exact `id` and `revision`. Pass the requested visible `sectionIds`, `includeContact`, `includeLinks`, `includeImages`, `paper` (A4 or Letter) and `filename`. Omit sectionIds for all visible sections. An empty list is rejected. Contact blocks and link targets default on. Supported JPEG portraits require explicit opt-in. The result contains base64 ZIP bytes, filename, MIME type and revision. Export does not save or publish. Do not switch revisions on failure.
+
+
+For an editable Word document, call `export_docx` with read scope and the same exact owned `id` and `revision` plus the selection fields above. Set `preflightOnly: true` first to obtain compatibility and font warnings, filename, MIME type and revision without file bytes. Present the warnings to the user before making the file available, then omit `preflightOnly` (or set it false) to receive base64 DOCX bytes with the same warnings. Use `includeImages: true` only when the user requests the supported portrait. The server creates editable native paragraphs, runs, lists, links and tab stops, not page screenshots; differences in fonts and pagination on the receiving machine are possible. Do not claim native Microsoft Word verification from this output alone. Neither operation saves, publishes, creates a hosted artifact, or changes a lock. Do not share the private result publicly without separate user authorization. If a selection or revision is unavailable, report it rather than silently substituting another.

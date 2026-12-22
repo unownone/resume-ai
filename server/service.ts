@@ -3,6 +3,7 @@ import { importEvidence, stageImport } from "./import-evidence.ts";
 import { semanticTypographySchema } from "../packages/domain/date-typography-schema.ts";
 import { edgeMarginMm, nameSizePt } from "../packages/domain/page-design.ts";
 import { latex, latexZip, importTemplate } from "../packages/latex/index.ts";
+import { encodeResumeDocx, inspectResumeDocx } from "../packages/word/export.ts";
 import { z } from "zod";
 import { selectResumeExport } from "../packages/domain/export-selection.ts";
 import { blockEdit, childrenSchema, id, projectVisibleNodes, resumeFont, verifyTree } from "./resume-contract.ts";
@@ -55,6 +56,9 @@ const children = childrenSchema(style.omit({
 }));
 const edit = { id: id.optional(), name },
   head = { id, revision };
+const exportSelectionFields = { ...head, sectionIds: z.array(id).max(500).optional(),
+  includeContact: z.boolean().optional(), includeLinks: z.boolean().optional(), includeImages: z.boolean().optional(),
+  paper: z.enum(["A4", "Letter"]).optional(), filename: z.string().max(150).optional() };
 type ToolScope = "read" | "write" | "publish" | "owner";
 const schema = <Shape extends z.ZodRawShape>(description: string, fields: Shape, scope: ToolScope = "write") => ({
   description,
@@ -78,9 +82,11 @@ export const catalog = {
   ),
   export_latex_zip: schema(
     "Export an exact owned resume revision as an editable offline LuaLaTeX ZIP. Exports do not save or publish.",
-    { ...head, sectionIds: z.array(id).max(500).optional(), includeContact: z.boolean().optional(), includeLinks: z.boolean().optional(),
-      includeImages: z.boolean().optional(), paper: z.enum(["A4", "Letter"]).optional(), filename: z.string().max(150).optional() },
-    "read",
+    exportSelectionFields, "read",
+  ),
+  export_docx: schema(
+    "Export an exact owned resume revision as one editable Word document. Use preflightOnly first to review compatibility warnings. Portraits require explicit opt-in. Never saves or publishes.",
+    { ...exportSelectionFields, preflightOnly: z.boolean().optional() }, "read",
   ),
   export_latex: schema(
     "Export a visible resume revision as LuaLaTeX.",
@@ -293,6 +299,23 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
       const a = command.args;
       const draft = await at(a.id, a.revision);
       return { id: draft.id, revision: draft.revision, ...verifyTree(a.expected, draft.children) };
+    }
+    // Exact owned-revision reads deliberately run before the workspace seed/setup path.
+    // They never initialise or modify a workspace, including an unavailable owner.
+    if (command.key === "export_docx") {
+      const { id, revision, includeContact = true, includeLinks = true, includeImages = false,
+        filename = "resume-word", preflightOnly = false, ...options } = command.args;
+      const draft = await at(id, revision);
+      if (options.sectionIds?.some(sectionId => !draft.children.some(node =>
+        node.id === sectionId && node.type === "section" && !node.hidden)))
+        throw Error("Section selection unavailable");
+      const selected = selectResumeExport(draft, { ...options, filename, includeContact, includeLinks, includeImages, format: "docx" });
+      if (selected.empty) throw Error("Select content to export");
+      const meta = { filename: selected.filename, mimeType: selected.mime, revision: selected.revision };
+      if (preflightOnly) return { ...meta, warnings: inspectResumeDocx(selected.draft) };
+      const result = encodeResumeDocx(selected.draft);
+      if (result.bytes.length > 1_000_000) throw Error("Word export exceeds the 1 MB transfer limit");
+      return { ...meta, warnings: result.warnings, base64: Buffer.from(result.bytes).toString("base64") };
     }
     let row = await sql("SELECT * FROM workspaces WHERE uid=?", uid).first<WorkspaceRow>();
     if (!row) {

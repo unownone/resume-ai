@@ -6,6 +6,9 @@ Connect a Streamable HTTP MCP client to `https://resumes.ikr.one/mcp`, or `/mcp`
 
 Call `skill_registry` with read scope to discover versioned repo paths, required scopes, advertised tool names, and the same origin’s MCP URL. The [registry source](../skills/registry.ts), [general agent skill](../skills/resume-ai/SKILL.md), and [import skill](../skills/resume-ai-import/SKILL.md) ship in this repository. Install/copy the skill from the same release or commit as the server where possible. If an MCP client caches tools, refresh the connector to pick up the recursive schema; do not flatten the tree to fit a stale schema.
 
+`export_docx` is a read-only exact-revision export with the same content selection as the editor's native Word writer: explicit draft ID and revision, optional visible section IDs, contact/link/image flags, paper, and filename. Portraits are off unless explicitly selected. `preflightOnly: true` returns only filename, MIME type, revision and warnings; omit it to obtain those fields and base64 DOCX bytes (1 MB decoded transfer limit). Both forms use the saved snapshot, never save/publish, and do not expose a public file or change a lock. The selection-only grant cannot discover or call this tool. A receiving Word application may substitute unembedded fonts; native pagination can differ from PDF. Show warnings before delivering the document.
+
+
 Call `account_identity` with read scope to retrieve the authenticated account's `subject` and `label`. Bind the grant to the issuer and subject. Display the label for account confirmation. Older grants can show an account suffix until the owner consents again.
 
 ## Private jobOS PDF transfer
