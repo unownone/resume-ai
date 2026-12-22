@@ -2,8 +2,9 @@ import { assertResumeEdit, assertResumeWritable, resumeLockModes } from "../pack
 import { importEvidence, stageImport } from "./import-evidence.ts";
 import { semanticTypographySchema } from "../packages/domain/date-typography-schema.ts";
 import { edgeMarginMm, nameSizePt } from "../packages/domain/page-design.ts";
-import { latex, importTemplate } from "../packages/latex/index.ts";
+import { latex, latexZip, importTemplate } from "../packages/latex/index.ts";
 import { z } from "zod";
+import { selectResumeExport } from "../packages/domain/export-selection.ts";
 import { blockEdit, childrenSchema, id, projectVisibleNodes, resumeFont, verifyTree } from "./resume-contract.ts";
 import { discoverFonts, fontCatalogFields } from "./font-discovery.ts";
 import { skillRegistry } from "../skills/registry.ts";
@@ -74,6 +75,12 @@ export const catalog = {
   draft_verify: schema(
     "Compare an expected complete tree against a stored private revision. Reports differences in hierarchy, order, text, links, or styling; never mutates the draft.",
     { ...head, expected: children }, "read",
+  ),
+  export_latex_zip: schema(
+    "Export an exact owned resume revision as an editable offline LuaLaTeX ZIP. Exports do not save or publish.",
+    { ...head, sectionIds: z.array(id).max(500).optional(), includeContact: z.boolean().optional(), includeLinks: z.boolean().optional(),
+      includeImages: z.boolean().optional(), paper: z.enum(["A4", "Letter"]).optional(), filename: z.string().max(150).optional() },
+    "read",
   ),
   export_latex: schema(
     "Export a visible resume revision as LuaLaTeX.",
@@ -346,6 +353,14 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         d.revision++;
         d.lockMode = mode === "unlocked" ? undefined : mode;
         break;
+      }
+      case "export_latex_zip": {
+        const { id, revision, includeContact = true, includeLinks = true, includeImages = false, filename = "resume-latex", ...options } = command.args;
+        const selected = selectResumeExport(await at(id, revision), { ...options, filename, includeContact, includeLinks, includeImages, format: "latex" });
+        if (selected.empty) throw Error("Select content to export");
+        const bytes = latexZip(selected.draft);
+        if (bytes.length > 1_000_000) throw Error("LaTeX export exceeds the 1 MB transfer limit");
+        return { filename: selected.filename, mimeType: selected.mime, revision: selected.revision, base64: Buffer.from(bytes).toString("base64") };
       }
       case "export_latex": {
         const a = command.args;

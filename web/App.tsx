@@ -89,6 +89,7 @@ import {
 import Preview from "./Preview.tsx";
 import WorkspaceDesignPane from "./WorkspaceDesignPane.tsx";
 import ResumePdfExport from "./ResumePdfExport.tsx";
+import { ResumeExportOptions } from "./ResumeExportOptions.tsx";
 import "./app.css";
 import {
   afterWorkspaceSave, readPreference, readWorkspaceSession, restoreWorkspaceSession, writePreference,
@@ -1673,6 +1674,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
             <ResumePdfExport draft={draft} className="line export" notify={toast}>
               <FileDown size={16} />
             </ResumePdfExport>
+            <ResumeExportOptions key={draft.id} draft={draft} dirty={dirty} />
             <Button
               variant="default"
               className="primary publish"
