@@ -50,6 +50,25 @@ try{
   const after=await css();assert.match(after.font,/Inter/);assert.equal(after.weight,"700");
   await check.uncheck();assert.deepEqual(await css(),before);assert.equal(await create.isDisabled(),true);
   await check.check();assert.deepEqual(await css(),after);
+  if(process.env.RESUME_FONT_JOIN_EXPECTED){
+    // Independently authored fixture treatment: approve each suggested pair
+    // via the real review controls, not by mutating a staged document.
+    const label=dialog.locator('label[for="preserve-import-fonts"]');
+    const initial=Number((await label.innerText()).match(/(\d+) rows/)[1]);
+    await dialog.getByRole("button",{name:/Review source line wraps/}).click();
+    let joins=0;
+    const join=dialog.getByRole("button",{name:"Join source lines",exact:true});
+    while(await join.count()){
+      assert(joins<120,"Bound reviewed join count");
+      await join.first().click();joins++;
+      assert.equal(await check.isChecked(),false,"Joining must reset face consent");
+    }
+    assert(joins>0);
+    const remaining=Number((await label.innerText()).match(/(\d+) rows/)[1]);
+    assert.equal(remaining,Number(process.env.RESUME_FONT_JOIN_EXPECTED));
+    console.log(JSON.stringify({initial,joins,remaining}));
+    await check.check();
+  }
   await agree.check();await create.click();await dialog.waitFor({state:"hidden",timeout:60000});
   await page.waitForURL(/\/resumes\/[a-f0-9-]+$/u);
   const id=new URL(page.url()).pathname.split("/").at(-1);

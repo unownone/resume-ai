@@ -167,7 +167,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     ...node,...(sizes.has(node.id)?{typography:{...node.typography,size:sizes.get(node.id)!}}:{}),
     ...(node.children?{children:applySizes(node.children)}:{}),
   }));
-  const fontProposals=pdfSource&&reviewEvidence&&candidate?proposePdfFonts(pdfSource,reviewEvidence,match(reviewEvidence).provenance,candidate.children):[];
+  const fontProposals=pdfSource&&reviewEvidence&&candidate?proposePdfFonts(pdfSource,reviewEvidence,match(reviewEvidence).provenance,candidate.children,continuations):[];
   const sized=candidate&&(preserveSizes?applySizes(candidate.children):candidate.children);
   const reviewedChildren=sized&&(preserveFonts?applyPdfFonts(sized,fontProposals):sized);
   const observedInset=pdfSource ? proposePdfLeftInset(pdfSource) : undefined;

@@ -1,6 +1,7 @@
 import type { ResumeNode, Typography } from "../packages/domain/types.ts";
 import type { ImportEvidence } from "../server/import-evidence.ts";
 import type { PdfEvidence } from "./pdf-import-evidence.ts";
+import { attachPdfContinuation, detachPdfContinuation, type ContinuationPair } from "./pdf-continuation-review.ts";
 
 export type PdfFontEvidence=PdfEvidence & { observedFaceNames?: Record<string,string> };
 type Face=Required<Pick<Typography,"font"|"weight"|"italic">>;
@@ -37,16 +38,37 @@ export function mergePdfFontNames(base:PdfEvidence,metadata:PdfEvidence):PdfFont
     !base.evidence.rows.filter(r=>r.page===w.page).every(r=>observedFaceNames[r.sourceId]));
   return {...base,warnings,observedFaceNames};
 }
-export function proposePdfFonts(source:PdfFontEvidence,review:ImportEvidence,provenance:readonly {sourceId:string;blockId:string;page?:number}[],children:readonly ResumeNode[]):Proposal[]{
+export function proposePdfFonts(source:PdfFontEvidence,review:ImportEvidence,provenance:readonly {sourceId:string;blockId:string;page?:number}[],children:readonly ResumeNode[],continuations:readonly ContinuationPair[]=[]):Proposal[]{
   if(!source.observedFaceNames||review.format!=="pdf")return [];
   const nodes=new Map<string,ResumeNode>();
   function walk(list:readonly ResumeNode[]){for(const n of list){nodes.set(n.id,n);walk(n.children??[]);}}
   walk(children);
   return review.rows.flatMap(row=>{
     const original=source.evidence.rows.find(r=>r.sourceId===row.sourceId);
-    if(!original||row.page!==original.page||row.date||!equalRuns(row.runs,original.runs))return [];
+    if(!original||row.page!==original.page||row.date)return [];
     const name=source.observedFaceNames![row.sourceId];
     const face=name&&exactBundledPdfFace(name);
+    if(!equalRuns(row.runs,original.runs)){
+      // Only the explicit local Join action may retain a source face across
+      // two rows. The removed row must have exactly the same supported face;
+      // replay the existing inverse and forward contracts on the selected
+      // pair, including their geometry/size, source marks and link spans.
+      const claims=continuations.filter(p=>p.firstSourceId===row.sourceId||p.nextSourceId===row.sourceId);
+      const pair=claims[0];
+      if(!face||claims.length!==1||pair.firstSourceId!==row.sourceId||pair.page!==row.page||
+         continuations.filter(p=>p.firstSourceId===pair.nextSourceId||p.nextSourceId===pair.nextSourceId).length!==1||
+         review.rows.filter(r=>r.sourceId===row.sourceId).length!==1||
+         review.rows.some(r=>r.sourceId===pair.nextSourceId)||provenance.some(p=>p.sourceId===pair.nextSourceId))return [];
+      const nextName=source.observedFaceNames![pair.nextSourceId];
+      const nextFace=nextName&&exactBundledPdfFace(nextName);
+      if(!nextFace||face.font!==nextFace.font||face.weight!==nextFace.weight||face.italic!==nextFace.italic)return [];
+      try{
+        const joined={...review,rows:[row]};
+        const restored=detachPdfContinuation(source,joined,pair);
+        const replay=attachPdfContinuation(source,restored,pair);
+        if(replay.rows.length!==1||!equalRuns(replay.rows[0].runs,row.runs))return [];
+      }catch{return [];}
+    }
     const matches=provenance.filter(p=>p.sourceId===row.sourceId&&p.page===row.page);
     if(!face||matches.length!==1)return [];
     const {blockId}=matches[0];
@@ -56,7 +78,7 @@ export function proposePdfFonts(source:PdfFontEvidence,review:ImportEvidence,pro
     // role/employer labels are safe provided they contain no separate date.
     if(!node||provenance.filter(p=>p.blockId===blockId).length!==1||
        node.dates||node.trailingDetail||((node.type==="section"||node.type==="header")&&node.children?.length)||
-       node.richText?.some(run=>run.bold||run.italic)||node.text!==original.runs.map(r=>r.text).join(""))return [];
+       node.richText?.some(run=>run.bold||run.italic)||node.text!==row.runs.map(r=>r.text).join(""))return [];
     return [{sourceId:row.sourceId,blockId,name,face}];
   });
 }

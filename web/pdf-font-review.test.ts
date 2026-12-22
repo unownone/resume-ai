@@ -53,3 +53,33 @@ test("changed rows, section inheritance and duplicate mappings never receive adv
   assert.deepEqual(proposePdfFonts(merged,review,stage.provenance,stage.children).map(p=>p.sourceId),["pdf-row-3"]);
   assert.equal(proposePdfFonts(merged,review,[...stage.provenance,stage.provenance[2]],stage.children).length,0);
 });
+
+import { attachPdfContinuation, detachPdfContinuation, proposePdfContinuations } from "./pdf-continuation-review.ts";
+test("approved unchanged continuation retains the exact shared bundled face, without broadening mixed or corrected rows",()=>{
+  const evidence=emptyPdfEvidence();
+  appendPdfPage(evidence,{number:1,width:612,height:792,rotation:0,convert:(x,y)=>[x,792-y],fonts:new Map(),items:[
+    {...item("A long fictional line with a verified source link","a",44,700),width:492},
+    {...item("continued text","b",44,688),width:75},
+  ],annotations:[{subtype:"Link",url:"https://example.test/one",rect:[44,700,536,710]}, {subtype:"Link",url:"https://example.test/two",rect:[44,688,119,698]}]});
+  const source={...evidence,observedFaceNames:{"pdf-row-1":"Inter-Regular","pdf-row-2":"ABCDEF+Inter-Regular"}};
+  const review=evidence.evidence as ImportEvidence;
+  const [pair]=proposePdfContinuations(source,review);
+  assert(pair);
+  const joined=attachPdfContinuation(source,review,pair);
+  const stage=stageImport(joined);
+  const proposals=(s=source,r=joined,claims=[pair],provenance=stage.provenance)=>proposePdfFonts(s,r,provenance,stage.children,claims);
+  assert.deepEqual(proposals().map(p=>p.face),[{font:"Inter",weight:400,italic:false}]);
+  assert.equal(proposals(source,joined,[]).length,0,"Explicit join state is required");
+  assert.equal(proposals(source,joined,[pair,pair]).length,0,"Duplicate claim is invalid");
+  assert.equal(proposals(source,joined,[pair],[...stage.provenance,{sourceId:pair.nextSourceId,page:pair.page,blockId:"unexpected"}]).length,0);
+  for(const name of ["Inter-Bold","Inter-Italic","Inter","Unknown-Regular",""]){
+    assert.equal(proposals({...source,observedFaceNames:{"pdf-row-1":"Inter-Regular","pdf-row-2":name}}).length,0,name);
+  }
+  const wrongSize=structuredClone(source);wrongSize.pages[0].rows[1].measuredSizePt=11;
+  assert.equal(proposals(wrongSize).length,0);
+  const corrected=structuredClone(joined);corrected.rows[0].runs[0].link!.href="https://example.test/replaced";
+  assert.equal(proposals(source,corrected).length,0);
+  const restored=detachPdfContinuation(source,joined,pair);
+  const fresh=stageImport(restored);
+  assert.equal(proposePdfFonts(source,restored,fresh.provenance,fresh.children).length,2);
+});
