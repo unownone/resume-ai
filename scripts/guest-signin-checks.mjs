@@ -36,7 +36,7 @@ try {
   await page.waitForFunction(() => window.testGooglePopupCalls === 1);
   assert.equal(await page.getByRole("dialog").count(), 0, "Dashboard sign-in must not open an app confirmation");
   assert.equal(await popupCalls(), 1, "One click starts Google exactly once");
-  await page.getByRole("button", { name: "New draft", exact: true }).click();
+  await page.getByRole("button", { name: "New resume", exact: true }).click();
   const form = page.getByRole("dialog");
   await form.getByRole("textbox", { name: "Name" }).fill("Guest stays in this tab");
   await form.getByRole("button", { name: "Create draft" }).click();

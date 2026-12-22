@@ -26,13 +26,21 @@ type MutationInputs = {
   remove: { collection: "folders" | "facts" | "templates" | "drafts"; id: string };
 };
 type Inputs = MutationInputs & {
+  private_pdf_store: Revision & { pdfBase64: string };
+  private_pdf_status: Revision;
+  private_pdf_get: Revision;
   history: { id: string };
   published_snapshot: { id: string };
   draft_compare: Fork;
   grants: undefined;
   revoke: { id: string };
 };
+export type PrivatePdfReceipt = { id: string; revision: number; bytes: number };
+export type PrivatePdfFile = PrivatePdfReceipt & { pdfBase64: string };
 type Results = { [K in keyof MutationInputs]: Workspace } & {
+  private_pdf_store: PrivatePdfReceipt;
+  private_pdf_status: PrivatePdfReceipt | null;
+  private_pdf_get: PrivatePdfFile | null;
   history: ResumeDraft[];
   published_snapshot: ResumeDraft | null;
   draft_compare: ResumeChange[];
@@ -62,7 +70,22 @@ function isChange(value: unknown): value is ResumeChange {
     (change.blockId === null || typeof change.blockId === "string") &&
     values.every((part) => Array.isArray(part) && part.every((id: unknown) => typeof id === "string"));
 }
+function privateReceipt(value: unknown): PrivatePdfReceipt {
+  const row = jsonObject(value);
+  if (!row || typeof row.id !== "string" || typeof row.revision !== "number" ||
+      !Number.isSafeInteger(row.revision) || row.revision < 1 ||
+      typeof row.bytes !== "number" || !Number.isSafeInteger(row.bytes) || row.bytes <= 0) return invalid();
+  return {id:row.id, revision:row.revision, bytes:row.bytes};
+}
 const decoders: { [K in WorkspaceAction]: (value: unknown) => Results[K] } = {
+  private_pdf_store: privateReceipt,
+  private_pdf_status: value => value === null ? null : privateReceipt(value),
+  private_pdf_get: value => {
+    if (value === null) return null;
+    const receipt = privateReceipt(value), row = jsonObject(value);
+    if (typeof row?.pdfBase64 !== "string") return invalid();
+    return {...receipt,pdfBase64:row.pdfBase64};
+  },
   folder_save: workspaceData,
   draft_save: workspaceData,
   draft_lock: workspaceData,

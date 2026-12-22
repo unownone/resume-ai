@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { database } from "./local-db.ts";
+import { privateResumePdf } from "./private-resume-pdf.ts";
+import { publicationPdf } from "../test/fixtures/publication-pdf.mjs";
+const a = {id:"fictional",revision:1};
+const pdfBase64 = btoa(publicationPdf("Fictional one"));
+test("private PDF is immutable and scoped to owner and exact saved revision",async()=>{
+  const db=database();
+  await db.prepare("INSERT INTO workspaces VALUES(?,?,?)").bind("owner",1,JSON.stringify({drafts:[{id:a.id,revision:1}]})).run();
+  await db.prepare("INSERT INTO revisions VALUES(?,?,?,?)").bind("owner",a.id,1,"{}").run();
+  const call=(key,input,uid="owner")=>privateResumePdf(db,uid,key,input);
+  assert.equal(await call("private_pdf_status",a),null);
+  await assert.rejects(call("private_pdf_store",{...a,revision:2,pdfBase64}),/unavailable/);
+  await assert.rejects(call("private_pdf_store",{...a,pdfBase64},"other"),/unavailable/);
+  await assert.rejects(call("private_pdf_store",{...a,pdfBase64:btoa("bad")}),/valid PDF/);
+  const saved=await call("private_pdf_store",{...a,pdfBase64});
+  assert.equal(saved?.revision,1);
+  assert.equal(await call("private_pdf_get",a,"other"),null);
+  assert.equal((await call("private_pdf_get",a)).pdfBase64,pdfBase64);
+  await call("private_pdf_store",{...a,pdfBase64:btoa(publicationPdf("Different"))});
+  assert.equal((await call("private_pdf_get",a)).pdfBase64,pdfBase64);
+  await db.prepare("UPDATE workspaces SET data=? WHERE uid=?").bind(JSON.stringify({drafts:[]}),"owner").run();
+  assert.equal(await call("private_pdf_get",a),null);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM private_resume_pdfs").first())?.n,0);
+});

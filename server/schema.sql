@@ -18,3 +18,11 @@ CREATE TRIGGER IF NOT EXISTS update_workspace AFTER UPDATE ON workspaces BEGIN
  DELETE FROM publications WHERE uid=new.uid;
  INSERT INTO publications SELECT json_extract(value,'$.slug'),new.uid,json_extract(value,'$.id'),json_extract(value,'$.publishedRevision') FROM json_each(new.data,'$.drafts') WHERE json_extract(value,'$.slug') IS NOT NULL;
 END;
+CREATE TABLE IF NOT EXISTS private_resume_pdfs (
+ uid TEXT NOT NULL, draft TEXT NOT NULL, revision INTEGER NOT NULL,
+ pdf BLOB NOT NULL, created_at INTEGER NOT NULL,
+ PRIMARY KEY(uid,draft,revision)
+);
+CREATE TRIGGER IF NOT EXISTS clean_private_resume_pdfs AFTER UPDATE ON workspaces BEGIN
+ DELETE FROM private_resume_pdfs WHERE uid=new.uid AND draft NOT IN (SELECT json_extract(value,'$.id') FROM json_each(new.data,'$.drafts'));
+END;

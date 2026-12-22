@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {database} from "./local-db.ts";
+import {handle} from "./worker.ts";
+import {publicationPdf} from "../test/fixtures/publication-pdf.mjs";
+test("private PDF endpoints require the signed-in editor and never publish",async()=>{
+ const DB=database(),origin="https://private-pdf.example";
+ const post=(key,input,headers={Authorization:"Bearer dev",Origin:origin})=>handle(new Request(origin+"/api/"+key,{method:"POST",headers,body:JSON.stringify(input)}),{DB},true);
+ const workspace=await(await post("workspace",{})).json(),d=workspace.drafts[0],anchor={id:d.id,revision:d.revision};
+ const input={...anchor,pdfBase64:btoa(publicationPdf("Fictional private PDF"))};
+ assert.equal((await post("private_pdf_store",input,{})).status,401);
+ assert.equal((await post("private_pdf_store",input,{Authorization:"Bearer dev",Origin:"https://other.example"})).status,403);
+ assert.equal((await post("private_pdf_store",input)).status,200);
+ const data=await(await post("private_pdf_get",anchor)).json();
+ assert.equal(data.pdfBase64,input.pdfBase64);
+ assert.equal(await DB.prepare("SELECT count(*) AS n FROM publications").first().then(row=>row.n),0);
+ assert.equal((await handle(new Request(origin+"/api/public/"+d.id+"/pdf"),{DB},true)).status,404);
+ const after=await(await post("workspace",{})).json();
+ assert.equal(after.drafts[0].revision,d.revision);
+ assert.equal(after.version,workspace.version);
+});

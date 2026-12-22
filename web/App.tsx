@@ -62,7 +62,7 @@ import {
   ChevronRight,
   Clipboard,
   Ellipsis,
-  FileDown,
+  Upload,
   FileText,
   Folder,
   GitFork,
@@ -88,8 +88,10 @@ import {
 } from "lucide-react";
 import Preview from "./Preview.tsx";
 import WorkspaceDesignPane from "./WorkspaceDesignPane.tsx";
-import ResumePdfExport from "./ResumePdfExport.tsx";
+import { hostedPdfBlob, hostedPdfPath, saveHostedPdf } from "./hosted-pdf.ts";
+import type { PrivatePdfReceipt } from "./workspace-actions.ts";
 import { ResumeExportOptions } from "./ResumeExportOptions.tsx";
+import { ResumeImportDialog } from "./ResumeImportDialog.tsx";
 import "./app.css";
 import {
   afterWorkspaceSave, readPreference, readWorkspaceSession, restoreWorkspaceSession, writePreference,
@@ -185,6 +187,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     });
   }
   const [drawer, setDrawer] = useState(false);
+  const [importOpen,setImportOpen]=useState(false);
   const settings = useRef<HTMLDialogElement>(null);
   const [appearance, setAppearance] = useState<Appearance>(() => {
     const mode = readPreference("resume-theme");
@@ -225,6 +228,15 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   const [redo, setRedo] = useState<ResumeDraft[]>([]);
   const saveLock = useRef(false);
   const current = drafts.find((d) => d.id === draftId);
+  const [hosted,setHosted] = useState<PrivatePdfReceipt | null>(null);
+  const [hostingError,setHostingError] = useState("");
+  useEffect(() => {
+    setHosted(null); setHostingError("");
+    if (guest || !current) return;
+    let active=true;
+    void call("private_pdf_status",{id:current.id,revision:current.revision}).then(value=>{ if(active)setHosted(value); }).catch(()=>{});
+    return ()=>{active=false};
+  },[owner,current?.id,current?.revision]);
   const draft = pending || current;
   const lockMode = current?.lockMode ?? "unlocked";
   const fullyLocked = lockMode === "resume";
@@ -405,6 +417,17 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       if (!saved) throw Error("The save response did not contain the draft.");
       setPending((local) => afterWorkspaceSave(local && sameEditableDraft(local, sent) ? sent : local, sent, saved));
       toast(guest ? "Draft kept in this tab." : "Draft saved.");
+      if (!guest) {
+        try {
+          const receipt = await saveHostedPdf(call,saved);
+          setHosted(receipt); setHostingError("");
+          toast("Draft saved · private PDF ready.");
+        } catch (e) {
+          setHostingError(errorText(e));
+          toast("Draft saved. Private PDF not ready; retry from Export.");
+        }
+      }
+      return saved;
     } catch (e) {
       setSaveError(errorText(e));
     } finally {
@@ -599,8 +622,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     setBusy(true);
     setError("");
     try {
-      // Only this explicit public action transmits the rendered PDF.
-      // Ordinary Export PDF and Save draft never upload PDF bytes.
+      // Publication is the only action that exposes a saved PDF publicly.
+      // Ordinary Save stores a separate owner-only artifact.
       const { resumePdfBlob } = await import("./resume-pdf.tsx");
       const pdf = await resumePdfBlob(savedDraft);
       if (pdf.size > 1_500_000) throw Error("The PDF is too large to publish (1.5 MB limit).");
@@ -1361,6 +1384,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           </div>
           {resumes && (
             <>
+              {folder && <Button variant="outline" onClick={()=>setImportOpen(true)}><Upload size={16}/>Import resume</Button>}
               {folder && (
                 <Button
                   variant="outline"
@@ -1376,7 +1400,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 onClick={folder ? createDraft : () => show("New folder")}
               >
                 <Plus size={16} />
-                {folder ? "New draft" : "New folder"}
+                {folder ? "New resume" : "New folder"}
               </Button>
             </>
           )}
@@ -1612,6 +1636,14 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         <AppearancePanel value={appearance} dark={dark} onChange={changeAppearance}
           defaults={{ scheme: "grove", mode: "system", density: "comfortable" }} />
       </NativeDialog>
+      {importOpen && folder && <ResumeImportDialog folderId={folder.id} folderName={folder.name} design={base}
+        dark={dark} scheme={appearance.scheme} close={()=>setImportOpen(false)} apply={async input=>{
+          const result=await call("draft_save",input);
+          const saved=result.drafts.filter(item=>!drafts.some(prior=>prior.id===item.id)).at(-1);
+          if(!saved)throw Error("The imported draft was not returned.");
+          setImportOpen(false);open(saved);
+          if(!guest)try {setHosted(await saveHostedPdf(call,saved));}catch(e){setHostingError(errorText(e));}
+        }}/>}
       <header className="top" inert={drawer}>
         <Icon
           icon={Menu}
@@ -1661,6 +1693,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               type="button" disabled={fullyLocked || !pending || dragging || busy || saving} onClick={() => void saveDraft()}>
               <Save size={16} aria-hidden="true" /><span>Save</span>
             </Button>
+            {hosted?.id === draft.id && !guest && <Icon icon={FileText} label={"Copy private saved PDF · Rev "+hosted.revision}
+              onClick={()=>copy(location.origin+hostedPdfPath(hosted))}/>}
             {draft.slug && !guest && <Icon icon={Link2} className="icon copy-public" label="Copy public link"
               onClick={() => copy(location.origin + "/r/" + draft.slug)} />}
             <Button
@@ -1672,10 +1706,14 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               <GitFork size={16} />
               Fork resume
             </Button>
-            <ResumePdfExport draft={draft} className="line export" notify={toast}>
-              <FileDown size={16} />
-            </ResumePdfExport>
-            <ResumeExportOptions key={draft.id} draft={draft} dirty={dirty} />
+            <ResumeExportOptions key={draft.id} draft={current ?? draft} dirty={dirty}
+              save={saveDraft} guest={Boolean(guest)} hosted={hosted?.id === draft.id ? hosted : null}
+              hostingError={hostingError} onHost={async () => {
+                if (!current || pending || guest) return;
+                try { setHosted(await saveHostedPdf(call,current)); setHostingError(""); }
+                catch(e){setHostingError(errorText(e));}
+              }} copyHosted={receipt => copy(location.origin+hostedPdfPath(receipt))}
+              downloadHosted={async receipt=>{const file=await call("private_pdf_get",{id:receipt.id,revision:receipt.revision});return file?hostedPdfBlob(file.pdfBase64):null;}}/>
             <Button
               variant="default"
               className="primary publish"

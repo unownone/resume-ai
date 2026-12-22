@@ -1,3 +1,4 @@
+import {prepareEditorPdf} from "./editor-export-helpers.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -63,9 +64,9 @@ try {
     e => parseFloat(getComputedStyle(e).marginTop)) - 4.25 * 96 / 72) < .05);
   assert.equal(await sheets.nth(0).locator('[data-block-id="break-last-work"]').count(), 1);
   assert.equal(await sheets.nth(0).locator('[data-block-id="break-study"]').count(), 0);
-  await page.getByRole("button", { name: "Export PDF", exact: true }).click();
-  const download = page.getByRole("link", { name: "Download PDF" });
-  const retry = page.getByRole("button", { name: "Retry PDF export" });
+  await prepareEditorPdf(page);
+  const download = page.getByRole("link", { name: "Download again" });
+  const retry = page.getByRole("alert").filter({hasText:/Could not|invalid|failed/i});
   await download.or(retry).waitFor({ timeout: 90_000 });
   assert.equal(await retry.isVisible(), false, "The editor reported PDF preparation failure.");
   const href = await download.getAttribute("href");

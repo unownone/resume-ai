@@ -47,7 +47,7 @@ try {
   await page.getByText("Resume locked. You can still read the preview or export a PDF.").waitFor();
   assert(await page.getByRole("button", { name: "Save draft" }).isDisabled());
   assert(await page.getByRole("button", { name: "Publish", exact: true }).isDisabled());
-  assert(await page.getByRole("button", { name: "Export PDF" }).isEnabled());
+  assert(await page.getByRole("button", { name: "Export", exact:true }).isEnabled());
   await page.reload();
   await page.getByText("Resume locked. You can still read the preview or export a PDF.").waitFor();
   await page.getByText("Avery Revised", { exact: true }).first().waitFor();

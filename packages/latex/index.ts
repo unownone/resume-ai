@@ -9,6 +9,7 @@ import { layoutIds, layouts } from "../templates/index.ts";
 import type { ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun } from "../domain/types.ts";
 import { z } from "zod";
 
+import { portableFontCommand,type PortableFonts } from "./portable-fonts.ts";
 import { portableJpeg, portablePortraitPath } from "./portable-portrait.ts";
 
 // This portable profile carries only the global design. Imported document
@@ -92,10 +93,10 @@ export function latex(draft: Pick<ResumeDraft, "children" | "design">): string {
   return renderLatex(draft);
 }
 
-function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable = false, hasPortrait = false): string {
+function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable = false, hasPortrait = false, bundledFonts?:PortableFonts): string {
   const design = profile.parse(draft.design);
   const fonts = new Set([design.font]);
-  const selectedFont = (font: string) => portable ? "Latin Modern Roman" : font;
+  const fontCommand = (command:"fontspec"|"setmainfont", font:string) => portable ? portableFontCommand(command,font,bundledFonts) : "\\"+command+"{"+font+"}";
   const rows: string[] = [];
   function visit(node: ResumeNode, inherited: ResumeDesign, root = false) {
     if (node.hidden) return;
@@ -128,14 +129,14 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
       const roleFont = parts && isResumeFont(node.typography?.font) ? node.typography.font : style.font;
       fonts.add(roleFont);
       const text = title + (date
-        ? String.raw`\hfill {${dateFont ? String.raw`\fontspec{${selectedFont(dateFont)}}` : ""}\fontseries{m}\fontshape{${dateType.italic ? "it" : "n"}}\fontsize{${length(dateType.size)}}{${length(dateType.size * 1.4)}}\selectfont ${date}}`
+        ? String.raw`\hfill {${dateFont ? fontCommand("fontspec",dateFont) : ""}\fontseries{m}\fontshape{${dateType.italic ? "it" : "n"}}\fontsize{${length(dateType.size)}}{${length(dateType.size * 1.4)}}\selectfont ${date}}`
         : trailing ? String.raw`\hfill {${trailing}}` : "");
       const before = bounded(node.typography?.spaceBefore, 0, 80) ?? style.gap * spacing;
       const tracking = bounded(node.typography?.letterSpacing, -2, 6);
       const trackingCommand = tracking === undefined ? "" :
         String.raw`\addfontfeatures{LetterSpace=${Number((100 * tracking / size).toFixed(4))}}`;
       rows.push(String.raw`\vspace{${length(before)}}
-{\fontspec{${selectedFont(roleFont)}}\fontsize{${length(size)}}{${length(size * leading)}}\selectfont
+{${fontCommand("fontspec",roleFont)}\fontsize{${length(size)}}{${length(size * leading)}}\selectfont
 ${alignment}${trackingCommand}${bold ? "\\bfseries" : ""}\color[HTML]{${color.slice(1)}}
 ${node.type === "bullet" ? "\\textbullet{} " : ""}${text}\par}`);
     }
@@ -147,14 +148,14 @@ ${node.type === "bullet" ? "\\textbullet{} " : ""}${text}\par}`);
     ? "margin=" + top + "mm"
     : "top=" + top + "mm,right=" + right + "mm,bottom=" + bottom + "mm,left=" + left + "mm";
   return String.raw`${marker}${JSON.stringify(design)}
-% Compile with LuaLaTeX. ${portable ? "This archive uses the standard Latin Modern fallback." : `Install these Google Fonts locally first: ${[...fonts].join(", ")}.`}
+% Compile with LuaLaTeX. ${portable ? (bundledFonts?.families.length ? "Bundled pinned fonts and Latin Modern fallback." : "This archive uses the standard Latin Modern fallback.") : `Install these Google Fonts locally first: ${[...fonts].join(", ")}.`}
 % The import profile reads only the first line. TeX pagination can differ from the web preview.
 \documentclass{article}
 \usepackage[${design.paper === "A4" ? "a4paper" : "letterpaper"},${marginOptions}]{geometry}
 \usepackage{fontspec,xcolor}
 ${hasPortrait ? String.raw`\usepackage{graphicx}` + "\n" : ""}\usepackage[normalem]{ulem}
 \usepackage[hidelinks]{hyperref}
-\setmainfont{${selectedFont(design.font)}}
+${fontCommand("setmainfont",design.font)}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0pt}
@@ -224,7 +225,7 @@ function storedZip(entries: ReadonlyArray<readonly [string, string | Uint8Array]
   return archive;
 }
 
-export function latexZip(draft: Pick<ResumeDraft, "children" | "design" | "photo">): Uint8Array<ArrayBuffer> {
+export function latexZip(draft: Pick<ResumeDraft, "children" | "design" | "photo">, bundledFonts?:PortableFonts): Uint8Array<ArrayBuffer> {
   const requested = new Set<string>();
   const design = profile.parse(draft.design);
   const portrait = draft.photo && design.layout && layouts[design.layout].photo ? portableJpeg(draft.photo) : undefined;
@@ -242,12 +243,13 @@ export function latexZip(draft: Pick<ResumeDraft, "children" | "design" | "photo
   const manifest = {
     version: 1,
     requested: [...requested].sort(),
-    resolved: "Latin Modern Roman",
-    bundledAssets: [],
-    substitution: "No custom font assets are redistributed. LuaLaTeX uses Latin Modern from the local TeX distribution.",
+    resolved: bundledFonts?.families.length ? [...bundledFonts.families.map(f=>f.family), "Latin Modern Roman (fallback)"] : "Latin Modern Roman",
+    bundledAssets: bundledFonts?.files.map(([path])=>path) ?? [],
+    substitution: bundledFonts?.families.length ? "Only pinned SIL OFL families are bundled. Other faces use Latin Modern." : "No custom font assets are redistributed. LuaLaTeX uses Latin Modern from the local TeX distribution.",
   };
   return storedZip([
-    ["main.tex", renderLatex(draft, true, Boolean(portrait))],
+    ["main.tex", renderLatex(draft, true, Boolean(portrait),bundledFonts)],
+    ...(bundledFonts?.files??[]),
     ...(portrait ? [[portablePortraitPath, portrait] as const] : []),
     ["fonts.json", JSON.stringify(manifest, null, 2) + "\n"],
     ["README.txt", [
@@ -255,7 +257,7 @@ export function latexZip(draft: Pick<ResumeDraft, "children" | "design" | "photo
       "Extract to an empty directory. Run offline: lualatex --no-shell-escape main.tex",
       "Install LuaLaTeX, Latin Modern, fontspec, geometry, xcolor, ulem, and hyperref with your TeX distribution before going offline.",
       "Build only source you trust. The Resume AI import profile does not execute TeX.",
-      "See fonts.json for font substitutions. This ZIP does not bundle font files.",
+      bundledFonts?.families.length ? "See fonts.json and fonts/ for bundled pinned fonts, licenses and fallback families." : "See fonts.json for font substitutions. This ZIP does not bundle font files.",
       ...(portrait ? ["The selected portrait is included as assets/portrait.jpg (graphicx; JPEG metadata was removed). Its placement may differ from the web layout."] : []),
       "Editor pagination, unsupported glyphs and rich typography can differ from this editable project.",
       "",

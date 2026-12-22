@@ -1,3 +1,4 @@
+import {prepareEditorPdf} from "./editor-export-helpers.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
@@ -34,8 +35,8 @@ try {
     const loaded = [...document.fonts].filter(face => face.status === "loaded");
     return ["Noto Sans Resume", "Space Grotesk Resume"].every(family => loaded.some(face => face.family.includes(family)));
   });
-  await page.getByRole("button", { name:"Export PDF", exact:true }).click();
-  const url = await page.getByRole("link", { name:"Download PDF" }).getAttribute("href");
+  await prepareEditorPdf(page);
+  const url = await page.getByRole("link", { name:"Download again" }).getAttribute("href");
   const buffer = await page.evaluate(async (href) => [...new Uint8Array(await (await fetch(href)).arrayBuffer())], url);
   const file = join(dir,"fixture.pdf");
   writeFileSync(file, Buffer.from(buffer));

@@ -3,6 +3,7 @@ import { WebStandardStreamableHTTPServerTransport as Transport } from "@modelcon
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import stagingFirebase from "../web/firebase-staging.json" with { type: "json" };
 import { oauth, authenticate, challenge } from "./oauth.ts";
+import { privateResumePdf } from "./private-resume-pdf.ts";
 import { currentPublication, maxPublishedPdfBase64, publicPdf, warmPublishedPdf } from "./published-pdf.ts";
 import type { PdfEdge } from "./published-pdf.ts";
 import { operations, catalog, project, parseStoredDraft } from "./service.ts";
@@ -159,9 +160,13 @@ export async function handle(
   try {
     const key = path.slice(5);
     if (path === "/api/jobos-transfer") return await jobosTransferReceipt(req, env, uid, local);
-    if (key === "publish" && Number(req.headers.get("Content-Length")) > maxPublishedPdfBase64 + 4096)
+    if ((key === "publish" || key === "private_pdf_store") && Number(req.headers.get("Content-Length")) > maxPublishedPdfBase64 + 4096)
       return json({ error: "Publish requires a PDF under 1.5 MB" }, 413);
     const input: unknown = await req.json();
+    if (["private_pdf_store", "private_pdf_status", "private_pdf_get"].includes(key)) {
+      if (req.headers.get("Origin") !== origin) return json({ error: "Use the signed-in editor" }, 403);
+      return json(await privateResumePdf(db, uid, key, input));
+    }
     if (key === "draft_lock" && req.headers.get("Origin") !== origin)
       return json({ error: "Change the lock from the signed-in editor" }, 403);
     const result = await operations(db, uid, origin, local, true)(key, input);

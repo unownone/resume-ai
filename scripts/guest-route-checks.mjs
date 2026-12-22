@@ -1,3 +1,4 @@
+import {openEditorExport} from "./editor-export-helpers.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 const origin = new URL(process.env.BASE_URL);
@@ -34,7 +35,7 @@ try {
   assert.equal(await page.getByRole("link", { name: "jobOS", exact: true }).getAttribute("href"), "https://jobs.ikr.one/");
   assert.equal(await page.getByRole("link", { name: "Prosume", exact: true }).getAttribute("href"), "https://resume.ikr.one/");
   assert.equal(await page.getByRole("link", { name: "Hire a Cat", exact: true }).getAttribute("href"), "https://hire-a-cat.com/");
-  await page.getByRole("button", { name: "New draft", exact: true }).click();
+  await page.getByRole("button", { name: "New resume", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox", { name: "Name" }).fill("Guest sandbox résumé");
   await dialog.getByRole("button", { name: "Create draft" }).click();
@@ -86,13 +87,11 @@ try {
   await review.waitFor({ state: "hidden" });
   await page.waitForFunction(() => document.activeElement?.value === "Built TypeScript services for billing.");
   assert.equal(await evidence.inputValue(), "Built TypeScript services for billing.");
-  await page.getByRole("button", { name: "Export PDF" }).click();
-  await page.getByRole("link", { name: "View final PDF" }).waitFor();
-  const [download] = await Promise.all([
-    page.waitForEvent("download"),
-    page.getByRole("link", { name: "Download PDF" }).click(),
-  ]);
+  const sheet=await openEditorExport(page);
+  const [download]=await Promise.all([page.waitForEvent("download"),sheet.getByRole("button",{name:"Download PDF",exact:true}).click()]);
   assert.match(download.suggestedFilename(), /\.pdf$/u);
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({state:"hidden"});
   await page.getByRole("button", { name: "Save to account" }).click();
   const saveDialog = page.getByRole("dialog", { name: "Save to account" });
   await saveDialog.getByText("Your draft stays private", { exact: false }).waitFor();

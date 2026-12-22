@@ -162,12 +162,12 @@ try {
   await page.getByText("No matching resumes.").waitFor();
   await search.fill("");
   await inspect("Resumes");
-  await button("New draft").click();
+  await button("New resume").click();
   await visible("[role=dialog] .template");
   await inspect("New draft");
   await page.keyboard.press("Escape");
   await page.locator("[role=dialog]").waitFor({ state: "detached" });
-  await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "New draft");
+  await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "New resume");
   await button("Templates").click();
   await visible(".gallery .sample");
   await inspect("Gallery");

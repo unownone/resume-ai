@@ -1,3 +1,4 @@
+import {prepareEditorPdf} from "./editor-export-helpers.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -91,14 +92,14 @@ for (const dir of cases) {
       })) };
   }));
   writeFileSync(resolve(dir, "preview.json"), JSON.stringify({revision:draft.revision,design:input.design,pages:preview}, null, 2));
-  await page.getByRole("button", { name: "Export PDF" }).click();
-  const download = page.getByRole("link", { name: "Download PDF" });
-  const retryExport = page.getByRole("button", { name: "Retry PDF export" });
+  await prepareEditorPdf(page);
+  const download = page.getByRole("link", { name: "Download again" });
+  const retryExport = page.getByRole("alert").filter({hasText:/Could not|invalid|failed/i});
   await download.or(retryExport).waitFor({ timeout: 90_000 });
   assert.equal(await retryExport.isVisible(), false, "The editor reported PDF preparation failure.");
   const href = await download.getAttribute("href");
   assert.match(href, /^blob:/u);
-  assert.equal(href, await page.getByRole("link", { name: "View final PDF" }).getAttribute("href"));
+  assert.equal(await page.getByRole("link", { name: "View final PDF" }).count(), 0);
   assert.match(await download.getAttribute("download"), /\.pdf$/u);
   // Read the exact artifact offered by the UI; the separate mobile browser suite
   // also clicks this same link and waits for the native download event.

@@ -1,3 +1,4 @@
+import {prepareEditorPdf} from "./editor-export-helpers.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -48,8 +49,8 @@ try {
   assert.match(ink.family, /Source Serif 4 Resume/u);
   assert(Math.abs(ink.fontSize - 10.91) < .01);
   assert.equal(ink.align, "right");
-  await page.getByRole("button", { name: "Export PDF" }).click();
-  const download = page.getByRole("link", { name: "Download PDF" });
+  await prepareEditorPdf(page);
+  const download = page.getByRole("link", { name: "Download again" });
   await download.waitFor();
   const bytes = await page.evaluate(async (href) => Array.from(new Uint8Array(await (await fetch(href)).arrayBuffer())), await download.getAttribute("href"));
   const pdf = join(tmp, "resume.pdf");

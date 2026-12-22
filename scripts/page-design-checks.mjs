@@ -1,3 +1,4 @@
+import {prepareEditorPdf} from "./editor-export-helpers.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -66,9 +67,9 @@ try {
   assert.equal(ink.align, "right");
   const count = await page.locator(".preview-frame .resume-sheet").count();
   assert(count > 1);
-  await page.getByRole("button", { name: "Export PDF" }).click();
+  await prepareEditorPdf(page);
   const download = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Download PDF" }).click();
+  await page.getByRole("link", { name: "Download again" }).click();
   const pdf = join(tmp, "resume.pdf");
   await (await download).saveAs(pdf);
   const pdfInfo = execFileSync("pdfinfo", [pdf], { encoding: "utf8" });
