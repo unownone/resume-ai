@@ -13,6 +13,7 @@ import { workspaceResult } from "./workspace-actions.ts";
 import type { WorkspaceAction, WorkspaceArgs, WorkspaceResult } from "./workspace-actions.ts";
 
 import { siteRoute, workspacePath } from "./routes.ts";
+import { HOMEPAGE_TITLE, isPublicHomepage } from "../server/seo.ts";
 import { guestAccountPayload, guestWorkspace, readGuestHandoff, setGuestHandoff } from "./guest-workspace.ts";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import type { WorkspaceCall } from "./workspace-actions.ts";
@@ -152,7 +153,7 @@ function Root() {
     if (dev) return;
     let live = true;
     let unsubscribe: (() => void) | undefined;
-    document.title = "Resume AI · Workspace";
+    document.title = isPublicHomepage(route) ? HOMEPAGE_TITLE : "Resume AI · Workspace";
     const config = import.meta.env.VITE_FIREBASE_CONFIG || (import.meta.env.PROD && JSON.stringify(firebaseDefaults));
     const cloudflarePreview = isCloudflareResumePreview(window.location.hostname);
     if (!cloudflarePreview && !config) {

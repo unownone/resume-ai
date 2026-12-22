@@ -11,7 +11,10 @@ try {
     if (new URL(request.url()).pathname.startsWith("/api/") && request.method() !== "GET") writes.push(request.url());
   });
   const start = await page.request.get(new URL("/", origin).href);
-  assert.match(await start.text(), /<h1>Your resumes<\/h1>/);
+  const startHtml = await start.text();
+  assert.match(startHtml, /<h1>Resume AI<\/h1>/);
+  assert.match(startHtml, /property="og:image" content="https:\/\/resumes\.ikr\.one\/og\.png"/);
+  assert.match(startHtml, /application\/ld\+json/);
   assert.equal((await page.request.get(new URL("/not-a-resume-page", origin).href)).status(), 404);
   await page.goto(new URL("/?guest-test", origin).href);
   const guestCredit = page.getByRole("link", { name: "ikr.one", exact: true });

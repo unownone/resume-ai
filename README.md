@@ -61,6 +61,8 @@ This first build stores JSON in D1 and generates pages on device. There is no pe
 
 ## Decision log
 
+- **Public attribution and crawl metadata requested** · Add the visible credit “Made with love by ikr.one” linking to https://ikr.one/, mention GitHub via the public profile https://github.com/unownone, and keep the product name Resume AI. Serve homepage title, description, canonical, Open Graph, Twitter cards, icons, JSON-LD, robots.txt and sitemap.xml. Keep private workspace routes and published resume links noindex and out of the sitemap. Next milestone is review of this Resume AI PR. Do not merge or deploy from the review branch.
+
 - **Private jobOS transfer requested** · Add read-scoped account identity and allow an authenticated owner to send an exact saved revision PDF from a private revision view opened by jobOS. Verify the shared receipt configuration and popup flow on staging before enabling transfers.
 
 - **Destiny integration requested** · Port the workspace, authentication, consent and reader controls to Destiny. Keep a single inset field focus indicator and preserve saved document designs. Next milestone is review of the Resume AI PR, including a signed-in staging check before rollout. The MCP tools, validation, scopes and publishing rules remain unchanged.

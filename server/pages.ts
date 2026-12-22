@@ -51,11 +51,18 @@ export function renderSitePage(template: string, route: SiteRoute, published?: u
     title = route.kind === "authorize" ? "Connect to Resume AI" : "Private resume revision";
     body = `<h1>${title}</h1><p>Sign in to open this page.</p>`;
   } else if (route.kind === "workspace") {
-    title = route.page === "Resumes" ? "Your resumes" : route.page === "Editor" ? "Resume editor" : route.page;
-    body = `<h1>${title}</h1>` + (route.page === "Resumes" ?
-      '<p>Create and export a resume without an account.</p><a href="/resumes/new">New draft</a>'
-        + (isPublicHomepage(route) ? VISITOR_CREDIT : "")
-      : '<p>Opening Resume AI…</p><a href="/">Back to dashboard</a>');
+    if (isPublicHomepage(route)) {
+      title = "Resume AI";
+      body = "<h1>Resume AI</h1>"
+        + "<p>Create and export a resume without an account. Draft by hand or with a connected agent, then download a PDF.</p>"
+        + '<p><a href="/resumes/new">New draft</a></p>'
+        + VISITOR_CREDIT;
+    } else {
+      title = route.page === "Resumes" ? "Your resumes" : route.page === "Editor" ? "Resume editor" : route.page;
+      body = `<h1>${title}</h1>` + (route.page === "Resumes" ?
+        '<p>Create and export a resume without an account.</p><a href="/resumes/new">New draft</a>'
+        : '<p>Opening Resume AI…</p><a href="/">Back to dashboard</a>');
+    }
   } else {
     status = 404;
     title = "Page not found";
