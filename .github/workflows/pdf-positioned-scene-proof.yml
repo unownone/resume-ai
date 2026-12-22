@@ -1,0 +1,38 @@
+name: Dense local positioned scene proof
+on:
+  push:
+    branches: [roman/resume-ai-22-local-positioned-scene-proof]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: python -m pip install -r scripts/fidelity-requirements.txt
+      - run: node scripts/ci-browser.mjs pdf-positioned-scene-checks
+        env:
+          CHROME: /usr/bin/google-chrome
+          SCENE_REPORT_DIR: ${{ runner.temp }}/local-scene-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: local-scene-report
+          path: ${{ runner.temp }}/local-scene-report/report.json
+          if-no-files-found: warn
