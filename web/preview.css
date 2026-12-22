@@ -84,6 +84,8 @@
   text-align: left;
   font-synthesis: none;
   font-kerning: normal;
+  /* Use fractional font advances for the same vector outline geometry as PDF. */
+  text-rendering: geometricPrecision;
   text-size-adjust: none;
   -webkit-text-size-adjust: none;
   font-variant-numeric: normal;

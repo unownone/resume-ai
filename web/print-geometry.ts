@@ -4,7 +4,7 @@ export type Box = { x: number; y: number; width: number; height: number };
 export type TextInk = Box & {
   text: string; family: string; fontSize: number; weight: number; italic: boolean;
   color: string; spacing: number; href?: string; underline: boolean; strike: boolean;
-  align: "left" | "right"; group: number; standalone?: boolean;
+  align: "left" | "right"; group: number; standalone?: boolean; baselineOffset?: number; vectorTop?: number;
 };
 export type PrintPage = {
   box: Box;
@@ -93,6 +93,29 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
   }
   const range = document.createRange();
   const canvas = document.createElement("canvas").getContext("2d");
+  // Measure the actual inline baseline of the browser's range box (canvas
+  // fontBoundingBoxAscent is rounded differently from DOM inline layout).
+  const baselines=new Map<string,number>();
+  function baselineOffset(css:CSSStyleDeclaration):number|undefined{
+    const key=JSON.stringify([css.fontFamily,css.fontSize,css.fontWeight,css.fontStyle,css.fontSynthesis,css.lineHeight,css.textRendering,css.fontKerning]);
+    const existing=baselines.get(key);
+    if(existing!==undefined)return existing;
+    const probe=document.createElement("div");
+    Object.assign(probe.style,{position:"fixed",left:"-10000px",top:"0",width:"max-content",height:"auto",
+      whiteSpace:"pre",visibility:"hidden",pointerEvents:"none",fontFamily:css.fontFamily,fontSize:css.fontSize,
+      fontWeight:css.fontWeight,fontStyle:css.fontStyle,fontSynthesis:css.fontSynthesis,lineHeight:css.lineHeight,
+      textRendering:css.textRendering,fontKerning:css.fontKerning});
+    const glyph=document.createTextNode("H"), marker=document.createElement("span");
+    Object.assign(marker.style,{display:"inline-block",width:"0",height:"0",padding:"0",border:"0",margin:"0",verticalAlign:"baseline"});
+    probe.append(glyph,marker);document.body.append(probe);
+    let offset:number;
+    try {
+      const probeRange=document.createRange();probeRange.selectNodeContents(glyph);
+      offset=(marker.getBoundingClientRect().top-probeRange.getBoundingClientRect().top)*pt;
+    } finally { probe.remove(); }
+    if(!Number.isFinite(offset)||offset<=0)return;
+    baselines.set(key,offset);return offset;
+  }
   let group = 0;
   for (const block of sheet.querySelectorAll<HTMLElement>(".sheet-block, .sheet-portrait:not(:has(img))")) {
     group++;
@@ -127,11 +150,12 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
         if (!text.trim()) return;
         const b = box(range.getBoundingClientRect());
         const rightAligned = !!el!.closest(".sheet-dates, .sheet-trailing-detail");
+        const ascent=/^[\x20-\x7e]+$/u.test(text)?baselineOffset(css):undefined;
         page.text.push({
           ...b, text: variant === "uppercase" ? text.toUpperCase() : variant === "lowercase" ? text.toLowerCase() : text,
           family: css.fontFamily, fontSize: number(css.fontSize) * pt, weight: number(css.fontWeight),
           italic: css.fontStyle !== "normal", color: pdfColor(css.color), spacing: number(css.letterSpacing) * pt,
-          href: link?.getAttribute("href") ?? undefined, underline, strike, align: rightAligned ? "right" : "left", group,
+          baselineOffset: ascent, href: link?.getAttribute("href") ?? undefined, underline, strike, align: rightAligned ? "right" : "left", group,
         });
       }
       for (const glyph of glyphs) {

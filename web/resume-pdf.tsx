@@ -78,7 +78,7 @@ function PdfInkLine({ line, remote }: { line: TextInk[]; remote: ReadonlyMap<str
   return (
     <Text wrap={false} hyphenationCallback={(word) => [word]} style={{
       ...inkStyle(first, remote), textDecoration: undefined, position:"absolute",
-      top:Math.min(...line.map((r)=>r.y)), left:x, width, lineHeight:1, textAlign:first.align,
+      top:Math.min(...line.map((r)=>r.vectorTop??r.y)), left:x, width, lineHeight:1, textAlign:first.align,
     }}>
       {line.map((item,n) => {
         const ink=inkStyle(item, remote);
@@ -110,6 +110,28 @@ export function ResumePdfDocument({ draft, pages, remote = new Map() }: { draft:
   </Document>;
 }
 
+// Position a homogeneous line at the measured browser baseline. Browser
+// Range boxes round font ascent to screen metrics; vector fonts retain their
+// exact ascent. A per-font offset avoids a systematic one-pixel baseline shift.
+async function matchBrowserBaselines(pages: PrintPage[], remote: ReadonlyMap<string, RemoteResumeFont>) {
+  const cache=new Map<string,Promise<ReturnType<typeof Font.getFont>["data"]>>();
+  await Promise.all(pages.flatMap(page=>linesFor(page.text).map(async line=>{
+    const first=line[0];
+    if(line.some(item=>!item.baselineOffset || item.family!==first.family || item.fontSize!==first.fontSize ||
+      item.weight!==first.weight || item.italic!==first.italic || !/^[\x20-\x7e]+$/u.test(item.text)))return;
+    const ink=inkStyle(first,remote);
+    const descriptor={fontFamily:ink.fontFamily[0],fontWeight:ink.fontWeight,fontStyle:ink.fontStyle};
+    const key=JSON.stringify(descriptor);
+    let pending=cache.get(key);
+    if(!pending){pending=Font.load(descriptor).then(()=>Font.getFont(descriptor).data);cache.set(key,pending);}
+    const font=await pending;
+    if(!font || !font.hasGlyphForCodePoint(72) || line.some(item=>[...item.text].some(char=>!font.hasGlyphForCodePoint(char.codePointAt(0)!))))return;
+    const vectorAscent=font.ascent*first.fontSize/font.unitsPerEm;
+    const correction=first.baselineOffset!-vectorAscent;
+    if(!Number.isFinite(correction)||Math.abs(correction)>1.5)return;
+    for(const item of line)item.vectorTop=item.y+correction;
+  })));
+}
 const registeredRemote = new Set<string>();
 
 export async function resumePdfBlob(draft: ResumePdfDraft): Promise<Blob> {
@@ -125,7 +147,9 @@ export async function resumePdfBlob(draft: ResumePdfDraft): Promise<Blob> {
   }
   const pages = await capturePrintPages(draft);
   try {
-    return await pdf(<ResumePdfDocument draft={draft} pages={pages} remote={new Map(families.map((font) => [font.name, font]))} />).toBlob();
+    const remote = new Map(families.map((font) => [font.name, font]));
+    await matchBrowserBaselines(pages,remote);
+    return await pdf(<ResumePdfDocument draft={draft} pages={pages} remote={remote} />).toBlob();
   } catch (error) {
     if (!names.length) throw error;
     throw new Error("Could not embed the selected Google font. Try again or choose a different family.", { cause: error });
