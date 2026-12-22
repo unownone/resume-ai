@@ -110,7 +110,7 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
   const roleDialect = matches(role=>role.type==="role" && dialectRow(role) && !!role.dates?.trim() &&
     role.dates.length<=150 && !/[\r\n]/u.test(role.dates) && !role.text.includes(role.dates) &&
     visible(role.children).length===1 && visible(role.children).every(listEligible));
-  const top=visible(draft.children);
+  const visibleRoots=visible(draft.children);
   const datedRole = (node:ResumeNode) => node.type==="role" && dialectRow(node) && !!node.dates?.trim() &&
     node.dates.length<=150 && !/[\r\n]/u.test(node.dates) && !node.text.includes(node.dates) &&
     visible(node.children).length>0 && (visible(node.children).every(bulletEligible) ||
@@ -118,8 +118,8 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
   function bulletEligible(node:ResumeNode) {
     return node.type==="bullet" && !node.dates && dialectRow(node) && !node.children?.length;
   }
-  const compound=portable && (hasPortrait || !(roleDialect||matches(listEligible))) && top.some(n=>n.type==="section") &&
-    top.every((n,i)=> n.type==="header" ? i===0 && dialectRow(n) && !n.dates && !n.children?.length :
+  const compound=portable && (hasPortrait || !(roleDialect||matches(listEligible))) && visibleRoots.some(n=>n.type==="section") &&
+    visibleRoots.every((n,i)=> n.type==="header" ? i===0 && dialectRow(n) && !n.dates && !n.children?.length :
       n.type==="section" && !n.dates && !n.kind && dialectRow(n) && visible(n.children).length>0 &&
       (visible(n.children).every(datedRole) || visible(n.children).every(bulletEligible) ||
         (visible(n.children).length===1 && visible(n.children).every(listEligible))));
