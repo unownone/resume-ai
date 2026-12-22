@@ -1,6 +1,7 @@
 import { uniformPdfPaper } from "./import-paper.ts";
 import { edgeMarginMm } from "../packages/domain/page-design.ts";
 import { IMPORT_LIMITS } from "../packages/domain/import-limits.ts";
+import { exactPdfLinkSubstring, type PdfTextSegment } from "./pdf-link-segments.ts";
 export const PDF_LIMITS = Object.freeze({ bytes: 12 * 1024 * 1024, pages: 12, milliseconds: 20_000, rows: IMPORT_LIMITS.rows, pageItems: 2400, totalText: IMPORT_LIMITS.totalText });
 type Box = [number, number, number, number];
 type Run = { text: string; link?: { href: string; evidence: "exact-annotation-span" } };
@@ -8,14 +9,14 @@ type Row = { sourceId: string; page: number; kind: "paragraph"; runs: Run[]; obs
 type Geometry = { sourceId: string; bbox: Box; measuredSizePt?: number };
 export type PdfEvidence = { evidence: { format: "pdf"; rows: Row[] }; pages: { page: number; widthPt: number; heightPt: number; rotation: number; rows: Geometry[] }[]; warnings: { page: number; code: string }[] };
 type Item = { str: string; transform: number[]; width: number; height: number; fontName: string; hasEOL: boolean };
-type Annotation = { subtype?: string; url?: string; unsafeUrl?: string; rect?: number[] };
-type Page = { number: number; width: number; height: number; rotation: number; items: Item[]; annotations: Annotation[]; convert(x: number, y: number): number[]; fonts: Map<string, string> };
+type Annotation = { subtype?: string; url?: string; unsafeUrl?: string; rect?: number[]; quadPoints?:unknown };
+type Page = { number: number; width: number; height: number; rotation: number; items: Item[]; annotations: Annotation[]; convert(x: number, y: number): number[]; fonts: Map<string, string>; segments?:readonly PdfTextSegment[] };
 export function emptyPdfEvidence(): PdfEvidence {
   return {evidence:{format:"pdf",rows:[]}, pages:[],warnings:[]};
 }
 
 function safeURI(value: string | undefined): string | undefined {
-  if (!value || value.length > 2048 || /[\s\u0000-\u001f\u007f]/u.test(value)) return;
+  if (!value || value.length > 2048 || /[\s\\\u0000-\u001f\u007f]/u.test(value)) return;
   try {
     const uri = new URL(value);
     if (["http:", "https:"].includes(uri.protocol) && uri.hostname && !uri.username && !uri.password) return value;
@@ -35,15 +36,17 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
   if (![width,height].every(n=>Number.isFinite(n)&&n>0&&n<=20_000)) throw Error("PDF contains an unsupported page size.");
   if (items.length > PDF_LIMITS.pageItems || annotations.length > PDF_LIMITS.pageItems) throw Error("PDF exceeds the per-page evidence limit.");
   const codes = new Set<string>(rotation ? ["rotated_text_order_unverified"] : []);
-  const links:{ rect:Box; href:string }[]=[];
+  const links:{ rect:Box; href:string; sourceRect:number[]; simple:boolean }[]=[];
+  const unsupportedRects:Box[]=[];
   for(const annotation of annotations) {
     if(annotation.subtype!=="Link") continue;
     const href=safeURI(annotation.unsafeUrl ?? annotation.url);
     const b=annotation.rect;
     if(!href || !b || b.length!==4 || !b.every(Number.isFinite)) {
+      if(b&&b.length===4&&b.every(Number.isFinite)) unsupportedRects.push(projectedBox(convert(b[0],b[1]),convert(b[2],b[3])));
       codes.add("unsupported_link_annotation"); continue;
     }
-    links.push({rect:projectedBox(convert(b[0],b[1]),convert(b[2],b[3])),href});
+    links.push({rect:projectedBox(convert(b[0],b[1]),convert(b[2],b[3])),href,sourceRect:b,simple:annotation.quadPoints==null});
   }
 
   const geometry:Geometry[]=[];
@@ -78,18 +81,27 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
     const touching= links.filter(({rect})=>box[2]>rect[0]&&box[0]<rect[2]&&box[3]>=rect[1]&&box[1]<rect[3]);
     const certain = new Set(touching.filter(({rect})=>horizontal&&rect[0]<=box[0]+0.2&&rect[2]>=box[2]-0.2&&rect[1]<=baseline&&rect[3]>=baseline).map(x=>x.href));
     const href=certain.size===1&&touching.every(x=>certain.has(x.href)) ? [...certain][0] : undefined;
-    if(touching.length&&!href) codes.add("link_range_requires_review");
-    const run:Run={text:str,...(href?{link:{href,evidence:"exact-annotation-span" as const}}:{})};
+    const proposed= !href && horizontal && Math.abs(pointScale-1)<=.001 && touching.length===1 && touching[0].simple &&
+      !unsupportedRects.some(rect=>box[2]>rect[0]&&box[0]<rect[2]&&box[3]>=rect[1]&&box[1]<rect[3]) &&
+      input.segments ? exactPdfLinkSubstring(item,touching[0].sourceRect,input.segments) : undefined;
+    if(touching.length&&!href&&!proposed) codes.add("link_range_requires_review");
+    const runs:Run[]=proposed?[
+      ...(proposed.start?[{text:str.slice(0,proposed.start)}]:[]),
+      {text:str.slice(proposed.start,proposed.end),link:{href:touching[0].href,evidence:"exact-annotation-span"}},
+      ...(proposed.end<str.length?[{text:str.slice(proposed.end)}]:[]),
+    ]:[{text:str,...(href?{link:{href,evidence:"exact-annotation-span" as const}}:{})}];
     const gap = line ? box[0]-line.box[2] : 0;
     if(line && (line.eol || Math.abs(baseline-line.baseline)>0.75 || gap<-0.75 || gap>Math.max(18,h*1.5))) flush();
-    if(!line) { line={runs:[run],box,baseline,font,lastFontId:fontName,measuredSizePt,eol:hasEOL}; continue; }
+    if(!line) { line={runs,box,baseline,font,lastFontId:fontName,measuredSizePt,eol:hasEOL}; continue; }
     const last=line.runs.at(-1)!;
-    if(gap>Math.max(1,h*.12)&&!/\s$/u.test(last.text)&&!/^\s/u.test(run.text)) line.runs.push({text:" "});
+    if(gap>Math.max(1,h*.12)&&!/\s$/u.test(last.text)&&!/^\s/u.test(str)) line.runs.push({text:" "});
     const contiguous=line.runs.at(-1);
-    if(line.lastFontId===fontName && contiguous?.link?.href===run.link?.href && contiguous && contiguous.text.length+run.text.length<=2000) contiguous.text+=run.text;
-    else line.runs.push(run);
+    const first=runs[0];
+    if(line.lastFontId===fontName && contiguous?.link?.href===first.link?.href && contiguous && contiguous.text.length+first.text.length<=2000) {
+      contiguous.text+=first.text;line.runs.push(...runs.slice(1));
+    } else line.runs.push(...runs);
     line.box=[Math.min(line.box[0],box[0]),Math.min(line.box[1],box[1]),Math.max(line.box[2],box[2]),Math.max(line.box[3],box[3])];
-    if(line.font!==font) line.font=undefined;
+    if(line.font!==font||line.lastFontId!==fontName) line.font=undefined;
     line.lastFontId=fontName;
     if(line.measuredSizePt!==measuredSizePt) line.measuredSizePt=undefined;
     line.eol=hasEOL;
@@ -168,4 +180,38 @@ export function proposePdfLeftInset(source: PdfEvidence): number | undefined {
   if(Math.max(...positions)-Math.min(...positions)>epsilon) return;
   const mm=Math.round(positions.sort((a,b)=>a-b)[Math.floor(positions.length/2)]*25.4/72*100)/100;
   return mm>=edgeMarginMm.min && mm<=edgeMarginMm.max ? mm : undefined;
+}
+
+// Adopt only added, proved link spans from an optional operator pass. Never
+// replace the text-only evidence's rows, provenance, fonts or page geometry.
+// A timeout, reparse disagreement or increased budget simply keeps the
+// original warning and unchanged evidence.
+export function mergeVerifiedLinkSpans(original:PdfEvidence,verified:PdfEvidence):PdfEvidence {
+  if(JSON.stringify(original.pages)!==JSON.stringify(verified.pages) ||
+    original.evidence.rows.length!==verified.evidence.rows.length)return original;
+  const recoveredPages=new Set<number>();
+  const rows:Row[]=[];
+  for(const [index,row] of original.evidence.rows.entries()){
+    const other=verified.evidence.rows[index];
+    if(row.sourceId!==other.sourceId||row.page!==other.page||row.kind!==other.kind||
+        row.runs.map(r=>r.text).join("")!==other.runs.map(r=>r.text).join(""))return original;
+    const old=linkedCharacters(row.runs),next=linkedCharacters(other.runs);
+    if(old.length!==next.length||next.some(h=>h!==undefined&&safeURI(h)!==h)||
+        old.some((h,i)=>h!==undefined&&next[i]!==h))return original;
+    if(next.some((h,i)=>h!==undefined&&old[i]===undefined)){
+      recoveredPages.add(row.page);
+      rows.push({...row,runs:other.runs});
+    }else rows.push(row);
+  }
+  if(!recoveredPages.size)return original;
+  const result={...original,evidence:{...original.evidence,rows},warnings:original.warnings.filter(w=>
+    w.code!=="link_range_requires_review"||!recoveredPages.has(w.page)||
+    verified.warnings.some(v=>v.page===w.page&&v.code===w.code))};
+  try {
+    if(rows.some(row=>row.runs.length>40||row.runs.reduce((n,r)=>n+r.text.length+(r.link?.href.length??0),0)>10_000))return original;
+    return finishPdfEvidence(result);
+  }catch{return original;}
+}
+function linkedCharacters(runs:readonly Run[]):(string|undefined)[]{
+  return runs.flatMap(run=>Array<string|undefined>(run.text.length).fill(run.link?.href));
 }

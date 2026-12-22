@@ -10,7 +10,8 @@ import { isResumeFont } from "../packages/fonts/catalog.ts";
 import type { TexProjectIssue } from "../packages/latex/project-import.ts";
 import { childrenSchema } from "../server/resume-contract.ts";
 import { z } from "zod";
-import { proposePdfGeometry, proposePdfLeftInset, type PdfEvidence } from "./pdf-import-evidence.ts";
+import { proposePdfGeometry, proposePdfLeftInset } from "./pdf-import-evidence.ts";
+import { applyPdfFonts, proposePdfFonts, type PdfFontEvidence } from "./pdf-font-review.ts";
 import { proposePdfRoleDates, attachPdfRoleDate, detachPdfRoleDate, type DatePair } from "./pdf-role-date-review.ts";
 import { proposePdfContinuations, attachPdfContinuation, detachPdfContinuation, type ContinuationPair } from "./pdf-continuation-review.ts";
 import { uniformPdfPaper } from "./import-paper.ts";
@@ -41,7 +42,8 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [name,setName]=useState(""),[stage,setStage]=useState(0),[error,setError]=useState(""),[accept,setAccept]=useState(false);
   const [busy,setBusy]=useState(false),[entries,setEntries]=useState<string[]>([]),[entry,setEntry]=useState("");
   const [preservePaper,setPreservePaper]=useState(false);
-  const [pdfSource,setPdfSource]=useState<PdfEvidence|null>(null),[preserveSizes,setPreserveSizes]=useState(false);
+  const [pdfSource,setPdfSource]=useState<PdfFontEvidence|null>(null),[preserveSizes,setPreserveSizes]=useState(false);
+  const [preserveFonts,setPreserveFonts]=useState(false);
   const [datePairs,setDatePairs]=useState<DatePair[]>([]);
   const [continuations,setContinuations]=useState<ContinuationPair[]>([]);
   const [preserveInset,setPreserveInset]=useState(false),[adjustInset,setAdjustInset]=useState<string|null>(null);
@@ -58,7 +60,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [assetPath,setAssetPath]=useState("");
   useEffect(()=>()=>active.current?.abort(),[]);
   function reset(next:File|null){
-    active.current?.abort();setBusy(false);setFile(next);setCandidate(null);setError("");setAccept(false);setStage(0);setEntries([]);setEntry("");setPreservePaper(false);paperProposal.current=undefined;setDatePairs([]);setContinuations([]);setPdfSource(null);setPreserveSizes(false);setPreserveInset(false);setAdjustInset(null);setReviewEvidence(null);setReviewFont(design.font||"Inter");setOriginalEvidence(null);setOriginalWarnings([]);setLinkInputs({});setIssues([]);setAdditional(new Map());setAssetPath("");setConfirmReplace(false);setReplace(false);
+    active.current?.abort();setBusy(false);setFile(next);setCandidate(null);setError("");setAccept(false);setStage(0);setEntries([]);setEntry("");setPreservePaper(false);paperProposal.current=undefined;setDatePairs([]);setContinuations([]);setPdfSource(null);setPreserveSizes(false);setPreserveFonts(false);setPreserveInset(false);setAdjustInset(null);setReviewEvidence(null);setReviewFont(design.font||"Inter");setOriginalEvidence(null);setOriginalWarnings([]);setLinkInputs({});setIssues([]);setAdditional(new Map());setAssetPath("");setConfirmReplace(false);setReplace(false);
     setName(next?.name.replace(/\.(pdf|tex|zip|json)$/iu,"").slice(0,150)||"");
   }
   async function addAsset(selected:File|null){
@@ -80,7 +82,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   }
   async function read(){
     if(!file||busy)return;active.current?.abort();const controller=new AbortController();active.current=controller;
-    setBusy(true);setError("");setStage(1);setCandidate(null);setAccept(false);setConfirmReplace(false);setDatePairs([]);setContinuations([]);setPdfSource(null);setPreserveSizes(false);setPreserveInset(false);setAdjustInset(null);
+    setBusy(true);setError("");setStage(1);setCandidate(null);setAccept(false);setConfirmReplace(false);setDatePairs([]);setContinuations([]);setPdfSource(null);setPreserveSizes(false);setPreserveFonts(false);setPreserveInset(false);setAdjustInset(null);
     const signal=controller.signal;const notices:SourceNotice[]=[];let nextDesign={...design};
     try{
       let evidence:unknown;let detail="Evidence file";let paperBasis:Candidate["paperBasis"];
@@ -125,14 +127,14 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       const next=correctImport(reviewEvidence,correction);
       const result=match(next);
       setReviewEvidence(next);setCandidate({...candidate,children:result.children,warnings:result.warnings});
-      setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveInset(false);setAdjustInset(null);setError("");
+      setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveInset(false);setAdjustInset(null);setError("");
     }catch(e){setError(e instanceof Error?e.message:"Could not correct this row.");}
   }
   function revert(){
     if(!originalEvidence||!candidate)return;
     const result=match(originalEvidence);
     setDatePairs([]);setContinuations([]);setReviewEvidence(originalEvidence);setCandidate({...candidate,children:result.children,warnings:result.warnings});
-    setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveInset(false);setAdjustInset(null);setLinkInputs({});setError("");
+    setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveInset(false);setAdjustInset(null);setLinkInputs({});setError("");
   }
   function reviewDatePair(pair:DatePair,restore=false){
     if(!pdfSource||!reviewEvidence||!candidate||busy)return;
@@ -141,7 +143,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       const result=match(next);
       setReviewEvidence(next);setCandidate({...candidate,children:result.children,warnings:result.warnings});
       setDatePairs(previous=>restore?previous.filter(p=>p.roleSourceId!==pair.roleSourceId):[...previous,pair]);
-      setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveInset(false);setAdjustInset(null);setError("");
+      setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveInset(false);setAdjustInset(null);setError("");
     }catch(e){setError(e instanceof Error?e.message:"Could not review source date.");}
   }
   function reviewContinuation(pair:ContinuationPair,restore=false){
@@ -151,7 +153,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       const result=match(next);
       setReviewEvidence(next);setCandidate({...candidate,children:result.children,warnings:result.warnings});
       setContinuations(previous=>restore?previous.filter(p=>p.firstSourceId!==pair.firstSourceId):[...previous,pair]);
-      setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveInset(false);setAdjustInset(null);setError("");
+      setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveInset(false);setAdjustInset(null);setError("");
     }catch(e){setError(e instanceof Error?e.message:"Could not review source continuation.");}
   }
   const rowLocked=(id:string)=>datePairs.some(p=>p.roleSourceId===id)||continuations.some(p=>p.firstSourceId===id);
@@ -165,7 +167,9 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     ...node,...(sizes.has(node.id)?{typography:{...node.typography,size:sizes.get(node.id)!}}:{}),
     ...(node.children?{children:applySizes(node.children)}:{}),
   }));
-  const reviewedChildren=candidate&&(preserveSizes?applySizes(candidate.children):candidate.children);
+  const fontProposals=pdfSource&&reviewEvidence&&candidate?proposePdfFonts(pdfSource,reviewEvidence,match(reviewEvidence).provenance,candidate.children):[];
+  const sized=candidate&&(preserveSizes?applySizes(candidate.children):candidate.children);
+  const reviewedChildren=sized&&(preserveFonts?applyPdfFonts(sized,fontProposals):sized);
   const observedInset=pdfSource ? proposePdfLeftInset(pdfSource) : undefined;
   const chosenInset=adjustInset===null ? observedInset : adjustInset.trim()==="" ? undefined : Number(adjustInset);
   const insetValid=chosenInset!==undefined&&Number.isFinite(chosenInset)&&chosenInset>=edgeMarginMm.min&&chosenInset<=edgeMarginMm.max;
@@ -211,7 +215,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       {replacementUnavailable&&<FieldDescription>Replacement is unavailable because the saved revision changed, is locked, or has unsaved edits. Reopen review before replacing it.</FieldDescription>}
       </Field>}
       {replace?<Field orientation="horizontal"><Checkbox id="confirm-import-replace" checked={confirmReplace} onCheckedChange={v=>setConfirmReplace(v===true)}/><FieldLabel htmlFor="confirm-import-replace">I confirm replacing the saved resume content and design, including removal of its current portrait. Published revisions are unchanged.</FieldLabel></Field>:<Field><FieldLabel htmlFor="import-resume-name">Resume name</FieldLabel><Input id="import-resume-name" value={name} maxLength={150} onChange={e=>setName(e.target.value)}/></Field>}
-      <Field><FieldLabel htmlFor="import-review-font">Font for editable draft</FieldLabel><NativeSelect id="import-review-font" value={reviewFont} onChange={e=>{setReviewFont(e.target.value);setAccept(false);setConfirmReplace(false);}}>{[...new Set([design.font||"Inter","Inter","Instrument Sans","Noto Sans","Space Grotesk","Source Serif 4",...(originalEvidence?.rows.flatMap(row=>row.observedFont&&isResumeFont(row.observedFont)?[row.observedFont]:[])??[])])].map(font=><NativeSelectOption key={font} value={font}>{font}</NativeSelectOption>)}</NativeSelect><FieldDescription>Choose a substitute if the original font was not verified.</FieldDescription></Field>
+      <Field><FieldLabel htmlFor="import-review-font">Font for editable draft</FieldLabel><NativeSelect id="import-review-font" value={reviewFont} onChange={e=>{setReviewFont(e.target.value);setPreserveFonts(false);setAccept(false);setConfirmReplace(false);}}>{[...new Set([design.font||"Inter","Inter","Instrument Sans","Noto Sans","Space Grotesk","Source Serif 4",...(originalEvidence?.rows.flatMap(row=>row.observedFont&&isResumeFont(row.observedFont)?[row.observedFont]:[])??[])])].map(font=><NativeSelectOption key={font} value={font}>{font}</NativeSelectOption>)}</NativeSelect><FieldDescription>Choose a substitute if the original font was not verified.</FieldDescription></Field>
       {reviewEvidence&&<Collapsible><CollapsibleTrigger asChild><Button variant="ghost">Review source grouping ({reviewEvidence.rows.length} rows)</Button></CollapsibleTrigger><CollapsibleContent>{reviewEvidence.rows.map((row,i)=><Field key={row.sourceId}><FieldLabel htmlFor={"import-row-kind-"+i}>{row.runs.map(run=>run.text).join("").slice(0,90)}</FieldLabel><NativeSelect id={"import-row-kind-"+i} disabled={rowLocked(row.sourceId)} value={row.kind} onChange={e=>correct({kind:"row-kind",sourceId:row.sourceId,value:e.target.value as Evidence["rows"][number]["kind"]})}>{kinds.map(kind=><NativeSelectOption key={kind} value={kind}>{kind.replaceAll("-"," ")}</NativeSelectOption>)}</NativeSelect><div className="row"><Button variant="ghost" disabled={i===0||rowLocked(row.sourceId)} onClick={()=>correct({kind:"move-row",sourceId:row.sourceId,direction:-1})}>Move row up</Button><Button variant="ghost" disabled={i===reviewEvidence.rows.length-1||rowLocked(row.sourceId)} onClick={()=>correct({kind:"move-row",sourceId:row.sourceId,direction:1})}>Move row down</Button></div><Button variant="ghost" disabled={rowLocked(row.sourceId)} onClick={()=>correct({kind:"omit-row",sourceId:row.sourceId})}>Omit this source row</Button></Field>)}<Button variant="outline" onClick={revert}>Reset source corrections</Button></CollapsibleContent></Collapsible>}
       {(continuationProposals.length>0||continuations.length>0)&&<Collapsible><CollapsibleTrigger asChild>
         <Button variant="ghost">Review source line wraps ({continuationProposals.length} suggested · {continuations.length} joined)</Button>
@@ -233,6 +237,10 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
         <TransferSummary items={[{label:"Source",value:"Page "+pair.page+" · "+pair.roleSourceId+" + "+pair.dateSourceId},{label:"Date",value:pair.text},{label:"Impact",value:"The independently extracted date is now rendered with its role. Restore its source row before editing the role grouping."}]}/>
         <Button variant="outline" onClick={()=>reviewDatePair(pair,true)}>Restore separate date {pair.text}</Button>
       </TransferFinding>)}
+      {pdfSource?.observedFaceNames&&<Field>
+        {fontProposals.length>0&&<div className="row"><Checkbox id="preserve-import-fonts" checked={preserveFonts} onCheckedChange={v=>{setPreserveFonts(v===true);setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-fonts">Use exact-name bundled source faces ({fontProposals.length} rows)</FieldLabel></div>}
+        <FieldDescription>{fontProposals.length>0?([ ...new Set(fontProposals.map(p=>p.name)) ].join(", ")+". "):""}Embedded font names matched to local bundled families, weights and italic faces; not proof of font version or exact glyph metrics. Mixed, changed, unsupported or inherited rows keep the selected draft font. No font files are imported.</FieldDescription>
+      </Field>}
       {measured.length>0&&<Field orientation="horizontal"><Checkbox id="preserve-import-sizes" checked={preserveSizes} onCheckedChange={v=>{setPreserveSizes(v===true);setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-sizes">Use measured source text sizes ({measured.length} rows)</FieldLabel><FieldDescription>Only verified horizontal, uniform-size rows. Remaining font families, weights, colors and positions are not inferred.</FieldDescription></Field>}
       {observedInset!==undefined&&<Field>
         <div className="row"><Checkbox id="preserve-import-left-inset" checked={preserveInset} onCheckedChange={v=>{setPreserveInset(v===true);setAdjustInset(null);setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-left-inset">Use observed left text inset: {observedInset.toFixed(2)} mm</FieldLabel></div>
