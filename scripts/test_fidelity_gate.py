@@ -105,6 +105,21 @@ class StrictGateTest(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertEqual(result["cases"]["blocked-fixture"],dict(passed=False,blocked=True,reason="Synthetic parser limit"))
 
+    def test_replay_rejects_changed_reference_and_escape(self):
+        script=Path(__file__).with_name("run-transfer-corpus.py")
+        spec=importlib.util.spec_from_file_location("corpus_test_import",script)
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        source=self.root/"reference.pdf"
+        source.write_bytes(b"independent source bytes")
+        correct={"path":"reference.pdf","sha256":module.digest(source)}
+        module.pin(self.root,correct,self.root/"copy.pdf")
+        self.assertEqual((self.root/"copy.pdf").read_bytes(),source.read_bytes())
+        source.write_bytes(b"changed source")
+        with self.assertRaises(ValueError):
+            module.pin(self.root,correct,self.root/"bad.pdf")
+        with self.assertRaises(ValueError):
+            module.pin(self.root,dict(path="../outside.pdf",sha256="0"*64),self.root/"bad.pdf")
+
     def test_matrix_without_cases_fails_explicitly(self):
         module=self.matrix_module()
         manifest=self.root/"manifest.json"

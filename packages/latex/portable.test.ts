@@ -183,7 +183,8 @@ test("semantic portable source keeps independent dates and a deliberate Letter p
   assert.match(source,/\\ResumeAIExperienceSection\{Experience\}/u);
   assert.match(source,/\\ResumeAIEmployer\{Sample Studio\}\{\}/u);
   assert.match(source,/\\ResumeAIRole\{Engineer\}\{[^\n]+2021–2026\}/u);
-  assert.match(source,/\\ResumeAIBullet\{Built source adapters.\}/u);
+  assert.match(source,/\\setlength\{\\hangindent\}\{1.15em\}/u);
+  assert.match(source,/\\ResumeAIBullet\{\\hspace\{[^{}]+\}Built source adapters.\}/u);
   assert.match(source,/\\newpage\n[^]*?\\ResumeAISection\{Training\}/u);
   assert.match(source,/letterpaper,top=12mm,right=16mm,bottom=12mm,left=16mm/u);
   assert.deepEqual(importTemplate(source),typed.design);
@@ -209,5 +210,35 @@ test("semantic portable source keeps independent dates and a deliberate Letter p
       assert.match(pages[2],/>Training</u);
       assert.match(pages[2],/>completed</u);
     } finally { rmSync(cwd,{recursive:true,force:true}); }
+  }
+});
+
+test("default portable bullets use a shared physical hanging anchor without forcing custom list widths",async()=>{
+  const long="Beginning of a long synthetic bullet demonstrates line wrapping across a standard wide page. The words carry a clear continuation marker and should align without adding extra private text or changing content.";
+  const typed={design:draft.design,children:[{id:"section",type:"section",text:"Selected evidence",children:[
+    {id:"default-list",type:"list",text:"",children:[{id:"long",type:"bullet",text:long}]},
+    {id:"custom-list",type:"list",text:"",listStyle:{indent:2.4},children:[{id:"custom",type:"bullet",text:"Custom authored indent."}]},
+  ]}]} satisfies Pick<ResumeDraft,"children"|"design">;
+  const ZIP=latexZip(typed);
+  const archive=await readTexZip(ZIP), source=new TextDecoder().decode(archive.get("main.tex"));
+  assert.equal((source.match(/\\setlength\{\\hangindent\}\{1.15em\}/gu)||[]).length,1);
+  assert.match(source,/\\ResumeAIBullet\{Custom authored indent.\}/u);
+  if(process.env.RESUME_NATIVE_LATEX==="1"){
+    const cwd=mkdtempSync(join(tmpdir(),"resume-ai-hanging-bullet-"));
+    try{
+      writeFileSync(join(cwd,"project.zip"),ZIP);
+      execFileSync("unzip",["-q","project.zip"],{cwd});
+      const log=execFileSync("lualatex",["--no-shell-escape","-halt-on-error","-interaction=nonstopmode","main.tex"],{cwd,encoding:"utf8",timeout:40_000});
+      assert.doesNotMatch(log,/Missing character:/iu);
+      const bbox=execFileSync("pdftotext",["-bbox-layout","main.pdf","-"],{cwd,encoding:"utf8"});
+      const words=[...bbox.matchAll(/<line xMin="[^"]+"[^>]*>\s*([\s\S]+?)<\/line>/gu)].map(m=>[...m[1].matchAll(/<word xMin="([0-9.]+)"[^>]*>([^<]+)<\/word>/gu)]);
+      const first=words.find(w=>w.some(x=>x[2]==="Beginning"));
+      const index=words.indexOf(first!);assert.ok(first&&index>=0);
+      const start=first.find(w=>w[2]==="Beginning");
+      const continuation=words[index+1]?.[0];
+      assert.ok(start&&continuation&&Math.abs(Number(start[1])-Number(continuation[1]))<.1,"first word and continuation must share anchor");
+      const text=execFileSync("pdftotext",["main.pdf","-"],{cwd,encoding:"utf8"});
+      assert.ok(text.replace(/\s+/g," ").includes(long));
+    } finally {rmSync(cwd,{recursive:true,force:true});}
   }
 });

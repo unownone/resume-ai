@@ -6,7 +6,7 @@ import { semanticTypographySchema } from "../domain/date-typography-schema.ts";
 import { edgeMarginMm, nameSizePt, resolvePageMargins } from "../domain/page-design.ts";
 import { isResumeFont } from "../fonts/catalog.ts";
 import { layoutIds, layouts } from "../templates/index.ts";
-import type { ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun } from "../domain/types.ts";
+import type { ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun, ListStyle } from "../domain/types.ts";
 import { z } from "zod";
 
 import { portableFontCommand,portableRowFont,portableReferencedFamilies,type PortableFonts } from "./portable-fonts.ts";
@@ -106,10 +106,18 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
   const fonts = new Set([design.font]);
   const fontCommand = (command:"fontspec"|"setmainfont", font:string) => portable ? portableFontCommand(command,font,bundledFonts) : "\\"+command+"{"+font+"}";
   const rows: string[] = [];
-  function visit(node: ResumeNode, inherited: ResumeDesign, root = false, inheritedFont?:string) {
+  function visit(node: ResumeNode, inherited: ResumeDesign, root = false, inheritedFont?:string, inheritedList?:ListStyle) {
     if (node.hidden) return;
     const style = profile.parse({ ...inherited, ...node.style });
     const typographyFont = node.typography?.font ?? inheritedFont;
+    const list = node.type==="list"?{...inheritedList,...node.listStyle}:inheritedList;
+    const bulletStyle={...list,...node.listStyle};
+    // The default editor marker occupies 1.15em. Keep the first word and
+    // continuation text on the same physical anchor in portable TeX. Do not
+    // replace unsupported authored marker settings with a guessed width.
+    const hanging=portable&&node.type==="bullet"&&
+      (bulletStyle.marker===undefined||bulletStyle.marker==="bullet")&&
+      bulletStyle.indent===undefined&&bulletStyle.markerInset===undefined;
     const [scale, spacing, leading, bold] =
       metrics.get(node.type) ?? [1, 0.48, 1.36, false];
     const size = node.typography?.size ?? (node.type === "header" ? style.nameSize : undefined) ?? style.size * scale;
@@ -147,7 +155,7 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
         node.type==="section" ? "\\ResumeAI"+(node.kind==="experience"?"ExperienceSection":"Section")+"{"+text+"}" :
         node.type==="role" ? "\\ResumeAIRole{"+title+"}{"+styledDate+"}" :
         node.type==="experience" ? "\\ResumeAIEmployer{"+title+"}{"+styledDate+"}" :
-        node.type==="bullet" ? "\\ResumeAIBullet{"+text+"}" : text
+        node.type==="bullet" ? "\\ResumeAIBullet{"+(hanging?String.raw`\hspace{\dimexpr1.15em-\fontcharwd\font"2022-\fontdimen2\font\relax}`:"")+text+"}" : text
       ) : (node.type==="bullet"?"\\textbullet{} ":"")+text;
       const before = bounded(node.typography?.spaceBefore, 0, 80) ?? style.gap * spacing;
       const tracking = bounded(node.typography?.letterSpacing, -2, 6);
@@ -155,10 +163,10 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
         String.raw`\addfontfeatures{LetterSpace=${Number((100 * tracking / size).toFixed(4))}}`;
       rows.push(String.raw`\vspace{${length(before)}}
 {${fontCommand("fontspec",roleFont)}\fontsize{${length(size)}}{${length(size * leading)}}\selectfont
-${alignment}${trackingCommand}${bold ? "\\bfseries" : ""}\color[HTML]{${color.slice(1)}}
+${alignment}${trackingCommand}${bold ? "\\bfseries" : ""}\color[HTML]{${color.slice(1)}}${hanging?String.raw`\setlength{\hangindent}{1.15em}`:""}
 ${semanticText}\par}`);
     }
-    for (const child of node.children ?? []) visit(child, style, false, typographyFont);
+    for (const child of node.children ?? []) visit(child, style, false, typographyFont,list);
   }
   for (const node of draft.children) visit(node, design, true);
   const [top, right, bottom, left] = resolvePageMargins(design);

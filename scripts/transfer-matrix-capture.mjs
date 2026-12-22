@@ -44,7 +44,7 @@ try{
  }
  await dialog.getByLabel("Resume name").fill("Matrix fixture "+spec.id);
  // Preserve independently detected paper, if the product offers the reviewed choice.
- const paper=dialog.getByLabel(/Use detected source paper:/);
+ const paper=dialog.getByLabel(/Use (detected source|declared TeX) paper:/);
  if(await paper.count())await paper.check();
  const acknowledgement=dialog.getByLabel("I reviewed the original values, proposed changes and remaining limitations");
  const review=await dialog.innerText();

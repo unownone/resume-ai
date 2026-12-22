@@ -344,3 +344,41 @@ renders verified, strict gate remains **red**):
   adapter writes explicit blocked-case manifests so a selected failing sample
   cannot silently disappear from the overall matrix even if another fixture
   covers the same format. Later product fixes require fresh actual captures.
+
+### Repeat the complete independent corpus after product fixes
+
+Use the independently authored inputs-only manifest from the fixture generator
+(the six exact cases are five-year and ten-year × PDF, standalone TeX, nested ZIP,
+with each source/reference hash recorded separately, plus two negative archives).
+Do not regenerate it between product candidates or substitute reference files.
+With Node, Chromium, Python dependencies, the native toolchain, and pinned
+fixture fonts available in the same isolated offline environment:
+
+```sh
+RESUME_TEST_PORT=5283 CHROME=/path/to/chromium \
+  python scripts/run-transfer-corpus.py /path/to/input-manifest.json /tmp/fresh-corpus-run \
+  --trusted-fictional-downloads
+```
+
+The runner copies and validates all pinned source/reference pairs into a fresh
+external directory, saves the input manifest/provenance, runs each positive case
+against an isolated loopback workspace, renders only the actual generated
+downloads, and runs both negative controls. Every attempted failure is represented
+in a combined manifest and the strict report. It does not reuse a database,
+download, or PNG from a prior candidate. It records browser/native statuses and
+logs per case and never refreshes or rerenders the independent reference.
+Supply repeated `--case CASE-ID` for focused local iteration; this intentionally
+returns nonzero and is not a complete matrix acceptance. Compare matching case
+IDs and source hashes between fresh runs. The known baseline included a separate
+two-page dense synthetic PDF instead of the independently authored five-year PDF;
+run all six manifest cases for complete apples-to-apples corpus comparisons.
+The adapter explicitly reviews both detected PDF paper and declared TeX paper
+choices when available; the saved revision and review evidence remain pinned.
+
+For two completed replay directories, use
+`python scripts/compare-transfer-runs.py /tmp/baseline-run /tmp/candidate-run`.
+It checks matching case IDs and exact source/reference hashes, reports blocked
+versus captured cases and per-comparison page counts, structural failures,
+and changed-pixel percentages. It reports source-based percentage-point changes
+only where both strict raster metrics exist. Changed references or absent cases
+are marked noncomparable rather than conflated with fidelity improvement.

@@ -1,4 +1,4 @@
-import type { ResumeNode, ResumeNodeType, RichTextRun } from "../domain/types.ts";
+import type { ResumeNode, ResumeNodeType, RichTextRun, PaperSize } from "../domain/types.ts";
 
 import { defaultFontName, pdfSupportedFamily } from "../fonts/catalog.ts";
 import { safeHref } from "../domain/rich-text.ts";
@@ -84,6 +84,21 @@ const knownDialect = {
   ResumeAIEmployer: {type:"experience",decl:String.raw`\newcommand{\ResumeAIEmployer}[2]{#1\hfill {#2}}`},
   ResumeAIBullet: {type:"bullet",decl:String.raw`\newcommand{\ResumeAIBullet}[1]{\textbullet{} #1}`},
 } as const;
+// TeX's conventional text-mode dash ligatures. Exact runs only; never
+// join across token/group boundaries or mutate explicit URL-like text.
+function proseDashes(text:string){
+  return text.split(/((?:https?:\/\/|mailto:|tel:)[^\s]+)/i).map((part,i)=>i%2?part:
+    part.replace(/(?<!-)---(?!-)|(?<!-)--(?!-)/g,run=>run.length===3?"—":"–")).join("");
+}
+// Merely classify a declared macro as forwarding text in ordinary font mode.
+// Never execute its definition. External/unknown or ambiguous definitions keep
+// literal punctuation and their existing unsupported-source finding.
+const proseWrapperCommands=new Set(["textbf","textit","emph","underline","uline","sout","bfseries","itshape",
+  "em","normalfont","mdseries","upshape","hfill","quad","qquad","par","item"]);
+function plainTextWrapper(body:string){
+  return !/\$|[~^]/.test(body)&&[...body.matchAll(/\\([a-zA-Z]+\*?|[^a-zA-Z])/g)]
+    .every(match=>proseWrapperCommands.has(match[1]));
+}
 const knownPackages = new Set(["fontspec","hyperref","xcolor","graphicx","geometry","enumitem","parskip",
   "titlesec","array","fancyhdr","ulem","url","fontenc","inputenc","babel","lmodern"]);
 
@@ -112,8 +127,24 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const entry = requested ?? (entries.length === 1 ? entries[0] : undefined);
   const nodes: ResumeNode[] = [];
   const issues: TexProjectIssue[] = [];
-  if (!entry) return { entries, nodes, issues };
+  const paperHints = new Set<PaperSize>();
+  let paperAmbiguous=false, supportedClassCount=0;
+  function paperOptions(options:string|undefined){
+    for(const raw of options?.split(",")??[]){
+      const token=raw.trim();
+      if(/^(?:paper\s*=\s*)?letterpaper$/.test(token))paperHints.add("Letter");
+      else if(/^(?:paper\s*=\s*)?a4paper$/.test(token))paperHints.add("A4");
+      else if(/paper|landscape|layout|orientation/i.test(token))paperAmbiguous=true;
+    }
+  }
+  if (!entry) return { entries, nodes, issues, declaredPaper:undefined, paperWarning:undefined };
   const active = new Set<string>();
+  const declaredProseMacros=new Map<string,boolean>();
+  const dynamicallyDefinedMacros=new Set([...sources.values()].flatMap(source=>
+    [...source.matchAll(/\\(?:def|gdef|edef|xdef|let|futurelet)\s*\\([a-zA-Z]+)/g)].map(match=>match[1])));
+  // Explicit font mapping changes disqualify conventional ligature inference.
+  // Scope is intentionally conservative across the bounded local project.
+  const conventionalDashes=![...sources.values()].some(source=>/Ligatures\s*=\s*(?:\{[^}]*NoTeX|NoTeX|ResetAll)|Mapping\s*=|RawFeature\s*=|\\(?:DisableLigatures|noligatures)\b/i.test(source));
   type DialectName = keyof typeof knownDialect;
   const dialect = new Set<DialectName>();
   const rootSource=sources.get(entry)!;
@@ -158,6 +189,12 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
     const closing = bodyOnly ? /\\end\s*\{document\}/.exec(source.slice(offset)) : null;
     if (bodyOnly && !closing) throw new Error("TeX document is missing its closing boundary");
     const limit = closing ? offset + closing.index : source.length;
+    // Explicit page-register mutations, landscape wrappers, or dynamic
+    // declaration constructs make named-paper hints unsafe. Source is never
+    // compiled, so the result is advisory, not measured physical geometry.
+    if(/\\(?:paperwidth|paperheight|pdfpagewidth|pdfpageheight|pagewidth|pageheight|papersize|special|newgeometry|restoregeometry|loadgeometry|PassOptionsToPackage|PassOptionsToClass|pdfvariable|catcode|csname|directlua)\b|\\begin\s*\{landscape\}/.test(source))paperAmbiguous=true;
+    if(bodyOnly&&/\\(?:geometry|usepackage|documentclass)\b/.test(source.slice(offset,limit)))paperAmbiguous=true;
+    let seenGeometryCommands=0;
     const dir = dirname(file);
     const lineStarts = [0];
     for (let i=0; i<source.length; i++) if(source[i]==="\n") lineStarts.push(i+1);
@@ -200,6 +237,14 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       }
     }
     function dependency(index:number, name:string, argument:string, option?:string) {
+      if(name==="geometry"){seenGeometryCommands++;paperOptions(argument);return;}
+      if(name==="documentclass"){
+        supportedClassCount++;
+        if(/^(article|report|book)$/.test(argument.trim()))paperOptions(option);
+        else paperAmbiguous=true;
+      }
+      if((name==="usepackage"||name==="RequirePackage")&&argument.split(",").map(v=>v.trim()).includes("geometry"))paperOptions(option);
+      if(argument.split(",").some(v=>/^(lscape|pdflscape)$/.test(v.trim())))paperAmbiguous=true;
       if(name==="setmainfont" || name==="setsansfont" || name==="setmonofont" || name==="fontspec"){
         font(index,argument.trim(),option);return;
       }
@@ -229,7 +274,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         const index=i, command=commandAt(source,i,declarationEnd);i=command.next;
         const opt=group(source,i,declarationEnd,"[","]");if(opt)i=opt.next;
         const arg=group(source,i,declarationEnd);
-        if (arg && /^(documentclass|usepackage|RequirePackage|LoadClass|setmainfont|setsansfont|setmonofont|graphicspath)$/.test(command.name)) {
+        if (arg && /^(documentclass|usepackage|RequirePackage|LoadClass|setmainfont|setsansfont|setmonofont|graphicspath|geometry)$/.test(command.name)) {
           dependency(index,command.name,value(arg),opt?value(opt):undefined);i=arg.next;
         } else if (/^(input|include)$/.test(command.name)) {
           if(!arg){report(index,"missing-content","Unsupported preamble input syntax");continue;}
@@ -242,6 +287,17 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           const declared=(Object.keys(knownDialect) as DialectName[]).find(name=>line.includes("\\"+name));
           if (declared && (file!==entry||line!==knownDialect[declared].decl))dialect.delete(declared);
           if (!declared || !dialect.has(declared))report(index,"unsupported","Preamble macro definition not expanded: "+command.name);
+          if(arg&&/^(newcommand|renewcommand|providecommand|DeclareRobustCommand)$/.test(command.name)){
+            const macro=/^\\([a-zA-Z]+)$/.exec(value(arg).trim())?.[1];
+            if(macro){
+              const arity=group(source,arg.next,declarationEnd,"[","]");
+              const defaultArg=arity&&group(source,arity.next,declarationEnd,"[","]");
+              const definition=group(source,defaultArg?.next??arity?.next??arg.next,declarationEnd);
+              const safe=!!definition&&!!arity&&/^[1-9]$/.test(value(arity).trim())&&!defaultArg&&!declaredProseMacros.has(macro)&&
+                !dynamicallyDefinedMacros.has(macro)&&plainTextWrapper(value(definition));
+              declaredProseMacros.set(macro,safe);
+            }
+          }
           // Do not scan dependency-like tokens inside a macro definition.
           for(let count=0;count<4;count++){
             const g=group(source,i,declarationEnd)||group(source,i,declarationEnd,"[","]");
@@ -251,6 +307,11 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           titleFields.push({kind:command.name==="title"?"header":"paragraph",span:arg});i=arg.next;
         } else if (arg) i=arg.next;
       }
+    }
+    const declarationSource=definitionsOnly?source:source.slice(0,offset);
+    if(bodyOnly||definitionsOnly){
+      const observed=(declarationSource.match(/\\geometry\b/g)??[]).length;
+      if(observed!==seenGeometryCommands)paperAmbiguous=true;
     }
     if(definitionsOnly){active.delete(file);return;}
     let runs: RichTextRun[] = [];
@@ -271,14 +332,15 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       if(previous&&previous.href===marks.href&&["bold","italic","underline","strike"].every(k=>previous[k as keyof Marks]===marks[k as keyof Marks])) previous.text+=text;
       else runs.push({text,...marks});
     }
-    function parseRange(from:number,end:number,initial:Marks,depth:number,inline=false){
+    function parseRange(from:number,end:number,initial:Marks,depth:number,inline=false,literal=false){
       if(depth>DEPTH)throw Error("TeX group nesting exceeds limit");
       let marks={...initial};
+      let raw=literal,math=false;
       for(let i=from;i<end;){
         if(++tokenCount>100000)throw Error("TeX token expansion exceeds limit");
         if(source[i]==="{"){
           const span=group(source,i,end)!;
-          parseRange(span.start,span.end,marks,depth+1,inline);i=span.next;continue;
+          parseRange(span.start,span.end,marks,depth+1,inline,raw||math);i=span.next;continue;
         }
         if(source[i]==="}")throw Error("Unmatched TeX group");
         if(source[i]!=="\\"){
@@ -286,34 +348,65 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           while(stop<end&&!/[\\{}]/.test(source[stop]))stop++;
           for(const token of source.slice(i,stop).split(/(\n[ \t\r]*\n)/)){
             if(!inline && /^\n[ \t\r]*\n$/.test(token))flush();
-            else put(token.replaceAll("~"," "),marks);
+            else for(const part of token.split(/(\$\$|\$)/)){
+              if(part==="$"||part==="$$"){math=!math;put(part,marks);}
+              else {
+                const visible=part.replaceAll("~"," ");
+                if(conventionalDashes&&!raw&&!math&&/-{4,}/.test(visible))
+                  report(i,"unsupported","Ambiguous dash run retained literally; review source typography");
+                put(conventionalDashes&&!raw&&!math?proseDashes(visible):visible,marks);
+              }
+            }
           }
           i=stop;continue;
         }
         const index=i, command=commandAt(source,i,end);i=command.next;
         const cmd=command.name.length>1 ? command.name.replace(/\*$/,"") : command.name;
-        const option=/^[a-z]/i.test(cmd) ? group(source,i,end,"[","]") : undefined;if(option)i=option.next;
+        const option=cmd!=="verb"&&/^[a-z]/i.test(cmd) ? group(source,i,end,"[","]") : undefined;if(option)i=option.next;
         const arg=()=>{const g=group(source,i,end);if(g)i=g.next;return g};
-        const parseArg=(g:Span|undefined,m:Marks=marks)=>{
-          if(g)parseRange(g.start,g.end,m,depth+1,true);
+        const parseArg=(g:Span|undefined,m:Marks=marks,preserveLiteral=raw||math)=>{
+          if(g)parseRange(g.start,g.end,m,depth+1,true,preserveLiteral);
           else report(index,"unsupported","Missing argument for TeX command: "+cmd);
         };
         const requireArg=()=>{const g=arg();if(!g)throw Error("Missing required argument: "+cmd);return g};
         if(Object.hasOwn(textMarks,cmd)){parseArg(arg(),{...marks,[textMarks[cmd]]:true});continue;}
+        if(cmd==="texttt"){layoutNotice(index);parseArg(requireArg(),marks,true);continue;}
+        if(cmd==="ttfamily"){raw=true;layoutNotice(index);continue;}
+        if(cmd==="rmfamily"||cmd==="sffamily"){raw=literal;layoutNotice(index);continue;}
+        if(cmd==="("||cmd==="["){math=true;report(index,"unsupported","Math formatting not applied");continue;}
+        if(cmd===")"||cmd==="]"){math=false;continue;}
+        if(cmd==="detokenize"){
+          report(index,"unsupported","Literal TeX argument retained without execution");
+          put(value(requireArg()),marks);continue;
+        }
+        if(cmd==="string"){
+          report(index,"unsupported","Literal TeX token retained without execution");
+          const hyphens=/^-+/.exec(source.slice(i,end))?.[0];
+          if(hyphens){put(hyphens,marks);i+=hyphens.length;}
+          else report(index,"missing-content","Non-dash literal token cannot be safely recovered");
+          continue;
+        }
+        if(cmd==="verb"){
+          report(index,"missing-content","Verbatim TeX command cannot be safely recovered");
+          const delimiter=source[i];
+          const close=delimiter&&!/\s/.test(delimiter)?source.indexOf(delimiter,i+1):-1;
+          if(close<0||close>=end)throw Error("Unclosed verbatim TeX command");
+          put(source.slice(i+1,close),marks);i=close+1;continue;
+        }
         if(cmd==="href"||cmd==="url"){
           const target=requireArg();
           const href=safeHref(value(target).replace(/\\([%#&_{}$])/g,"$1"));
           const label=cmd==="href"?requireArg():target;
           if(!href)report(index,"unsupported","Unsafe or relative link omitted");
           if(cmd==="url")put(value(target).replace(/\\([%#&_{}$])/g,"$1"),href?{...marks,href}:marks);
-          else parseArg(label,href?{...marks,href}:marks);
+          else parseArg(label,href?{...marks,href}:marks,raw||math||value(label)===value(target));
           continue;
         }
         if(Object.hasOwn(symbols,cmd)){if(/^[a-z]/i.test(cmd)){const empty=group(source,i,end);if(empty&&empty.start===empty.end)i=empty.next;}put(symbols[cmd],marks);continue;}
         if(cmd==="bfseries"||cmd==="itshape"||cmd==="em"||cmd==="normalfont"||cmd==="mdseries"||cmd==="upshape"){
           if(cmd==="bfseries")marks.bold=true;
           if(cmd==="itshape"||cmd==="em")marks.italic=true;
-          if(cmd==="normalfont")marks={};
+          if(cmd==="normalfont"){marks={};raw=literal;}
           if(cmd==="mdseries")delete marks.bold;
           if(cmd==="upshape")delete marks.italic;
           while(i<end&&/[ \t]/.test(source[i]))i++;continue;
@@ -379,11 +472,31 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           const g=requireArg(),environment=value(g);
           if (/^(verbatim\*?|lstlisting|minted)$/.test(environment)) {
             report(index,"missing-content","Verbatim TeX environment cannot be safely recovered: "+environment);
+            if(cmd==="begin"){
+              const closing="\\end{"+environment+"}",close=source.indexOf(closing,i);
+              if(close<0||close>=end)throw Error("Unclosed verbatim TeX environment");
+              put(source.slice(i,close),marks);i=close+closing.length;
+            }
+            continue;
           }
+          if(/^(math|displaymath|equation\*?|align\*?|gather\*?|multline\*?|array)$/.test(environment))math=cmd==="begin";
           if(!environments.has(environment))report(index,"unsupported","Unsupported TeX environment: "+environment+" · body parsed as text");
           if(cmd==="begin"){
-            const n=({tabular:1,"tabular*":2,tabularx:2,minipage:1,multicols:1,array:1} as Record<string,number>)[environment]??0;
-            for(let j=0;j<n;j++)requireArg();
+            // Placement belongs to these environment signatures, not visible
+            // text. Minipage allows position, height and inner position before
+            // the required width. For tabular* / tabularx the width comes
+            // first and the optional placement precedes the column spec.
+            const placements=(max:number)=>{
+              for(let j=0;j<max;j++){
+                const placement=group(source,i,end,"[","]");
+                if(!placement)break;
+                i=placement.next;
+              }
+            };
+            if(environment==="minipage"){placements(3);requireArg();}
+            else if(environment==="tabular"||environment==="array"){placements(1);requireArg();}
+            else if(environment==="tabular*"||environment==="tabularx"){requireArg();placements(1);requireArg();}
+            else if(environment==="multicols")requireArg();
           }
           if(!inline)flush();
           continue;
@@ -398,6 +511,17 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           if(cmd==="fontshape"){if(/^(it|sl)$/.test(setting))marks.italic=true;else if(setting==="n")delete marks.italic;}
           continue;
         }
+        if(cmd==="colorbox"||cmd==="fcolorbox"){
+          layoutNotice(index);
+          // Color names describe a layout decoration rather than words to
+          // keep. The content can contain a minipage, lists or paragraphs,
+          // so preserve the current block context instead of flattening it.
+          requireArg();
+          if(cmd==="fcolorbox")requireArg();
+          const content=requireArg();
+          parseRange(content.start,content.end,marks,depth+1,inline,raw||math);
+          continue;
+        }
         if(Object.hasOwn(layoutArguments,cmd)){
           layoutNotice(index);
           for(let n=0;n<layoutArguments[cmd];n++)requireArg();
@@ -410,15 +534,21 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           dynamic?"Dynamic TeX command cannot be safely recovered: "+command.name:"Unsupported TeX command: "+command.name);
         // Preserve visible arguments without interpreting user-defined macros.
         // Require explicit review rather than silently consuming their text.
-        for(let n=0;n<8;n++){const g=arg();if(!g)break;if(n)put(" ",marks);parseArg(g);}
+        for(let n=0;n<8;n++){const g=arg();if(!g)break;if(n)put(" ",marks);parseArg(g,marks,raw||math||declaredProseMacros.get(cmd)!==true);}
       }
+    }
+    if(!conventionalDashes&&/--/.test(source.slice(offset,limit))) {
+      report(offset,"unsupported","Explicit font mapping changes · dash sequences retained literally; review typography");
     }
     parseRange(offset,limit,{},0);
     flush();
     active.delete(file);
   }
   visit(entry, true);
-  return { entries, entry, nodes, issues };
+  const declaredPaper=!paperAmbiguous&&supportedClassCount===1&&paperHints.size===1?[...paperHints][0]:undefined;
+  const paperWarning=(!declaredPaper&&(paperHints.size>0||paperAmbiguous))
+    ?"TeX paper declaration is unsupported or conflicting; keep the current paper until reviewed.":undefined;
+  return { entries, entry, nodes, issues, declaredPaper, paperWarning };
 }
 
 /** Read a bounded UTF-8 ZIP in memory. Only stored/deflated regular files. */
