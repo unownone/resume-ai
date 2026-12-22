@@ -11,9 +11,19 @@ try {
     if (new URL(request.url()).pathname.startsWith("/api/") && request.method() !== "GET") writes.push(request.url());
   });
   const start = await page.request.get(new URL("/", origin).href);
-  assert.match(await start.text(), /<h1>Your resumes<\/h1>/);
+  const startHtml = await start.text();
+  assert.match(startHtml, /<h1>Resume AI<\/h1>/);
+  assert.match(startHtml, /property="og:image" content="https:\/\/resumes\.ikr\.one\/og\.png"/);
+  assert.match(startHtml, /application\/ld\+json/);
   assert.equal((await page.request.get(new URL("/not-a-resume-page", origin).href)).status(), 404);
   await page.goto(new URL("/?guest-test", origin).href);
+  const guestCredit = page.getByRole("link", { name: "ikr.one", exact: true });
+  await guestCredit.waitFor();
+  assert.equal(await guestCredit.getAttribute("href"), "https://ikr.one/");
+  assert.equal(
+    await page.getByRole("link", { name: "GitHub", exact: true }).getAttribute("href"),
+    "https://github.com/unownone",
+  );
   await page.getByRole("button", { name: "New draft", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox", { name: "Name" }).fill("Guest sandbox résumé");
@@ -74,7 +84,9 @@ try {
   ]);
   assert.match(download.suggestedFilename(), /\.pdf$/u);
   await page.getByRole("button", { name: "Save to account" }).click();
-  await page.getByRole("dialog", { name: "Save to account" }).getByText("Your draft stays private", { exact: false }).waitFor();
+  const saveDialog = page.getByRole("dialog", { name: "Save to account" });
+  await saveDialog.getByText("Your draft stays private", { exact: false }).waitFor();
+  assert.equal(await saveDialog.getByRole("link", { name: "ikr.one", exact: true }).getAttribute("href"), "https://ikr.one/");
   await page.getByRole("button", { name: "Keep editing as guest" }).click();
   await page.getByRole("button", { name: "Templates", exact: true }).click();
   await page.waitForURL(/\/templates$/u);

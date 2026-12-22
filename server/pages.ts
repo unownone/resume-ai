@@ -2,6 +2,7 @@ import { siteRoute, type SiteRoute } from "../web/routes.ts";
 import { richTextForNode, safeHref } from "../packages/domain/rich-text.ts";
 import type { ResumeNode } from "../packages/domain/types.ts";
 import { isRecord } from "./contracts.ts";
+import { applyDocumentSeo, isPublicHomepage, seoForRoute } from "./seo.ts";
 
 const escaping: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escape = (value: string) => value.replace(/[&<>"']/gu, (char) => escaping[char]);
@@ -29,6 +30,9 @@ function printable(nodes: unknown[], depth = 0): string {
   }).join("");
 }
 
+export const VISITOR_CREDIT =
+  '<p>Made with love by <a href="https://ikr.one/">ikr.one</a> · <a href="https://github.com/unownone">GitHub</a></p>';
+
 export function renderSitePage(template: string, route: SiteRoute, published?: unknown): { html: string; status: number } {
   let title = "Resume AI";
   let status = 200;
@@ -41,27 +45,34 @@ export function renderSitePage(template: string, route: SiteRoute, published?: u
     } else {
       title = "Published resume";
       body = `<article aria-label="Published resume">${printable(published.children)}</article>
-         <footer>Build your own at <a href="/">resumes.ikr.one</a></footer>`;
+         <footer><p>Build your own at <a href="/">resumes.ikr.one</a></p>${VISITOR_CREDIT}</footer>`;
     }
   } else if (route.kind === "authorize" || route.kind === "revision") {
     title = route.kind === "authorize" ? "Connect to Resume AI" : "Private resume revision";
     body = `<h1>${title}</h1><p>Sign in to open this page.</p>`;
   } else if (route.kind === "workspace") {
-    title = route.page === "Resumes" ? "Your resumes" : route.page === "Editor" ? "Resume editor" : route.page;
-    body = `<h1>${title}</h1>` + (route.page === "Resumes" ?
-      '<p>Create and export a resume without an account.</p><a href="/resumes/new">New draft</a>' :
-      '<p>Opening Resume AI…</p><a href="/">Back to dashboard</a>');
+    if (isPublicHomepage(route)) {
+      title = "Resume AI";
+      body = "<h1>Resume AI</h1>"
+        + "<p>Create and export a resume without an account. Draft by hand or with a connected agent, then download a PDF.</p>"
+        + '<p><a href="/resumes/new">New draft</a></p>'
+        + VISITOR_CREDIT;
+    } else {
+      title = route.page === "Resumes" ? "Your resumes" : route.page === "Editor" ? "Resume editor" : route.page;
+      body = `<h1>${title}</h1>` + (route.page === "Resumes" ?
+        '<p>Create and export a resume without an account.</p><a href="/resumes/new">New draft</a>'
+        : '<p>Opening Resume AI…</p><a href="/">Back to dashboard</a>');
+    }
   } else {
     status = 404;
     title = "Page not found";
     body = '<h1>Page not found</h1><a href="/">Back to dashboard</a>';
   }
-  return {
-    status,
-    html: template.replace(/<title>[^<]*<\/title>/u, () => `<title>${escape(title)} · Resume AI</title>`)
-      .replace(/<!-- route:start -->[\s\S]*?<!-- route:end -->/u,
-        () => `<main class="route-shell">${body}</main>`),
-  };
+  const seo = seoForRoute(route, status);
+  const html = applyDocumentSeo(template, seo)
+    .replace(/<!-- route:start -->[\s\S]*?<!-- route:end -->/u,
+      () => `<main class="route-shell">${body}</main>`);
+  return { status, html };
 }
 
 export async function sitePage(
@@ -73,14 +84,17 @@ export async function sitePage(
     return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
   const route = siteRoute(new URL(request.url));
   const output = renderSitePage(await template(), route, route.kind === "public" ? await published(route.slug) : undefined);
+  const seo = seoForRoute(route, output.status);
+  const headers: Record<string, string> = {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "frame-ancestors 'none'",
+  };
+  if (seo.noindex) headers["X-Robots-Tag"] = "noindex";
   return new Response(request.method === "HEAD" ? null : output.html, {
     status: output.status,
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer",
-      "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "frame-ancestors 'none'",
-    },
+    headers,
   });
 }

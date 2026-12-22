@@ -1,5 +1,7 @@
 # resume-ai
 
+**Resume AI** is the product name. The live deployment is [https://resumes.ikr.one/](https://resumes.ikr.one/). Public attribution: made with love by [ikr.one](https://ikr.one/), with GitHub at [https://github.com/unownone](https://github.com/unownone) — do not point visitors at this private repository (`unownone/resume-ai`; there is no public Resume AI repo). This README is for people who already have repo access; `unownone/resume-ai` remains **private**.
+
 Create a resume by hand or through a connected agent. Open the same draft from either interface, tailor a private variation using verified facts, then publish a specific revision or export a PDF.
 
 **Working local build.** The editor, OAuth MCP service and synthetic demo run locally. Cloud deployment is pending.
@@ -58,6 +60,8 @@ This first build stores JSON in D1 and generates pages on device. There is no pe
 ![Mobile library, quick edit and MCP preview](docs/design/companion.png)
 
 ## Decision log
+
+- **Public attribution and crawl metadata requested** · Add the visible credit “Made with love by ikr.one” linking to https://ikr.one/, mention GitHub via the public profile https://github.com/unownone, and keep the product name Resume AI. Serve homepage title, description, canonical, Open Graph, Twitter cards, icons, JSON-LD, robots.txt and sitemap.xml. Keep private workspace routes and published resume links noindex and out of the sitemap. Next milestone is review of this Resume AI PR. Do not merge or deploy from the review branch.
 
 - **Private jobOS transfer requested** · Add read-scoped account identity and allow an authenticated owner to send an exact saved revision PDF from a private revision view opened by jobOS. Verify the shared receipt configuration and popup flow on staging before enabling transfers.
 

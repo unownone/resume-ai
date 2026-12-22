@@ -13,6 +13,7 @@ import { workspaceResult } from "./workspace-actions.ts";
 import type { WorkspaceAction, WorkspaceArgs, WorkspaceResult } from "./workspace-actions.ts";
 
 import { siteRoute, workspacePath } from "./routes.ts";
+import { HOMEPAGE_TITLE, isPublicHomepage } from "../server/seo.ts";
 import { guestAccountPayload, guestWorkspace, readGuestHandoff, setGuestHandoff } from "./guest-workspace.ts";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import type { WorkspaceCall } from "./workspace-actions.ts";
@@ -27,6 +28,7 @@ import Preview from "./Preview.tsx";
 import "./auth.css";
 import "./logo.css";
 import Logo from "./Logo.tsx";
+import { GateAttribution } from "./Attribution.tsx";
 import { preferredScheme } from "./appearance.ts";
 import { readPreference, makeWorkspaceRevalidator } from "./workspace-state.ts";
 import { createWorkspaceInbox, type WorkspaceSnapshot } from "./workspace-redux.ts";
@@ -73,6 +75,7 @@ function Card({ children }: { children: ReactNode }) {
       <DestinyCard>
         <Logo />
         {children}
+        <GateAttribution />
       </DestinyCard>
     </Surface>
   );
@@ -150,7 +153,7 @@ function Root() {
     if (dev) return;
     let live = true;
     let unsubscribe: (() => void) | undefined;
-    document.title = "Resume AI · Workspace";
+    document.title = isPublicHomepage(route) ? HOMEPAGE_TITLE : "Resume AI · Workspace";
     const config = import.meta.env.VITE_FIREBASE_CONFIG || (import.meta.env.PROD && JSON.stringify(firebaseDefaults));
     const cloudflarePreview = isCloudflareResumePreview(window.location.hostname);
     if (!cloudflarePreview && !config) {
@@ -359,6 +362,7 @@ function Root() {
             void auth.login(!canResume);
           }}>{loginPending ? "Connecting…" : "Continue with Google"}</Button>}
           <Button variant="outline" disabled={transferring || loginPending} onClick={dismiss}>Keep editing as guest</Button>
+          <GateAttribution />
         </section>
       </GuestSignInDialog>}
     </Suspense>;

@@ -110,6 +110,7 @@ import {
 import { draftInput, field, startContent } from "./workspace-content.ts";
 import { base, defaults, Design, Sample, TemplateBrowser, Thumb } from "./WorkspaceDesign.tsx";
 import { Dialog, Icon, spring } from "./WorkspaceUI.tsx";
+import { ShellAttribution } from "./Attribution.tsx";
 const JobReview = lazy(() => import("./JobReview.tsx"));
 const nav = [
   ["Resumes", FileText],
@@ -1825,6 +1826,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           manager()
         )}
       </div>
+      <ShellAttribution />
       <DestinyPortalProvider value={shell ?? undefined}>{renderDialog()}</DestinyPortalProvider>
       {syncWarning && !message && <div className="toast sync-warning" role="status">
         Couldn’t refresh. Your workspace is still open.
