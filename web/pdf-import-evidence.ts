@@ -1,6 +1,7 @@
 import { uniformPdfPaper } from "./import-paper.ts";
 import { edgeMarginMm } from "../packages/domain/page-design.ts";
-export const PDF_LIMITS = Object.freeze({ bytes: 12 * 1024 * 1024, pages: 12, milliseconds: 20_000, rows: 60, pageItems: 2400, totalText: 100_000 });
+import { IMPORT_LIMITS } from "../packages/domain/import-limits.ts";
+export const PDF_LIMITS = Object.freeze({ bytes: 12 * 1024 * 1024, pages: 12, milliseconds: 20_000, rows: IMPORT_LIMITS.rows, pageItems: 2400, totalText: IMPORT_LIMITS.totalText });
 type Box = [number, number, number, number];
 type Run = { text: string; link?: { href: string; evidence: "exact-annotation-span" } };
 type Row = { sourceId: string; page: number; kind: "paragraph"; runs: Run[]; observedFont?: string };
@@ -53,7 +54,7 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
     if (!line) return;
     if(line.runs.some(run=>run.text.trim())) {
       if(line.runs.length>40 || line.runs.reduce((n,r)=>n+r.text.length+(r.link?.href.length??0),0)>10_000) throw Error("PDF line exceeds the staging evidence limit.");
-      if(out.evidence.rows.length>=PDF_LIMITS.rows) throw Error("PDF exceeds the 60-row staging limit. Split the file before importing.");
+      if(out.evidence.rows.length>=PDF_LIMITS.rows) throw Error("PDF exceeds the "+PDF_LIMITS.rows+"-row staging limit. Split the file before importing.");
       const sourceId="pdf-row-"+(out.evidence.rows.length+1);
       out.evidence.rows.push({sourceId,page:number,kind:"paragraph",runs:line.runs,...(line.font ? {observedFont:line.font}:{})});
       geometry.push({sourceId,bbox:roundBox(line.box),...(line.measuredSizePt===undefined ? {} : {measuredSizePt:line.measuredSizePt})});

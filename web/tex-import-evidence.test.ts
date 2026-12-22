@@ -1,3 +1,4 @@
+import { IMPORT_LIMITS } from "../packages/domain/import-limits.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { prepareTexImport } from "./tex-import-evidence.ts";
@@ -40,7 +41,7 @@ test("multiple entry files require explicit selection", async () => {
   assert.deepEqual(result.entries, ["alternate.tex", "main.tex"]);
 });
 test("overflow refuses staging rather than silently dropping rows", async () => {
-  const body = Array.from({ length: 61 }, (_, i) => "Line " + i).join("\n\n");
+  const body = Array.from({ length: IMPORT_LIMITS.rows + 1 }, (_, i) => "Line " + i).join("\n\n");
   await assert.rejects(prepareTexImport(loose(doc(body))), /row limit/);
 });
 
@@ -139,4 +140,11 @@ test("generated portable ZIP stages a connected experience tree with explicit da
   assert.deepEqual(bullet.richText?.filter(run=>run.href).map(run=>run.href),
     ["https://example.test/?q=x%20y&z=2","https://example.test/?a=1&b=2#details"]);
   assert.ok(staged.issues.some(issue=>issue.message.includes("review hierarchy and layout")));
+});
+
+test("large TeX review keeps all rows within the shared budget", async()=>{
+ const body=Array.from({length:IMPORT_LIMITS.rows},(_,i)=>"Fictional row "+i).join("\n\n");
+ const result=await prepareTexImport(loose(doc(body)));
+ assert.equal(result.evidence?.rows.length,IMPORT_LIMITS.rows);
+ assert.equal(result.evidence?.rows.at(-1)?.runs[0].text,"Fictional row "+(IMPORT_LIMITS.rows-1));
 });

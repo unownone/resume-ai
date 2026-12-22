@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {appendPdfPage,emptyPdfEvidence,finishPdfEvidence,proposePdfGeometry,proposePdfLeftInset} from "./pdf-import-evidence.ts";
+import {appendPdfPage,emptyPdfEvidence,finishPdfEvidence,proposePdfGeometry,proposePdfLeftInset,PDF_LIMITS} from "./pdf-import-evidence.ts";
 
 function item(str,x,y,width,hasEOL=false){
   return {str,transform:[10,0,0,10,x,y],fontName:"real",width,height:10,hasEOL};
@@ -39,7 +39,7 @@ test("partial/conflicting annotations and unsupported operations never fabricate
 
 test("blank or over-budget extraction errors instead of staging partial success",()=>{
   assert.throws(()=>finishPdfEvidence(emptyPdfEvidence()),/OCR/);
-  assert.throws(()=>appendPdfPage(emptyPdfEvidence(),page({items:Array.from({length:61},(_,index)=>item("Row",40,760-index,15,true))})),/60-row/);
+  assert.throws(()=>appendPdfPage(emptyPdfEvidence(),page({items:Array.from({length:PDF_LIMITS.rows+1},(_,index)=>item("Row",40,760-index,15,true))})),new RegExp(PDF_LIMITS.rows+"-row"));
   assert.throws(()=>appendPdfPage(emptyPdfEvidence(),page({items:[item("Unsupported",40,760,Infinity,true)]})),/malformed/);
 });
 
@@ -92,4 +92,11 @@ test("left text inset requires uniform multiple pages and a dominant horizontal 
   assert.equal(proposePdfLeftInset({...result,pages:[result.pages[0],moved(result.pages[1],5)]}),undefined);
   const outlier={...result.pages[1],rows:result.pages[1].rows.map((r,i)=>i===0?{...r,bbox:[r.bbox[0]-10,r.bbox[1],r.bbox[2],r.bbox[3]]}:r)};
   assert.equal(proposePdfLeftInset({...result,pages:[result.pages[0],outlier]}),undefined);
+});
+
+test("dense sources keep all rows at the shared limit",()=>{
+  const result=emptyPdfEvidence();
+  appendPdfPage(result,page({items:Array.from({length:PDF_LIMITS.rows},(_,i)=>item("Row "+i,40,760-i,20,true))}));
+  assert.equal(finishPdfEvidence(result).evidence.rows.length,PDF_LIMITS.rows);
+  assert.equal(result.evidence.rows.at(-1).runs[0].text,"Row "+(PDF_LIMITS.rows-1));
 });

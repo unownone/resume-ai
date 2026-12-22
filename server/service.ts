@@ -5,7 +5,7 @@ import { edgeMarginMm, nameSizePt } from "../packages/domain/page-design.ts";
 import { latex, latexZip, importTemplate } from "../packages/latex/index.ts";
 import { z } from "zod";
 import { selectResumeExport } from "../packages/domain/export-selection.ts";
-import { blockEdit, childrenSchema, id, projectVisibleNodes, resumeFont, verifyTree } from "./resume-contract.ts";
+import { blockEdit, childrenSchema, expandedTreeBudgetIssue, id, projectVisibleNodes, resumeFont, verifyTree } from "./resume-contract.ts";
 import { discoverFonts, fontCatalogFields } from "./font-discovery.ts";
 import { skillRegistry } from "../skills/registry.ts";
 import {
@@ -242,6 +242,11 @@ type Command = { [Key in Operation]: {
 function parseCommand(key: string, input: unknown): Command {
   if (!Object.hasOwn(catalog, key)) throw new Error("Unknown operation");
   const operation = key as Operation;
+  // Reject oversized widened trees before recursive parsing on the direct editor/service path.
+  if (isRecord(input) && (operation === "draft_save" || operation === "draft_verify")) {
+    const issue=expandedTreeBudgetIssue(operation === "draft_save" ? input.children : input.expected);
+    if(issue)throw Error(issue);
+  }
   // The registry lookup uses the same key in both positions. Keep the
   // correlation TS loses through computed indexing as a discriminated union.
   return { key: operation, args: catalog[operation].inputSchema.parse(input) } as Command;

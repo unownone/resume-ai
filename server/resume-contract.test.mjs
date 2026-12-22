@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
 import { catalog, operations, project } from "./service.ts";
-import { verifyTree } from "./resume-contract.ts";
+import { expandedTreeBudgetIssue, verifyTree } from "./resume-contract.ts";
 
 const bullet = { id: "win", type: "bullet", text: "Reduced latency.",
   richText: [{ text: "Reduced", bold: true }, { text: " latency." }],
@@ -28,6 +28,7 @@ test("MCP draft schema preserves recursive nodes and emits inspectable JSON Sche
   assert.deepEqual(saved.children, draft.children);
   const json = z.toJSONSchema(edit);
   assert.ok(json.properties.children);
+  assert.equal(json.properties.children.maxItems,180);
   assert.ok(JSON.stringify(json).includes('"bold"'));
   assert.ok(JSON.stringify(json).includes('"listStyle"'));
   assert.equal(edit.safeParse({ ...input, children: [
@@ -114,4 +115,27 @@ test("flags a combined imported title/date even when the saved tree matches, wit
   assert.ok(different.differences.some((x) => x.field === "dates"));
   const ambiguous = {...combined,text:"Engineer for the 2024 project"};
   assert.deepEqual(verifyTree([ambiguous], [ambiguous]).presentationWarnings, []);
+});
+
+
+test("expanded trees remain bounded while existing legacy-width drafts keep compatibility",()=>{
+ const make=(id)=>({id,type:"paragraph",text:"Fictional evidence"});
+ const wide=Array.from({length:180},(_,i)=>make("wide-"+i));
+ assert.equal(expandedTreeBudgetIssue(wide),undefined);
+ assert(edit.safeParse({...input,children:wide}).success);
+ const over=[...wide,make("overflow")];
+ assert.match(expandedTreeBudgetIssue(over),/sibling limit/);
+ assert(!edit.safeParse({...input,children:over}).success);
+ const legacy=Array.from({length:8},(_,i)=>({id:"section-"+i,type:"section",text:"Existing",children:Array.from({length:100},(_,j)=>make("legacy-"+i+"-"+j))}));
+ assert.equal(expandedTreeBudgetIssue(legacy),undefined,"legacy-width tree over 600 nodes retains validation compatibility");
+ assert(edit.safeParse({...input,children:legacy}).success);
+ const expanded=structuredClone(legacy);expanded[0].children.push(make("new-wide-child"));
+ assert.match(expandedTreeBudgetIssue(expanded),/aggregate tree budget/);
+ assert(!edit.safeParse({...input,children:expanded}).success);
+ const manyRuns=wide.map(node=>({...node,text:"a".repeat(80),richText:Array.from({length:80},()=>({text:"a"}))}));
+ assert.match(expandedTreeBudgetIssue(manyRuns),/aggregate tree budget/);
+ assert(!edit.safeParse({...input,children:manyRuns}).success);
+ const tooMuchText=wide.map(node=>({...node,text:"a".repeat(10_000)}));
+ assert.match(expandedTreeBudgetIssue(tooMuchText),/aggregate tree budget/);
+ assert(!edit.safeParse({...input,children:tooMuchText}).success);
 });

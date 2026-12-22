@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EXPANDED_TREE_LIMITS as treeLimits } from "../packages/domain/import-limits.ts";
 import { safeHref } from "../packages/domain/rich-text.ts";
 import { supportsTrailingDetail, trailingDetailMax } from "../packages/domain/trailing-detail.ts";
 import { isResumeFont } from "../packages/fonts/catalog.ts";
@@ -56,6 +57,42 @@ export const blockEdit = z.strictObject({ blockId: id, text,
   richText: richText.optional(),
 }).superRefine(verifyText);
 
+// Preflight widened sibling arrays before recursive validation. Original-width
+// drafts retain their old workspace size limit even if they have many descendants.
+export function expandedTreeBudgetIssue(input: unknown): string | undefined {
+  if (!Array.isArray(input)) return;
+  const stack: {items:unknown[]; depth:number}[] = [{items:input,depth:1}];
+  let expanded=false, nodes=0, richRuns=0, textChars=0;
+  const issue=()=>expanded&&(nodes>treeLimits.nodes||richRuns>treeLimits.richRuns||textChars>treeLimits.textChars)
+    ? "Expanded resume exceeds the aggregate tree budget ("+treeLimits.nodes+" nodes, "+treeLimits.richRuns+" rich runs, "+treeLimits.textChars+" text characters)." : undefined;
+  const str=(value:unknown)=>typeof value==="string"?value.length:0;
+  const record=(value:unknown)=>value!==null&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null;
+  while(stack.length){
+    const {items,depth}=stack.pop()!;
+    if(depth>maxNodeDepth&&items.length) return "Resume exceeds the maximum tree depth.";
+    const max=depth===1?treeLimits.root:treeLimits.siblings;
+    if(items.length>max) return "Resume exceeds the "+max+"-node sibling limit.";
+    expanded ||= items.length>(depth===1?treeLimits.legacyRoot:treeLimits.legacySiblings);
+    nodes+=items.length;
+    const widthBudget=issue();if(widthBudget)return widthBudget;
+    for(const raw of items){
+      const node=record(raw);if(!node)continue;
+      const detail=record(node.trailingDetail);
+      textChars+=str(node.text)+str(node.dates)+str(detail?.text)+str(detail?.href);
+      if(Array.isArray(node.richText)){
+        richRuns+=node.richText.length;
+        const runBudget=issue();if(runBudget)return runBudget;
+        for(const rawRun of node.richText){
+          const run=record(rawRun);if(run)textChars+=str(run.text)+str(run.href);
+        }
+      }
+      const contentBudget=issue();if(contentBudget)return contentBudget;
+      if(Array.isArray(node.children)&&node.children.length)stack.push({items:node.children,depth:depth+1});
+    }
+
+  }
+}
+
 // Build a finite recursive schema so MCP clients can inspect the shape with
 // ordinary JSON Schema (without relying on reference resolution).
 export function childrenSchema<TStyle extends Partial<ResumeDesign>>(style: { partial(): z.ZodType<TStyle> }): z.ZodType<ResumeNode[]> {
@@ -81,7 +118,7 @@ export function childrenSchema<TStyle extends Partial<ResumeDesign>>(style: { pa
     ...base,
     children: (depth === maxNodeDepth
       ? z.array(z.never()).max(0)
-      : z.array(node(depth + 1)).max(100)).optional(),
+      : z.array(node(depth + 1)).max(treeLimits.siblings)).optional(),
   }).superRefine((value, ctx) => {
     verifyText(value, ctx);
     if (value.trailingDetail && (!supportsTrailingDetail(value.type) || !value.text.trim() || value.dates?.trim()))
@@ -89,7 +126,9 @@ export function childrenSchema<TStyle extends Partial<ResumeDesign>>(style: { pa
     if (value.pageBreakBefore !== undefined && (value.type !== "section" || depth !== 1))
       ctx.addIssue({ code: "custom", path: ["pageBreakBefore"], message: "Page breaks belong to top-level sections." });
   });
-  return z.array(node(1)).max(60);
+  return z.array(node(1)).max(treeLimits.root).superRefine((value,ctx)=>{
+    const issue=expandedTreeBudgetIssue(value);if(issue)ctx.addIssue({code:"custom",message:issue});
+  });
 }
 
 const presentationFields = ["type", "text", "kind", "dates", "trailingDetail", "style",
