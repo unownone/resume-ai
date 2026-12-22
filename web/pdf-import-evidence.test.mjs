@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {appendPdfPage,emptyPdfEvidence,finishPdfEvidence,proposePdfGeometry} from "./pdf-import-evidence.ts";
+import {appendPdfPage,emptyPdfEvidence,finishPdfEvidence,proposePdfGeometry,proposePdfLeftInset} from "./pdf-import-evidence.ts";
 
 function item(str,x,y,width,hasEOL=false){
   return {str,transform:[10,0,0,10,x,y],fontName:"real",width,height:10,hasEOL};
@@ -75,4 +75,21 @@ test("PDF size evidence is advisory and excludes non-uniform or mixed matrices",
   assert.deepEqual(proposePdfGeometry({...result,pages:[{...result.pages[0],rotation:90}]},mappings),{typography:[]});
   assert.deepEqual(proposePdfGeometry({...result,pages:[{...result.pages[0],widthPt:612,heightPt:792}]},[]),{paper:"Letter",typography:[]});
   assert.deepEqual(Object.keys(result.evidence).sort(),["format","rows"]);
+});
+
+test("left text inset requires uniform multiple pages and a dominant horizontal alignment",()=>{
+  const result=emptyPdfEvidence(),x=12.25*72/25.4;
+  for(const number of [1,2]) appendPdfPage(result,page({number,width:612,height:792,convert:(x,y)=>[x,792-y],items:[
+    ...Array.from({length:5},(_,i)=>item("Long aligned fictional sentence "+i,x+(i%2?.1:0),740-i*22,350,true)),
+    item("Indented note",x+15,600,350,true),
+  ]}));
+  assert.equal(proposePdfLeftInset(result),12.25); // median of observed starts, not minimum
+  assert.equal(proposePdfLeftInset({...result,pages:result.pages.slice(0,1)}),undefined);
+  assert.equal(proposePdfLeftInset({...result,pages:[result.pages[0],{...result.pages[1],rotation:90}]}),undefined);
+  assert.equal(proposePdfLeftInset({...result,pages:[result.pages[0],{...result.pages[1],widthPt:595.28,heightPt:841.89}]}),undefined);
+  assert.equal(proposePdfLeftInset({...result,warnings:[{page:1,code:"multi_column_reading_order_requires_review"}]}),undefined);
+  const moved=(page,dx)=>({...page,rows:page.rows.map(r=>({...r,bbox:[r.bbox[0]+dx,r.bbox[1],r.bbox[2]+dx,r.bbox[3]]}))});
+  assert.equal(proposePdfLeftInset({...result,pages:[result.pages[0],moved(result.pages[1],5)]}),undefined);
+  const outlier={...result.pages[1],rows:result.pages[1].rows.map((r,i)=>i===0?{...r,bbox:[r.bbox[0]-10,r.bbox[1],r.bbox[2],r.bbox[3]]}:r)};
+  assert.equal(proposePdfLeftInset({...result,pages:[result.pages[0],outlier]}),undefined);
 });

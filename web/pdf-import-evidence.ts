@@ -1,3 +1,5 @@
+import { uniformPdfPaper } from "./import-paper.ts";
+import { edgeMarginMm } from "../packages/domain/page-design.ts";
 export const PDF_LIMITS = Object.freeze({ bytes: 12 * 1024 * 1024, pages: 12, milliseconds: 20_000, rows: 60, pageItems: 2400, totalText: 100_000 });
 type Box = [number, number, number, number];
 type Run = { text: string; link?: { href: string; evidence: "exact-annotation-span" } };
@@ -137,4 +139,32 @@ export function proposePdfGeometry(
     return [{sourceId,blockId:match.blockId,sizePt}];
   }));
   return { ...(paper ? {paper} : {}), typography };
+}
+
+
+// The observed text start is not document margin metadata. Restrict an advisory
+// left-inset proposal to repeated, dominant alignment on each uniform page.
+// No assumption is made about the other three edges, columns or order.
+export function proposePdfLeftInset(source: PdfEvidence): number | undefined {
+  const {pages,warnings}=source;
+  if(pages.length<2 || pages.length>PDF_LIMITS.pages || !uniformPdfPaper(pages) ||
+    !pages.every((p,i)=>p.page===i+1) || warnings.some(w=>
+      ["multi_column_reading_order_requires_review","rotated_text_order_unverified","page_has_no_extractable_text"].includes(w.code))) return;
+  const epsilon=.75; // physical points, not pixels
+  const results=pages.map(page=>{
+    if(page.rows.length<4 || page.rows.some(({bbox:[x,y,r,b]})=>![x,y,r,b].every(Number.isFinite)||x<0||r<=x||r>page.widthPt+.75||y<0||b<=y||b>page.heightPt+.75)) return;
+    const aligned=page.rows.filter(r=>typeof r.measuredSizePt==="number"&&Number.isFinite(r.measuredSizePt)&&r.measuredSizePt>=6&&r.measuredSizePt<=60).map(r=>r.bbox[0]).sort((a,b)=>a-b);
+    // A dominant cluster must contain >=75% of ALL extracted rows and start at
+    // the leftmost observed text. Reject left outliers, rather than guessing
+    // whether they belong to a hanging bullet, gutter or sidebar.
+    const left=Math.min(...page.rows.map(r=>r.bbox[0]));
+    const cluster=aligned.filter(x=>x-left<=epsilon);
+    if(cluster.length<4 || cluster.length/page.rows.length<.75) return;
+    return cluster[Math.floor(cluster.length/2)];
+  });
+  if(results.some(x=>x===undefined)) return;
+  const positions=results as number[];
+  if(Math.max(...positions)-Math.min(...positions)>epsilon) return;
+  const mm=Math.round(positions.sort((a,b)=>a-b)[Math.floor(positions.length/2)]*25.4/72*100)/100;
+  return mm>=edgeMarginMm.min && mm<=edgeMarginMm.max ? mm : undefined;
 }
