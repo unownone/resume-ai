@@ -104,7 +104,11 @@ for (const dir of cases) {
         rect: [b.left - paper.left, b.top - paper.top, b.right - paper.left, b.bottom - paper.top].map(v=>v*px),
         ink: [t.left - paper.left, t.top - paper.top, t.right - paper.left, t.bottom - paper.top].map(v=>v*px), href: node.getAttribute("href") };
     }
-    return { page: idx + 1, images: sheet.querySelectorAll("img").length, size: [paper.width * px, paper.height * px], inset: parseFloat(getComputedStyle(sheet).paddingLeft) * px,
+    // Visible monogram initials are actual printed text outside normal blocks.
+    // Read their DOM content in document order instead of ignoring extra PDF text.
+    const renderedText = [...sheet.querySelectorAll(".sheet-block, .sheet-portrait:not(:has(img))")]
+      .map(node => node.innerText).join("\n");
+    return { page: idx + 1, renderedText, images: sheet.querySelectorAll("img").length, size: [paper.width * px, paper.height * px], inset: parseFloat(getComputedStyle(sheet).paddingLeft) * px,
       blocks: [...sheet.querySelectorAll(".sheet-block")].map(block => ({ id:block.dataset.blockId, ...read(block),
         dates: block.querySelector(".sheet-dates") ? read(block.querySelector(".sheet-dates")) : null,
         links: [...block.querySelectorAll("a[href]")].map((anchor) => ({

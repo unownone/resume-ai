@@ -24,7 +24,7 @@ for d in sorted(a.root.iterdir()):
         actual=Image.open(d/"raster.png").convert("RGB")
         strict = compare_raster(expected, actual, d/"strict-diff.png")
         strict_structure = page_structure(
-            dict(text="\n".join(b["text"] for b in preview["pages"][0]["blocks"]), size=preview["pages"][0]["size"],
+            dict(text=preview["pages"][0].get("renderedText", "\n".join(b["text"] for b in preview["pages"][0]["blocks"])), size=preview["pages"][0]["size"],
                  links=[l["href"] for b in preview["pages"][0]["blocks"] for l in b["links"] if l["href"]],
                  images=preview["pages"][0].get("images")),
             dict(text=p0.get_text(), size=[p0.rect.width,p0.rect.height],

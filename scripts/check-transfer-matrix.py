@@ -88,7 +88,7 @@ def preview_pages(root, spec, expected_revision):
         if page["page"] != i:
             raise ValueError("Preview pages are not contiguous in reading order")
         result.append(dict(raster=resolve_evidence(root, rasters[i-1]), size=page["size"],
-            text="\n".join(b["text"] for b in page["blocks"]),
+            text=page["renderedText"],
             links=[l["href"] for b in page["blocks"] for l in b["links"] if l["href"]],
             images=page.get("images")))
     return evidence, result

@@ -9,6 +9,8 @@ p.add_argument("folder", type=pathlib.Path)
 p.add_argument("--assert-parity", action="store_true", help="Gate document geometry, content, page breaks, and tolerant raster ink.")
 p.add_argument("--strict-pixels", action="store_true", help="Also require strict per-page <10% exact RGB changes, equal raster dimensions, complete structure and the existing mean RGB gate.")
 args = p.parse_args()
+if args.strict_pixels and not __debug__:
+    raise SystemExit("Strict fidelity requires enabled structural assertions")
 root = args.folder
 dom = json.loads((root / "preview.json").read_text())
 fixture = json.loads((root / "fixture.json").read_text())
@@ -104,7 +106,7 @@ def pdf_stage(doc, measured, prefix):
 source_pages = pdf_stage(reference, ref_data, "reference")
 export_pages = pdf_stage(exports, exp, "export")
 preview_pages = [dict(raster=root / f'preview-{p["page"]}.png',
-                 text="\n".join(b["text"] for b in p["blocks"]), size=p["size"],
+                 text=p.get("renderedText", "\n".join(b["text"] for b in p["blocks"])), size=p["size"],
                  links=[l["href"] for b in p["blocks"] for l in b["links"] if l["href"]],
                  images=p.get("images")) for p in dom["pages"]]
 strict = dict(color_tolerance=RGB_TOLERANCE, threshold_percent_exclusive=STRICT_PERCENT,

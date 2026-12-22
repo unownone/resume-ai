@@ -100,7 +100,7 @@ def audit(folder):
     strict_source=artifact_pages(source,"source")
     strict_export=artifact_pages(rendered,"export")
     strict_preview=[dict(raster=folder/f'preview-{p["page"]}.png',
-                     text="\n".join(b["text"] for b in p["blocks"]), size=p["size"], images=p.get("images"),
+                     text=p.get("renderedText", "\n".join(b["text"] for b in p["blocks"])), size=p["size"], images=p.get("images"),
                      links=[l["href"] for b in p["blocks"] for l in b["links"] if l["href"]]) for p in captured["pages"]]
     strict_gate=dict(source_to_preview=compare_documents(strict_source,strict_preview,folder/"strict-diffs","source-to-preview"),
                      source_to_export=compare_documents(strict_source,strict_export,folder/"strict-diffs","source-to-export"),

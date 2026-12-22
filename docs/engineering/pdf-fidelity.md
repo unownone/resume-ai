@@ -221,7 +221,7 @@ Manifest schema v1:
   `provenance:{origin,license,fixture_version}`, `coverage` (one or more
   of columns/fonts/borders/multipage), `source_input`, `source_reference_pdf`,
   `saved_fixture` (revision/design JSON), and `saved_preview` containing
-  `metadata` (captured preview JSON with per-page image counts) and ordered
+  `metadata` (captured preview JSON with per-page image counts and actual rendered text, including visible portrait monograms) and ordered
   `rasters`. All file refs are objects `{path,sha256}`, relative to the
   manifest directory; files outside it, missing files and wrong hashes fail.
 - `outputs` contains exactly one of each format pdf/latex-zip/docx, with
