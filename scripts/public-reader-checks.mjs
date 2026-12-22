@@ -85,6 +85,9 @@ try {
   assert.equal(await siteLink.getAttribute("rel"), "noopener noreferrer");
   const githubLink = page.getByRole("link", { name: "GitHub", exact: true });
   assert.equal(await githubLink.getAttribute("href"), "https://github.com/unownone");
+  assert.equal(await page.getByRole("link", { name: "jobOS", exact: true }).getAttribute("href"), "https://jobs.ikr.one/");
+  assert.equal(await page.getByRole("link", { name: "Prosume", exact: true }).getAttribute("href"), "https://resume.ikr.one/");
+  assert.equal(await page.getByRole("link", { name: "Hire a Cat", exact: true }).getAttribute("href"), "https://hire-a-cat.com/");
   assert.match(await page.getByText("Made with love by", { exact: false }).textContent(), /ikr\.one/u);
   assert.ok(await productLink.evaluate((el) => el.closest("footer").previousElementSibling.tagName === "ARTICLE"));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);

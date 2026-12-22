@@ -7,7 +7,8 @@ export const HOMEPAGE_TITLE = "Resume AI · Create and export a resume";
 export const HOMEPAGE_DESCRIPTION =
   "Resume AI is a resume builder that lets you create and export a resume without an account.";
 export const HOMEPAGE_IMAGE = `${PRODUCT_ORIGIN}/og.png`;
-export const HOMEPAGE_IMAGE_ALT = "Resume AI logo with the product name and a short description";
+export const HOMEPAGE_IMAGE_ALT =
+  "Resume AI editor previewing a complete fictional staff engineer resume with experience, skills, education, and projects";
 export const HOMEPAGE_LOGO = `${PRODUCT_ORIGIN}/icon-512.png`;
 
 export type PageSeo = {

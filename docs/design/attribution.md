@@ -8,10 +8,13 @@ Resume AI shows a visible author credit in the React UI (after hydration), not i
 | Sign-in, guest save dialog, OAuth consent, workspace errors, 404 | `GateAttribution` below card actions, separated by a top border |
 | Published reader | `PublicReaderFooter` with product link (`resumes.ikr.one`) and credit line |
 
-Visible credit copy: **Made with love by ikr.one · GitHub**
+Visible credit copy: **Made with love by ikr.one · GitHub · jobOS · Prosume · Hire a Cat**
 
 - `ikr.one` → `https://ikr.one/`
 - `GitHub` → `https://github.com/unownone` (public profile; no link to private `unownone/resume-ai`)
+- `jobOS` → `https://jobs.ikr.one/`
+- `Prosume` → `https://resume.ikr.one/`
+- `Hire a Cat` → `https://hire-a-cat.com/`
 
 Product name remains **Resume AI**.
 
