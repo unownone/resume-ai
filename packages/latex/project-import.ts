@@ -1,4 +1,4 @@
-import { parsePortableSectionSource, portableRoleDialect, portableSectionDialect } from "./portable-section-source.ts";
+import { compoundDialect, parsePortableSectionSource, portableRoleDialect, portableSectionDialect } from "./portable-section-source.ts";
 import { safeHref } from "../domain/rich-text.ts";
 import type { ResumeNode, ResumeNodeType, RichTextRun } from "../domain/types.ts";
 
@@ -42,9 +42,13 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const issues: TexProjectIssue[] = [];
   if (!entry) return { entries, nodes, issues };
   const editableSource=decoder.decode(files.get(entry));
-  if (editableSource.split(/\r?\n/u,8).some(line=>line===portableRoleDialect||line===portableSectionDialect)) {
-    const recovered=parsePortableSectionSource(editableSource);
-    if(recovered) return {entries,entry,nodes:recovered,issues};
+  if (editableSource.split(/\r?\n/u,8).some(line=>line===compoundDialect||line===portableRoleDialect||line===portableSectionDialect)) {
+    const recovered=parsePortableSectionSource(editableSource,files.has("assets/portrait.jpg"));
+    if(recovered) {
+      if(editableSource.includes(String.raw`\includegraphics[width=22mm,height=26mm,keepaspectratio]{assets/portrait.jpg}`))
+        issues.push({kind:"unsupported",file:entry,line:editableSource.split("\\includegraphics")[0].split("\n").length,message:"Graphic found; photo not automatically applied",path:"assets/portrait.jpg"});
+      return {entries,entry,nodes:recovered,issues};
+    }
     issues.push({kind:"unsupported", file:entry, line:2, message:"Portable source no longer matches the section/list dialect; using general TeX review."});
   }
   const active = new Set<string>();

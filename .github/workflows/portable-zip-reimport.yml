@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'scripts/portable-zip-reimport-checks.mjs'
+      - 'packages/latex/**'
       - '.github/workflows/portable-zip-reimport.yml'
 permissions:
   contents: read

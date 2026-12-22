@@ -9,7 +9,7 @@ import { layoutIds, layouts } from "../templates/index.ts";
 import type { ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun } from "../domain/types.ts";
 import { z } from "zod";
 
-import { portableRoleCommand, portableRoleDialect, portableSectionCommands, portableSectionDialect } from "./portable-section-source.ts";
+import { compoundDialect, portableHeaderCommand, portableRoleCommand, portableRoleDialect, portableSectionCommands, portableSectionDialect } from "./portable-section-source.ts";
 import { portableJpeg, portablePortraitPath } from "./portable-portrait.ts";
 
 // This portable profile carries only the global design. Imported document
@@ -110,7 +110,20 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
   const roleDialect = matches(role=>role.type==="role" && dialectRow(role) && !!role.dates?.trim() &&
     role.dates.length<=150 && !/[\r\n]/u.test(role.dates) && !role.text.includes(role.dates) &&
     visible(role.children).length===1 && visible(role.children).every(listEligible));
-  const dialect = roleDialect || matches(listEligible);
+  const top=visible(draft.children);
+  const datedRole = (node:ResumeNode) => node.type==="role" && dialectRow(node) && !!node.dates?.trim() &&
+    node.dates.length<=150 && !/[\r\n]/u.test(node.dates) && !node.text.includes(node.dates) &&
+    visible(node.children).length>0 && (visible(node.children).every(bulletEligible) ||
+      (visible(node.children).length===1 && visible(node.children).every(listEligible)));
+  function bulletEligible(node:ResumeNode) {
+    return node.type==="bullet" && !node.dates && dialectRow(node) && !node.children?.length;
+  }
+  const compound=portable && (hasPortrait || !(roleDialect||matches(listEligible))) && top.some(n=>n.type==="section") &&
+    top.every((n,i)=> n.type==="header" ? i===0 && dialectRow(n) && !n.dates && !n.children?.length :
+      n.type==="section" && !n.dates && !n.kind && dialectRow(n) && visible(n.children).length>0 &&
+      (visible(n.children).every(datedRole) || visible(n.children).every(bulletEligible) ||
+        (visible(n.children).length===1 && visible(n.children).every(listEligible))));
+  const dialect = compound || roleDialect || matches(listEligible);
   const rows: string[] = [];
   function visit(node: ResumeNode, inherited: ResumeDesign, root = false) {
     if (node.hidden) return;
@@ -148,7 +161,7 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
       const tracking = bounded(node.typography?.letterSpacing, -2, 6);
       const trackingCommand = tracking === undefined ? "" :
         String.raw`\addfontfeatures{LetterSpace=${Number((100 * tracking / size).toFixed(4))}}`;
-      const outputText = roleDialect && node.type==="role" ? "\\ResumeAIRole{"+title+"}{"+styledDate+"}" : dialect && (node.type==="section" || node.type==="bullet")
+      const outputText = (compound || roleDialect) && node.type==="role" ? "\\ResumeAIRole{"+title+"}{"+styledDate+"}" : compound && node.type==="header" ? "\\ResumeAIHeader{"+text+"}" : dialect && (node.type==="section" || node.type==="bullet")
         ? "\\"+(node.type==="section"?"ResumeAISection":"ResumeAIBullet")+"{"+text+"}"
         : (node.type==="bullet"?"\\textbullet{} ":"")+text;
       rows.push(String.raw`\vspace{${length(before)}}
@@ -164,7 +177,7 @@ ${outputText}\par}`);
     ? "margin=" + top + "mm"
     : "top=" + top + "mm,right=" + right + "mm,bottom=" + bottom + "mm,left=" + left + "mm";
   return String.raw`${marker}${JSON.stringify(design)}
-${dialect ? (roleDialect ? portableRoleDialect : portableSectionDialect) + "\n" : ""}
+${dialect ? (compound ? compoundDialect : roleDialect ? portableRoleDialect : portableSectionDialect) + "\n" : ""}
 % Compile with LuaLaTeX. ${portable ? "This archive uses the standard Latin Modern fallback." : `Install these Google Fonts locally first: ${[...fonts].join(", ")}.`}
 % The import profile reads only the first line. TeX pagination can differ from the web preview.
 \documentclass{article}
@@ -172,7 +185,7 @@ ${dialect ? (roleDialect ? portableRoleDialect : portableSectionDialect) + "\n" 
 \usepackage{fontspec,xcolor}
 ${hasPortrait ? String.raw`\usepackage{graphicx}` + "\n" : ""}\usepackage[normalem]{ulem}
 \usepackage[hidelinks]{hyperref}
-${dialect ? portableSectionCommands + "\n" + (roleDialect ? portableRoleCommand + "\n" : "") : ""}\setmainfont{${selectedFont(design.font)}}
+${dialect ? portableSectionCommands + "\n" + ((roleDialect||compound) ? portableRoleCommand + "\n" : "") + (compound ? portableHeaderCommand + "\n" : "") : ""}\setmainfont{${selectedFont(design.font)}}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0pt}

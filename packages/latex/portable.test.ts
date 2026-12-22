@@ -190,3 +190,38 @@ test("portable role dates stay editable and native macro expansion is visually i
     } finally{rmSync(cwd,{recursive:true,force:true});}
   }
 });
+
+
+test("compound portable source preserves header, sections, multiple roles, lists and marks",async()=>{
+  const bullet=(id:string)=>({type:"bullet",id,text:"Proof",richText:[{text:"Proof",bold:true,href:"https://example.test/?a=1&b=2"}]});
+  const role=(id:string)=>({type:"role",id,text:"Engineer "+id,dates:"2020–2024",children:[structuredClone(bullet(id+"-b"))]});
+  const tree={...withPhoto,photo:dataPrefix+jpeg,children:[
+    {type:"header",id:"header",text:"Fixture Name",richText:[{text:"Fixture Name",bold:true}]},
+    {type:"section",id:"work",text:"Work",children:[role("A"),role("B")]},
+    {type:"section",id:"skills",text:"Skills",children:[{type:"list",id:"list",text:"",children:[structuredClone(bullet("skills-b"))]}]}
+  ]} as ResumeDraft;
+  const files=await readTexZip(latexZip(tree));
+  const original=new TextDecoder().decode(files.get("main.tex"));
+  assert.match(original,/source-dialect-v1 compound/u);
+  const imported=parseTexProject(files);
+  assert.deepEqual(imported.nodes.map(n=>[n.type,n.text]),[["header","Fixture Name"],["section","Work"],["section","Skills"]]);
+  assert.deepEqual(imported.nodes[1].children?.map(n=>[n.type,n.text,n.dates,n.children?.[0].type]),[
+    ["role","Engineer A","2020–2024","list"],["role","Engineer B","2020–2024","list"]]);
+  assert.equal(imported.nodes[2].children?.[0].children?.[0].richText?.[0].href,"https://example.test/?a=1&b=2");
+  assert.equal(imported.issues[0].message,"Graphic found; photo not automatically applied");
+  const edited=original.replace("Engineer B","Revised role");
+  files.set("main.tex",new TextEncoder().encode(edited));
+  assert.equal(parseTexProject(files).nodes[1].children?.[1].text,"Revised role");
+  if(process.env.RESUME_NATIVE_LATEX==="1"){
+    const cwd=mkdtempSync(join(tmpdir(),"resume-ai-latex-compound-"));
+    try{
+      writeFileSync(join(cwd,"bundle.zip"),latexZip(tree));
+      execFileSync("unzip",["-q","bundle.zip"],{cwd});
+      const log=execFileSync("lualatex",["--no-shell-escape","-halt-on-error","-interaction=nonstopmode","main.tex"],{cwd,timeout:40_000,encoding:"utf8"});
+      assert.doesNotMatch(log,/Missing character:/iu);
+      const rendered=execFileSync("pdftotext",["main.pdf","-"],{cwd,encoding:"utf8"});
+      for(const expected of ["Fixture Name","Engineer A","Engineer B","Skills","2020–2024"]) assert(rendered.includes(expected),expected);
+      assert.match(execFileSync("pdfimages",["-list","main.pdf"],{cwd,encoding:"utf8"}),/4\s+6\s+rgb/u);
+    }finally{rmSync(cwd,{recursive:true,force:true});}
+  }
+});
