@@ -30,9 +30,9 @@
       width: 1200px;
       height: 630px;
       display: grid;
-      grid-template-rows: 52px 1fr 36px;
+      grid-template-rows: 48px 1fr 32px;
       background:
-        radial-gradient(1200px 420px at 12% -10%, #f7fbf6 0%, transparent 55%),
+        radial-gradient(900px 380px at 18% -8%, #f7fbf6 0%, transparent 58%),
         linear-gradient(180deg, #f4faf5 0%, #e4efe8 100%);
     }
     .top {
@@ -48,9 +48,9 @@
       align-items: center;
       gap: 10px;
     }
-    .brand svg { width: 28px; height: 28px; display: block; }
+    .brand svg { width: 26px; height: 26px; display: block; }
     .brand strong {
-      font-size: 22px;
+      font-size: 21px;
       letter-spacing: -0.04em;
       color: #006653;
       font-weight: 720;
@@ -62,8 +62,8 @@
     }
     .actions { display: flex; gap: 8px; }
     .chip, .publish {
-      height: 28px;
-      padding: 0 11px;
+      height: 26px;
+      padding: 0 10px;
       border-radius: 8px;
       font-size: 12px;
       font-weight: 650;
@@ -80,81 +80,73 @@
       color: #f7f4e9;
     }
     .stage {
+      min-height: 0;
       display: grid;
-      grid-template-columns: 292px 1fr;
-      gap: 16px;
-      padding: 14px 18px 10px;
-      min-height: 0;
+      grid-template-columns: 250px 1fr;
+      background: #e6f0ea;
     }
-    .editor {
-      background: #f8fbf8;
-      border: 1px solid #d5e4db;
-      border-radius: 14px;
-      padding: 12px 12px 10px;
+    .side {
+      padding: 28px 24px 20px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      min-height: 0;
+      justify-content: space-between;
     }
-    .tabs {
-      display: flex;
-      gap: 14px;
-      font-size: 12px;
-      font-weight: 650;
-      color: #6a847b;
-      padding: 0 2px 6px;
-      border-bottom: 1px solid #e1ece6;
-    }
-    .tabs span:first-child {
+    .side h1 {
+      margin: 0 0 8px;
+      font-size: 28px;
+      letter-spacing: -0.04em;
       color: #006653;
-      box-shadow: inset 0 -2px 0 #006653;
-      padding-bottom: 6px;
+      line-height: 1.05;
     }
-    .block {
-      background: #fff;
-      border: 1px solid #dce8e1;
-      border-radius: 10px;
-      padding: 8px 10px;
-    }
-    .block h2 {
-      margin: 0 0 4px;
-      font-size: 12px;
-      letter-spacing: -0.02em;
-    }
-    .block p, .block li {
+    .side p {
       margin: 0;
-      font-size: 11px;
-      line-height: 1.35;
       color: #3d5850;
+      font-size: 14px;
+      line-height: 1.4;
     }
-    .block ul { margin: 0; padding-left: 14px; }
-    .preview-wrap {
+    .side ul {
+      margin: 18px 0 0;
+      padding: 0;
+      list-style: none;
+      color: #3d5850;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    .preview {
       min-width: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
+      display: grid;
+      grid-template-rows: 24px 1fr;
+      padding: 8px 20px 14px 8px;
     }
     .preview-meta {
       display: flex;
       justify-content: space-between;
+      align-items: center;
       color: #4d6a61;
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 600;
-      padding: 0 4px;
+    }
+    .page-stage {
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
     .paper {
-      flex: 1;
+      width: 380px;
+      height: 537px;
+      flex: none;
       background: #fff;
-      border-radius: 4px;
-      box-shadow: 0 10px 28px rgba(18, 48, 40, 0.12);
-      padding: 18px 22px 14px;
+      border: 1px solid #cfdad4;
+      box-shadow: 0 12px 30px rgba(18, 48, 40, 0.16);
+      padding: 18px 20px 16px;
       overflow: hidden;
       color: #172c29;
     }
     .name {
       margin: 0;
       font-family: "Source Serif 4", serif;
-      font-size: 28px;
+      font-size: 23px;
       line-height: 1;
       letter-spacing: -0.03em;
       font-weight: 680;
@@ -162,52 +154,52 @@
     .headline {
       margin: 4px 0 0;
       color: #006b58;
-      font-size: 13px;
+      font-size: 10.4px;
       font-weight: 680;
     }
     .contact {
-      margin: 5px 0 8px;
-      padding-bottom: 7px;
+      margin: 5px 0 7px;
+      padding-bottom: 6px;
       border-bottom: 1px solid #445450;
-      font-size: 11px;
+      font-size: 8.7px;
       color: #3d524c;
     }
     .summary {
-      margin: 0 0 8px;
-      font-size: 11.5px;
-      line-height: 1.38;
+      margin: 0 0 5px;
+      font-size: 8.7px;
+      line-height: 1.33;
     }
     .paper h3 {
-      margin: 8px 0 4px;
+      margin: 5px 0 2px;
       color: #006b58;
-      font-size: 12px;
-      letter-spacing: 0.04em;
+      font-size: 9px;
+      letter-spacing: 0.05em;
       text-transform: uppercase;
     }
     .role {
       display: flex;
       justify-content: space-between;
-      gap: 12px;
-      font-size: 12px;
+      gap: 8px;
+      font-size: 9px;
       font-weight: 700;
     }
-    .org { color: #006b58; font-weight: 680; font-size: 11.5px; }
-    .when { color: #4a5f59; font-weight: 560; font-size: 11px; white-space: nowrap; }
+    .org { color: #006b58; font-weight: 680; font-size: 8.6px; }
+    .when { color: #4a5f59; font-weight: 560; font-size: 8.2px; white-space: nowrap; }
     .paper ul {
       margin: 2px 0 0;
-      padding-left: 15px;
+      padding-left: 12px;
     }
     .paper li {
-      font-size: 11.4px;
-      line-height: 1.36;
-      margin: 0 0 2px;
+      font-size: 8.3px;
+      line-height: 1.31;
+      margin: 0 0 1px;
     }
     .split {
       display: grid;
       grid-template-columns: 1.15fr 0.85fr;
-      gap: 16px;
+      gap: 10px;
     }
-    .muted { color: #3d524c; font-size: 11.2px; line-height: 1.35; margin: 0; }
+    .muted { color: #3d524c; font-size: 8.3px; line-height: 1.33; margin: 0 0 3px; }
     .foot {
       display: flex;
       align-items: center;
@@ -238,75 +230,61 @@
       </div>
     </header>
     <div class="stage">
-      <aside class="editor">
-        <div class="tabs"><span>Content</span><span>Design</span><span>History</span></div>
-        <div class="block">
-          <h2>Profile</h2>
-          <p>Staff engineer for billing, identity, and data platforms used by finance and support teams.</p>
-        </div>
-        <div class="block">
-          <h2>Experience</h2>
-          <p><strong>Staff Software Engineer, Northline</strong></p>
+      <aside class="side">
+        <div>
+          <h1>Preview the finished page</h1>
+          <p>Create and export a resume without an account. The full A4 sheet stays visible while you edit.</p>
           <ul>
-            <li>Cut invoice close from 6 days to 2 days across 14 markets.</li>
-            <li>Raised payment success from 91% to 97% after ledger rewrite.</li>
+            <li>Content, design, and history stay in the editor</li>
+            <li>Preview matches the exported PDF</li>
+            <li>Publish a revision or download the page</li>
           </ul>
-        </div>
-        <div class="block">
-          <h2>Skills</h2>
-          <p>TypeScript, Go, PostgreSQL, Kafka, AWS, observability, payments.</p>
-        </div>
-        <div class="block">
-          <h2>Projects</h2>
-          <p>Ledger replay kit for incident drills, rebuilt from a day of invoices in under 4 minutes.</p>
-        </div>
-        <div class="block">
-          <h2>Education</h2>
-          <p>B.S. Computer Science, University of Washington, 2014 – 2018.</p>
         </div>
       </aside>
-      <div class="preview-wrap">
+      <div class="preview">
         <div class="preview-meta"><span>A4 · 1 page · Preview</span><span>Fits on one page</span></div>
-        <article class="paper">
-          <h1 class="name">Elena Voss</h1>
-          <p class="headline">Staff Software Engineer · Platform, billing, and identity</p>
-          <p class="contact">Portland, OR · elena-voss.example · github.com/elena-voss-example</p>
-          <p class="summary">Staff engineer who designs payment, identity, and data platforms. I turn messy operational workflows into reliable services with measurable latency, cost, and success-rate gains.</p>
-          <h3>Work Experience</h3>
-          <div class="role"><span>Staff Software Engineer</span><span class="when">Mar 2023 – Present</span></div>
-          <div class="org">Northline · Payments and identity</div>
-          <ul>
-            <li>Owned the billing ledger for 2.4 million monthly invoices; cut close from 6 days to 2 days across 14 markets.</li>
-            <li>Rebuilt card and wallet capture with idempotent retries, lifting payment success from 91% to 97%.</li>
-            <li>Shipped tenant-aware rate limits and audit logs, reducing Sev-1 billing incidents from 9 to 2 per quarter.</li>
-          </ul>
-          <div class="role" style="margin-top:6px"><span>Senior Software Engineer</span><span class="when">Jun 2020 – Feb 2023</span></div>
-          <div class="org">Harbor Analytics · Data platform</div>
-          <ul>
-            <li>Moved nightly warehouse jobs to incremental pipelines, cutting runtime from 5.5 hours to 48 minutes.</li>
-            <li>Introduced schema checks and lineage, dropping broken dashboard incidents by 63%.</li>
-            <li>Mentored 4 engineers and wrote the on-call handbook used by the 12-person platform group.</li>
-          </ul>
-          <div class="role" style="margin-top:6px"><span>Software Engineer</span><span class="when">Jul 2018 – May 2020</span></div>
-          <div class="org">Fieldnote Labs · Internal tools</div>
-          <ul>
-            <li>Built the support console used by 180 agents; median handle time fell from 11 minutes to 7.</li>
-            <li>Replaced a spreadsheet refund queue with an audited workflow, cutting payout errors by 41%.</li>
-          </ul>
-          <div class="split">
-            <div>
-              <h3>Projects</h3>
-              <p class="muted"><strong>Ledger replay kit.</strong> Fixture runner that rebuilds a day of invoices in under 4 minutes for incident drills.</p>
-              <p class="muted"><strong>Rate-limit simulator.</strong> Local harness that replayed 3 production spikes and caught a tenant leak before launch.</p>
-              <h3>Education</h3>
-              <p class="muted"><strong>B.S. Computer Science</strong> · University of Washington · 2014 – 2018</p>
+        <div class="page-stage">
+          <article class="paper">
+            <h1 class="name">Elena Voss</h1>
+            <p class="headline">Staff Software Engineer · Platform, billing, and identity</p>
+            <p class="contact">Portland, OR · elena-voss.example · github.com/elena-voss-example</p>
+            <p class="summary">Staff engineer who designs payment, identity, and data platforms. I turn messy operational workflows into reliable services with measurable latency, cost, and success-rate gains.</p>
+            <h3>Work Experience</h3>
+            <div class="role"><span>Staff Software Engineer</span><span class="when">Mar 2023 – Present</span></div>
+            <div class="org">Northline · Payments and identity</div>
+            <ul>
+              <li>Owned the billing ledger for 2.4 million monthly invoices; cut close from 6 days to 2 days across 14 markets.</li>
+              <li>Rebuilt card and wallet capture with idempotent retries, lifting payment success from 91% to 97%.</li>
+              <li>Shipped tenant-aware rate limits and audit logs, reducing Sev-1 billing incidents from 9 to 2 per quarter.</li>
+            </ul>
+            <div class="role" style="margin-top:4px"><span>Senior Software Engineer</span><span class="when">Jun 2020 – Feb 2023</span></div>
+            <div class="org">Harbor Analytics · Data platform</div>
+            <ul>
+              <li>Moved nightly warehouse jobs to incremental pipelines, cutting runtime from 5.5 hours to 48 minutes.</li>
+              <li>Introduced schema checks and lineage, dropping broken dashboard incidents by 63%.</li>
+              <li>Mentored 4 engineers and wrote the on-call handbook used by the 12-person platform group.</li>
+            </ul>
+            <div class="role" style="margin-top:4px"><span>Software Engineer</span><span class="when">Jul 2018 – May 2020</span></div>
+            <div class="org">Fieldnote Labs · Internal tools</div>
+            <ul>
+              <li>Built the support console used by 180 agents; median handle time fell from 11 minutes to 7.</li>
+              <li>Replaced a spreadsheet refund queue with an audited workflow, cutting payout errors by 41%.</li>
+            </ul>
+            <div class="split">
+              <div>
+                <h3>Projects</h3>
+                <p class="muted"><strong>Ledger replay kit.</strong> Fixture runner that rebuilds a day of invoices in under 4 minutes for incident drills.</p>
+                <p class="muted"><strong>Rate-limit simulator.</strong> Local harness that replayed 3 production spikes and caught a tenant leak before launch.</p>
+                <h3>Education</h3>
+                <p class="muted"><strong>B.S. Computer Science</strong> · University of Washington · 2014 – 2018</p>
+              </div>
+              <div>
+                <h3>Skills</h3>
+                <p class="muted">TypeScript, Go, Python, PostgreSQL, Kafka, AWS, Terraform, OpenTelemetry, payments, identity, data modeling, incident response.</p>
+              </div>
             </div>
-            <div>
-              <h3>Skills</h3>
-              <p class="muted">TypeScript, Go, Python, PostgreSQL, Kafka, AWS, Terraform, OpenTelemetry, payments, identity, data modeling, incident response.</p>
-            </div>
-          </div>
-        </article>
+          </article>
+        </div>
       </div>
     </div>
     <footer class="foot">Made with love by ikr.one</footer>
