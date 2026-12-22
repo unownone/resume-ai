@@ -93,6 +93,33 @@ class StrictGateTest(unittest.TestCase):
             module.validate_artifact(fake,"pdf")
         with self.assertRaises(ValueError):
             module.resolve_evidence(self.root,dict(path="fake.docx",sha256="0"*64))
+    def test_blocked_fixture_cannot_disappear_from_matrix(self):
+        module=self.matrix_module()
+        report=self.root/"blocked.json"
+        report.write_text(json.dumps({"blocked":True,"reason":"Synthetic parser limit"}))
+        ref={"path":report.name,"sha256":module.digest(report)}
+        manifest=self.root/"manifest.json"
+        manifest.write_text(json.dumps(dict(schemaVersion=1,dpi=96,rgb_tolerance=0,cases=[],
+            blocked_cases=[dict(id="blocked-fixture",source_input=ref,source_reference_pdf=ref,report=ref)])))
+        result=module.audit(manifest,self.root/"out")
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["cases"]["blocked-fixture"],dict(passed=False,blocked=True,reason="Synthetic parser limit"))
+
+    def test_replay_rejects_changed_reference_and_escape(self):
+        script=Path(__file__).with_name("run-transfer-corpus.py")
+        spec=importlib.util.spec_from_file_location("corpus_test_import",script)
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        source=self.root/"reference.pdf"
+        source.write_bytes(b"independent source bytes")
+        correct={"path":"reference.pdf","sha256":module.digest(source)}
+        module.pin(self.root,correct,self.root/"copy.pdf")
+        self.assertEqual((self.root/"copy.pdf").read_bytes(),source.read_bytes())
+        source.write_bytes(b"changed source")
+        with self.assertRaises(ValueError):
+            module.pin(self.root,correct,self.root/"bad.pdf")
+        with self.assertRaises(ValueError):
+            module.pin(self.root,dict(path="../outside.pdf",sha256="0"*64),self.root/"bad.pdf")
+
     def test_matrix_without_cases_fails_explicitly(self):
         module=self.matrix_module()
         manifest=self.root/"manifest.json"

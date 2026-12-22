@@ -12,12 +12,13 @@ import { childrenSchema } from "../server/resume-contract.ts";
 import { z } from "zod";
 import { proposePdfGeometry, proposePdfLeftInset, type PdfEvidence } from "./pdf-import-evidence.ts";
 import { proposePdfRoleDates, attachPdfRoleDate, detachPdfRoleDate, type DatePair } from "./pdf-role-date-review.ts";
+import { proposePdfContinuations, attachPdfContinuation, detachPdfContinuation, type ContinuationPair } from "./pdf-continuation-review.ts";
 import { uniformPdfPaper } from "./import-paper.ts";
 import { correctImport,importCounts,reviewFinding,importWarningKey,pdfSourceNotice } from "./import-review.ts";
 import type { ReviewCorrection, SourceNotice } from "./import-review.ts";
 import Preview from "./Preview.tsx";
 
-type Candidate = { children:ResumeNode[]; design:Partial<ResumeDesign>; notices:SourceNotice[]; warnings:ImportWarning[]; detail:string };
+type Candidate = { children:ResumeNode[]; design:Partial<ResumeDesign>; notices:SourceNotice[]; warnings:ImportWarning[]; detail:string; paperBasis?:"pdf-measured"|"tex-declared" };
 type Evidence=ImportEvidence;
 type ImportInput=Pick<ResumeDraft,"name"|"children"|"design"|"folderId">;
 const schema=z.strictObject(importEvidence);
@@ -42,7 +43,9 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [preservePaper,setPreservePaper]=useState(false);
   const [pdfSource,setPdfSource]=useState<PdfEvidence|null>(null),[preserveSizes,setPreserveSizes]=useState(false);
   const [datePairs,setDatePairs]=useState<DatePair[]>([]);
+  const [continuations,setContinuations]=useState<ContinuationPair[]>([]);
   const [preserveInset,setPreserveInset]=useState(false),[adjustInset,setAdjustInset]=useState<string|null>(null);
+  const paperProposal=useRef<string|undefined>(undefined);
   const [previewVisible,setPreviewVisible]=useState(()=>!matchMedia("(max-width: 43rem)").matches);
   const [reviewEvidence,setReviewEvidence]=useState<Evidence|null>(null);
   const [originalEvidence,setOriginalEvidence]=useState<Evidence|null>(null);
@@ -55,7 +58,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [assetPath,setAssetPath]=useState("");
   useEffect(()=>()=>active.current?.abort(),[]);
   function reset(next:File|null){
-    active.current?.abort();setBusy(false);setFile(next);setCandidate(null);setError("");setAccept(false);setStage(0);setEntries([]);setEntry("");setPreservePaper(false);setDatePairs([]);setPdfSource(null);setPreserveSizes(false);setPreserveInset(false);setAdjustInset(null);setReviewEvidence(null);setReviewFont(design.font||"Inter");setOriginalEvidence(null);setOriginalWarnings([]);setLinkInputs({});setIssues([]);setAdditional(new Map());setAssetPath("");setConfirmReplace(false);setReplace(false);
+    active.current?.abort();setBusy(false);setFile(next);setCandidate(null);setError("");setAccept(false);setStage(0);setEntries([]);setEntry("");setPreservePaper(false);paperProposal.current=undefined;setDatePairs([]);setContinuations([]);setPdfSource(null);setPreserveSizes(false);setPreserveInset(false);setAdjustInset(null);setReviewEvidence(null);setReviewFont(design.font||"Inter");setOriginalEvidence(null);setOriginalWarnings([]);setLinkInputs({});setIssues([]);setAdditional(new Map());setAssetPath("");setConfirmReplace(false);setReplace(false);
     setName(next?.name.replace(/\.(pdf|tex|zip|json)$/iu,"").slice(0,150)||"");
   }
   async function addAsset(selected:File|null){
@@ -77,14 +80,14 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   }
   async function read(){
     if(!file||busy)return;active.current?.abort();const controller=new AbortController();active.current=controller;
-    setBusy(true);setError("");setStage(1);setCandidate(null);setAccept(false);setConfirmReplace(false);setDatePairs([]);setPdfSource(null);setPreserveSizes(false);setPreserveInset(false);setAdjustInset(null);
+    setBusy(true);setError("");setStage(1);setCandidate(null);setAccept(false);setConfirmReplace(false);setDatePairs([]);setContinuations([]);setPdfSource(null);setPreserveSizes(false);setPreserveInset(false);setAdjustInset(null);
     const signal=controller.signal;const notices:SourceNotice[]=[];let nextDesign={...design};
     try{
-      let evidence:unknown;let detail="Evidence file";
+      let evidence:unknown;let detail="Evidence file";let paperBasis:Candidate["paperBasis"];
       if(/\.pdf$/iu.test(file.name)){
         const {extractBrowserPdfEvidence}=await import("./pdf-import.ts");const pdf=await extractBrowserPdfEvidence(file,{signal});
         signal.throwIfAborted();setPdfSource(pdf);detail=pdf.pages.length+" source pages";evidence=pdf.evidence;
-        const paper=uniformPdfPaper(pdf.pages);if(paper)nextDesign={...nextDesign,paper};
+        const paper=uniformPdfPaper(pdf.pages);if(paper){nextDesign={...nextDesign,paper};paperBasis="pdf-measured";}
         notices.push(...pdf.warnings.map(w=>pdfSourceNotice(w.page,w.code)));
         notices.push({location:file.name,original:"PDF layout, links and formatting",proposed:"Local editable evidence",impact:"Compare layout, font and page breaks with the source; extraction is not pixel fidelity."});
       }else if(/\.(tex|zip)$/iu.test(file.name)){
@@ -94,6 +97,10 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
         setAssetPath(path=>required.some(issue=>issue.path===path)?path:required[0]?.path??"");
         if(!result.evidence)throw Error(result.entries.length>1&&!entry?"Choose the main TeX document and retry.":"Required TeX source content could not be recovered.");
         evidence=result.evidence;detail="Editable TeX source";
+        if(result.declaredPaper){
+          nextDesign={...nextDesign,paper:result.declaredPaper};paperBasis="tex-declared";
+          notices.push({location:file.name,original:"Explicit TeX paper declaration",proposed:result.declaredPaper,impact:"Advisory named source paper; no TeX execution or measured source dimensions. Apply only by choosing the paper option."});
+        }else if(result.paperWarning)notices.push({location:file.name,original:"TeX paper declaration",proposed:"Keep current paper",impact:result.paperWarning});
         notices.push(...result.issues.map(issue=>({location:issue.file+":"+issue.line,original:issue.path??issue.kind,proposed:issue.message,impact:issue.kind==="missing-asset"?"Visual asset is not restored automatically; supply the source file or explicitly accept the limitation.":"Unsupported layout or command remains unverified."})));
         notices.push({location:file.name,original:"TeX source and dependencies",proposed:"Parse supported content without execution",impact:"Review unsupported formatting and assets; no pixel fidelity claim."});
       }else if(/\.json$/iu.test(file.name)){
@@ -103,12 +110,16 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       signal.throwIfAborted();setStage(2);
       const parsed=schema.parse(evidence);const result=match(parsed);signal.throwIfAborted();
       setReviewEvidence(parsed);setOriginalEvidence(parsed);setOriginalWarnings(result.warnings);setLinkInputs({});
-      setCandidate({children:result.children,design:nextDesign,notices,warnings:result.warnings,detail});setStage(3);
+      const proposal=paperBasis?paperBasis+":"+nextDesign.paper:undefined;
+      if(proposal!==paperProposal.current)setPreservePaper(false);
+      paperProposal.current=proposal;
+      setCandidate({children:result.children,design:nextDesign,notices,warnings:result.warnings,detail,paperBasis});setStage(3);
     }catch(e){if(!signal.aborted)setError(e instanceof Error?e.message:"Unable to read this file.");}
     finally{if(!signal.aborted)setBusy(false);}
   }
   function correct(correction:ReviewCorrection){
     if(!reviewEvidence||!candidate||busy)return;
+    if(continuations.some(pair=>pair.firstSourceId===correction.sourceId)){setError("Restore the source continuation before changing this row.");return;}
     if(datePairs.some(pair=>pair.roleSourceId===correction.sourceId)){setError("Restore the separate source date before changing this role.");return;}
     try{
       const next=correctImport(reviewEvidence,correction);
@@ -120,7 +131,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   function revert(){
     if(!originalEvidence||!candidate)return;
     const result=match(originalEvidence);
-    setDatePairs([]);setReviewEvidence(originalEvidence);setCandidate({...candidate,children:result.children,warnings:result.warnings});
+    setDatePairs([]);setContinuations([]);setReviewEvidence(originalEvidence);setCandidate({...candidate,children:result.children,warnings:result.warnings});
     setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveInset(false);setAdjustInset(null);setLinkInputs({});setError("");
   }
   function reviewDatePair(pair:DatePair,restore=false){
@@ -133,6 +144,19 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveInset(false);setAdjustInset(null);setError("");
     }catch(e){setError(e instanceof Error?e.message:"Could not review source date.");}
   }
+  function reviewContinuation(pair:ContinuationPair,restore=false){
+    if(!pdfSource||!reviewEvidence||!candidate||busy)return;
+    try{
+      const next=restore?detachPdfContinuation(pdfSource,reviewEvidence,pair):attachPdfContinuation(pdfSource,reviewEvidence,pair);
+      const result=match(next);
+      setReviewEvidence(next);setCandidate({...candidate,children:result.children,warnings:result.warnings});
+      setContinuations(previous=>restore?previous.filter(p=>p.firstSourceId!==pair.firstSourceId):[...previous,pair]);
+      setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveInset(false);setAdjustInset(null);setError("");
+    }catch(e){setError(e instanceof Error?e.message:"Could not review source continuation.");}
+  }
+  const rowLocked=(id:string)=>datePairs.some(p=>p.roleSourceId===id)||continuations.some(p=>p.firstSourceId===id);
+  const continuationProposals=pdfSource&&reviewEvidence?proposePdfContinuations(pdfSource,reviewEvidence):[];
+  const sourceRowText=(id:string)=>originalEvidence?.rows.find(row=>row.sourceId===id)?.runs.map(run=>run.text).join("")??"";
   const dateProposals=pdfSource&&reviewEvidence?proposePdfRoleDates(pdfSource,reviewEvidence):[];
   // Recompute provenance after every correction: block IDs can change when rows move.
   const measured=pdfSource&&reviewEvidence ? proposePdfGeometry(pdfSource,match(reviewEvidence).provenance).typography : [];
@@ -188,7 +212,19 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       </Field>}
       {replace?<Field orientation="horizontal"><Checkbox id="confirm-import-replace" checked={confirmReplace} onCheckedChange={v=>setConfirmReplace(v===true)}/><FieldLabel htmlFor="confirm-import-replace">I confirm replacing the saved resume content and design, including removal of its current portrait. Published revisions are unchanged.</FieldLabel></Field>:<Field><FieldLabel htmlFor="import-resume-name">Resume name</FieldLabel><Input id="import-resume-name" value={name} maxLength={150} onChange={e=>setName(e.target.value)}/></Field>}
       <Field><FieldLabel htmlFor="import-review-font">Font for editable draft</FieldLabel><NativeSelect id="import-review-font" value={reviewFont} onChange={e=>{setReviewFont(e.target.value);setAccept(false);setConfirmReplace(false);}}>{[...new Set([design.font||"Inter","Inter","Instrument Sans","Noto Sans","Space Grotesk","Source Serif 4",...(originalEvidence?.rows.flatMap(row=>row.observedFont&&isResumeFont(row.observedFont)?[row.observedFont]:[])??[])])].map(font=><NativeSelectOption key={font} value={font}>{font}</NativeSelectOption>)}</NativeSelect><FieldDescription>Choose a substitute if the original font was not verified.</FieldDescription></Field>
-      {reviewEvidence&&<Collapsible><CollapsibleTrigger asChild><Button variant="ghost">Review source grouping ({reviewEvidence.rows.length} rows)</Button></CollapsibleTrigger><CollapsibleContent>{reviewEvidence.rows.map((row,i)=><Field key={row.sourceId}><FieldLabel htmlFor={"import-row-kind-"+i}>{row.runs.map(run=>run.text).join("").slice(0,90)}</FieldLabel><NativeSelect id={"import-row-kind-"+i} disabled={datePairs.some(p=>p.roleSourceId===row.sourceId)} value={row.kind} onChange={e=>correct({kind:"row-kind",sourceId:row.sourceId,value:e.target.value as Evidence["rows"][number]["kind"]})}>{kinds.map(kind=><NativeSelectOption key={kind} value={kind}>{kind.replaceAll("-"," ")}</NativeSelectOption>)}</NativeSelect><div className="row"><Button variant="ghost" disabled={i===0||datePairs.some(p=>p.roleSourceId===row.sourceId)} onClick={()=>correct({kind:"move-row",sourceId:row.sourceId,direction:-1})}>Move row up</Button><Button variant="ghost" disabled={i===reviewEvidence.rows.length-1||datePairs.some(p=>p.roleSourceId===row.sourceId)} onClick={()=>correct({kind:"move-row",sourceId:row.sourceId,direction:1})}>Move row down</Button></div><Button variant="ghost" disabled={datePairs.some(p=>p.roleSourceId===row.sourceId)} onClick={()=>correct({kind:"omit-row",sourceId:row.sourceId})}>Omit this source row</Button></Field>)}<Button variant="outline" onClick={revert}>Reset source corrections</Button></CollapsibleContent></Collapsible>}
+      {reviewEvidence&&<Collapsible><CollapsibleTrigger asChild><Button variant="ghost">Review source grouping ({reviewEvidence.rows.length} rows)</Button></CollapsibleTrigger><CollapsibleContent>{reviewEvidence.rows.map((row,i)=><Field key={row.sourceId}><FieldLabel htmlFor={"import-row-kind-"+i}>{row.runs.map(run=>run.text).join("").slice(0,90)}</FieldLabel><NativeSelect id={"import-row-kind-"+i} disabled={rowLocked(row.sourceId)} value={row.kind} onChange={e=>correct({kind:"row-kind",sourceId:row.sourceId,value:e.target.value as Evidence["rows"][number]["kind"]})}>{kinds.map(kind=><NativeSelectOption key={kind} value={kind}>{kind.replaceAll("-"," ")}</NativeSelectOption>)}</NativeSelect><div className="row"><Button variant="ghost" disabled={i===0||rowLocked(row.sourceId)} onClick={()=>correct({kind:"move-row",sourceId:row.sourceId,direction:-1})}>Move row up</Button><Button variant="ghost" disabled={i===reviewEvidence.rows.length-1||rowLocked(row.sourceId)} onClick={()=>correct({kind:"move-row",sourceId:row.sourceId,direction:1})}>Move row down</Button></div><Button variant="ghost" disabled={rowLocked(row.sourceId)} onClick={()=>correct({kind:"omit-row",sourceId:row.sourceId})}>Omit this source row</Button></Field>)}<Button variant="outline" onClick={revert}>Reset source corrections</Button></CollapsibleContent></Collapsible>}
+      {(continuationProposals.length>0||continuations.length>0)&&<Collapsible><CollapsibleTrigger asChild>
+        <Button variant="ghost">Review source line wraps ({continuationProposals.length} suggested · {continuations.length} joined)</Button>
+        </CollapsibleTrigger><CollapsibleContent>
+          {continuationProposals.map(pair=><TransferFinding severity="warning" title="Possible source continuation" key={pair.nextSourceId}>
+            <TransferSummary items={[{label:"Source",value:"Page "+pair.page+" · "+pair.firstSourceId+" + "+pair.nextSourceId},{label:"First row",value:sourceRowText(pair.firstSourceId)},{label:"Next row",value:sourceRowText(pair.nextSourceId)},{label:"Impact",value:"Join only these consecutive lines into one editable paragraph, preserving their text and link targets. Check the candidate before saving."}]}/>
+            <Button variant="outline" onClick={()=>reviewContinuation(pair)}>Join source lines</Button>
+          </TransferFinding>)}
+          {continuations.map(pair=><TransferFinding severity="warning" title="Joined source continuation" key={pair.nextSourceId}>
+            <TransferSummary items={[{label:"Source",value:"Page "+pair.page+" · "+pair.firstSourceId+" + "+pair.nextSourceId},{label:"First row",value:sourceRowText(pair.firstSourceId)},{label:"Next row",value:sourceRowText(pair.nextSourceId)},{label:"Impact",value:"Both original rows remain available locally. Restore before editing their grouping."}]}/>
+            <Button variant="outline" onClick={()=>reviewContinuation(pair,true)}>Restore source lines</Button>
+          </TransferFinding>)}
+        </CollapsibleContent></Collapsible>}
       {dateProposals.map(pair=><TransferFinding severity="warning" title="Separate source date" key={pair.dateSourceId}>
         <TransferSummary items={[{label:"Source",value:"Page "+pair.page+" · "+pair.roleSourceId+" + "+pair.dateSourceId},{label:"Role",value:reviewEvidence?.rows.find(r=>r.sourceId===pair.roleSourceId)?.runs.map(r=>r.text).join("")||""},{label:"Independent date",value:pair.text},{label:"Impact",value:"Attach the exact adjacent right-hand date to the classified role without changing either source value."}]}/>
         <Button variant="outline" onClick={()=>reviewDatePair(pair)}>Attach date {pair.text} to role</Button>
@@ -203,17 +239,24 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
         <FieldDescription>Repeated left-aligned source rows suggest this inset. It is not verified margin metadata; top, right and bottom margins are unchanged. Compare the candidate and adjust if needed.</FieldDescription>
         {preserveInset&&<><FieldLabel htmlFor="adjust-import-left-inset">Left inset (mm)</FieldLabel><Input id="adjust-import-left-inset" type="number" min={edgeMarginMm.min} max={edgeMarginMm.max} step=".01" value={adjustInset??String(observedInset)} onChange={e=>{setAdjustInset(e.target.value);setAccept(false);setConfirmReplace(false);}}/>{!insetValid&&<small>Choose an inset from 0 to 60 mm.</small>}</>}
       </Field>}
-      {candidate.design.paper && candidate.design.paper!==design.paper && <Field orientation="horizontal"><Checkbox id="preserve-import-paper" checked={preservePaper} onCheckedChange={v=>{setPreservePaper(v===true);setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-paper">Use detected source paper: {candidate.design.paper}</FieldLabel></Field>}
+      {candidate.design.paper && candidate.design.paper!==design.paper && <Field orientation="horizontal"><Checkbox id="preserve-import-paper" checked={preservePaper} onCheckedChange={v=>{setPreservePaper(v===true);setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-paper">{candidate.paperBasis==="tex-declared"?"Use declared TeX paper: ":"Use detected source paper: "}{candidate.design.paper}</FieldLabel></Field>}
       {originalEvidence&&reviewEvidence&&findings.map(warning=>{
-        const key=importWarningKey(warning),finding=reviewFinding(warning,originalEvidence,reviewEvidence,reviewFont,candidate.children);
+        const key=importWarningKey(warning),rawFinding=reviewFinding(warning,originalEvidence,reviewEvidence,reviewFont,candidate.children);
+        const joined=continuations.find(p=>[p.firstSourceId,p.nextSourceId].includes(warning.sourceId));
+        const finding=joined ? {...rawFinding,
+          location:"Page "+joined.page+" · "+joined.firstSourceId+" + "+joined.nextSourceId,
+          before:sourceRowText(joined.firstSourceId)+" / "+sourceRowText(joined.nextSourceId),
+          after:"Both source rows retained in one editable paragraph.",
+          impact:"Existing link and font review limitations still apply. Restore the original rows to review individual source runs.",
+        } : rawFinding;
         const row=reviewEvidence.rows.find(row=>row.sourceId===warning.sourceId);
         const run=warning.runIndex===undefined?undefined:row?.runs[warning.runIndex];
         return <TransferFinding severity="warning" title={warning.code.replaceAll("_"," ")} key={key}>
           <TransferSummary items={[{label:"Source",value:finding.location},{label:"Original",value:finding.before},{label:"Proposed",value:finding.after},{label:"Impact",value:finding.impact}]}/>
-          {warning.code.startsWith("link_")&&run?.link&&warning.runIndex!==undefined&&<Field>
+          {!joined&&warning.code.startsWith("link_")&&run?.link&&warning.runIndex!==undefined&&<Field>
             <FieldLabel htmlFor={"import-url-"+key}>Verified source URL</FieldLabel><Input id={"import-url-"+key} value={linkInputs[key]??""} placeholder="Enter the confirmed target" maxLength={2048} onChange={e=>setLinkInputs(previous=>({...previous,[key]:e.target.value}))}/>
-            <Button variant="outline" disabled={!linkInputs[key]?.trim()} onClick={()=>correct({kind:"link",sourceId:warning.sourceId,runIndex:warning.runIndex!,value:linkInputs[key]})}>Use verified URL</Button>
-            <Button variant="ghost" onClick={()=>correct({kind:"link",sourceId:warning.sourceId,runIndex:warning.runIndex!,value:null})}>Omit hyperlink</Button>
+            <Button variant="outline" disabled={rowLocked(warning.sourceId)||!linkInputs[key]?.trim()} onClick={()=>correct({kind:"link",sourceId:warning.sourceId,runIndex:warning.runIndex!,value:linkInputs[key]})}>Use verified URL</Button>
+            <Button variant="ghost" disabled={rowLocked(warning.sourceId)} onClick={()=>correct({kind:"link",sourceId:warning.sourceId,runIndex:warning.runIndex!,value:null})}>Omit hyperlink</Button>
           </Field>}
           {warning.code.startsWith("date_")&&row?.date&&<Field>
             <Button variant="outline" disabled={row.kind!=="role"||row.runs.map(run=>run.text).join("").includes(row.date.text)} onClick={()=>correct({kind:"date",sourceId:row.sourceId,value:"separate"})}>Confirm separate source date</Button>

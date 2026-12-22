@@ -20,11 +20,24 @@ const samples=[
   {id:"geometry-serif", text:"Precise serif typography supports a distinctly editorial fictional layout", typography:{font:"Source Serif 4",weight:500,size:11}, face:"source-serif-4/files/source-serif-4-latin-500-normal.woff"},
   {id:"geometry-instrument", text:"Compact editable documentation remains legible in alternative typefaces", typography:{font:"Instrument Sans",weight:600,size:10.5},face:"instrument-sans/files/instrument-sans-latin-600-normal.woff"},
 ];
+const inlineCases=[
+  {id:"geometry-linked-space",type:"paragraph",text:"mail@example.test Portfolio",richText:[
+    {text:"mail@example.test",href:"mailto:mail@example.test"},{text:" "},
+    {text:"Portfolio",href:"https://example.test/portfolio"},
+  ]},
+  {id:"geometry-styled-space",type:"paragraph",text:"Distinct styles",richText:[
+    {text:"Distinct",bold:true},{text:" "},{text:"styles",italic:true},
+  ]},
+  {id:"geometry-joined",type:"paragraph",text:"JoinedTokens",richText:[
+    {text:"Joined",href:"https://example.test/joined"},{text:"Tokens",href:"https://example.test/tokens"},
+  ]},
+];
 const workspace=await api("workspace",{});
 const name="Fictional vector font geometry";
 const state=await api("draft_save",{name,folderId:workspace.folders[0].id,design:{paper:"A4",font:"Inter",size:10,gap:6,margin:12,align:"left",color:"#222222"},children:[
   {id:"geometry-header",type:"header",text:"Fictional candidate"},
   ...samples.map(({face,...sample})=>({...sample,type:"paragraph"})),
+  ...inlineCases,
 ]});
 const draft=state.drafts.find(d=>d.name===name);
 const browser=await chromium.launch({executablePath:process.env.CHROME||"/usr/bin/chromium",args:["--no-sandbox"]});
@@ -41,13 +54,33 @@ try{
     return (await capturePrintPages(draft)).flatMap(page=>page.text);
   },draft);
   await page.getByRole("button",{name:"Export",exact:true}).click();
-  const download=page.waitForEvent("download");
-  await page.getByRole("dialog",{name:"Export resume"}).getByRole("button",{name:"Download PDF",exact:true}).click();
+  const download=page.waitForEvent("download",{timeout:90_000});
+  const dialog=page.getByRole("dialog",{name:"Export resume"});
+  await dialog.getByRole("button",{name:"Download PDF",exact:true}).click();
   const path=join(dir,"resume.pdf");
-  await (await download).saveAs(path);
+  try { await (await download).saveAs(path); }
+  catch(error) { console.error(await dialog.innerText()); throw error; }
   const pdf=execFileSync("pdftotext",["-bbox-layout",path,"-"],{encoding:"utf8"});
   const lines=[...pdf.matchAll(/<line xMin="([^"]+)" yMin="([^"]+)" xMax="([^"]+)" yMax="([^"]+)">([\s\S]*?)<\/line>/gu)]
     .map(line=>({x0:Number(line[1]),y0:Number(line[2]),x1:Number(line[3]),text:[...line[5].matchAll(/<word[^>]*>([^<]+)<\/word>/gu)].map(word=>word[1]).join(" ")}));
+  // Every explicit interior separator must have a measured range. Never
+  // synthesize one merely because two adjacent rich runs have different links.
+  for(const sample of inlineCases){
+    const first=measured.findIndex(item=>item.text===sample.richText[0].text);
+    assert(first>=0,sample.id);
+    const run=measured.filter(item=>item.group===measured[first].group);
+    assert.equal(run.map(item=>item.text).join(""),sample.text,sample.id+" measured inline text");
+    if(sample.richText.length===3) {
+      assert.equal(run[1].text," ");
+      assert(run[1].width>0 && !run[1].href,sample.id+" separate visible unlinked space");
+    }
+  }
+  const selectable=execFileSync("pdftotext",[path,"-"],{encoding:"utf8"});
+  for(const sample of inlineCases)assert(selectable.includes(sample.text),sample.id+" exact selectable inline text");
+  const annotations=execFileSync("pdfinfo",["-url",path],{encoding:"utf8"});
+  for(const run of inlineCases.flatMap(sample=>sample.richText))if(run.href)
+    assert(annotations.split("\n").some(line=>line.trim().endsWith(run.href)),run.href+" missing exact annotation");
+  console.log("Visible spaces survive inline styles and separate links; unspaced link text remains unspaced.");
   for(const sample of samples){
     const ink=measured.find(item=>item.text===sample.text), line=lines.find(item=>item.text===sample.text);
     assert(ink&&line, "Expected one complete selectable line: "+sample.id);

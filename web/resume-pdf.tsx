@@ -3,7 +3,7 @@ import type { ResumeDraft } from "../packages/domain/types.ts";
 import { Document, Font, Image, Link, Page, Text, View, pdf } from "@react-pdf/renderer";
 import { safeHref } from "../packages/domain/rich-text.ts";
 import { capturePrintPages } from "./Preview.tsx";
-import type { PrintPage, TextInk } from "./print-geometry.ts";
+import { contiguousInlineInk, type PrintPage, type TextInk } from "./print-geometry.ts";
 import { pdfTextValue } from "./pdf-text.ts";
 import { defaultFontName, pdfSupportedFamily } from "../packages/fonts/catalog.ts";
 import { prepareRemoteFont, usedRemoteFamilies } from "./remote-resume-fonts.ts";
@@ -59,9 +59,7 @@ function linesFor(items: TextInk[]): TextInk[][] {
   for (const item of items) {
     const line = lines.at(-1);
     const prior = line?.at(-1);
-    if (prior && line && !prior.standalone && !item.standalone && prior.group === item.group &&
-      prior.align === item.align && Math.abs(prior.y-item.y) <= Math.min(prior.fontSize,item.fontSize)*.33 &&
-      item.x >= prior.x && item.x <= prior.x+prior.width+Math.max(prior.fontSize,item.fontSize)*.60) {
+    if (prior && line && contiguousInlineInk(prior,item)) {
       line.push(item);
     } else lines.push([item]);
   }

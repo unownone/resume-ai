@@ -1,3 +1,4 @@
+import {captureSavedPreview} from "./capture-saved-preview.mjs";
 import {prepareEditorPdf} from "./editor-export-helpers.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
@@ -49,76 +50,7 @@ for (const dir of cases) {
   page.on("pageerror", (error) => diagnostics.push(error.message));
   page.on("crash", () => diagnostics.push("Chromium page crashed"));
   await page.goto(new URL("/resumes/" + draft.id, origin).href);
-  await page.getByText("Saved · Rev " + draft.revision, { exact: true }).waitFor();
-  await page.locator(".preview-frame .resume-sheet .sheet-block").first().waitFor();
-  await page.waitForFunction((id) => Boolean(document.querySelector('.preview-frame [data-block-id="' + id + '"]')), input.children[0].id);
-  await page.evaluate(() => document.fonts.ready);
-  await page.mouse.move(0, 0);
-  await page.locator(".preview-frame [data-selected]").evaluateAll((nodes) => {
-    for (const node of nodes) node.removeAttribute("data-selected");
-  });
-  const paper = input.design.paper === "Letter" ? {width:816,height:1056} : {width:210*96/25.4,height:297*96/25.4};
-  await page.addStyleTag({content:`
-    .preview-frame { width: ${paper.width}px !important; height: ${paper.height}px !important; margin-block-end: 25px !important }
-    .preview-frame .resume-sheet { transform: none !important }
-    .preview-frame .sheet-block { box-shadow: none !important; outline: none !important }
-    .sheet-copy { display: none !important }
-  `});
-  const frames = page.locator(".preview-frame");
-  const pages = await frames.count();
-  // A fractional viewport origin can make Chromium round opposite raster
-  // edges differently (e.g. the same A4 page captures as 1123 or 1124px).
-  // Translate the *whole* unchanged sheet onto an integer raster origin, then
-  // capture the real DOM. Never crop/pad or resize a captured image.
-  for (let i = 0; i < pages; i++) {
-    const sheet = frames.nth(i).locator(".resume-sheet");
-    await sheet.scrollIntoViewIfNeeded();
-    const prior = await sheet.evaluate(el => {
-      const box = el.getBoundingClientRect();
-      const old = { value:el.style.getPropertyValue("transform"), priority:el.style.getPropertyPriority("transform") };
-      el.style.setProperty("transform", `translate(${Math.round(box.x)-box.x}px,${Math.round(box.y)-box.y}px)`, "important");
-      const translated = el.getBoundingClientRect();
-      return { old, width:box.width, height:box.height, translated:{x:translated.x,y:translated.y,width:translated.width,height:translated.height} };
-    });
-    try {
-      assert(Math.abs(prior.translated.width-prior.width)<.01 && Math.abs(prior.translated.height-prior.height)<.01, "Raster translation changed physical page size");
-      assert(Math.abs(prior.translated.x-Math.round(prior.translated.x))<.01 && Math.abs(prior.translated.y-Math.round(prior.translated.y))<.01, "Raster origin was not aligned");
-      const png = await sheet.screenshot({path: resolve(dir, "preview-" + (i + 1) + ".png"), scale:"css"});
-      assert.equal(png.readUInt32BE(16), Math.ceil(prior.width), "Unexpected raster width");
-      assert.equal(png.readUInt32BE(20), Math.ceil(prior.height), "Unexpected raster height");
-    } finally {
-      await sheet.evaluate((el, old) => { if(old.value) el.style.setProperty("transform",old.value,old.priority); else el.style.removeProperty("transform"); },prior.old);
-    }
-  }
-  const preview = await frames.evaluateAll((els) => els.map((frame, idx) => {
-    const sheet = frame.querySelector(".resume-sheet");
-    const paper = sheet.getBoundingClientRect();
-    const px = 72 / 96;
-    function read(node) {
-      const c = getComputedStyle(node);
-      const b = node.getBoundingClientRect();
-      const range = document.createRange(); range.selectNodeContents(node);
-      const t = range.getBoundingClientRect();
-      return { text: node.innerText, color: c.color, family: c.fontFamily, size: parseFloat(c.fontSize) * px,
-        italic: c.fontStyle === "italic", align: c.textAlign, transform: c.textTransform,
-        rect: [b.left - paper.left, b.top - paper.top, b.right - paper.left, b.bottom - paper.top].map(v=>v*px),
-        ink: [t.left - paper.left, t.top - paper.top, t.right - paper.left, t.bottom - paper.top].map(v=>v*px), href: node.getAttribute("href") };
-    }
-    // Visible monogram initials are actual printed text outside normal blocks.
-    // Read their DOM content in document order instead of ignoring extra PDF text.
-    const renderedText = [...sheet.querySelectorAll(".sheet-block, .sheet-portrait:not(:has(img))")]
-      .map(node => node.innerText).join("\n");
-    return { page: idx + 1, renderedText, images: sheet.querySelectorAll("img").length, size: [paper.width * px, paper.height * px], inset: parseFloat(getComputedStyle(sheet).paddingLeft) * px,
-      blocks: [...sheet.querySelectorAll(".sheet-block")].map(block => ({ id:block.dataset.blockId, ...read(block),
-        dates: block.querySelector(".sheet-dates") ? read(block.querySelector(".sheet-dates")) : null,
-        links: [...block.querySelectorAll("a[href]")].map((anchor) => ({
-          ...read(anchor),
-          fragments: [...anchor.getClientRects()].map(r =>
-            [r.left - paper.left, r.top - paper.top, r.right - paper.left, r.bottom - paper.top].map(v => v * px)),
-        })),
-      })) };
-  }));
-  writeFileSync(resolve(dir, "preview.json"), JSON.stringify({revision:draft.revision,design:input.design,pages:preview}, null, 2));
+  const pages = await captureSavedPreview(page, pinned.draft, dir);
   await prepareEditorPdf(page);
   const download = page.getByRole("link", { name: "Download again" });
   const retryExport = page.getByRole("alert").filter({hasText:/Could not|invalid|failed/i});

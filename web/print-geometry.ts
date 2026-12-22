@@ -6,6 +6,14 @@ export type TextInk = Box & {
   color: string; spacing: number; href?: string; underline: boolean; strike: boolean;
   align: "left" | "right"; group: number; standalone?: boolean; baselineOffset?: number; vectorTop?: number;
 };
+// The same bounded inline continuity rule is used when deciding whether a
+// whitespace-only fragment has visible glyphs on both sides and when grouping
+// the resulting fragments into vector PDF text lines.
+export function contiguousInlineInk(prior: TextInk, item: TextInk) {
+  return !prior.standalone && !item.standalone && prior.group === item.group &&
+    prior.align === item.align && Math.abs(prior.y-item.y) <= Math.min(prior.fontSize,item.fontSize)*.33 &&
+    item.x >= prior.x && item.x <= prior.x+prior.width+Math.max(prior.fontSize,item.fontSize)*.60;
+}
 export type PrintPage = {
   box: Box;
   background: string;
@@ -147,8 +155,11 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
         range.setStart(next!, startAt);
         range.setEnd(next!, endAt);
         const text = value.slice(startAt, endAt);
-        if (!text.trim()) return;
         const b = box(range.getBoundingClientRect());
+        // Retain only actual measured whitespace here. A pure-space DOM text
+        // node can separate two styled or linked runs on the same line.
+        // It is kept below only if there is visible ink on both sides.
+        if (!text.trim() && (b.width <= .01 || b.height <= .01)) return;
         const rightAligned = !!el!.closest(".sheet-dates, .sheet-trailing-detail");
         const ascent=/^[\x20-\x7e]+$/u.test(text)?baselineOffset(css):undefined;
         page.text.push({
@@ -202,6 +213,21 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
       }
       flush();
     }
+    // Exclude whitespace at visual line starts/ends, at layout controls and
+    // in collapsed ranges. Do not infer spaces from geometry alone: only
+    // explicit source text with a measured range can become a PDF glyph.
+    const fragments=page.text.slice(start);
+    const interior:TextInk[]=[];
+    for(let start=0;start<fragments.length;){
+      let end=start+1;
+      while(end<fragments.length && contiguousInlineInk(fragments[end-1],fragments[end])) end++;
+      let firstInk=start, lastInk=end;
+      while(firstInk<lastInk && !fragments[firstInk].text.trim()) firstInk++;
+      while(lastInk>firstInk && !fragments[lastInk-1].text.trim()) lastInk--;
+      interior.push(...fragments.slice(firstInk,lastInk));
+      start=end;
+    }
+    page.text.splice(start,fragments.length,...interior);
     const first = page.text[start];
     if (first && block.dataset.marker) {
       const pseudo = getComputedStyle(block, "::before");

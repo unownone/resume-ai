@@ -111,6 +111,7 @@ def audit_case(root, case, out):
     source_gate = compare_documents(reference, saved_pages, out / "diffs", "source-to-saved-preview")
     names = set()
     outputs = {}
+    source_outputs = {}
     for output in case["outputs"]:
         kind = output["format"]
         if kind not in OUTPUTS or kind in names:
@@ -143,9 +144,14 @@ def audit_case(root, case, out):
             raise ValueError("No approved comparison reference for selection")
         actual_pages = pdf_pages(rendered_path, out, kind)
         outputs[kind] = compare_documents(selected_pages, actual_pages, out / "diffs", f"selected-preview-to-{kind}")
+        # Report source-to-export separately. For approved deliberate selection/reflow,
+        # compare against the explicitly approved reference, not the full source.
+        if selection["kind"] == "same-as-saved":
+            source_outputs[kind] = compare_documents(reference, actual_pages, out / "diffs", f"source-to-{kind}")
     missing = sorted(OUTPUTS - names)
-    return dict(passed=source_gate["passed"] and not missing and all(v["passed"] for v in outputs.values()),
-                source_to_saved_preview=source_gate, selected_preview_to_exports=outputs, missing_outputs=missing)
+    return dict(passed=source_gate["passed"] and not missing and all(v["passed"] for v in outputs.values()) and all(v["passed"] for v in source_outputs.values()),
+                source_to_saved_preview=source_gate, selected_preview_to_exports=outputs,
+                source_to_exports=source_outputs, missing_outputs=missing)
 
 
 def audit(manifest_path, output_dir):
@@ -168,6 +174,19 @@ def audit(manifest_path, output_dir):
             coverage.update(case.get("coverage", []))
         except (KeyError, RuntimeError, OSError, ValueError, TypeError, zipfile.BadZipFile) as exc:
             results[cid] = {"passed": False, "error": str(exc)}
+    # A deliberately selected corpus input that cannot be imported is red,
+    # even when another case covers the same format and layout.
+    for blocked in spec.get("blocked_cases", []):
+        cid=blocked["id"]
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,79}",cid) or cid in results:
+            raise ValueError("Invalid or duplicate blocked case ID")
+        try:
+            resolve_evidence(root, blocked["source_input"])
+            resolve_evidence(root, blocked["source_reference_pdf"])
+            report=json.loads(resolve_evidence(root, blocked["report"]).read_text())
+            results[cid]={"passed":False,"blocked":True,"reason":report["reason"]}
+        except (KeyError, OSError, ValueError, TypeError) as exc:
+            results[cid]={"passed":False,"error":str(exc)}
     if INPUTS - formats:
         failures.append("Missing successful-to-audit import format evidence: " + ", ".join(sorted(INPUTS-formats)))
     if COVERAGE - coverage:

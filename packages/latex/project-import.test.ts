@@ -224,3 +224,103 @@ test("deflated ZIP32 archive with data descriptor imports; tampered descriptor a
   const broken=zip.slice();new DataView(broken.buffer).setUint32(local.length+compressed.length+12,2,true);
   await assert.rejects(readTexZip(broken),/ZIP/);
 });
+
+test("generic optional minipage placement and color boxes retain sidebar text without decoration literals",()=>{
+  const result=parseTexProject(files({"main.tex":String.raw`\begin{document}
+\begin{minipage}[t]{0.27\linewidth}
+\colorbox{frost}{\begin{minipage}[t][2in][c]{0.91\linewidth}
+\section{Expertise}
+Go\par
+SQL\par
+\end{minipage}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.69\linewidth}
+\section{Experience}
+\begin{itemize}
+\item Built \textbf{systems} and \href{https://example.test/?a=1\&b=2}{notes}.
+\end{itemize}
+\end{minipage}
+\begin{tabular*}{\linewidth}[t]{lr}Left & Right\\\end{tabular*}
+\end{document}`}));
+  const flatten=(nodes:typeof result.nodes):string[]=>nodes.flatMap(n=>[n.text,...flatten(n.children??[])]);
+  const rows=flatten(result.nodes);
+  assert.deepEqual(rows.slice(0,5),["Expertise","Go","SQL","Experience","Built systems and notes."]);
+  assert.ok(rows.join(" ").includes("Left & Right"));
+  assert.doesNotMatch(rows.join(" "),/frost|linewidth|0\.27|2in|\[t\]/);
+  assert.ok(result.issues.some(issue=>issue.kind==="unsupported"&&issue.message.includes("minipage")));
+  assert.ok(result.issues.some(issue=>issue.message.includes("typography and positioning not applied")));
+});
+
+test("explicit named TeX paper is advisory and conflicting or custom dimensions suppress it",()=>{
+  const doc=(preamble:string)=>preamble+String.raw`\begin{document}Fictional text\end{document}`;
+  const parse=(source:string)=>parseTexProject(files({"main.tex":source}));
+  assert.equal(parse(doc(String.raw`\documentclass[letterpaper,10pt]{article}\geometry{letterpaper,margin=12mm}`)).declaredPaper,"Letter");
+  assert.equal(parse(doc(String.raw`\documentclass{article}\usepackage[a4paper]{geometry}`)).declaredPaper,"A4");
+  assert.equal(parse(doc(String.raw`\documentclass{article}`)).declaredPaper,undefined);
+  assert.equal(parse(doc(String.raw`\documentclass[letterpaper]{article}\geometry{a4paper}`)).declaredPaper,undefined);
+  assert.ok(parse(doc(String.raw`\documentclass[letterpaper]{article}\geometry{a4paper}`)).paperWarning);
+  for(const preamble of [
+    String.raw`\documentclass[letterpaper,landscape]{article}`,
+    String.raw`\documentclass[letterpaper]{article}\geometry{paperwidth=200mm,paperheight=300mm}`,
+    String.raw`\documentclass[letterpaper]{article}\setlength{\paperwidth}{123mm}`,
+    String.raw`\documentclass[letterpaper]{article}\newcommand{\changepaper}{\geometry{a4paper}}`,
+    String.raw`\documentclass[letterpaper]{custom}`,
+  ])assert.equal(parse(doc(preamble)).declaredPaper,undefined,preamble);
+  const project=parseTexProject(files({
+    "main.tex":doc(String.raw`\documentclass[letterpaper]{article}\usepackage{layout}`),
+    "layout.sty":String.raw`\RequirePackage{geometry}\geometry{letterpaper,left=12mm}`,
+  }));
+  assert.equal(project.declaredPaper,"Letter");
+});
+
+test("normal TeX text-mode dashes convert, explicit raw tokens and URLs do not",()=>{
+  const source=String.raw`\documentclass{article}
+\newcommand{\plainrow}[2]{\textbf{#1}\hfill\textit{#2}\par}
+\newcommand{\rawcode}[1]{\texttt{#1}}
+\begin{document}
+\plainrow{Systems --- engineering}{2020--2024}
+\textbf{Bold -- text} and \emph{Italic --- text}\par
+\texttt{git --flag --- raw} {\ttfamily literal--identifier} \rawcode{--keep}
+\par
+\url{https://example.test/path--name?q=x---y\&a=1}
+\href{https://example.test/a---b}{Read -- notes}\par
+\href{https://example.test/a--b}{https://example.test/a--b}\par
+literal -{}- and \textendash{} and \textemdash{} and \string--- and \detokenize{raw--text}
+\par
+Unknown \external{literal--token}; math $1--2$; URL https://example.test/a---b.
+\end{document}`;
+  const parsed=parseTexProject(files({"main.tex":source}));
+  const text=parsed.nodes.map(node=>node.text).join(" ");
+  assert.ok(text.includes("Systems — engineering 2020–2024"));
+  assert.ok(text.includes("Bold – text and Italic — text"));
+  assert.ok(text.includes("git --flag --- raw literal--identifier --keep"));
+  assert.ok(text.includes("literal -- and – and — and --- and raw--text"));
+  assert.ok(text.includes("literal--token; math $1--2$; URL https://example.test/a---b."));
+  assert.ok(parsed.issues.some(i=>i.message.includes("Unsupported TeX command: plainrow")));
+  const links=parsed.nodes.flatMap(node=>node.richText??[]).filter(run=>run.href);
+  assert.deepEqual(links.map(r=>[r.text,r.href]),[
+    ["https://example.test/path--name?q=x---y&a=1","https://example.test/path--name?q=x---y&a=1"],
+    ["Read – notes","https://example.test/a---b"],
+    ["https://example.test/a--b","https://example.test/a--b"],
+  ]);
+});
+
+test("font mapping changes or ambiguous macro redefinitions do not invent dash ligatures",()=>{
+  const doc=(preamble:string,body:string)=>preamble+"\\begin{document}"+body+"\\end{document}";
+  const result=parseTexProject(files({"main.tex":doc(String.raw`\documentclass{article}\setmainfont[Ligatures=NoTeX]{Inter}`,"Plain -- string --- raw")}));
+  assert.equal(result.nodes[0].text,"Plain -- string --- raw");
+  assert.ok(result.issues.some(i=>i.message.includes("dash sequences retained literally")));
+  const ambiguous=parseTexProject(files({"main.tex":doc(String.raw`\newcommand{\sample}[1]{\textbf{#1}}\def\sample#1{\texttt{#1}}`,String.raw`\sample{literal--value}`)}));
+  assert.equal(ambiguous.nodes[0].text,"literal--value");
+});
+
+test("unsupported verbatim source remains blocked with raw dash evidence",()=>{
+  const result=parseTexProject(files({"main.tex":String.raw`\begin{document}
+\verb|cli --option --- raw|
+\begin{verbatim}
+literal--token
+\end{verbatim}
+\end{document}`}));
+  assert.ok(result.issues.some(i=>i.kind==="missing-content"));
+  assert.match(result.nodes.map(n=>n.text).join(" "),/cli --option --- raw literal--token/);
+});
