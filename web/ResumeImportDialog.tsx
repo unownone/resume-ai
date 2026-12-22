@@ -9,6 +9,7 @@ import { isResumeFont } from "../packages/fonts/catalog.ts";
 import type { TexProjectIssue } from "../packages/latex/project-import.ts";
 import { childrenSchema } from "../server/resume-contract.ts";
 import { z } from "zod";
+import { proposePdfGeometry, type PdfEvidence } from "./pdf-import-evidence.ts";
 import { uniformPdfPaper } from "./import-paper.ts";
 import { correctImport,importCounts,reviewFinding,importWarningKey,pdfSourceNotice } from "./import-review.ts";
 import type { ReviewCorrection, SourceNotice } from "./import-review.ts";
@@ -37,6 +38,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [name,setName]=useState(""),[stage,setStage]=useState(0),[error,setError]=useState(""),[accept,setAccept]=useState(false);
   const [busy,setBusy]=useState(false),[entries,setEntries]=useState<string[]>([]),[entry,setEntry]=useState("");
   const [preservePaper,setPreservePaper]=useState(false);
+  const [pdfSource,setPdfSource]=useState<PdfEvidence|null>(null),[preserveSizes,setPreserveSizes]=useState(false);
   const [previewVisible,setPreviewVisible]=useState(()=>!matchMedia("(max-width: 43rem)").matches);
   const [reviewEvidence,setReviewEvidence]=useState<Evidence|null>(null);
   const [originalEvidence,setOriginalEvidence]=useState<Evidence|null>(null);
@@ -49,7 +51,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [assetPath,setAssetPath]=useState("");
   useEffect(()=>()=>active.current?.abort(),[]);
   function reset(next:File|null){
-    active.current?.abort();setBusy(false);setFile(next);setCandidate(null);setError("");setAccept(false);setStage(0);setEntries([]);setEntry("");setPreservePaper(false);setReviewEvidence(null);setReviewFont(design.font||"Inter");setOriginalEvidence(null);setOriginalWarnings([]);setLinkInputs({});setIssues([]);setAdditional(new Map());setAssetPath("");setConfirmReplace(false);setReplace(false);
+    active.current?.abort();setBusy(false);setFile(next);setCandidate(null);setError("");setAccept(false);setStage(0);setEntries([]);setEntry("");setPreservePaper(false);setPdfSource(null);setPreserveSizes(false);setReviewEvidence(null);setReviewFont(design.font||"Inter");setOriginalEvidence(null);setOriginalWarnings([]);setLinkInputs({});setIssues([]);setAdditional(new Map());setAssetPath("");setConfirmReplace(false);setReplace(false);
     setName(next?.name.replace(/\.(pdf|tex|zip|json)$/iu,"").slice(0,150)||"");
   }
   async function addAsset(selected:File|null){
@@ -71,13 +73,13 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   }
   async function read(){
     if(!file||busy)return;active.current?.abort();const controller=new AbortController();active.current=controller;
-    setBusy(true);setError("");setStage(1);setCandidate(null);setAccept(false);setConfirmReplace(false);
+    setBusy(true);setError("");setStage(1);setCandidate(null);setAccept(false);setConfirmReplace(false);setPdfSource(null);setPreserveSizes(false);
     const signal=controller.signal;const notices:SourceNotice[]=[];let nextDesign={...design};
     try{
       let evidence:unknown;let detail="Evidence file";
       if(/\.pdf$/iu.test(file.name)){
         const {extractBrowserPdfEvidence}=await import("./pdf-import.ts");const pdf=await extractBrowserPdfEvidence(file,{signal});
-        signal.throwIfAborted();detail=pdf.pages.length+" source pages";evidence=pdf.evidence;
+        signal.throwIfAborted();setPdfSource(pdf);detail=pdf.pages.length+" source pages";evidence=pdf.evidence;
         const paper=uniformPdfPaper(pdf.pages);if(paper)nextDesign={...nextDesign,paper};
         notices.push(...pdf.warnings.map(w=>pdfSourceNotice(w.page,w.code)));
         notices.push({location:file.name,original:"PDF layout, links and formatting",proposed:"Local editable evidence",impact:"Compare layout, font and page breaks with the source; extraction is not pixel fidelity."});
@@ -107,22 +109,30 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       const next=correctImport(reviewEvidence,correction);
       const result=match(next);
       setReviewEvidence(next);setCandidate({...candidate,children:result.children,warnings:result.warnings});
-      setAccept(false);setConfirmReplace(false);setError("");
+      setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setError("");
     }catch(e){setError(e instanceof Error?e.message:"Could not correct this row.");}
   }
   function revert(){
     if(!originalEvidence||!candidate)return;
     const result=match(originalEvidence);
     setReviewEvidence(originalEvidence);setCandidate({...candidate,children:result.children,warnings:result.warnings});
-    setAccept(false);setConfirmReplace(false);setLinkInputs({});setError("");
+    setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setLinkInputs({});setError("");
   }
+  // Recompute provenance after every correction: block IDs can change when rows move.
+  const measured=pdfSource&&reviewEvidence ? proposePdfGeometry(pdfSource,match(reviewEvidence).provenance).typography : [];
+  const sizes=new Map(measured.map(item=>[item.blockId,item.sizePt]));
+  const applySizes=(nodes:ResumeNode[]):ResumeNode[]=>nodes.map(node=>({
+    ...node,...(sizes.has(node.id)?{typography:{...node.typography,size:sizes.get(node.id)!}}:{}),
+    ...(node.children?{children:applySizes(node.children)}:{}),
+  }));
+  const reviewedChildren=candidate&&(preserveSizes?applySizes(candidate.children):candidate.children);
   const findings=[...new Map([...originalWarnings,...(candidate?.warnings??[])].map(w=>[importWarningKey(w),w])).values()];
   const requiresReview=!!(candidate&&(candidate.notices.length||findings.length||reviewEvidence?.rows.length!==originalEvidence?.rows.length));
   const applyBlocked=busy||(!(replace?replacement?.name:name.trim()))||(requiresReview&&!accept)||(replace&&(!replacement||replacementUnavailable||!confirmReplace));
   async function create(){
     if(!candidate||applyBlocked||committing.current)return;
     committing.current=true;setBusy(true);setError("");
-    try{await apply({name:replace?replacement!.name:name.trim(),folderId:replace?replacement!.folderId:folderId,children:candidate.children,design:{...candidate.design,font:reviewFont,paper:preservePaper?candidate.design.paper:design.paper}},replace?replacement!:undefined);}
+    try{await apply({name:replace?replacement!.name:name.trim(),folderId:replace?replacement!.folderId:folderId,children:reviewedChildren!,design:{...candidate.design,font:reviewFont,paper:preservePaper?candidate.design.paper:design.paper}},replace?replacement!:undefined);}
     catch(e){setError(e instanceof Error?e.message:"Could not create resume.");setBusy(false);}
     finally{committing.current=false;}
   }
@@ -132,7 +142,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   return <TransferDialog open onClose={()=>{if(!committing.current){active.current?.abort();close()}}} title="Import resume" stage={stages[stage]} state={state}
       appearance={{dark,scheme}} preview={candidate?<Collapsible open={previewVisible} onOpenChange={setPreviewVisible}>
         <CollapsibleTrigger asChild><Button variant="ghost" type="button">{previewVisible?"Hide candidate preview":"Show candidate preview"}</Button></CollapsibleTrigger>
-        <CollapsibleContent><p className="muted">Editable candidate preview · not source fidelity</p><Preview readonly draft={{children:candidate.children,design:{...candidate.design,font:reviewFont,paper:preservePaper?candidate.design.paper:design.paper}}}/></CollapsibleContent>
+        <CollapsibleContent><p className="muted">Editable candidate preview · not source fidelity</p><Preview readonly draft={{children:reviewedChildren!,design:{...candidate.design,font:reviewFont,paper:preservePaper?candidate.design.paper:design.paper}}}/></CollapsibleContent>
       </Collapsible>:<TransferPaper working={busy}>Choose a resume to review</TransferPaper>}
       actions={<><Button variant="ghost" type="button" disabled={committing.current} onClick={()=>{active.current?.abort();close()}}>Cancel</Button>{candidate?<Button disabled={applyBlocked} onClick={()=>void create()}>{replace?"Replace saved resume":"Create imported resume"}</Button>:<Button disabled={!file||busy} onClick={()=>void read()}>{busy?<><Spinner/>Reading…</>:stage===0?"Read and review":"Retry read"}</Button>}</>}>
     <TransferSteps labels={stages} current={stage}/>
@@ -157,6 +167,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       {replace?<Field orientation="horizontal"><Checkbox id="confirm-import-replace" checked={confirmReplace} onCheckedChange={v=>setConfirmReplace(v===true)}/><FieldLabel htmlFor="confirm-import-replace">I confirm replacing the saved resume content and design, including removal of its current portrait. Published revisions are unchanged.</FieldLabel></Field>:<Field><FieldLabel htmlFor="import-resume-name">Resume name</FieldLabel><Input id="import-resume-name" value={name} maxLength={150} onChange={e=>setName(e.target.value)}/></Field>}
       <Field><FieldLabel htmlFor="import-review-font">Font for editable draft</FieldLabel><NativeSelect id="import-review-font" value={reviewFont} onChange={e=>{setReviewFont(e.target.value);setAccept(false);setConfirmReplace(false);}}>{[...new Set([design.font||"Inter","Inter","Instrument Sans","Noto Sans","Space Grotesk","Source Serif 4",...(originalEvidence?.rows.flatMap(row=>row.observedFont&&isResumeFont(row.observedFont)?[row.observedFont]:[])??[])])].map(font=><NativeSelectOption key={font} value={font}>{font}</NativeSelectOption>)}</NativeSelect><FieldDescription>Choose a substitute if the original font was not verified.</FieldDescription></Field>
       {reviewEvidence&&<Collapsible><CollapsibleTrigger asChild><Button variant="ghost">Review source grouping ({reviewEvidence.rows.length} rows)</Button></CollapsibleTrigger><CollapsibleContent>{reviewEvidence.rows.map((row,i)=><Field key={row.sourceId}><FieldLabel htmlFor={"import-row-kind-"+i}>{row.runs.map(run=>run.text).join("").slice(0,90)}</FieldLabel><NativeSelect id={"import-row-kind-"+i} value={row.kind} onChange={e=>correct({kind:"row-kind",sourceId:row.sourceId,value:e.target.value as Evidence["rows"][number]["kind"]})}>{kinds.map(kind=><NativeSelectOption key={kind} value={kind}>{kind.replaceAll("-"," ")}</NativeSelectOption>)}</NativeSelect><div className="row"><Button variant="ghost" disabled={i===0} onClick={()=>correct({kind:"move-row",sourceId:row.sourceId,direction:-1})}>Move row up</Button><Button variant="ghost" disabled={i===reviewEvidence.rows.length-1} onClick={()=>correct({kind:"move-row",sourceId:row.sourceId,direction:1})}>Move row down</Button></div><Button variant="ghost" onClick={()=>correct({kind:"omit-row",sourceId:row.sourceId})}>Omit this source row</Button></Field>)}<Button variant="outline" onClick={revert}>Reset source corrections</Button></CollapsibleContent></Collapsible>}
+      {measured.length>0&&<Field orientation="horizontal"><Checkbox id="preserve-import-sizes" checked={preserveSizes} onCheckedChange={v=>{setPreserveSizes(v===true);setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-sizes">Use measured source text sizes ({measured.length} rows)</FieldLabel><FieldDescription>Only verified horizontal, uniform-size rows. Remaining font families, weights, colors and positions are not inferred.</FieldDescription></Field>}
       {candidate.design.paper && candidate.design.paper!==design.paper && <Field orientation="horizontal"><Checkbox id="preserve-import-paper" checked={preservePaper} onCheckedChange={v=>{setPreservePaper(v===true);setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-paper">Use detected source paper: {candidate.design.paper}</FieldLabel></Field>}
       {originalEvidence&&reviewEvidence&&findings.map(warning=>{
         const key=importWarningKey(warning),finding=reviewFinding(warning,originalEvidence,reviewEvidence,reviewFont,candidate.children);

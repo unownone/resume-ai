@@ -81,6 +81,9 @@ try {
   near(Number(firstWord[1]), 12.25 * 72 / 25.4, 2);
   near(Number(firstWord[2]), 8.25 * 72 / 25.4, 8);
   assert.match(layout, />2020–2025<\/word>/u);
+  // Close the modal export sheet before editing design again.
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "Export resume" }).waitFor({state:"hidden"});
   await page.getByRole("button", { name: "Design", exact: true }).click();
   const marginControl = page.getByRole("button", { name: "Page margins", exact: true });
   assert.equal(await marginControl.getAttribute("aria-expanded"), "false");
