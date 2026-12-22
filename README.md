@@ -1,6 +1,6 @@
 # resume-ai
 
-**Resume AI** is the product name. The live deployment is [https://resumes.ikr.one/](https://resumes.ikr.one/). Public attribution: made with love by [ikr.one](https://ikr.one/), with GitHub at [https://github.com/unownone](https://github.com/unownone) — do not point visitors at this private repository (`unownone/resume-ai`; there is no public Resume AI repo). This README is for people who already have repo access; `unownone/resume-ai` remains **private**.
+**Resume AI** is the product name. The live deployment is [https://resumes.ikr.one/](https://resumes.ikr.one/). Public attribution: made with love by [ikr.one](https://ikr.one/), with GitHub at [https://github.com/unownone](https://github.com/unownone), plus [jobOS](https://jobs.ikr.one/), [Prosume](https://resume.ikr.one/), and [Hire a Cat](https://hire-a-cat.com/). Do not point visitors at this private repository (`unownone/resume-ai`; there is no public Resume AI repo). This README is for people who already have repo access; `unownone/resume-ai` remains **private**.
 
 Create a resume by hand or through a connected agent. Open the same draft from either interface, tailor a private variation using verified facts, then publish a specific revision or export a PDF.
 

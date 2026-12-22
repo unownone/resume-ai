@@ -38,6 +38,10 @@ test("initial page HTML contains dashboard, published body, and honest HTTP stat
   assert.match(pub.html, /Built the example/);
   assert.match(pub.html, /Made with love by/);
   assert.match(pub.html, /<a href="https:\/\/github\.com\/unownone">GitHub<\/a>/);
+  assert.match(pub.html, /<a href="https:\/\/jobs\.ikr\.one\/">jobOS<\/a>/);
+  assert.match(pub.html, /<a href="https:\/\/resume\.ikr\.one\/">Prosume<\/a>/);
+  assert.match(pub.html, /<a href="https:\/\/hire-a-cat\.com\/">Hire a Cat<\/a>/);
+  assert.doesNotMatch(pub.html, /rel="nofollow"/);
   assert.doesNotMatch(pub.html, /github\.com\/unownone\/resume-ai/);
   assert.doesNotMatch(pub.html, /Not visible/);
   assert.equal(renderSitePage(template, route("/r/missing")).status, 404);
@@ -79,6 +83,11 @@ test("homepage SSR includes search metadata and attribution", () => {
     assert.match(html, /"url":"https:\/\/ikr\.one\/"/);
     assert.match(html, /<h1>Resume AI<\/h1>/);
     assert.match(html, new RegExp(VISITOR_CREDIT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.match(html, /href="https:\/\/ikr\.one\/"/);
+    assert.match(html, /href="https:\/\/jobs\.ikr\.one\/"/);
+    assert.match(html, /href="https:\/\/resume\.ikr\.one\/"/);
+    assert.match(html, /href="https:\/\/hire-a-cat\.com\/"/);
+    assert.doesNotMatch(html, /rel="nofollow"/);
     assert.doesNotMatch(html, /github\.com\/unownone\/resume-ai/);
     assert.doesNotMatch(html, /name="robots" content="noindex/);
   }
@@ -100,6 +109,10 @@ test("private and published HTML responses are noindex", async () => {
     assert.match(html, /name="robots" content="noindex, nofollow"/, path);
     assert.doesNotMatch(html, /property="og:image"/, path);
     assert.doesNotMatch(html, /application\/ld\+json/, path);
+    if (!path.startsWith("/r/")) {
+      assert.doesNotMatch(html, /jobs\.ikr\.one/, path);
+      assert.doesNotMatch(html, /hire-a-cat\.com/, path);
+    }
   }
   const pubResponse = await sitePage(new Request("https://example.test/r/fictional"), async () => template, async () => ({
     children: [{ type: "header", text: "Fictional" }],
@@ -134,6 +147,7 @@ test("robots.txt and sitemap list only the public homepage", async () => {
 test("public shell lists icons, manifest, and a 1200x630 sharing image", async () => {
   const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
   const manifest = JSON.parse(await readFile(new URL("../public/site.webmanifest", import.meta.url), "utf8"));
+  assert.match(html, /rel="icon" href="\/favicon\.ico" sizes="any"/);
   assert.match(html, /rel="icon" type="image\/svg\+xml" href="\/logo\.svg"/);
   assert.match(html, /rel="icon" type="image\/png" sizes="32x32" href="\/favicon-32\.png"/);
   assert.match(html, /rel="apple-touch-icon" href="\/apple-touch-icon\.png"/);
@@ -145,6 +159,11 @@ test("public shell lists icons, manifest, and a 1200x630 sharing image", async (
   };
   assert.deepEqual(await pngSize("../public/og.png"), { width: 1200, height: 630 });
   assert.deepEqual(await pngSize("../public/favicon-32.png"), { width: 32, height: 32 });
+  const ico = await readFile(new URL("../public/favicon.ico", import.meta.url));
+  assert.equal(ico.readUInt16LE(0), 0);
+  assert.equal(ico.readUInt16LE(2), 1);
+  assert.equal(ico.readUInt16LE(4), 3);
+  assert.deepEqual([ico[6], ico[22], ico[38]], [16, 32, 48]);
   assert.deepEqual(await pngSize("../public/apple-touch-icon.png"), { width: 180, height: 180 });
   const rendered = renderSitePage(html, route("/")).html;
   assert.equal([...rendered.matchAll(/meta name="description"/g)].length, 1);

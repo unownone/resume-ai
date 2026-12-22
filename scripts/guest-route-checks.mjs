@@ -14,7 +14,14 @@ try {
   const startHtml = await start.text();
   assert.match(startHtml, /<h1>Resume AI<\/h1>/);
   assert.match(startHtml, /property="og:image" content="https:\/\/resumes\.ikr\.one\/og\.png"/);
+  assert.match(startHtml, /twitter:image:alt" content="Resume AI editor previewing a complete fictional staff engineer resume/);
+  assert.match(startHtml, /href="https:\/\/jobs\.ikr\.one\/"/);
+  assert.match(startHtml, /href="https:\/\/resume\.ikr\.one\/"/);
+  assert.match(startHtml, /href="https:\/\/hire-a-cat\.com\/"/);
   assert.match(startHtml, /application\/ld\+json/);
+  const favicon = await page.request.get(new URL("/favicon.ico", origin).href);
+  assert.equal(favicon.status(), 200);
+  assert.match(favicon.headers()["content-type"] || "", /image\/(x-icon|vnd\.microsoft\.icon|ico)/i);
   assert.equal((await page.request.get(new URL("/not-a-resume-page", origin).href)).status(), 404);
   await page.goto(new URL("/?guest-test", origin).href);
   const guestCredit = page.getByRole("link", { name: "ikr.one", exact: true });
@@ -24,6 +31,9 @@ try {
     await page.getByRole("link", { name: "GitHub", exact: true }).getAttribute("href"),
     "https://github.com/unownone",
   );
+  assert.equal(await page.getByRole("link", { name: "jobOS", exact: true }).getAttribute("href"), "https://jobs.ikr.one/");
+  assert.equal(await page.getByRole("link", { name: "Prosume", exact: true }).getAttribute("href"), "https://resume.ikr.one/");
+  assert.equal(await page.getByRole("link", { name: "Hire a Cat", exact: true }).getAttribute("href"), "https://hire-a-cat.com/");
   await page.getByRole("button", { name: "New draft", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox", { name: "Name" }).fill("Guest sandbox résumé");

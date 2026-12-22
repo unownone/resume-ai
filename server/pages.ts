@@ -31,7 +31,8 @@ function printable(nodes: unknown[], depth = 0): string {
 }
 
 export const VISITOR_CREDIT =
-  '<p>Made with love by <a href="https://ikr.one/">ikr.one</a> · <a href="https://github.com/unownone">GitHub</a></p>';
+  '<p>Made with love by <a href="https://ikr.one/">ikr.one</a> · <a href="https://github.com/unownone">GitHub</a></p>'
+  + '<p><a href="https://jobs.ikr.one/">jobOS</a> · <a href="https://resume.ikr.one/">Prosume</a> · <a href="https://hire-a-cat.com/">Hire a Cat</a></p>';
 
 export function renderSitePage(template: string, route: SiteRoute, published?: unknown): { html: string; status: number } {
   let title = "Resume AI";

@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Resume AI sharing image</title>
+  <style>
+    @font-face {
+      font-family: "Instrument Sans";
+      src: url("../node_modules/@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2") format("woff2");
+      font-weight: 100 900;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: "Source Serif 4";
+      src: url("../node_modules/@fontsource-variable/source-serif-4/files/source-serif-4-latin-wght-normal.woff2") format("woff2");
+      font-weight: 200 900;
+      font-style: normal;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 1200px;
+      height: 630px;
+      overflow: hidden;
+      background: #e7f0ea;
+      color: #17312c;
+      font-family: "Instrument Sans", sans-serif;
+    }
+    .card {
+      width: 1200px;
+      height: 630px;
+      display: grid;
+      grid-template-rows: 48px 1fr 32px;
+      background:
+        radial-gradient(900px 380px at 18% -8%, #f7fbf6 0%, transparent 58%),
+        linear-gradient(180deg, #f4faf5 0%, #e4efe8 100%);
+    }
+    .top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 22px;
+      background: #fbfdfb;
+      border-bottom: 1px solid #d5e4db;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand svg { width: 26px; height: 26px; display: block; }
+    .brand strong {
+      font-size: 21px;
+      letter-spacing: -0.04em;
+      color: #006653;
+      font-weight: 720;
+    }
+    .crumb {
+      color: #4d6a61;
+      font-size: 13px;
+      font-weight: 560;
+    }
+    .actions { display: flex; gap: 8px; }
+    .chip, .publish {
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 650;
+      display: grid;
+      place-items: center;
+    }
+    .chip {
+      background: #fff;
+      border: 1px solid #d3e2d9;
+      color: #23443c;
+    }
+    .publish {
+      background: #006653;
+      color: #f7f4e9;
+    }
+    .stage {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 250px 1fr;
+      background: #e6f0ea;
+    }
+    .side {
+      padding: 28px 24px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .side h1 {
+      margin: 0 0 8px;
+      font-size: 28px;
+      letter-spacing: -0.04em;
+      color: #006653;
+      line-height: 1.05;
+    }
+    .side p {
+      margin: 0;
+      color: #3d5850;
+      font-size: 14px;
+      line-height: 1.4;
+    }
+    .side ul {
+      margin: 18px 0 0;
+      padding: 0;
+      list-style: none;
+      color: #3d5850;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    .preview {
+      min-width: 0;
+      display: grid;
+      grid-template-rows: 24px 1fr;
+      padding: 8px 20px 14px 8px;
+    }
+    .preview-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #4d6a61;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .page-stage {
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .paper {
+      width: 380px;
+      height: 537px;
+      flex: none;
+      background: #fff;
+      border: 1px solid #cfdad4;
+      box-shadow: 0 12px 30px rgba(18, 48, 40, 0.16);
+      padding: 18px 20px 16px;
+      overflow: hidden;
+      color: #172c29;
+    }
+    .name {
+      margin: 0;
+      font-family: "Source Serif 4", serif;
+      font-size: 23px;
+      line-height: 1;
+      letter-spacing: -0.03em;
+      font-weight: 680;
+    }
+    .headline {
+      margin: 4px 0 0;
+      color: #006b58;
+      font-size: 10.4px;
+      font-weight: 680;
+    }
+    .contact {
+      margin: 5px 0 7px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid #445450;
+      font-size: 8.7px;
+      color: #3d524c;
+    }
+    .summary {
+      margin: 0 0 5px;
+      font-size: 8.7px;
+      line-height: 1.33;
+    }
+    .paper h3 {
+      margin: 5px 0 2px;
+      color: #006b58;
+      font-size: 9px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .role {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 9px;
+      font-weight: 700;
+    }
+    .org { color: #006b58; font-weight: 680; font-size: 8.6px; }
+    .when { color: #4a5f59; font-weight: 560; font-size: 8.2px; white-space: nowrap; }
+    .paper ul {
+      margin: 2px 0 0;
+      padding-left: 12px;
+    }
+    .paper li {
+      font-size: 8.3px;
+      line-height: 1.31;
+      margin: 0 0 1px;
+    }
+    .split {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 10px;
+    }
+    .muted { color: #3d524c; font-size: 8.3px; line-height: 1.33; margin: 0 0 3px; }
+    .foot {
+      display: flex;
+      align-items: center;
+      padding: 0 22px;
+      color: #4d6a61;
+      font-size: 13px;
+      font-weight: 560;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <header class="top">
+      <div class="brand">
+        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
+          <path d="M11 4.5h17l10 10V40a3.5 3.5 0 0 1-3.5 3.5h-23A3.5 3.5 0 0 1 8 40V8a3.5 3.5 0 0 1 3-3.5Z" fill="#006653"/>
+          <path d="M28 4.5v7a3 3 0 0 0 3 3h7" fill="#BCEBD4"/>
+          <path d="M28 4.5v7a3 3 0 0 0 3 3h7" stroke="#D8E8D2" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="m15.5 26 5.2 5.2L32.7 19" stroke="#F7F4E9" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <strong>Resume AI</strong>
+        <span class="crumb">Elena Voss · Staff engineer</span>
+      </div>
+      <div class="actions">
+        <span class="chip">Saved</span>
+        <span class="chip">Export PDF</span>
+        <span class="publish">Publish</span>
+      </div>
+    </header>
+    <div class="stage">
+      <aside class="side">
+        <div>
+          <h1>Preview the finished page</h1>
+          <p>Create and export a resume without an account. The full A4 sheet stays visible while you edit.</p>
+          <ul>
+            <li>Content, design, and history stay in the editor</li>
+            <li>Preview matches the exported PDF</li>
+            <li>Publish a revision or download the page</li>
+          </ul>
+        </div>
+      </aside>
+      <div class="preview">
+        <div class="preview-meta"><span>A4 · 1 page · Preview</span><span>Fits on one page</span></div>
+        <div class="page-stage">
+          <article class="paper">
+            <h1 class="name">Elena Voss</h1>
+            <p class="headline">Staff Software Engineer · Platform, billing, and identity</p>
+            <p class="contact">Portland, OR · elena-voss.example · github.com/elena-voss-example</p>
+            <p class="summary">Staff engineer who designs payment, identity, and data platforms. I turn messy operational workflows into reliable services with measurable latency, cost, and success-rate gains.</p>
+            <h3>Work Experience</h3>
+            <div class="role"><span>Staff Software Engineer</span><span class="when">Mar 2023 – Present</span></div>
+            <div class="org">Northline · Payments and identity</div>
+            <ul>
+              <li>Owned the billing ledger for 2.4 million monthly invoices; cut close from 6 days to 2 days across 14 markets.</li>
+              <li>Rebuilt card and wallet capture with idempotent retries, lifting payment success from 91% to 97%.</li>
+              <li>Shipped tenant-aware rate limits and audit logs, reducing Sev-1 billing incidents from 9 to 2 per quarter.</li>
+            </ul>
+            <div class="role" style="margin-top:4px"><span>Senior Software Engineer</span><span class="when">Jun 2020 – Feb 2023</span></div>
+            <div class="org">Harbor Analytics · Data platform</div>
+            <ul>
+              <li>Moved nightly warehouse jobs to incremental pipelines, cutting runtime from 5.5 hours to 48 minutes.</li>
+              <li>Introduced schema checks and lineage, dropping broken dashboard incidents by 63%.</li>
+              <li>Mentored 4 engineers and wrote the on-call handbook used by the 12-person platform group.</li>
+            </ul>
+            <div class="role" style="margin-top:4px"><span>Software Engineer</span><span class="when">Jul 2018 – May 2020</span></div>
+            <div class="org">Fieldnote Labs · Internal tools</div>
+            <ul>
+              <li>Built the support console used by 180 agents; median handle time fell from 11 minutes to 7.</li>
+              <li>Replaced a spreadsheet refund queue with an audited workflow, cutting payout errors by 41%.</li>
+            </ul>
+            <div class="split">
+              <div>
+                <h3>Projects</h3>
+                <p class="muted"><strong>Ledger replay kit.</strong> Fixture runner that rebuilds a day of invoices in under 4 minutes for incident drills.</p>
+                <p class="muted"><strong>Rate-limit simulator.</strong> Local harness that replayed 3 production spikes and caught a tenant leak before launch.</p>
+                <h3>Education</h3>
+                <p class="muted"><strong>B.S. Computer Science</strong> · University of Washington · 2014 – 2018</p>
+              </div>
+              <div>
+                <h3>Skills</h3>
+                <p class="muted">TypeScript, Go, Python, PostgreSQL, Kafka, AWS, Terraform, OpenTelemetry, payments, identity, data modeling, incident response.</p>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </div>
+    <footer class="foot">Made with love by ikr.one</footer>
+  </div>
+</body>
+</html>

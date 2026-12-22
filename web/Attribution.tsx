@@ -2,28 +2,41 @@ import "./attribution.css";
 
 const githubProfile = "https://github.com/unownone";
 
+const relatedSites = [
+  { href: "https://jobs.ikr.one/", label: "jobOS" },
+  { href: "https://resume.ikr.one/", label: "Prosume" },
+  { href: "https://hire-a-cat.com/", label: "Hire a Cat" },
+] as const;
+
+function AttributionLink({ href, children }: { href: string; children: string }) {
+  return (
+    <a
+      className="attribution-link"
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      {children}
+    </a>
+  );
+}
+
 /** Visible product credit. Real anchors — not hover-only or visually hidden. */
 export function ProductAttribution({ className }: { className?: string }) {
   return (
     <span className={["product-attribution", className].filter(Boolean).join(" ")}>
       Made with love by{" "}
-      <a
-        className="attribution-link"
-        href="https://ikr.one/"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        ikr.one
-      </a>
+      <AttributionLink href="https://ikr.one/">ikr.one</AttributionLink>
       {" · "}
-      <a
-        className="attribution-link"
-        href={githubProfile}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        GitHub
-      </a>
+      <AttributionLink href={githubProfile}>GitHub</AttributionLink>
+      <span className="related-sites">
+        {relatedSites.map((site) => (
+          <span key={site.href}>
+            {" · "}
+            <AttributionLink href={site.href}>{site.label}</AttributionLink>
+          </span>
+        ))}
+      </span>
     </span>
   );
 }
