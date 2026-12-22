@@ -21,6 +21,14 @@ try{
  await page.getByRole("button",{name:"Export",exact:true}).click();
  const sheet=page.getByRole("dialog",{name:"Export resume"});
  await sheet.waitFor();
+ // Portal must inherit Destiny tokens, typography and fixed positioning, not browser defaults.
+ const layout=await sheet.evaluate(el=>({theme:!!el.closest(".destiny.shell"),position:getComputedStyle(el).position,display:getComputedStyle(el).display,font:getComputedStyle(el).fontFamily,rect:el.getBoundingClientRect().toJSON(),viewport:{width:innerWidth,height:innerHeight}}));
+ assert.equal(layout.theme,true,"Export must remain inside the Destiny portal scope");
+ assert.equal(layout.position,"fixed");assert.equal(layout.display,"flex");
+ assert.match(layout.font,/Space Grotesk|Instrument Sans|Inter/i);
+ assert.ok(layout.rect.width<=layout.viewport.width+1&&layout.rect.height<=layout.viewport.height+1,"Export sheet fits the mobile viewport");
+ const cards=await sheet.locator(".resume-export-format").evaluateAll(rows=>rows.map(r=>({display:getComputedStyle(r).display,height:r.getBoundingClientRect().height,radio:r.querySelector("[role=radio]").getBoundingClientRect().toJSON()})));
+ assert.equal(cards.length,3);for(const card of cards){assert.equal(card.display,"flex");assert.ok(card.height<90&&card.radio.width<=22&&card.radio.height<=22,"Compact horizontal format row");}
  assert.equal(await page.getByRole("button",{name:"Export options",exact:true}).count(),0);
  assert.equal(await sheet.getByRole("radio").count(),3);
  const pdf=page.waitForEvent("download");

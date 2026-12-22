@@ -1706,7 +1706,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               <GitFork size={16} />
               Fork resume
             </Button>
-            <ResumeExportOptions key={draft.id} draft={current ?? draft} dirty={dirty}
+            <ResumeExportOptions key={draft.id} portal={shell ?? undefined} draft={current ?? draft} dirty={dirty}
               save={saveDraft} guest={Boolean(guest)} hosted={hosted?.id === draft.id ? hosted : null}
               hostingError={hostingError} onHost={async () => {
                 if (!current || pending || guest) return;

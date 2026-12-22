@@ -18,8 +18,8 @@ const formats: readonly {value: ResumeExportFormat; title:string; description:st
   {value:"latex",title:"LaTeX (.zip)",description:"Editable source project"},
 ];
 
-export function ResumeExportOptions({draft,dirty,save,guest,hosted,hostingError,onHost,copyHosted,downloadHosted}: {
-  draft:ResumeDraft; dirty:boolean; save:()=>Promise<ResumeDraft|undefined>; guest:boolean;
+export function ResumeExportOptions({draft,dirty,save,guest,hosted,hostingError,onHost,copyHosted,downloadHosted,portal}: {
+  portal?:HTMLElement; draft:ResumeDraft; dirty:boolean; save:()=>Promise<ResumeDraft|undefined>; guest:boolean;
   hosted:PrivatePdfReceipt|null; hostingError:string; onHost:()=>Promise<void>; copyHosted:(r:PrivatePdfReceipt)=>void; downloadHosted:(r:PrivatePdfReceipt)=>Promise<Blob|null>;
 }) {
   const [open,setOpen]=useState(false),[format,setFormat]=useState<ResumeExportFormat>("pdf");
@@ -86,7 +86,7 @@ export function ResumeExportOptions({draft,dirty,save,guest,hosted,hostingError,
   }
   return <Sheet open={open} onOpenChange={next=>{if(!busy){setOpen(next);if(!next){setLatexImages(false);setLatexFonts(false);setAdvanced(false)}}}}>
     <SheetTrigger asChild><Button type="button" variant="default"><Download size={16}/>Export</Button></SheetTrigger>
-    <SheetContent className="resume-export-sheet" side="right">
+    <SheetContent container={portal} className="resume-export-sheet" side="right" showCloseButton={false}>
       <SheetHeader><SheetTitle>Export resume</SheetTitle><SheetDescription>{draft.name} · {dirty?"Unsaved changes":guest?"Guest draft":"Saved revision "+draft.revision}</SheetDescription></SheetHeader>
       <div className="resume-export-scroll">
         {dirty ? <><Alert><AlertDescription>Save your changes before exporting. Your exported file will use the saved revision.</AlertDescription></Alert>{error&&<Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}</> : <>

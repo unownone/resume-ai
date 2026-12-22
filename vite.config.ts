@@ -6,6 +6,8 @@ import { handle } from "./server/worker.ts";
 import { database } from "./server/local-db.ts";
 
 export default defineConfig({
+  // Worktrees may share an immutable node_modules cache; never share Vite optimizer state across test runners.
+  cacheDir: process.env.RESUME_VITE_CACHE_DIR || undefined,
   build: {
     rolldownOptions: {
       onwarn(warning, warn) {
