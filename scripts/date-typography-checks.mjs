@@ -61,6 +61,9 @@ try {
   const output = execFileSync("pdftotext", ["-layout", pdf, "-"], { encoding: "utf8" });
   assert.match(output, /Fictional Engineer\s+2020–2025/u);
 
+  // Close the modal export sheet before editing design again.
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "Export resume" }).waitFor({state:"hidden"});
   await page.getByRole("button", { name: "Design", exact: true }).click();
   await page.getByRole("button", { name: /^Typography/ }).click();
   const dateFont = page.getByRole("combobox", { name: "Date font", exact: true });
