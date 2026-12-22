@@ -1,5 +1,7 @@
 # resume-ai
 
+**Resume AI** is the product name. The live deployment is [https://resumes.ikr.one/](https://resumes.ikr.one/). It is built and operated by [Imon Kalyan Roy](https://ikr.one/). This GitHub repository (`unownone/resume-ai`) is **private**; treat the public site and MCP endpoint as the outward-facing surface unless you already have repo access.
+
 Create a resume by hand or through a connected agent. Open the same draft from either interface, tailor a private variation using verified facts, then publish a specific revision or export a PDF.
 
 **Working local build.** The editor, OAuth MCP service and synthetic demo run locally. Cloud deployment is pending.
