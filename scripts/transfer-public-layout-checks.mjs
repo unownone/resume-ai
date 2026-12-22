@@ -21,6 +21,9 @@ try {
    const dialog=p.getByRole("dialog",{name:"Import resume"});
    await dialog.getByLabel("Extracted resume evidence or PDF, TeX, ZIP").setInputFiles(path);
    await dialog.getByText(lane==="latex"?"3 sections":"0 sections",{exact:true}).waitFor();
+   const paper=dialog.getByRole("checkbox",{name:"Use source paper size: Letter"});
+   assert.equal(await paper.getAttribute("aria-checked"),"false");
+   await paper.check();
    const name="Synthetic public layout "+lane;
    await dialog.getByLabel("Draft name").fill(name);
    await dialog.getByRole("checkbox",{name:/reviewed the candidate/i}).check();
@@ -29,6 +32,7 @@ try {
    const d=(await api("workspace")).drafts.find(x=>x.name===name);assert(d);assert.equal(d.revision,1);
    const ref={id:d.id,revision:d.revision};
    const before=(await api("resume_preview",ref)).draft;
+   assert.equal(before.design.paper,"Letter");
    await p.goto(new URL("/resumes/"+d.id,base).href);
    const sheets=p.locator(".preview-frame .resume-sheet");
    await sheets.first().locator(".sheet-block").first().waitFor();

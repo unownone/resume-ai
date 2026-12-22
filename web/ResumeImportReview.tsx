@@ -1,3 +1,4 @@
+import {literalTexPaper,uniformPdfPaper} from "./import-paper.ts";
 import {confirmedSourceContinuation} from "../packages/domain/source-continuation-evidence.ts";
 import { useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Input, Label, Textarea } from "@unownone/destiny";
@@ -7,7 +8,7 @@ import { layouts } from "../packages/templates/index.ts";
 import { acceptKnownSectionBoundaries } from "./source-section-break.ts";
 import type { PdfEvidence } from "./pdf-import.ts";
 import type { TexProjectIssue } from "../packages/latex/project-import.ts";
-import type { ResumeDraft } from "../packages/domain/types.ts";
+import type { PaperSize, ResumeDraft } from "../packages/domain/types.ts";
 import type { ImportStage, WorkspaceCall } from "./workspace-actions.ts";
 
 export function evidenceFromFile(value: unknown): Record<string, unknown> {
@@ -41,6 +42,8 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
   const [replace, setReplace] = useState(false);
   const [preserveContinuation, setPreserveContinuation] = useState(false);
   const [corrected, setCorrected] = useState(false);
+  const [sourcePaper,setSourcePaper]=useState<PaperSize>();
+  const [preservePaper,setPreservePaper]=useState(false);
   const [preserveBreaks, setPreserveBreaks] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => () => { operation.current?.abort(); }, []);
@@ -78,6 +81,8 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     const projectFile = /\.(tex|zip)$/iu.test(file.name);
     setCandidate(null);
     setPdfSource(null);
+    setSourcePaper(undefined);
+    setPreservePaper(false);
     setSource("");
     setIssues([]);
     if (!recovery && choice === undefined) {
@@ -104,12 +109,16 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
         setStep("Review");
         if (!project.entries.length) throw Error("No TeX document entry was found.");
         if (!project.evidence) return;
+        if (/\.tex$/iu.test(file.name) && !recovery && !extras.current.size) {
+          const text=await file.text(); signal.throwIfAborted(); setSourcePaper(literalTexPaper(text));
+        }
         evidence = evidenceFromFile(project.evidence);
       } else if (/\.pdf$/iu.test(file.name) || file.type === "application/pdf") {
         const { extractBrowserPdfEvidence } = await import("./pdf-import.ts");
         const result = await extractBrowserPdfEvidence(file, { signal });
         signal.throwIfAborted();
         setPdfSource({ pages: result.pages, warnings: result.warnings });
+        setSourcePaper(uniformPdfPaper(result.pages));
         evidence = evidenceFromFile(result.evidence);
       } else {
         if (file.size > 1_000_000) throw Error("Evidence file must be under 1 MB.");
@@ -154,7 +163,8 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
     }
   }
 
-  const currentDesign = replace ? target?.design ?? design : design;
+  const paperOption=!replace&&!corrected&&reviewedSource===source&&sourcePaper!==design.paper?sourcePaper:undefined;
+  const currentDesign=replace?target?.design??design:preservePaper&&paperOption?{...design,paper:paperOption}:design;
   const columns = currentDesign.layout && layouts[currentDesign.layout]?.side ? 2 : 1;
   const withBreaks = candidate && reviewedSource === source
     ? acceptKnownSectionBoundaries(candidate.children, candidate.children, candidate.provenance, columns) : null;
@@ -236,8 +246,11 @@ export default function ResumeImportReview({ call, folderId, target, design, clo
         </li>;
       })}</ul>}
       <Label>Draft name<Input value={name} disabled={busy || replace} onChange={(event) => setName(event.currentTarget.value)} /></Label>
-      {target && <Label><Checkbox type="button" aria-label={"Replace content in " + target.name} checked={replace} disabled={busy} onCheckedChange={(value) => { setReplace(value === true); setPreserveContinuation(false); setPreserveBreaks(false); setAccepted(false); }} />
+      {target && <Label><Checkbox type="button" aria-label={"Replace content in " + target.name} checked={replace} disabled={busy} onCheckedChange={(value) => { setReplace(value === true); setPreservePaper(false); setPreserveContinuation(false); setPreserveBreaks(false); setAccepted(false); }} />
         Replace content in {target.name} (staged for undo and explicit save)</Label>}
+      {paperOption && <Label><Checkbox type="button" aria-label={"Use source paper size: "+paperOption}
+        checked={preservePaper} disabled={busy} onCheckedChange={(value)=>{setPreservePaper(value===true);setAccepted(false);}}/>
+        Use source paper size: {paperOption} (margins stay as configured)</Label>}
       {continuation && <Label><Checkbox type="button" aria-label="Keep confirmed source continuation"
         checked={preserveContinuation} disabled={busy} onCheckedChange={(value) => {
           setPreserveContinuation(value === true); setAccepted(false);

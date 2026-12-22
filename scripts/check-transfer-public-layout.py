@@ -49,4 +49,6 @@ for lane in ("latex","pdf"):
     results[lane]=report
 (root/"layout-lanes.json").write_text(json.dumps(results,indent=2))
 print(json.dumps(results))
+assert all(row.get("exportPaperPt")==[[612.0,792.0]] and row.get("exportPages")==1 and row.get("previewPages")==1 for row in results.values()), "Named paper did not survive import and export"
+print("Both real raw routes retained Letter geometry.")
 raise SystemExit(not all(row["pass"] for row in results.values()))

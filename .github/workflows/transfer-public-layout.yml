@@ -27,6 +27,8 @@ jobs:
           python-version: '3.12'
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends texlive-latex-recommended
       - run: npm ci
+      - run: npm run typecheck
+      - run: node --test web/import-paper.test.ts
       - run: python -m pip install -r scripts/fidelity-requirements.txt
       - name: Independently compile only the fictional authored fixture
         env:
