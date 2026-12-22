@@ -19,7 +19,7 @@ test("right-side details round trip without modifying the title or its typograph
     assert.deepEqual(projected, { ...withDetail, children: [] });
   }
   assert.deepEqual(verifyTree([withDetail], [title]).differences, [{ id: title.id, issue: "field", field: "trailingDetail" }]);
-  assert.match(latex(input), /Example Project\\hfill \{Documentation\}/u);
+  assert.match(latex(input), /\\href\{https:\/\/example\.test\/project\}\{Example Project\}\\hfill \{\\href\{https:\/\/example\.test\/docs\}\{Documentation\}\}/u);
 });
 
 test("invalid right-side links, blank text, and incompatible date rows are rejected", () => {
