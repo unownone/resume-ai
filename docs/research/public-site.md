@@ -53,7 +53,11 @@ Published resume SSR footer in `server/pages.ts` uses a relative home link (`<a 
 
 ### Backlink to `https://ikr.one/`
 
-Imon Kalyan Roy requested a **visible** backlink from Resume AI to [https://ikr.one/](https://ikr.one/). Current public footers point only to `resumes.ikr.one`. Adding an author/portfolio credit in the server shell footer and/or the React public reader footer would satisfy that without changing the product name **Resume AI**. Implementation belongs in engineering/UI, not this doc.
+Approved public-facing credit (product name stays **Resume AI**):
+
+**Made with love by ikr.one** ([https://ikr.one/](https://ikr.one/)), with GitHub at [https://github.com/unownone](https://github.com/unownone).
+
+Do not link visitors to `https://github.com/unownone/resume-ai` (private; no public Resume AI repository). Current live footers still point only to `resumes.ikr.one`. Engineering/UI should add the credit above in the server shell footer and/or the React public reader footer.
 
 ### Site-level SEO hygiene (optional product decision)
 
@@ -85,6 +89,6 @@ Published resumes are **share-by-link snapshots** of user-chosen revisions. They
 
 ## Next decision (coordinator)
 
-1. Approve **where** the `ikr.one` backlink appears (SSR footer only, client reader only, or both) and **copy** (author name vs. “built by”).
+1. Approve **where** the approved credit appears (SSR footer only, client reader only, or both); copy is fixed as “Made with love by ikr.one … GitHub at https://github.com/unownone”.
 2. Confirm **indexing policy**: keep `/r/*` noindex everywhere and omit resume URLs from any sitemap; decide separately whether `/` gets description, canonical, `robots.txt`, and sitemap.
 3. Optional: fix **title consistency** (`resume.ai` vs `Resume AI` in `PublicResumeReader`).
