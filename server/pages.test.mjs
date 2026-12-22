@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { siteRoute, workspacePath } from "../web/routes.ts";
 import { renderSitePage, sitePage } from "./pages.ts";
-const template = "<title>Resume AI</title><!-- route:start -->old<!-- route:end -->";
+import { HOMEPAGE_DESCRIPTION, HOMEPAGE_TITLE, PRODUCT_ORIGIN } from "./seo.ts";
+
+const template = "<!doctype html><head><title>Resume AI</title></head><body><!-- route:start -->old<!-- route:end --></body>";
 const route = (value) => siteRoute(new URL(value, "https://example.test"));
 
 test("page paths are explicit, public links outrank legacy private query parameters", () => {
@@ -14,6 +17,7 @@ test("page paths are explicit, public links outrank legacy private query paramet
   assert.equal(route("/not-a-page").kind, "missing");
   assert.equal(route("/connect").page, "Agent access");
 });
+
 test("initial page HTML contains dashboard, published body, and honest HTTP status", async () => {
   assert.match(renderSitePage(template, route("/")).html, /<h1>Your resumes<\/h1>/);
   assert.match(renderSitePage(template, route("/")).html, /href="\/resumes\/new"/);
@@ -34,4 +38,62 @@ test("initial page HTML contains dashboard, published body, and honest HTTP stat
   });
   assert.match(await response.text(), /Sign in/);
   assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("homepage SSR includes search metadata and attribution", () => {
+  const home = renderSitePage(template, route("/")).html;
+  const resumes = renderSitePage(template, route("/resumes")).html;
+  for (const html of [home, resumes]) {
+    assert.match(html, new RegExp("<title>" + HOMEPAGE_TITLE.replace(/\./g, "\\.") + "</title>"));
+    assert.match(html, new RegExp(`meta name="description" content="${HOMEPAGE_DESCRIPTION}"`));
+    assert.match(html, new RegExp(`link rel="canonical" href="${PRODUCT_ORIGIN}/"`));
+    assert.match(html, /property="og:title"/);
+    assert.match(html, /<a href="https:\/\/ikr\.one\/">Built by Imon Kalyan Roy<\/a>/);
+    assert.doesNotMatch(html, /name="robots" content="noindex/);
+  }
+});
+
+test("private and published HTML responses are noindex", async () => {
+  const cases = [
+    ["/templates", "workspace"],
+    ["/connect", "workspace"],
+    ["/resumes/new", "workspace"],
+    ["/resumes/fictional-draft", "workspace"],
+    ["/authorize", "authorize"],
+    ["/r/fictional-slug", "public"],
+  ];
+  for (const [path] of cases) {
+    const html = path.startsWith("/r/")
+      ? renderSitePage(template, route(path), { children: [{ type: "header", text: "Fictional" }] }).html
+      : renderSitePage(template, route(path)).html;
+    assert.match(html, /name="robots" content="noindex, nofollow"/, path);
+  }
+  const pubResponse = await sitePage(new Request("https://example.test/r/fictional"), async () => template, async () => ({
+    children: [{ type: "header", text: "Fictional" }],
+  }));
+  assert.equal(pubResponse.headers.get("x-robots-tag"), "noindex");
+  const editorResponse = await sitePage(new Request("https://example.test/templates"), async () => template, async () => {
+    assert.fail("Templates must not fetch document data during rendering.");
+  });
+  assert.equal(editorResponse.headers.get("x-robots-tag"), "noindex");
+});
+
+test("404 responses are noindex", async () => {
+  const missing = renderSitePage(template, route("/unknown")).html;
+  assert.match(missing, /name="robots" content="noindex, nofollow"/);
+  const response = await sitePage(new Request("https://example.test/r/missing-slug"), async () => template, async () => undefined);
+  assert.equal(response.status, 404);
+  assert.equal(response.headers.get("x-robots-tag"), "noindex");
+});
+
+test("robots.txt and sitemap list only the public homepage", async () => {
+  const robots = await readFile(new URL("../public/robots.txt", import.meta.url), "utf8");
+  const sitemap = await readFile(new URL("../public/sitemap.xml", import.meta.url), "utf8");
+  assert.match(robots, /^Allow: \/$/m);
+  assert.match(robots, /Disallow: \/r\//);
+  assert.match(robots, /Disallow: \/resumes/);
+  assert.match(robots, /Sitemap: https:\/\/resumes\.ikr\.one\/sitemap\.xml/);
+  assert.match(sitemap, /<loc>https:\/\/resumes\.ikr\.one\/<\/loc>/);
+  assert.doesNotMatch(sitemap, /\/r\//);
+  assert.doesNotMatch(robots, /\/r\/[a-z]/);
 });

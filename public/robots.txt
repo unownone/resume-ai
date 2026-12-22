@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Disallow: /resumes
+Disallow: /templates
+Disallow: /knowledge
+Disallow: /connect
+Disallow: /authorize
+Disallow: /api/
+Disallow: /oauth/
+Disallow: /mcp
+Disallow: /r/
+
+Sitemap: https://resumes.ikr.one/sitemap.xml
