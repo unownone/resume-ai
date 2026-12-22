@@ -1,6 +1,7 @@
 import { cleanPortrait } from "./portrait.ts";
-import { richTextForNode, safeHref } from "../domain/rich-text.ts";
-import type { ResumeDraft, ResumeNode } from "../domain/types.ts";
+import { plainInlineText, richTextForNode, safeHref } from "../domain/rich-text.ts";
+import { roleParts, supportsDateRow } from "../domain/role-parts.ts";
+import type { ResumeDraft, ResumeNode, ResumeDesign, RichTextRun, Typography, ListStyle } from "../domain/types.ts";
 
 const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -43,53 +44,142 @@ function zip(entries: Record<string,Uint8Array>): Uint8Array {
 
 export const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
-/** Serialize only an already-authorized, explicitly selected snapshot. */
-export function encodeResumeDocx(draft: Pick<ResumeDraft,"children"|"design"|"photo">) {
+type DocxDraft = Pick<ResumeDraft,"children"|"design"|"photo">;
+const metrics: Partial<Record<ResumeNode["type"], readonly [number, number, number]>> = {
+  header:[2.45,0,720], subtitle:[1.22,.48,640], experience:[1.22,.48,640],
+  contact:[.95,.45,450], section:[1.29,1.45,680], role:[1.08,.92,660],
+  paragraph:[1,.48,440], bullet:[1,.5,440],
+};
+const bounded = (n: unknown, min:number, max:number) => typeof n === "number" && Number.isFinite(n) && n>=min && n<=max ? n : undefined;
+const validColor = (color: unknown) => typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color) ? color.slice(1).toUpperCase() : undefined;
+const fontName = (value: unknown) => typeof value === "string" && value.trim() && value.length <= 100 ? value.trim() : undefined;
+const fontsXml = (font:string) => `<w:rFonts w:ascii="${xml(font)}" w:hAnsi="${xml(font)}" w:eastAsia="${xml(font)}" w:cs="${xml(font)}"/>`;
+const halfPt = (size:number) => Math.round(size*2);
+const markerStyles = {bullet:"•",circle:"◦",square:"▪",dash:"–",decimal:"%1.",none:""} as const;
+type Marker = keyof typeof markerStyles;
+const markerOf = (value: unknown): Marker => typeof value === "string" && Object.hasOwn(markerStyles,value) ? value as Marker : "bullet";
+
+function planResumeDocx(draft: DocxDraft) {
   const warnings = new Set<string>();
   const design = draft.design;
-  const font = design.font || "Arial";
-  warnings.add(`Word requests the ${font} font. Fonts are not embedded; Word may substitute an installed font. Actual substitution and pagination depend on the receiving application.`);
+  const font = fontName(design.font) || "Arial";
+  const families = new Set<string>([font]);
   if (design.layout) warnings.add("Template positioning and multi-column layouts are not reproduced; Word uses connected editable paragraphs.");
-  if (design.size !== undefined || design.nameSize !== undefined || design.gap !== undefined || design.align !== undefined || design.color !== undefined) warnings.add("Document text sizes, spacing, alignment and accent colors use editable Word style defaults.");
-  if (design.typography) warnings.add("Custom date typography, emphasis fonts and link decoration use editable Word defaults.");
+  // OOXML supports native text properties and paragraph flow, not the CSS grid or precise PDF geometry.
+  warnings.add("Word uses native text flow, so exact spacing, alignment of long date labels and pagination may differ from the PDF.");
   const portrait = draft.photo ? cleanPortrait(draft.photo) : undefined;
   if (draft.photo && !portrait) warnings.add("Portrait omitted: only small baseline JPEGs without external resources are accepted.");
   const rels = new Map<string,string>();
-  const lists: {id:number; decimal:boolean}[] = [];
+  type List = {id:number; marker:Marker; style:ListStyle};
+  const lists: List[] = [];
+  const usedListIds = new Set<number>();
+  const list = (style: ListStyle = {}): List => {
+    const value = {id:lists.length+1,marker:markerOf(style.marker),style};
+    lists.push(value);return value;
+  };
   const margin = (mm: number | undefined) => {
-    const n = mm ?? draft.design.margin ?? 12;
-    return Math.round((Number.isFinite(n) && n>=0 && n<=75 ? n : 12)*1440/25.4);
+    const n = mm ?? design.margin ?? 12;
+    if (bounded(n,0,60) === undefined) warnings.add("An unsupported paper margin uses a 12 mm Word default.");
+    return Math.round((bounded(n,0,60) ?? 12)*1440/25.4);
   };
-  const width=draft.design.paper==="A4"?11906:12240, height=draft.design.paper==="A4"?16838:15840;
-  const left=margin(draft.design.marginLeft), right=margin(draft.design.marginRight);
+  const width=design.paper==="A4" || design.paper===undefined?11906:12240, height=design.paper==="A4" || design.paper===undefined?16838:15840;
+  const left=margin(design.marginLeft), right=margin(design.marginRight);
   const tab=Math.max(720,width-left-right);
-  const textRun=(text:string, properties="")=>`<w:r>${properties ? "<w:rPr>"+properties+"</w:rPr>" : ""}${text.split(/\r\n?|\n/).map((line,i)=>(i?"<w:br/>":"")+`<w:t xml:space="preserve">${xml(line)}</w:t>`).join("")}</w:r>`;
-  const styled=(run:{text:string;href?:string;bold?:boolean;italic?:boolean;underline?:boolean;strike?:boolean})=>{
-    const link = safeHref(run.href) || undefined;
-    if (run.href && !link) warnings.add("An unsupported link target was kept as plain text.");
-    const string=textRun(run.text,(run.bold?"<w:b/>":"")+(run.italic?"<w:i/>":"")+(run.underline||link?'<w:u w:val="single"/>':"")+(run.strike?"<w:strike/>":""));
-    if(!link) return string;
-    if(!rels.has(link)) rels.set(link,`rId${rels.size+3}`);
-    return `<w:hyperlink r:id="${rels.get(link)}">${string}</w:hyperlink>`;
+  const textRun=(text:string, properties="")=>`<w:r>${properties ? "<w:rPr>"+properties+"</w:rPr>" : ""}${text.split(/(\r\n?|\n|\t)/).filter(Boolean).map(token=>token==="\t"?"<w:tab/>":/^[\r\n]/.test(token)?"<w:br/>":`<w:t xml:space="preserve">${xml(token)}</w:t>`).join("")}</w:r>`;
+  type ResolvedRun = {font:string;size:number;weight:number;color?:string;italic?:boolean;underline?:boolean;strike?:boolean;tracking?:number;emphasisFont?:string;underlineLinks?:boolean;linkColor?:string};
+  const styled=(runs:readonly RichTextRun[], appearance:ResolvedRun)=>{
+    // Adjacent marked runs with an identical target remain one clickable native hyperlink.
+    const groups:{href?:string;runs:string[]}[]=[];
+    for(const run of runs){
+      const link = safeHref(run.href) || undefined;
+      if (run.href && !link) warnings.add("An unsupported link target was kept as plain text.");
+      const runFont=run.bold && appearance.emphasisFont ? appearance.emphasisFont : appearance.font;
+      families.add(runFont);
+      const ink=link?(appearance.linkColor??appearance.color):appearance.color;
+      const string=textRun(run.text,fontsXml(runFont)+
+        ((run.bold || appearance.weight>=600)?"<w:b/>":'<w:b w:val="0"/>')+
+        (run.italic||appearance.italic?"<w:i/>":'<w:i w:val="0"/>')+
+        (run.strike||appearance.strike?"<w:strike/>":"")+
+        (ink?`<w:color w:val="${ink}"/>`:"")+
+        (appearance.tracking!==undefined?`<w:spacing w:val="${Math.round(appearance.tracking*20)}"/>`:"")+
+        `<w:sz w:val="${halfPt(appearance.size)}"/><w:szCs w:val="${halfPt(appearance.size)}"/>`+
+        (run.underline||appearance.underline||(link&&appearance.underlineLinks!==false)?'<w:u w:val="single"/>':""));
+      const previous=groups.at(-1);
+      if(link&&previous?.href===link)previous.runs.push(string);else groups.push({href:link,runs:[string]});
+    }
+    return groups.map(group=>{
+      const joined=group.runs.join("");
+      if(!group.href)return joined;
+      if(!rels.has(group.href)) rels.set(group.href,`rId${rels.size+3}`);
+      return `<w:hyperlink r:id="${rels.get(group.href)}" w:history="1">${joined}</w:hyperlink>`;
+    }).join("");
   };
-  const render=(node:ResumeNode, list?:number): string=>{
-    if(node.hidden) return "";
-    let listId=list;
-    if(node.type==="list"){listId=lists.length+1; lists.push({id:listId,decimal:node.listStyle?.marker==="decimal"});}
-    if(node.type==="bullet" && !listId){listId=lists.length+1;lists.push({id:listId,decimal:false});}
-    if(node.style||node.typography) warnings.add("Block-specific fonts, size, color, alignment, tracking, spacing and text decorations use editable Word defaults; inline emphasis remains supported.");
-    const marker=node.listStyle?.marker;
-    if (node.listStyle && ((marker !== undefined && marker !== "bullet" && marker !== "decimal") || node.listStyle.indent !== undefined || node.listStyle.markerInset !== undefined || node.listStyle.gap !== undefined || node.listStyle.color !== undefined)) warnings.add("Custom list markers, indentation, spacing and marker colors use Word defaults; native bullet and decimal lists are supported.");
-    const style=node.type==="header"?"Title":node.type==="section"?"Heading1":
-      ["subtitle","role","experience"].includes(node.type)?"Heading2":"Normal";
-    const runs=richTextForNode(node).map(styled).join("") || textRun(node.text);
-    const date=node.trailingDetail ?? (node.dates?{text:node.dates}:undefined);
-    const props=`<w:pStyle w:val="${style}"/>`+
-      (node.pageBreakBefore?"<w:pageBreakBefore/>":"")+
-      (node.type==="bullet" ? `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${listId}"/></w:numPr>`:"")+
-      (date?`<w:tabs><w:tab w:val="right" w:pos="${tab}"/></w:tabs>`:"");
-    const p=(node.type!=="list"||node.text) ? `<w:p><w:pPr>${props}</w:pPr>${runs}${date?"<w:r><w:tab/></w:r>"+styled(date):""}</w:p>`:"";
-    return p+(node.children??[]).map(child=>render(child,listId)).join("");
+  const renderNodes=(nodes:readonly ResumeNode[], inherited:Partial<ResumeDesign>, parentType:ResumeNode["type"]|undefined, parentTypography:Typography, inheritedList?:List):string=>{
+    let siblingList:List|undefined;
+    return nodes.map(node=>{
+      if(node.hidden)return "";
+      const settings={...inherited,...node.style};
+      const typography={...parentTypography,...node.typography};
+      const [scale,space,defaultWeight]=metrics[node.type]??metrics.paragraph!;
+      const bodySize=bounded(settings.size,6,60)??11;
+      const size=bounded(typography.size,6,60) ?? (node.type==="header"? bounded(settings.nameSize,6,60)??Math.min(60,bodySize*scale):Math.min(60,bodySize*scale));
+      const weight=bounded(typography.weight,100,900)??defaultWeight;
+      if(typography.weight!==undefined && ![400,700].includes(typography.weight)) warnings.add("Word maps custom numeric font weights to regular or bold; intermediate font weights may differ.");
+      const roleFont=fontName(typography.font)||fontName(settings.font)||font;
+      families.add(roleFont);
+      const accent=["section","subtitle","experience"].includes(node.type);
+      const color=validColor(typography.color)??validColor(node.style?.color)??(accent?validColor(settings.color):undefined);
+      const alignment=typography.align||settings.align||"left";
+      const jc=alignment==="justify"?"both":["left","center","right"].includes(alignment)?alignment:"left";
+      if(typography.tabWidth!==undefined)warnings.add("Custom tab widths are not reproduced; actual text tabs use Word defaults and dated rows use a right tab stop.");
+      const appearance:ResolvedRun={font:roleFont,size,weight,color,italic:typography.italic,underline:typography.underline,strike:typography.strike,tracking:bounded(typography.letterSpacing,-2,6),emphasisFont:fontName(design.typography?.emphasisFont),underlineLinks:design.typography?.underlineLinks,linkColor:validColor(design.color)};
+      if(node.style?.layout)warnings.add("Block-specific template positioning is not reproduced in Word.");
+      if(node.style && ["paper","margin","marginTop","marginRight","marginBottom","marginLeft","typography"].some(key=>Object.hasOwn(node.style!,key)))warnings.add("Block-specific paper settings, margins and document typography use document-level Word settings.");
+      let currentList=inheritedList;
+      if(node.type==="list"){
+        currentList=list(node.listStyle);
+        if(inheritedList)warnings.add("Nested lists use separate native numbering groups; nested indentation may differ.");
+      }
+      if(node.type==="bullet" && !currentList){
+        if(!siblingList || markerOf(node.listStyle?.marker)!==siblingList.marker) siblingList=list(node.listStyle);
+        currentList=siblingList;
+      } else if (node.type!=="bullet") siblingList=undefined;
+      if(node.type==="bullet" && node.listStyle?.marker!==undefined && markerOf(node.listStyle.marker)!==currentList?.marker){
+        warnings.add("Item-specific marker overrides in a native Word list use that list's marker to preserve numbering.");
+      }
+      const ls=node.type==="bullet"?{...currentList?.style,...node.listStyle}:undefined;
+      if(node.listStyle?.indent!==undefined || node.listStyle?.markerInset!==undefined) warnings.add("Custom list indentation and marker inset use Word defaults.");
+      if(node.type==="bullet" && node.listStyle?.color!==undefined)warnings.add("Item-specific marker colors use the native list's color.");
+      const before=bounded(node.typography?.spaceBefore,0,80)??(bounded(ls?.gap,0,40)??space*(bounded(settings.gap,0,40)??7));
+      const line=bounded(typography.lineHeight,1,3);
+      const style=node.type==="header"?"Title":node.type==="section"?"Heading1":node.type==="role"&&parentType==="experience"?"Heading3":
+        ["subtitle","role","experience"].includes(node.type)?"Heading2":"Normal";
+      let title=richTextForNode(node), details:RichTextRun[]=[];
+      if(supportsDateRow(node.type)){
+        const role=roleParts(plainInlineText(title),title,node.dates);
+        title=role.title; details=role.dates;
+      }else if(node.dates?.trim()) details=[{text:node.dates.trim()}];
+      const dated=details.length>0;
+      // A legacy draft may contain both dates and an independent detail. Keep both, never silently discard text.
+      if(node.trailingDetail?.text.trim()){
+        if(details.length) details.push({text:" · "});
+        details.push({text:node.trailingDetail.text.trim(),href:node.trailingDetail.href});
+      }
+      const date=design.typography?.date;
+      const dateFont=fontName(date?.font)||roleFont;
+      const dateAppearance:ResolvedRun=dated?{...appearance,font:dateFont,size:bounded(date?.size,6,60)??size*.89,italic:date?.italic??true,weight:400}:appearance;
+      if(dated && date?.font)families.add(dateFont);
+      const props=`<w:pStyle w:val="${style}"/>`+
+        (node.pageBreakBefore?"<w:pageBreakBefore/>":"")+
+        (node.type==="bullet" && currentList ? `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${currentList.id}"/></w:numPr>`:"")+
+        (details.length?`<w:tabs><w:tab w:val="right" w:pos="${tab}"/></w:tabs>`:"")+
+        `<w:spacing w:before="${Math.round(before*20)}" w:after="0"${line!==undefined?` w:line="${Math.round(240*line)}" w:lineRule="auto"`:""}/><w:jc w:val="${jc}"/>`;
+      const visible=title.some(r=>r.text.trim())||details.length;
+      if(visible && node.type==="bullet" && currentList)usedListIds.add(currentList.id);
+      const p=visible ? `<w:p><w:pPr>${props}</w:pPr>${styled(title,appearance)}${details.length?"<w:r><w:tab/></w:r>"+styled(details,dateAppearance):""}</w:p>`:"";
+      const sharesStyle=node.type==="section"||node.type==="header";
+      return p+renderNodes(node.children??[],sharesStyle?settings:inherited,node.type,sharesStyle?typography:parentTypography,currentList);
+    }).join("");
   };
   const picture = portrait ? (() => {
     const ns = "http://schemas.openxmlformats.org/drawingml/2006/";
@@ -97,23 +187,39 @@ export function encodeResumeDocx(draft: Pick<ResumeDraft,"children"|"design"|"ph
     const cx = Math.round(portrait.width*factor), cy = Math.round(portrait.height*factor);
     return `<w:p><w:r><w:drawing><wp:inline xmlns:wp="${ns}wordprocessingDrawing" xmlns:a="${ns}main" xmlns:pic="${ns}picture" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="1" name="Portrait" descr="Resume portrait"/><a:graphic><a:graphicData uri="${ns}picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="Portrait.jpg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdPortrait"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
   })() : "";
-  let attached = false;
-  const body=(draft.children.map(node => {
-    const block = render(node);
-    if (picture && !attached && block && node.type === "header") { attached = true; return block + picture; }
-    return block;
-  }).join("") + (attached ? "" : picture)) || "<w:p/>";
-  const doc=`<w:document xmlns:w="${w}" xmlns:r="${r}"><w:body>${body}<w:sectPr><w:pgSz w:w="${width}" w:h="${height}"/><w:pgMar w:top="${margin(draft.design.marginTop)}" w:right="${right}" w:bottom="${margin(draft.design.marginBottom)}" w:left="${left}" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>`;
-  const styles=`<w:styles xmlns:w="${w}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(font)}" w:hAnsi="${xml(font)}"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style>${[1,2].map(i=>`<w:style w:type="paragraph" w:styleId="Heading${i}"><w:name w:val="heading ${i}"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:outlineLvl w:val="${i-1}"/></w:pPr><w:rPr><w:b/></w:rPr></w:style>`).join("")}</w:styles>`;
-  const numbering=`<w:numbering xmlns:w="${w}">${[false,true].map((decimal,i)=>`<w:abstractNum w:abstractNumId="${i}"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="${decimal?"decimal":"bullet"}"/><w:lvlText w:val="${decimal?"%1.":"•"}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="360" w:hanging="180"/></w:pPr></w:lvl></w:abstractNum>`).join("")}${lists.map(l=>`<w:num w:numId="${l.id}"><w:abstractNumId w:val="${l.decimal?1:0}"/></w:num>`).join("")}</w:numbering>`;
+  // Embed the image once as a native inline shape, not as a page screenshot.
+  // The first visible header is its natural location; absent a header, put it before other content.
+  const firstHeader=draft.children.findIndex(n=>n.type==="header"&&!n.hidden&&n.text.trim());
+  const body=(!picture ? renderNodes(draft.children,design,undefined,{}) : firstHeader<0
+    ? picture+renderNodes(draft.children,design,undefined,{})
+    : renderNodes(draft.children.slice(0,firstHeader+1),design,undefined,{})+picture+renderNodes(draft.children.slice(firstHeader+1),design,undefined,{})) || "<w:p/>";
+  const doc=`<w:document xmlns:w="${w}" xmlns:r="${r}"><w:body>${body}<w:sectPr><w:pgSz w:w="${width}" w:h="${height}"/><w:pgMar w:top="${margin(design.marginTop)}" w:right="${right}" w:bottom="${margin(design.marginBottom)}" w:left="${left}" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  const styles=`<w:styles xmlns:w="${w}"><w:docDefaults><w:rPrDefault><w:rPr>${fontsXml(font)}<w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style>${[1,2,3].map(i=>`<w:style w:type="paragraph" w:styleId="Heading${i}"><w:name w:val="heading ${i}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:outlineLvl w:val="${i-1}"/></w:pPr><w:rPr><w:b/></w:rPr></w:style>`).join("")}</w:styles>`;
+  const activeLists=lists.filter(l=>usedListIds.has(l.id));
+  const numbering=`<w:numbering xmlns:w="${w}">${activeLists.map(l=>{
+    const marker=l.marker, color=validColor(l.style.color);
+    const format=marker==="decimal"?"decimal":marker==="none"?"none":"bullet";
+    const indent=marker==="none"?0:marker==="decimal"?480:360;
+    return `<w:abstractNum w:abstractNumId="${l.id}"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="${format}"/><w:lvlText w:val="${markerStyles[marker]}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${indent}" w:hanging="${indent?180:0}"/></w:pPr>${color?`<w:rPr><w:color w:val="${color}"/></w:rPr>`:""}</w:lvl></w:abstractNum>`;
+  }).join("")}${activeLists.map(l=>`<w:num w:numId="${l.id}"><w:abstractNumId w:val="${l.id}"/></w:num>`).join("")}</w:numbering>`;
   const ct="http://schemas.openxmlformats.org/package/2006/content-types";
   const entries: Record<string,string> = {
-    "[Content_Types].xml": `<Types xmlns="${ct}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${portrait?'<Default Extension="jpg" ContentType="image/jpeg"/>':""}${["document","styles","numbering"].map(k=>`<Override PartName="/word/${k}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${k==="document"?"document.main":k}+xml"/>`).join("")}</Types>`,
+    "[Content_Types].xml": `<Types xmlns="${ct}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${portrait?'<Default Extension="jpg" ContentType="image/jpeg"/>':""}${["document","styles",...(activeLists.length?["numbering"]:[])].map(k=>`<Override PartName="/word/${k}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${k==="document"?"document.main":k}+xml"/>`).join("")}</Types>`,
     "_rels/.rels": `<Relationships xmlns="${pr}"><Relationship Id="rId1" Type="${r}/officeDocument" Target="word/document.xml"/></Relationships>`,
-    "word/document.xml":doc,"word/styles.xml":styles,"word/numbering.xml":numbering,
-    "word/_rels/document.xml.rels":`<Relationships xmlns="${pr}"><Relationship Id="rId1" Type="${r}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${r}/numbering" Target="numbering.xml"/>${portrait?`<Relationship Id="rIdPortrait" Type="${r}/image" Target="media/portrait.jpg"/>`:""}${Array.from(rels,([url,id])=>`<Relationship Id="${id}" Type="${r}/hyperlink" Target="${xml(url)}" TargetMode="External"/>`).join("")}</Relationships>`,
+    "word/document.xml":doc,"word/styles.xml":styles,...(activeLists.length?{"word/numbering.xml":numbering}:{}),
+    "word/_rels/document.xml.rels":`<Relationships xmlns="${pr}"><Relationship Id="rId1" Type="${r}/styles" Target="styles.xml"/>${activeLists.length?`<Relationship Id="rId2" Type="${r}/numbering" Target="numbering.xml"/>`:""}${portrait?`<Relationship Id="rIdPortrait" Type="${r}/image" Target="media/portrait.jpg"/>`:""}${Array.from(rels,([url,id])=>`<Relationship Id="${id}" Type="${r}/hyperlink" Target="${xml(url)}" TargetMode="External"/>`).join("")}</Relationships>`,
   };
   const parts: Record<string,Uint8Array> = Object.fromEntries(Object.entries(entries).map(([key,value])=>[key,enc.encode(decl+value)]));
   if (portrait) parts["word/media/portrait.jpg"] = portrait.bytes;
-  return { bytes: zip(parts), warnings: [...warnings] };
+  for (const family of families) warnings.add(`Word requests the ${family} font. Fonts are not embedded; Word may substitute an installed font. Actual substitution and pagination depend on the receiving application.`);
+  return {parts,warnings:[...warnings]};
+}
+
+/** Pure preflight on the exact selected snapshot; does not package or download. */
+export function inspectResumeDocx(draft:DocxDraft): string[] { return planResumeDocx(draft).warnings; }
+
+/** Serialize only an already-authorized, explicitly selected snapshot. */
+export function encodeResumeDocx(draft:DocxDraft) {
+  const {parts,warnings}=planResumeDocx(draft);
+  return {bytes:zip(parts),warnings};
 }

@@ -6,6 +6,7 @@ import { Alert, AlertDescription, Badge, Button, Checkbox, Collapsible, Collapsi
 import { ChevronDown, Download, Link2 } from "lucide-react";
 import { loadPortableFonts, requestedPortableFamilies } from "../packages/latex/portable-fonts.ts";
 import { layouts } from "../packages/templates/index.ts";
+import { inspectResumeDocx } from "../packages/word/export.ts";
 import type { ResumeDraft, PaperSize } from "../packages/domain/types.ts";
 import { selectResumeExport, type ResumeExportFormat } from "../packages/domain/export-selection.ts";
 import type { PrivatePdfReceipt } from "./workspace-actions.ts";
@@ -39,6 +40,7 @@ export function ResumeExportOptions({draft,dirty,save,guest,hosted,hostingError,
     includeImages:format==="latex"?canIncludeLatexPortrait&&latexImages:images,
     filename:filename||undefined,paper
   }),[draft,format,sections,excluded,contact,links,images,canIncludeLatexPortrait,latexImages,filename,paper]);
+  const wordPreflight=useMemo(()=>format==="docx"&&!dirty&&!snapshot.empty?inspectResumeDocx(snapshot.draft):[],[format,dirty,snapshot]);
   const current=useRef(snapshot);current.current=snapshot;
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;if(objectUrl.current)URL.revokeObjectURL(objectUrl.current);}},[]);
   useEffect(()=>{
@@ -110,12 +112,12 @@ export function ResumeExportOptions({draft,dirty,save,guest,hosted,hostingError,
             <Field><FieldLabel htmlFor="export-filename">Filename</FieldLabel><Input id="export-filename" value={filename} placeholder={snapshot.filename} onChange={e=>setFilename(e.target.value)}/></Field>
           </FieldGroup>
           {format==="latex"&&<FieldSet><FieldLegend>Project assets</FieldLegend><Field orientation="horizontal"><Checkbox id="latex-images" disabled={!canIncludeLatexPortrait} checked={canIncludeLatexPortrait&&latexImages} onCheckedChange={v=>setLatexImages(v===true)}/><FieldContent><FieldLabel htmlFor="latex-images">Include portrait</FieldLabel><FieldDescription>Supported JPEG portrait only.</FieldDescription></FieldContent></Field><Field orientation="horizontal"><Checkbox id="latex-fonts" disabled={!requestedPortableFamilies(snapshot.draft).length} checked={latexFonts&&requestedPortableFamilies(snapshot.draft).length>0} onCheckedChange={v=>setLatexFonts(v===true)}/><FieldContent><FieldLabel htmlFor="latex-fonts">Include licensed fonts</FieldLabel><FieldDescription>{requestedPortableFamilies(snapshot.draft).length?requestedPortableFamilies(snapshot.draft).join(", ")+" · SIL OFL, offline TrueType files":"No verified redistributable fonts used in this resume."}</FieldDescription></FieldContent></Field><FieldDescription>Other font families use Latin Modern. Native pagination may differ.</FieldDescription></FieldSet>}
-          {format==="docx"&&<FieldDescription>Word reflows content over multiple pages; some block formatting uses editable Word defaults.</FieldDescription>}
+          {format==="docx"&&<Alert><AlertDescription><strong>Word compatibility</strong><ul className="resume-word-warnings">{wordPreflight.map(w=><li key={w}>{w}</li>)}</ul></AlertDescription></Alert>}
           <p role="status" className="muted">{snapshot.empty?"Select content to export":format==="pdf"?(pages==="error"?"Page count unavailable":pages===null?"Measuring pages…":pages+" "+(pages===1?"page":"pages")):"Native pagination varies"} · Excluded: {snapshot.excluded.sections} sections, {snapshot.excluded.contactBlocks} contact blocks, {snapshot.excluded.linkTargets} links, {snapshot.excluded.images} images.</p>
           {!snapshot.empty&&<Collapsible><CollapsibleTrigger asChild><Button variant="ghost" className="resume-export-content-toggle">Preview selected content <ChevronDown size={16}/></Button></CollapsibleTrigger><CollapsibleContent className="resume-export-preview"><Preview draft={snapshot.draft} readonly/></CollapsibleContent></Collapsible>}
           {!guest&&<><Separator/><FieldGroup><Field><FieldLabel>Private saved PDF</FieldLabel>{hosted?<div className="row between"><Badge variant="secondary">Rev {hosted.revision}{hosted.revision!==draft.revision?" · Older":""}</Badge><Button variant="outline" type="button" onClick={()=>copyHosted(hosted)}><Link2 size={16}/>Copy link</Button></div>:<FieldDescription>No hosted copy yet.</FieldDescription>}{(!hosted||hosted.revision!==draft.revision)&&<Button variant="outline" disabled={busy} onClick={()=>void onHost()}>Prepare saved PDF</Button>}{hostingError&&<Alert variant="destructive"><AlertDescription>{hostingError}</AlertDescription></Alert>}<FieldDescription>Only you can open this link. Public publishing stays separate.</FieldDescription></Field></FieldGroup></>}
           {download&&<Alert><AlertDescription>File ready. If your browser did not download it, use the download link below.</AlertDescription></Alert>}
-          {warnings.map(w=><p className="muted" key={w}>{w}</p>)}
+          {warnings.filter(w=>!wordPreflight.includes(w)).map(w=><p className="muted" key={w}>{w}</p>)}
           {error&&<Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
         </>}
       </div>

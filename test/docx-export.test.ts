@@ -2,7 +2,7 @@ import { cleanPortrait } from "../packages/word/portrait.ts";
 import { selectResumeExport } from "../packages/domain/export-selection.ts";
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {encodeResumeDocx} from "../packages/word/export.ts";
+import {encodeResumeDocx, inspectResumeDocx} from "../packages/word/export.ts";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 
 function storedEntries(bytes: Uint8Array) {
@@ -90,7 +90,7 @@ test("Word reports local font and unsupported design styles and rejects unsafe l
     ],
   });
   const warnings=output.warnings.join(" ");
-  for (const phrase of ["requests the Inter font","Fonts are not embedded","may substitute","Template positioning","Document text sizes","Custom date typography","Block-specific fonts","Custom list markers","unsupported link target"]) {
+  for (const phrase of ["requests the Inter font","Fonts are not embedded","may substitute","Template positioning","native text flow","Custom list indentation","unsupported link target"]) {
     assert.ok(warnings.includes(phrase),phrase);
   }
   const entries=storedEntries(output.bytes);
@@ -98,4 +98,50 @@ test("Word reports local font and unsupported design styles and rejects unsafe l
   assert.doesNotMatch(entries.get("word/_rels/document.xml.rels")!,/user:pass|example.org/);
   assert.match(entries.get("word/styles.xml")!,/w:ascii="Inter"/);
   assert.match(entries.get("word/document.xml")!,/w:tab w:val="right"/);
+});
+
+
+test("native typography, hierarchical role dates and links retain editable semantics; preflight matches output",()=>{
+  const selected={design:{paper:"A4",font:"Arial",size:10,gap:7,margin:6,color:"#aa2244",align:"left",typography:{date:{font:"Georgia",size:9,italic:true},emphasisFont:"DejaVu Sans",underlineLinks:false}},children:[
+    {id:"work",type:"section",text:"Work",children:[
+      {id:"employer",type:"experience",text:"Fictional Systems",children:[
+        {id:"role1",type:"role",text:"Engineer | Jan 2024 – Present",dates:"Jan 2024 – Present",children:[
+          {id:"list1",type:"list",text:"",listStyle:{marker:"decimal"},children:[
+            {id:"bullet1",type:"bullet",text:"A marked link",richText:[{text:"A marked",bold:true,href:"https://example.org/a?x=1&y=2"},{text:" link",italic:true,href:"https://example.org/a?x=1&y=2"}]},
+            {id:"bullet2",type:"bullet",text:"Second item"}
+          ]}
+        ]},
+        {id:"role2",type:"role",text:"Associate",dates:"2022–2024",children:[
+          {id:"list2",type:"list",text:"",listStyle:{marker:"decimal"},children:[{id:"bullet3",type:"bullet",text:"Separate list"}]}
+        ]}
+      ]},
+      {id:"para",type:"paragraph",text:"Tab\ttext\nNew line",typography:{font:"DejaVu Serif",size:12,weight:700,color:"#114455",align:"justify",lineHeight:1.25,letterSpacing:.2,spaceBefore:3,italic:true,underline:true,strike:true}},
+      {id:"list3",type:"list",text:"",listStyle:{marker:"circle",color:"#123456"},children:[{id:"bullet4",type:"bullet",text:"Circle item"}]}
+    ]}
+  ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+  const output=encodeResumeDocx(selected), parts=storedEntries(output.bytes);
+  assert.deepEqual(inspectResumeDocx(selected),output.warnings);
+  for (const family of ["Arial","Georgia","DejaVu Sans","DejaVu Serif"]) assert.match(output.warnings.join(" "),new RegExp(`requests the ${family} font`));
+  const doc=parts.get("word/document.xml")!, num=parts.get("word/numbering.xml")!, rels=parts.get("word/_rels/document.xml.rels")!;
+  assert.equal(doc.match(/Jan 2024 – Present/g)?.length,1,"legacy date and typed date must not be duplicated");
+  assert.match(doc,/<w:pStyle w:val="Heading3"\/>/);
+  assert.match(doc,/<w:tab\/>.*w:ascii="Georgia".*<w:i\/>.*w:sz w:val="18".*Jan 2024 – Present/);
+  assert.match(doc,/<w:spacing w:before="60" w:after="0" w:line="300" w:lineRule="auto"\/><w:jc w:val="both"\/>/);
+  assert.match(doc,/<w:color w:val="114455"\/><w:spacing w:val="4"\/><w:sz w:val="24"/);
+  assert.match(doc,/<w:t xml:space="preserve">Tab<\/w:t><w:tab\/><w:t xml:space="preserve">text<\/w:t><w:br\/>/);
+  assert.equal(doc.match(/<w:hyperlink /g)?.length,1,"contiguous marked label one accessible hyperlink");
+  assert.equal(rels.match(/Target="https:/g)?.length,1);
+  const label=doc.match(/<w:hyperlink[^>]*>(.*?)<\/w:hyperlink>/)?.[1]??"";
+  assert.doesNotMatch(label,/<w:u /,"underlineLinks setting false honored");
+  assert.match(label,/<w:b\/>/);assert.match(label,/<w:i\/>/);assert.match(label,/<w:color w:val="AA2244"\/>/);
+  assert.deepEqual([...doc.matchAll(/<w:numId w:val="(\d+)"/g)].map(m=>m[1]),["1","1","2","3"]);
+  assert.match(num,/<w:lvlText w:val="◦"\/>/);assert.match(num,/<w:rPr><w:color w:val="123456"\/>/);
+});
+
+test("empty and hidden list groups do not add unused numbering relationships",()=>{
+  const output=encodeResumeDocx({design:{paper:"A4"},children:[{id:"name",type:"header",text:"Example"},{id:"empty",type:"list",text:"",children:[{id:"hidden",type:"bullet",text:"Hidden",hidden:true}]},{id:"empty2",type:"list",text:"",children:[{id:"blank",type:"bullet",text:""}]}]});
+  const entries=storedEntries(output.bytes);
+  assert.equal(entries.has("word/numbering.xml"),false);
+  assert.doesNotMatch(entries.get("word/_rels/document.xml.rels")!,/numbering.xml/);
+  assert.doesNotMatch(entries.get("word/document.xml")!,/Hidden|w:numPr/);
 });

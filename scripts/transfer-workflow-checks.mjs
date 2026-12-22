@@ -37,6 +37,8 @@ try{
  assert.equal(readFileSync(dest).subarray(0,5).toString(),"%PDF-");
  assert.equal(await sheet.getByRole("link",{name:"Download again"}).count(),1);
  await sheet.getByRole("radio",{name:"Word (.docx)",exact:false}).check();
+ await sheet.getByText("Word compatibility",{exact:true}).waitFor();
+ await sheet.getByText(/Word uses native text flow/).waitFor();
  const docx=page.waitForEvent("download");await sheet.getByRole("button",{name:"Download DOCX"}).click();
  const docxPath=join(dir,"resume.docx");await(await docx).saveAs(docxPath);
  assert.equal(readFileSync(docxPath).readUInt32LE(0),0x04034b50);
