@@ -2,11 +2,12 @@
 import argparse, json, pathlib, re
 import fitz
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
+from fidelity_gate import compare_documents, RGB_TOLERANCE, STRICT_PERCENT
 
 p = argparse.ArgumentParser()
 p.add_argument("folder", type=pathlib.Path)
 p.add_argument("--assert-parity", action="store_true", help="Gate document geometry, content, page breaks, and tolerant raster ink.")
-p.add_argument("--strict-pixels", action="store_true", help="Also gate raw RGB without antialiasing tolerance.")
+p.add_argument("--strict-pixels", action="store_true", help="Also require strict per-page <10% exact RGB changes, equal raster dimensions, complete structure and the existing mean RGB gate.")
 args = p.parse_args()
 root = args.folder
 dom = json.loads((root / "preview.json").read_text())
@@ -44,7 +45,7 @@ def pdf_geometry(pdf):
                             found.setdefault(name, dict(page=index, x0=rect.x0, y0=rect.y0, x1=rect.x1,
                                 size=span["size"], font=span["font"], color=f"#{span['color']:06x}", italic=bool(span["flags"] & 2)))
         pages.append(dict(page=index, width=page.rect.width, height=page.rect.height,
-                          text=page.get_text(), first=lines[:3], last=lines[-3:]))
+                          text=page.get_text(), images=len(page.get_image_info()), first=lines[:3], last=lines[-3:]))
         annotations.extend(dict(page=index, target=url["uri"], rect=list(url["from"]))
                            for url in page.get_links() if "uri" in url)
     return dict(pages=pages, anchors=found, links=annotations, fonts=sorted(fonts))
@@ -88,15 +89,41 @@ def image_comparison(a, b):
                 strict_rgb_pass=mean < tolerances["raster_max_mean_rgb_0_255"])
 
 ref_data, exp, pre = pdf_geometry(reference), pdf_geometry(exports), dom_geometry()
+# Strict evidence compares all pages, never the minimum count or cropped images.
+def pdf_stage(doc, measured, prefix):
+    pages = []
+    for i, page in enumerate(doc, 1):
+        path = root / f"{prefix}-{i}.png"
+        raster(page, path)
+        data = measured["pages"][i - 1]
+        pages.append(dict(raster=path, text=data["text"], size=[data["width"], data["height"]],
+                          links=[link["target"] for link in measured["links"] if link["page"] == i],
+                          images=data["images"]))
+    return pages
+
+source_pages = pdf_stage(reference, ref_data, "reference")
+export_pages = pdf_stage(exports, exp, "export")
+preview_pages = [dict(raster=root / f'preview-{p["page"]}.png',
+                 text="\n".join(b["text"] for b in p["blocks"]), size=p["size"],
+                 links=[l["href"] for b in p["blocks"] for l in b["links"] if l["href"]],
+                 images=p.get("images")) for p in dom["pages"]]
+strict = dict(color_tolerance=RGB_TOLERANCE, threshold_percent_exclusive=STRICT_PERCENT,
+              source_to_preview=compare_documents(source_pages, preview_pages, root/"strict-diffs", "source-to-preview"),
+              preview_to_export=compare_documents(preview_pages, export_pages, root/"strict-diffs", "preview-to-export"),
+              source_to_export=compare_documents(source_pages, export_pages, root/"strict-diffs", "source-to-export"))
+strict["passed"] = all(strict[key]["passed"] for key in ("source_to_preview", "preview_to_export", "source_to_export"))
+(root / "strict-comparison.json").write_text(json.dumps(strict, indent=2, ensure_ascii=False))
+# Preserve prior mean/ink metrics as diagnostics, including their old crop
+# behavior. Strict metrics above can never pass a cropped or missing page.
 image_pairs = []
 for i in range(min(len(dom["pages"]), len(exports), len(reference))):
-    source = raster(reference[i], root / f"reference-{i+1}.png")
-    pdf = raster(exports[i], root / f"export-{i+1}.png")
+    source = Image.open(root / f"reference-{i+1}.png").convert("RGB")
+    pdf = Image.open(root / f"export-{i+1}.png").convert("RGB")
     preview = Image.open(root / f"preview-{i+1}.png").convert("RGB")
     image_pairs.append(dict(page=i+1, source_to_preview=image_comparison(source,preview),
                             preview_to_export=image_comparison(preview,pdf), source_to_export=image_comparison(source,pdf)))
 summary = dict(revision=dom["revision"], design=dom["design"], tolerances=tolerances,
-               reference=ref_data, preview=pre, export=exp, raster=image_pairs)
+               reference=ref_data, preview=pre, export=exp, raster=image_pairs, strict_gate=strict)
 (root / "comparison.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False))
 print(json.dumps({ "revision": dom["revision"], "pages": [len(reference), len(dom["pages"]),len(exports)],
     "reference":ref_data["anchors"], "preview":pre, "export":exp["anchors"], "raster":image_pairs}, ensure_ascii=False, indent=2))
@@ -130,3 +157,6 @@ if args.assert_parity or args.strict_pixels:
         if args.strict_pixels:
             assert result["strict_rgb_pass"], pair
         assert result["ink_recall_2px"] >= tolerances["raster_min_ink_recall_at_2px"], pair
+
+    if args.strict_pixels:
+        assert strict["passed"], "Strict per-page pixel or structural gate failed; see strict-comparison.json"

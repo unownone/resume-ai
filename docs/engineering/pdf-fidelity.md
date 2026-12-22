@@ -157,3 +157,103 @@ are document-wide, available to MCP via `design.typography.emphasisFont` and
 export. An explicit underline mark still applies when automatic link underlines
 are disabled. Verify the printed font and link destinations on the exported PDF;
 the LaTeX interchange path does not reproduce the browser's inline styling.
+
+## Strict per-page transfer acceptance (#27)
+
+The strict gate is additional to the original geometry, hyperlink coverage,
+mean RGB (<4), and 2px ink-overlap checks, not a replacement for them.
+At **96 DPI, opaque RGB, max channel delta tolerance 0**, a pixel is changed
+if any of R, G or B differs. The acceptance rule is
+`changed_pixels * 100 < total_pixels * 10`, evaluated independently on every
+page and every comparison. Integer arithmetic makes 9.9% pass and exactly
+10% fail. A diagnostic count with channel delta >16 is also reported but
+never used for acceptance. Page counts and raster dimensions must match
+exactly: no cropping, padding, rescaling, alignment or averaging can turn a
+bad page into a pass. Physical-page size keeps the existing 0.1pt rounding
+tolerance; exact raster dimensions remain mandatory. A one-pixel capture
+difference is a failing artifact until the capture origin is fixed.
+
+Strict comparisons also require exact per-page normalized selectable text
+(with canonical Unicode composition, whitespace and decorative line-start
+bullets normalized only), hyperlink occurrences and image occurrence counts.
+Missing evidence and unexpected blanks fail; these checks supplement the
+existing native annotation-coverage and vector-mark assertions. Divergent
+reading order is diagnostic, not automatically reordered. Color and geometry
+metrics do not certify a source font, paragraph structure, or a reference's
+license.
+
+Run the original synthetic and decoration jobs with
+`FIDELITY_STRICT_PIXELS=1`. They save original reference, preview, export,
+strict JSON and magenta change masks. Existing mean/ink measurements retain
+their historical crop behavior for diagnostics only; the strict gate does
+not. The synthetic job compares source→saved preview, saved preview→PDF
+and source→PDF separately. The decoration cases compare preview→PDF;
+they are not independent source references. The existing verification
+workflow now treats the supported synthetic/decoration comparisons as
+hard gates and executes both even if one fails. No new CI run is dispatched.
+
+```sh
+python -m unittest discover -s scripts -p 'test_fidelity_*.py'
+FIDELITY_STRICT_PIXELS=1 CHROME=/path/to/chromium node scripts/run-resume-fidelity.mjs synthetic /tmp/resume-strict
+FIDELITY_STRICT_PIXELS=1 CHROME=/path/to/chromium node scripts/run-resume-fidelity.mjs visual /tmp/resume-visual-strict
+FIDELITY_STRICT_PIXELS=1 CHROME=/path/to/chromium node scripts/run-resume-fidelity.mjs corpus /path/to/local-pdfs /tmp/resume-corpus-strict
+```
+
+### Cross-format evidence checker
+
+`python scripts/check-transfer-matrix.py /tmp/corpus/manifest.json /tmp/matrix-report`
+consumes **already generated** artifacts from trusted fictional fixture runners.
+It never compiles supplied TeX, opens an arbitrary Word file, or downloads
+anything. It requires source inputs PDF, standalone TeX and ZIP, each with
+an independent source PDF, a pinned saved preview and actual downloaded
+PDF, generated portable LaTeX ZIP (offline LuaLaTeX PDF), and DOCX
+(LibreOffice PDF). The full native imports/exports capture adapters and licensed
+independent reference corpus are still missing; this checker intentionally
+returns failure if lanes, layout-coverage tags, or expected-rejection
+evidence are absent. The current workflow is not yet a **complete** matrix
+nor is branch protection verified. Do not label it release-ready.
+
+Manifest schema v1:
+
+- Top-level `schemaVersion:1`, `dpi:96`, `rgb_tolerance:0`,
+  `cases:[]`, and `rejections:[]`.
+- Every case has a unique `id`, `source_format` (pdf/tex/zip),
+  `provenance:{origin,license,fixture_version}`, `coverage` (one or more
+  of columns/fonts/borders/multipage), `source_input`, `source_reference_pdf`,
+  `saved_fixture` (revision/design JSON), and `saved_preview` containing
+  `metadata` (captured preview JSON with per-page image counts) and ordered
+  `rasters`. All file refs are objects `{path,sha256}`, relative to the
+  manifest directory; files outside it, missing files and wrong hashes fail.
+- `outputs` contains exactly one of each format pdf/latex-zip/docx, with
+  `artifact` (download), `rendered_pdf`, `revision`, `renderer`
+  (pdf/lualatex/libreoffice respectively), `renderer_version`, and
+  `selection:{kind:"same-as-saved"}` for full unchanged export. The PDF's
+  rendered file must be the actual artifact, not a regenerated stand-in.
+- Intentional reflow is **not** accepted just because a manifest describes
+  it. `selection:{kind:"approved-reflow", ... exact selection}` requires
+  `approved_reflow:{id,pdf:{path,sha256}}`. The reviewed allowlist in the
+  checker is initially empty. A future versioned entry must bind the
+  case/format/revision, canonical selection SHA-256, independent reference
+  SHA-256 and a real review record. Changing the selection or reference
+  invalidates the approval; no output-derived baseline is acceptable.
+- Expected rejection controls are separate for `missing-required-asset`
+  and `hostile-archive`, each with `source_input`, `kind`, and `report`
+  JSON file ref. Trusted runner report must record the matching kind,
+  `blocked:true`, `saved_revision:null`, `native_execution_count:0`
+  and a concrete reason. These do not count toward rendered fixture coverage.
+
+The checker hashes/re-renders supplied PDFs and checks them against raw
+saved rasters; it cannot independently prove the claimed renderer/version,
+input provenance, or how a capture was produced. Actual trusted runner
+integration, version pinning and review of fixture licensing remain needed.
+A versioned manifest populated by those adapters (not hand-assembled
+stand-ins copied from the output) is required before treating this as the
+complete #27 check.
+
+Current independent synthetic evidence after integer-origin capture fix:
+all pages have matching 794×1123 dimensions. Page 1 source→preview
+16.97%, preview→export 13.68%, source→export 17.84% exact RGB changed.
+Page 2 ratios are 4.09%, 2.95%, 4.10%, respectively. Preview→PDF
+per-page text/link/image evidence matches, but Project sample 38 starts
+on source page 2 and moves to preview/PDF page 1. Strict gate is red.
+No source/reference was modified or replaced to make the score pass.

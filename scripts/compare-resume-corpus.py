@@ -2,12 +2,14 @@
 import argparse, collections, difflib, json, pathlib, re, statistics, unicodedata
 import fitz
 from fidelity_link_findings import link_findings
+from fidelity_gate import compare_documents
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
 ap = argparse.ArgumentParser()
 ap.add_argument("corpus", type=pathlib.Path)
 ap.add_argument("--sample", action="append", default=[])
 ap.add_argument("--require-render-parity", action="store_true")
+ap.add_argument("--strict-pixels", action="store_true")
 args = ap.parse_args()
 thresholds = dict(paper_pt=.15, left_anchor_pt=2, top_anchor_pt=3, text_retention=.995, order_ratio=.985, ink_overlap_2px=.90)
 
@@ -89,6 +91,21 @@ def audit(folder):
         for a,b in [("source","preview"),("source","export"),("preview","export")]:
             if a in im and b in im:pairs[a+"_to_"+b]=image_pair(im[a],im[b],normalize=(a=="source"))
         image_metrics.append(dict(page=i+1,**pairs))
+    # Strict comparisons use raw page rasters, unlike the older normalized
+    # diagnostic metrics. Source captions intentionally stay in the raw source.
+    def artifact_pages(pdf, prefix):
+        return [dict(raster=folder/f"{prefix}-{i}.png", text=p.get_text(),
+                     size=[p.rect.width,p.rect.height], images=len(p.get_image_info()),
+                     links=[l["uri"] for l in p.get_links() if "uri" in l]) for i,p in enumerate(pdf,1)]
+    strict_source=artifact_pages(source,"source")
+    strict_export=artifact_pages(rendered,"export")
+    strict_preview=[dict(raster=folder/f'preview-{p["page"]}.png',
+                     text="\n".join(b["text"] for b in p["blocks"]), size=p["size"], images=p.get("images"),
+                     links=[l["href"] for b in p["blocks"] for l in b["links"] if l["href"]]) for p in captured["pages"]]
+    strict_gate=dict(source_to_preview=compare_documents(strict_source,strict_preview,folder/"strict-diffs","source-to-preview"),
+                     source_to_export=compare_documents(strict_source,strict_export,folder/"strict-diffs","source-to-export"),
+                     preview_to_export=compare_documents(strict_preview,strict_export,folder/"strict-diffs","preview-to-export"))
+    strict_gate["passed"]=all(strict_gate[k]["passed"] for k in ("source_to_preview","source_to_export","preview_to_export"))
     preview_blocks={}
     for page in captured["pages"]:
         for b in page["blocks"]:
@@ -152,9 +169,9 @@ def audit(folder):
       geometry=dict(source_to_preview=offsets(source_offsets),preview_to_export=offsets(export_offsets)),
       page_shifts=shifted, ambiguous_or_unmatched_export_anchors=unresolved,
       comparisons=dict(source_to_preview=source_to_preview,source_to_export=source_to_export,preview_to_export=preview_to_export),
-      raster=image_metrics, import_diagnostics=meta["diagnostics"],import_gaps=import_gaps,render_gaps=render_gaps)
+      raster=image_metrics, strict_gate=strict_gate, import_diagnostics=meta["diagnostics"],import_gaps=import_gaps,render_gaps=render_gaps)
     (folder/"corpus-diff.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
-    return {k:result[k] for k in ("schemaVersion","findings","sample","hashes","revision","counts","sizes","fonts","links","dates","geometry","raster","import_gaps","render_gaps")} | {
+    return {k:result[k] for k in ("schemaVersion","findings","sample","hashes","revision","counts","sizes","fonts","links","dates","geometry","raster","strict_gate","import_gaps","render_gaps")} | {
         "comparisons":{k:{i:v[i] for i in ("retention","order_ratio")} for k,v in result["comparisons"].items()}
     }
 
@@ -169,5 +186,5 @@ for folder in sorted(args.corpus.iterdir()):
         results.append({"id":folder.name,"error":str(exc)})
         print(folder.name, "FAILED TO AUDIT:",exc)
 (args.corpus/"summary.json").write_text(json.dumps(results,ensure_ascii=False,indent=2))
-if not results or any("error" in row or args.require_render_parity and row["render_gaps"] for row in results):
+if not results or any("error" in row or args.require_render_parity and row["render_gaps"] or args.strict_pixels and not row["strict_gate"]["passed"] for row in results):
     raise SystemExit(1)

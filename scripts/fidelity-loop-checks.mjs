@@ -66,7 +66,30 @@ for (const dir of cases) {
   `});
   const frames = page.locator(".preview-frame");
   const pages = await frames.count();
-  for (let i = 0; i < pages; i++) await frames.nth(i).locator(".resume-sheet").screenshot({path: resolve(dir, "preview-" + (i + 1) + ".png")});
+  // A fractional viewport origin can make Chromium round opposite raster
+  // edges differently (e.g. the same A4 page captures as 1123 or 1124px).
+  // Translate the *whole* unchanged sheet onto an integer raster origin, then
+  // capture the real DOM. Never crop/pad or resize a captured image.
+  for (let i = 0; i < pages; i++) {
+    const sheet = frames.nth(i).locator(".resume-sheet");
+    await sheet.scrollIntoViewIfNeeded();
+    const prior = await sheet.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      const old = { value:el.style.getPropertyValue("transform"), priority:el.style.getPropertyPriority("transform") };
+      el.style.setProperty("transform", `translate(${Math.round(box.x)-box.x}px,${Math.round(box.y)-box.y}px)`, "important");
+      const translated = el.getBoundingClientRect();
+      return { old, width:box.width, height:box.height, translated:{x:translated.x,y:translated.y,width:translated.width,height:translated.height} };
+    });
+    try {
+      assert(Math.abs(prior.translated.width-prior.width)<.01 && Math.abs(prior.translated.height-prior.height)<.01, "Raster translation changed physical page size");
+      assert(Math.abs(prior.translated.x-Math.round(prior.translated.x))<.01 && Math.abs(prior.translated.y-Math.round(prior.translated.y))<.01, "Raster origin was not aligned");
+      const png = await sheet.screenshot({path: resolve(dir, "preview-" + (i + 1) + ".png"), scale:"css"});
+      assert.equal(png.readUInt32BE(16), Math.ceil(prior.width), "Unexpected raster width");
+      assert.equal(png.readUInt32BE(20), Math.ceil(prior.height), "Unexpected raster height");
+    } finally {
+      await sheet.evaluate((el, old) => { if(old.value) el.style.setProperty("transform",old.value,old.priority); else el.style.removeProperty("transform"); },prior.old);
+    }
+  }
   const preview = await frames.evaluateAll((els) => els.map((frame, idx) => {
     const sheet = frame.querySelector(".resume-sheet");
     const paper = sheet.getBoundingClientRect();
@@ -81,7 +104,7 @@ for (const dir of cases) {
         rect: [b.left - paper.left, b.top - paper.top, b.right - paper.left, b.bottom - paper.top].map(v=>v*px),
         ink: [t.left - paper.left, t.top - paper.top, t.right - paper.left, t.bottom - paper.top].map(v=>v*px), href: node.getAttribute("href") };
     }
-    return { page: idx + 1, size: [paper.width * px, paper.height * px], inset: parseFloat(getComputedStyle(sheet).paddingLeft) * px,
+    return { page: idx + 1, images: sheet.querySelectorAll("img").length, size: [paper.width * px, paper.height * px], inset: parseFloat(getComputedStyle(sheet).paddingLeft) * px,
       blocks: [...sheet.querySelectorAll(".sheet-block")].map(block => ({ id:block.dataset.blockId, ...read(block),
         dates: block.querySelector(".sheet-dates") ? read(block.querySelector(".sheet-dates")) : null,
         links: [...block.querySelectorAll("a[href]")].map((anchor) => ({

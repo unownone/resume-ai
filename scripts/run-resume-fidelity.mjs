@@ -30,7 +30,8 @@ if (mode === "corpus" && input && output) {
   run("Save and read the exact revision; capture its editor and export",node,
     ["scripts/ci-browser.mjs","fidelity-loop-checks"],{FIDELITY_CORPUS:dest});
   run("Compare all three stages without suppressing failures",python,
-    ["scripts/compare-resume-corpus.py",dest,...sample,"--require-render-parity"]);
+    ["scripts/compare-resume-corpus.py",dest,...sample,"--require-render-parity",
+      ...(env.FIDELITY_STRICT_PIXELS ? ["--strict-pixels"] : [])]);
   writeFileSync(resolve(dest,"run.json"),JSON.stringify(results,null,2));
 } else if (mode === "visual" && input && !output) {
   const dest = outside(input);
@@ -40,7 +41,8 @@ if (mode === "corpus" && input && output) {
     run("Capture the editor and its exact export artifact",node,["scripts/ci-browser.mjs","fidelity-loop-checks"],{FIDELITY_CORPUS:dest});
   if (results.at(-1).status === 0)
     run("Check fonts, clickable links, marks, crop, colors and raster",python,
-      ["scripts/check-decoration-fixtures.py",dest,"--require-render-parity"]);
+      ["scripts/check-decoration-fixtures.py",dest,"--require-render-parity",
+        ...(env.FIDELITY_STRICT_PIXELS ? ["--strict-pixels"] : [])]);
   writeFileSync(resolve(dest,"run.json"),JSON.stringify(results,null,2));
 } else if (mode === "synthetic" && input && !output) {
   const dest = outside(input);
