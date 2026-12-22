@@ -272,3 +272,55 @@ test("explicit named TeX paper is advisory and conflicting or custom dimensions 
   }));
   assert.equal(project.declaredPaper,"Letter");
 });
+
+test("normal TeX text-mode dashes convert, explicit raw tokens and URLs do not",()=>{
+  const source=String.raw`\documentclass{article}
+\newcommand{\plainrow}[2]{\textbf{#1}\hfill\textit{#2}\par}
+\newcommand{\rawcode}[1]{\texttt{#1}}
+\begin{document}
+\plainrow{Systems --- engineering}{2020--2024}
+\textbf{Bold -- text} and \emph{Italic --- text}\par
+\texttt{git --flag --- raw} {\ttfamily literal--identifier} \rawcode{--keep}
+\par
+\url{https://example.test/path--name?q=x---y\&a=1}
+\href{https://example.test/a---b}{Read -- notes}\par
+\href{https://example.test/a--b}{https://example.test/a--b}\par
+literal -{}- and \textendash{} and \textemdash{} and \string--- and \detokenize{raw--text}
+\par
+Unknown \external{literal--token}; math $1--2$; URL https://example.test/a---b.
+\end{document}`;
+  const parsed=parseTexProject(files({"main.tex":source}));
+  const text=parsed.nodes.map(node=>node.text).join(" ");
+  assert.ok(text.includes("Systems — engineering 2020–2024"));
+  assert.ok(text.includes("Bold – text and Italic — text"));
+  assert.ok(text.includes("git --flag --- raw literal--identifier --keep"));
+  assert.ok(text.includes("literal -- and – and — and --- and raw--text"));
+  assert.ok(text.includes("literal--token; math $1--2$; URL https://example.test/a---b."));
+  assert.ok(parsed.issues.some(i=>i.message.includes("Unsupported TeX command: plainrow")));
+  const links=parsed.nodes.flatMap(node=>node.richText??[]).filter(run=>run.href);
+  assert.deepEqual(links.map(r=>[r.text,r.href]),[
+    ["https://example.test/path--name?q=x---y&a=1","https://example.test/path--name?q=x---y&a=1"],
+    ["Read – notes","https://example.test/a---b"],
+    ["https://example.test/a--b","https://example.test/a--b"],
+  ]);
+});
+
+test("font mapping changes or ambiguous macro redefinitions do not invent dash ligatures",()=>{
+  const doc=(preamble:string,body:string)=>preamble+"\\begin{document}"+body+"\\end{document}";
+  const result=parseTexProject(files({"main.tex":doc(String.raw`\documentclass{article}\setmainfont[Ligatures=NoTeX]{Inter}`,"Plain -- string --- raw")}));
+  assert.equal(result.nodes[0].text,"Plain -- string --- raw");
+  assert.ok(result.issues.some(i=>i.message.includes("dash sequences retained literally")));
+  const ambiguous=parseTexProject(files({"main.tex":doc(String.raw`\newcommand{\sample}[1]{\textbf{#1}}\def\sample#1{\texttt{#1}}`,String.raw`\sample{literal--value}`)}));
+  assert.equal(ambiguous.nodes[0].text,"literal--value");
+});
+
+test("unsupported verbatim source remains blocked with raw dash evidence",()=>{
+  const result=parseTexProject(files({"main.tex":String.raw`\begin{document}
+\verb|cli --option --- raw|
+\begin{verbatim}
+literal--token
+\end{verbatim}
+\end{document}`}));
+  assert.ok(result.issues.some(i=>i.kind==="missing-content"));
+  assert.match(result.nodes.map(n=>n.text).join(" "),/cli --option --- raw literal--token/);
+});
