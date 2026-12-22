@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { siteRoute, workspacePath } from "../web/routes.ts";
-import { renderSitePage, sitePage } from "./pages.ts";
+import { renderSitePage, sitePage, VISITOR_CREDIT } from "./pages.ts";
 import { HOMEPAGE_DESCRIPTION, HOMEPAGE_TITLE, PRODUCT_ORIGIN } from "./seo.ts";
 
 const template = "<!doctype html><head><title>Resume AI</title></head><body><!-- route:start -->old<!-- route:end --></body>";
@@ -29,6 +29,9 @@ test("initial page HTML contains dashboard, published body, and honest HTTP stat
   assert.equal(pub.status, 200);
   assert.match(pub.html, /\$&amp; Public &lt;Resume&gt;/);
   assert.match(pub.html, /Built the example/);
+  assert.match(pub.html, /Made with love by/);
+  assert.match(pub.html, /<a href="https:\/\/github\.com\/unownone">GitHub<\/a>/);
+  assert.doesNotMatch(pub.html, /github\.com\/unownone\/resume-ai/);
   assert.doesNotMatch(pub.html, /Not visible/);
   assert.equal(renderSitePage(template, route("/r/missing")).status, 404);
   assert.equal(renderSitePage(template, route("/unknown")).status, 404);
@@ -48,7 +51,8 @@ test("homepage SSR includes search metadata and attribution", () => {
     assert.match(html, new RegExp(`meta name="description" content="${HOMEPAGE_DESCRIPTION}"`));
     assert.match(html, new RegExp(`link rel="canonical" href="${PRODUCT_ORIGIN}/"`));
     assert.match(html, /property="og:title"/);
-    assert.match(html, /<a href="https:\/\/ikr\.one\/">Built by Imon Kalyan Roy<\/a>/);
+    assert.match(html, new RegExp(VISITOR_CREDIT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.doesNotMatch(html, /github\.com\/unownone\/resume-ai/);
     assert.doesNotMatch(html, /name="robots" content="noindex/);
   }
 });

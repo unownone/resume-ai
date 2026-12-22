@@ -30,7 +30,8 @@ function printable(nodes: unknown[], depth = 0): string {
   }).join("");
 }
 
-const IKR_ATTRIBUTION = '<p><a href="https://ikr.one/">Built by Imon Kalyan Roy</a></p>';
+export const VISITOR_CREDIT =
+  '<p>Made with love by <a href="https://ikr.one/">ikr.one</a> · <a href="https://github.com/unownone">GitHub</a></p>';
 
 export function renderSitePage(template: string, route: SiteRoute, published?: unknown): { html: string; status: number } {
   let title = "Resume AI";
@@ -44,7 +45,7 @@ export function renderSitePage(template: string, route: SiteRoute, published?: u
     } else {
       title = "Published resume";
       body = `<article aria-label="Published resume">${printable(published.children)}</article>
-         <footer>Build your own at <a href="/">resumes.ikr.one</a></footer>`;
+         <footer><p>Build your own at <a href="/">resumes.ikr.one</a></p>${VISITOR_CREDIT}</footer>`;
     }
   } else if (route.kind === "authorize" || route.kind === "revision") {
     title = route.kind === "authorize" ? "Connect to Resume AI" : "Private resume revision";
@@ -53,7 +54,7 @@ export function renderSitePage(template: string, route: SiteRoute, published?: u
     title = route.page === "Resumes" ? "Your resumes" : route.page === "Editor" ? "Resume editor" : route.page;
     body = `<h1>${title}</h1>` + (route.page === "Resumes" ?
       '<p>Create and export a resume without an account.</p><a href="/resumes/new">New draft</a>'
-        + (isPublicHomepage(route) ? IKR_ATTRIBUTION : "")
+        + (isPublicHomepage(route) ? VISITOR_CREDIT : "")
       : '<p>Opening Resume AI…</p><a href="/">Back to dashboard</a>');
   } else {
     status = 404;
