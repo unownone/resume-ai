@@ -10,7 +10,8 @@ const dir=mkdtempSync(join(tmpdir(),"transfer-workflow-"));
 try{
  const page=await browser.newPage({...devices["iPhone 13"],defaultBrowserType:undefined,acceptDownloads:true});
  const api=async(key,body)=>{const res=await fetch(new URL("/api/"+key,origin),{method:"POST",headers:{Authorization:"Bearer dev",Origin:origin.origin,"Content-Type":"application/json"},body:JSON.stringify(body)});const data=await res.json();assert(res.ok,JSON.stringify(data));return data};
- await page.goto(origin.href);
+ // The Vite legacy home opens a seeded editor; the actual dashboard route is /resumes.
+ await page.goto(new URL("/resumes",origin).href);
  await page.getByRole("button",{name:"Import resume",exact:true}).waitFor();
  await page.getByRole("button",{name:"New resume",exact:true}).waitFor();
  const workspace=await api("workspace",{});
@@ -35,7 +36,7 @@ try{
  const zip=page.waitForEvent("download");await sheet.getByRole("button",{name:"Download ZIP"}).click();
  const zipPath=join(dir,"resume.zip");await(await zip).saveAs(zipPath);
  assert.equal(readFileSync(zipPath).readUInt32LE(0),0x04034b50);
- await sheet.getByRole("button",{name:"Close",exact:true}).click();
+ await sheet.locator("[data-slot=sheet-footer]").getByRole("button",{name:"Close",exact:true}).click();
  const edited=page.locator(".edit-field textarea:visible, .edit-field input[type=text]:visible").first();
  await edited.fill("Avery Updated");
  await page.getByRole("button",{name:"Export",exact:true}).click();
