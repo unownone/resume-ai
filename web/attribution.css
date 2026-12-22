@@ -14,6 +14,9 @@
   outline-offset: 3px;
   border-radius: 2px;
 }
+.shell .shell-attribution .attribution-link {
+  color: var(--primary);
+}
 .shell-attribution {
   flex: none;
   padding: 10px 12px max(12px, env(safe-area-inset-bottom));

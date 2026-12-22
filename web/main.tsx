@@ -361,6 +361,7 @@ function Root() {
             void auth.login(!canResume);
           }}>{loginPending ? "Connecting…" : "Continue with Google"}</Button>}
           <Button variant="outline" disabled={transferring || loginPending} onClick={dismiss}>Keep editing as guest</Button>
+          <GateAttribution />
         </section>
       </GuestSignInDialog>}
     </Suspense>;

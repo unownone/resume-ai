@@ -5,7 +5,7 @@ Resume AI shows a visible author credit in the React UI (after hydration), not i
 | Surface | Placement |
 | --- | --- |
 | Guest and signed-in workspace | Quiet `footer.shell-attribution` below the workspace column, outside `.resume-sheet` |
-| Sign-in, OAuth consent, workspace errors, 404 | `GateAttribution` below card actions, separated by a top border |
+| Sign-in, guest save dialog, OAuth consent, workspace errors, 404 | `GateAttribution` below card actions, separated by a top border |
 | Published reader | `PublicReaderFooter` with product link (`resumes.ikr.one`) and credit line |
 
 Visible credit copy: **Made with love by ikr.one · GitHub**

@@ -81,7 +81,9 @@ try {
   ]);
   assert.match(download.suggestedFilename(), /\.pdf$/u);
   await page.getByRole("button", { name: "Save to account" }).click();
-  await page.getByRole("dialog", { name: "Save to account" }).getByText("Your draft stays private", { exact: false }).waitFor();
+  const saveDialog = page.getByRole("dialog", { name: "Save to account" });
+  await saveDialog.getByText("Your draft stays private", { exact: false }).waitFor();
+  assert.equal(await saveDialog.getByRole("link", { name: "ikr.one", exact: true }).getAttribute("href"), "https://ikr.one/");
   await page.getByRole("button", { name: "Keep editing as guest" }).click();
   await page.getByRole("button", { name: "Templates", exact: true }).click();
   await page.waitForURL(/\/templates$/u);
