@@ -13,15 +13,6 @@
   overflow-wrap: anywhere;
   box-shadow: 0 0 0 1px #172c2915, 0 6px 28px #172c2910;
 }
-.public-reader footer {
-  padding: 18px 12px max(22px, env(safe-area-inset-bottom));
-  text-align: center;
-  font-size: 13px;
-  color: var(--muted-foreground);
-}
-.public-reader footer a {
-  color: var(--primary);
-}
 .public-reader :is(a, button):focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 3px;

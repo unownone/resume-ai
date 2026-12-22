@@ -78,11 +78,17 @@ try {
   assert.equal(await finalLink.getAttribute("href"), await downloadLink.getAttribute("href"));
   assert.equal(await finalLink.getAttribute("target"), "_blank");
   assert.equal(await page.getByText(/private preview|revision|workspace/i).count(), 0);
-  const footer = page.getByRole("link", { name: "resumes.ikr.one", exact: true });
-  assert.equal(await footer.getAttribute("href"), "https://resumes.ikr.one/");
-  assert.ok(await footer.evaluate((el) => el.closest("footer").previousElementSibling.tagName === "ARTICLE"));
+  const productLink = page.getByRole("link", { name: "resumes.ikr.one", exact: true });
+  assert.equal(await productLink.getAttribute("href"), "https://resumes.ikr.one/");
+  const siteLink = page.getByRole("link", { name: "ikr.one", exact: true });
+  assert.equal(await siteLink.getAttribute("href"), "https://ikr.one/");
+  assert.equal(await siteLink.getAttribute("rel"), "noopener noreferrer");
+  const githubLink = page.getByRole("link", { name: "GitHub", exact: true });
+  assert.equal(await githubLink.getAttribute("href"), "https://github.com/unownone");
+  assert.match(await page.getByText("Made with love by", { exact: false }).textContent(), /ikr\.one/u);
+  assert.ok(await productLink.evaluate((el) => el.closest("footer").previousElementSibling.tagName === "ARTICLE"));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
-  assert.equal(await page.title(), "Resume · resume.ai");
+  assert.equal(await page.title(), "Resume · Resume AI");
 
   await page.route("**/api/public/missing", (route) =>
     route.fulfill({ status: 404, json: { error: "Fixture went away" } }),

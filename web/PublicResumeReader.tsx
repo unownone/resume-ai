@@ -6,6 +6,7 @@ import ResumePdfExport from "./ResumePdfExport.tsx";
 import { jsonObject, previewData } from "./api-contract.ts";
 import { ExternalLink, FileDown } from "lucide-react";
 import "./public-reader.css";
+import { PublicReaderFooter } from "./Attribution.tsx";
 
 const validSlug = /^[a-z0-9-]{1,60}$/u;
 
@@ -21,7 +22,7 @@ export default function PublicResumeReader({ slug }: { slug: string }) {
   }));
 
   useEffect(() => {
-    document.title = "Resume · resume.ai";
+    document.title = "Resume · Resume AI";
     if (!validSlug.test(slug)) return;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
@@ -67,6 +68,7 @@ export default function PublicResumeReader({ slug }: { slug: string }) {
             <Spinner aria-hidden="true" /> Loading resume…
           </p>
         </Card>
+        <PublicReaderFooter />
       </Surface>
     );
 
@@ -94,6 +96,7 @@ export default function PublicResumeReader({ slug }: { slug: string }) {
             </Button>
           )}
         </Card>
+        <PublicReaderFooter />
       </Surface>
     );
   }
@@ -124,9 +127,7 @@ export default function PublicResumeReader({ slug }: { slug: string }) {
         <div className="public-paper"><Preview draft={result.draft} readonly publicPages /></div>
         <div className="public-flow"><PublicResumeDocument draft={result.draft} /></div>
       </article>
-      <footer>
-        Build your own at <a href="https://resumes.ikr.one/">resumes.ikr.one</a>
-      </footer>
+      <PublicReaderFooter />
     </Surface>
   );
 }

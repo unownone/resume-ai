@@ -27,6 +27,7 @@ import Preview from "./Preview.tsx";
 import "./auth.css";
 import "./logo.css";
 import Logo from "./Logo.tsx";
+import { GateAttribution } from "./Attribution.tsx";
 import { preferredScheme } from "./appearance.ts";
 import { readPreference, makeWorkspaceRevalidator } from "./workspace-state.ts";
 import { createWorkspaceInbox, type WorkspaceSnapshot } from "./workspace-redux.ts";
@@ -73,6 +74,7 @@ function Card({ children }: { children: ReactNode }) {
       <DestinyCard>
         <Logo />
         {children}
+        <GateAttribution />
       </DestinyCard>
     </Surface>
   );

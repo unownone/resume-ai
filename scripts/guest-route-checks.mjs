@@ -14,6 +14,13 @@ try {
   assert.match(await start.text(), /<h1>Your resumes<\/h1>/);
   assert.equal((await page.request.get(new URL("/not-a-resume-page", origin).href)).status(), 404);
   await page.goto(new URL("/?guest-test", origin).href);
+  const guestCredit = page.getByRole("link", { name: "ikr.one", exact: true });
+  await guestCredit.waitFor();
+  assert.equal(await guestCredit.getAttribute("href"), "https://ikr.one/");
+  assert.equal(
+    await page.getByRole("link", { name: "GitHub", exact: true }).getAttribute("href"),
+    "https://github.com/unownone",
+  );
   await page.getByRole("button", { name: "New draft", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox", { name: "Name" }).fill("Guest sandbox résumé");
