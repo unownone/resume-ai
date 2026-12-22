@@ -257,3 +257,90 @@ Page 2 ratios are 4.09%, 2.95%, 4.10%, respectively. Preview→PDF
 per-page text/link/image evidence matches, but Project sample 38 starts
 on source page 2 and moves to preview/PDF page 1. Strict gate is red.
 No source/reference was modified or replaced to make the score pass.
+
+### Capture actual transfers from the dashboard
+
+For a **new, empty external case directory** containing a trusted, independently
+authored fictional source file (`source.pdf`, `source.tex`, or `source.zip`),
+its independent `reference.pdf`, and `source.json`, use:
+
+```sh
+TRANSFER_CASE_DIR=/tmp/fixture CHROME=/path/to/chromium \
+  node scripts/ci-browser.mjs transfer-matrix-capture
+python scripts/render-transfer-case.py /tmp/fixture --trusted-fictional-downloads
+python scripts/check-transfer-matrix.py /tmp/fixture/manifest.json /tmp/fixture-report
+```
+
+The source descriptor must specify `fictional:true`, case `id`,
+`source_format`, `source_input` (the exact filename), `source_sha256`,
+`reference_sha256`, `provenance` (origin, license, fixture_version), and
+`coverage`. Capture uses a disposable loopback workspace and the live
+dashboard Import dialog, not a fabricated staging payload. The adapter saves
+the review screenshot and text, accepts the displayed limitations for this
+fictional test, and uses the detected paper when available. It leaves
+substitution/default font decisions untouched. It compares API save/readback,
+reloads the editor, captures the actual pinned revision via the same
+integer-origin screenshot helper, and waits for three actual browser download
+events. It checks revision and document invariance after each download.
+SHA-256 ties the fixture, preview images, and each downloaded file to capture.
+
+The native runner only accepts trusted generated exports (never compiles
+user-provided input). Run it in an isolated offline environment with LuaLaTeX,
+LibreOffice and required fonts installed. Shell escape is disabled, archive
+members are checked before extraction, and LibreOffice receives its own test
+profile. This is not a substitute for an OS sandbox or safe arbitrary native
+document execution. Native failures are recorded and their format is absent
+from the manifest, so the checker remains red. An isolated lane manifest is
+not a complete matrix; missing imports, coverage and rejection controls remain
+failures. Source-to-export comparison is also computed independently for each
+unchanged-selection output, in addition to source-to-preview and preview-to-export.
+
+Current capture path leaves export options at their default same-selection
+settings (optional portraits/fonts not included), does not recover missing
+input assets, does not choose among multiple TeX roots, and does not apply
+human corrections to row grouping or uncertain links. These branches need
+dedicated test descriptors and explicit assertions. The mere existence of a
+native rendered output does not establish fidelity or prove licensed font
+embedding.
+
+Run trusted negative fixtures separately with
+`TRANSFER_REJECTIONS_DIR=/tmp/rejections CHROME=/path/to/chromium node scripts/ci-browser.mjs transfer-rejections`,
+with the fixture-specific `missing-required-source.zip` and
+`hostile-traversal.zip` in that directory. The test checks the expected
+blocked review, no create action, zero draft-save requests, unchanged
+workspace, and no native execution. It writes a separate rejection manifest.
+Use `python scripts/assemble-transfer-matrix.py /tmp/manifest.json /tmp/case1/manifest.json /tmp/case2/manifest.json /tmp/rejections/manifest.json`
+to combine manifests below a common directory without changing the bytes or
+hashes of the original evidence.
+
+Local dashboard import baseline (all same-revision downloaded files and native
+renders verified, strict gate remains **red**):
+
+- Independent dense A4 PDF: source→preview 15.076% / 7.430% changed, with
+  project rows moving across the source page boundary. Preview→PDF 10.271% /
+  8.332%, structural checks passed; preview→LaTeX 9.654% / 7.809% but
+  structural checks failed; preview→DOCX 16.736% / 5.618% and structural
+  checks failed. Source→PDF 15.758% / 8.048%, source→LaTeX 14.373% / 6.432%,
+  source→DOCX 19.086% / 2.442%; none passed structural parity.
+- Independently authored fictional five-year Letter TeX: browser imported
+  one A4 page, preserving neither source dimensions nor exact per-page
+  text/reading order. As dimensions differ, no source-to-output percentage
+  is computed. Preview→PDF 10.720% (structure also differs),
+  preview→LaTeX 11.523% and preview→DOCX 13.113% (structure passes both).
+  Independently compiled nested ZIP of the same authored sample produced
+  the same preview and export comparison results. These are default
+  review/export choices, not a manually tuned import.
+- Negative ZIP controls passed in the actual dashboard: missing required
+  content and archive traversal were blocked, no create action was offered,
+  and the workspace was unchanged with no native execution.
+- Combined first pass: three source format lanes produced nine actual
+  downloads with successful native rendering; 0/3 strict case passes,
+  2/2 expected rejection passes, and columns coverage still missing.
+- Independent fictional ten-year finance example: PDF import is blocked by
+  the current 60-row staging cap; both standalone TeX and nested ZIP are
+  blocked by the baseline parser with `Missing required argument: begin`
+  (minipage optional argument). Source PDFs/references remain preserved;
+  no exports or fidelity scores exist for these blocked inputs. The capture
+  adapter writes explicit blocked-case manifests so a selected failing sample
+  cannot silently disappear from the overall matrix even if another fixture
+  covers the same format. Later product fixes require fresh actual captures.

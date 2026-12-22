@@ -1,0 +1,89 @@
+// Browser-side capture of a fictional, independently authored input. Run with ci-browser.mjs.
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { resolve, join } from "node:path";
+import {captureSavedPreview} from "./capture-saved-preview.mjs";
+
+const dir=resolve(process.env.TRANSFER_CASE_DIR);
+for(const name of ["browser-evidence.json","manifest.json","native-results.json"]) assert(!existsSync(join(dir,name)),"Use a fresh case directory: "+name);
+const spec=JSON.parse(readFileSync(join(dir,"source.json"),"utf8"));
+const origin=new URL(process.env.BASE_URL);
+assert(["127.0.0.1","localhost","[::1]"].includes(origin.hostname));
+assert.equal(spec.fictional,true,"Use independently authored fictional fixtures only");
+assert(["pdf","tex","zip"].includes(spec.source_format));
+assert(/^[a-z0-9][a-z0-9-]{0,79}$/.test(spec.id));
+assert.equal(spec.source_input,"source."+spec.source_format);
+const hash=p=>createHash("sha256").update(readFileSync(join(dir,p))).digest("hex");
+assert.equal(hash(spec.source_input),spec.source_sha256);
+assert.equal(hash("reference.pdf"),spec.reference_sha256);
+const browser=await chromium.launch({executablePath:process.env.CHROME||"/usr/bin/chromium",args:["--no-sandbox"]});
+const api=async(key,body)=>{
+ const res=await fetch(new URL("/api/"+key,origin),{method:"POST",headers:{Authorization:"Bearer dev",Origin:origin.origin,"Content-Type":"application/json"},body:JSON.stringify(body)});
+ const data=await res.json();assert(res.ok,JSON.stringify(data));return data;
+};
+try{
+ const page=await browser.newPage({viewport:{width:1860,height:1350}, deviceScaleFactor:1,acceptDownloads:true,reducedMotion:"reduce",colorScheme:"light"});
+ await page.goto(new URL("/resumes",origin).href);
+ await page.getByRole("button",{name:"Import resume",exact:true}).click();
+ const dialog=page.getByRole("dialog",{name:"Import resume"});
+ await dialog.getByLabel("Resume file").setInputFiles(join(dir,spec.source_input));
+ await dialog.getByRole("button",{name:"Read and review"}).click();
+ const nameField=dialog.getByLabel("Resume name");
+ const blocked=dialog.getByText("Blocked: Could not continue",{exact:true});
+ await nameField.or(blocked).waitFor({timeout:90000});
+ if(await blocked.isVisible()){
+  const reason=await dialog.innerText();
+  const unchanged=(await api("workspace",{})).drafts.every(d=>d.name!=="Matrix fixture "+spec.id);
+  writeFileSync(join(dir,"capture-failure.json"),JSON.stringify({blocked:true,reason,saved_revision:null,unchanged},null,2));
+  await dialog.screenshot({path:join(dir,"blocked-review.png")});
+  const ref=path=>({path,sha256:hash(path)});
+  writeFileSync(join(dir,"manifest.json"),JSON.stringify({schemaVersion:1,dpi:96,rgb_tolerance:0,cases:[],rejections:[],blocked_cases:[{id:spec.id,source_format:spec.source_format,source_input:ref(spec.source_input),source_reference_pdf:ref("reference.pdf"),report:ref("capture-failure.json")}]},null,2));
+  throw Error("Source import blocked: see capture-failure.json");
+ }
+ await dialog.getByLabel("Resume name").fill("Matrix fixture "+spec.id);
+ // Preserve independently detected paper, if the product offers the reviewed choice.
+ const paper=dialog.getByLabel(/Use detected source paper:/);
+ if(await paper.count())await paper.check();
+ const acknowledgement=dialog.getByLabel("I reviewed the original values, proposed changes and remaining limitations");
+ const review=await dialog.innerText();
+ writeFileSync(join(dir,"review.txt"),review);
+ await dialog.screenshot({path:join(dir,"review.png")});
+ if(await acknowledgement.count())await acknowledgement.check();
+ assert.equal((await api("workspace",{})).drafts.filter(d=>d.name==="Matrix fixture "+spec.id).length,0);
+ await dialog.getByRole("button",{name:"Create imported resume"}).click();
+ await dialog.waitFor({state:"hidden",timeout:90000});
+ await page.waitForURL(/\/resumes\/[a-f0-9-]+$/u);
+ const draft=(await api("workspace",{})).drafts.find(d=>d.name==="Matrix fixture "+spec.id);
+ assert(draft);assert.equal(draft.revision,1);
+ const pinned=(await api("resume_preview",{id:draft.id,revision:draft.revision})).draft;
+ const canonical=(nodes)=>nodes.map(({children=[],...node})=>({...node,children:canonical(children)}));
+ assert.deepEqual(canonical(pinned.children),canonical(draft.children));
+ assert.deepEqual(pinned.design,draft.design);
+ writeFileSync(join(dir,"fixture.json"),JSON.stringify({revision:draft.revision,design:pinned.design,children:pinned.children},null,2));
+ // Reload before collecting any outputs to guarantee saved state.
+ await page.reload();
+ const pages=await captureSavedPreview(page,pinned,dir);
+ await page.getByRole("button",{name:"Export",exact:true}).click();
+ const sheet=page.getByRole("dialog",{name:"Export resume"});
+ await sheet.getByText("Saved revision "+draft.revision,{exact:false}).waitFor();
+ const downloads=[];
+ for(const [format,radio,button,file] of [
+  ["pdf",null,"Download PDF","export.pdf"],
+  ["latex-zip","LaTeX (.zip)","Download ZIP","export.zip"],
+  ["docx","Word (.docx)","Download DOCX","export.docx"],
+ ]){
+  if(radio)await sheet.getByRole("radio",{name:radio,exact:false}).check();
+  const event=page.waitForEvent("download",{timeout:90000});
+  await sheet.getByRole("button",{name:button,exact:true}).click();
+  const download=await event;assert.equal(await download.failure(),null);
+  await download.saveAs(join(dir,file));
+  downloads.push({format,file,sha256:hash(file),revision:draft.revision});
+  const latest=(await api("resume_preview",{id:draft.id,revision:draft.revision})).draft;
+  assert.deepEqual(latest,pinned);
+  assert.equal((await api("workspace",{})).drafts.find(d=>d.id===draft.id).revision,draft.revision);
+ }
+ writeFileSync(join(dir,"browser-evidence.json"),JSON.stringify({pages,revision:draft.revision,downloads,previewSha256:hash("preview.json"),fixtureSha256:hash("fixture.json"),previewRasterSha256:Array.from({length:pages},(_,i)=>hash("preview-"+(i+1)+".png")),browser:browser.version()},null,2));
+ console.log("Captured exact reviewed revision",draft.revision,"with",pages,"pages and",downloads.length,"downloaded outputs");
+}finally{await browser.close()}

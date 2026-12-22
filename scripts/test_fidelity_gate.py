@@ -93,6 +93,18 @@ class StrictGateTest(unittest.TestCase):
             module.validate_artifact(fake,"pdf")
         with self.assertRaises(ValueError):
             module.resolve_evidence(self.root,dict(path="fake.docx",sha256="0"*64))
+    def test_blocked_fixture_cannot_disappear_from_matrix(self):
+        module=self.matrix_module()
+        report=self.root/"blocked.json"
+        report.write_text(json.dumps({"blocked":True,"reason":"Synthetic parser limit"}))
+        ref={"path":report.name,"sha256":module.digest(report)}
+        manifest=self.root/"manifest.json"
+        manifest.write_text(json.dumps(dict(schemaVersion=1,dpi=96,rgb_tolerance=0,cases=[],
+            blocked_cases=[dict(id="blocked-fixture",source_input=ref,source_reference_pdf=ref,report=ref)])))
+        result=module.audit(manifest,self.root/"out")
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["cases"]["blocked-fixture"],dict(passed=False,blocked=True,reason="Synthetic parser limit"))
+
     def test_matrix_without_cases_fails_explicitly(self):
         module=self.matrix_module()
         manifest=self.root/"manifest.json"
