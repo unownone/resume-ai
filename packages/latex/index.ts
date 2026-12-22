@@ -9,12 +9,20 @@ import { layoutIds, layouts } from "../templates/index.ts";
 import type { ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun } from "../domain/types.ts";
 import { z } from "zod";
 
-import { portableFontCommand,type PortableFonts } from "./portable-fonts.ts";
+import { portableFontCommand,portableRowFont,portableReferencedFamilies,type PortableFonts } from "./portable-fonts.ts";
 import { portableJpeg, portablePortraitPath } from "./portable-portrait.ts";
 
 // This portable profile carries only the global design. Imported document
 // bodies, private content, and TeX instructions never enter the application.
 const marker = "% resume-ai/design-v1 ";
+// Fixed, executable semantic commands in the portable source (not a hidden data
+// payload). The importer may recognize this exact vocabulary without evaluating TeX.
+const portableCommands=String.raw`\newcommand{\ResumeAIHeader}[1]{#1}
+\newcommand{\ResumeAISection}[1]{#1}
+\newcommand{\ResumeAIExperienceSection}[1]{#1}
+\newcommand{\ResumeAIEmployer}[2]{#1\hfill {#2}}
+\newcommand{\ResumeAIRole}[2]{#1\hfill {#2}}
+\newcommand{\ResumeAIBullet}[1]{\textbullet{} #1}`;
 const profile = z.strictObject({
   layout: z.enum(layoutIds).optional(),
   font: z.string().max(101).refine(isResumeFont),
@@ -98,9 +106,10 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
   const fonts = new Set([design.font]);
   const fontCommand = (command:"fontspec"|"setmainfont", font:string) => portable ? portableFontCommand(command,font,bundledFonts) : "\\"+command+"{"+font+"}";
   const rows: string[] = [];
-  function visit(node: ResumeNode, inherited: ResumeDesign, root = false) {
+  function visit(node: ResumeNode, inherited: ResumeDesign, root = false, inheritedFont?:string) {
     if (node.hidden) return;
     const style = profile.parse({ ...inherited, ...node.style });
+    const typographyFont = node.typography?.font ?? inheritedFont;
     const [scale, spacing, leading, bold] =
       metrics.get(node.type) ?? [1, 0.48, 1.36, false];
     const size = node.typography?.size ?? (node.type === "header" ? style.nameSize : undefined) ?? style.size * scale;
@@ -126,11 +135,20 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
       const dateType = resolveDateTypography(design.typography?.date, size);
       const dateFont = date && dateType.font;
       if (dateFont) fonts.add(dateFont);
-      const roleFont = parts && isResumeFont(node.typography?.font) ? node.typography.font : style.font;
+      const roleFont = portable ? (portableRowFont(style.font,typographyFont) ?? style.font) :
+        parts && isResumeFont(node.typography?.font) ? node.typography.font : style.font;
       fonts.add(roleFont);
-      const text = title + (date
-        ? String.raw`\hfill {${dateFont ? fontCommand("fontspec",dateFont) : ""}\fontseries{m}\fontshape{${dateType.italic ? "it" : "n"}}\fontsize{${length(dateType.size)}}{${length(dateType.size * 1.4)}}\selectfont ${date}}`
-        : trailing ? String.raw`\hfill {${trailing}}` : "");
+      const styledDate = date
+        ? String.raw`${dateFont ? fontCommand("fontspec",dateFont) : ""}\fontseries{m}\fontshape{${dateType.italic ? "it" : "n"}}\fontsize{${length(dateType.size)}}{${length(dateType.size * 1.4)}}\selectfont ${date}`
+        : "";
+      const text = title + (styledDate ? "\\hfill {" + styledDate + "}" : trailing ? String.raw`\hfill {${trailing}}` : "");
+      const semanticText=portable ? (
+        node.type==="header" ? "\\ResumeAIHeader{"+text+"}" :
+        node.type==="section" ? "\\ResumeAI"+(node.kind==="experience"?"ExperienceSection":"Section")+"{"+text+"}" :
+        node.type==="role" ? "\\ResumeAIRole{"+title+"}{"+styledDate+"}" :
+        node.type==="experience" ? "\\ResumeAIEmployer{"+title+"}{"+styledDate+"}" :
+        node.type==="bullet" ? "\\ResumeAIBullet{"+text+"}" : text
+      ) : (node.type==="bullet"?"\\textbullet{} ":"")+text;
       const before = bounded(node.typography?.spaceBefore, 0, 80) ?? style.gap * spacing;
       const tracking = bounded(node.typography?.letterSpacing, -2, 6);
       const trackingCommand = tracking === undefined ? "" :
@@ -138,9 +156,9 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
       rows.push(String.raw`\vspace{${length(before)}}
 {${fontCommand("fontspec",roleFont)}\fontsize{${length(size)}}{${length(size * leading)}}\selectfont
 ${alignment}${trackingCommand}${bold ? "\\bfseries" : ""}\color[HTML]{${color.slice(1)}}
-${node.type === "bullet" ? "\\textbullet{} " : ""}${text}\par}`);
+${semanticText}\par}`);
     }
-    for (const child of node.children ?? []) visit(child, style);
+    for (const child of node.children ?? []) visit(child, style, false, typographyFont);
   }
   for (const node of draft.children) visit(node, design, true);
   const [top, right, bottom, left] = resolvePageMargins(design);
@@ -155,7 +173,7 @@ ${node.type === "bullet" ? "\\textbullet{} " : ""}${text}\par}`);
 \usepackage{fontspec,xcolor}
 ${hasPortrait ? String.raw`\usepackage{graphicx}` + "\n" : ""}\usepackage[normalem]{ulem}
 \usepackage[hidelinks]{hyperref}
-${fontCommand("setmainfont",design.font)}
+${portable ? portableCommands+"\n" : ""}${fontCommand("setmainfont",design.font)}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0pt}
@@ -226,30 +244,32 @@ function storedZip(entries: ReadonlyArray<readonly [string, string | Uint8Array]
 }
 
 export function latexZip(draft: Pick<ResumeDraft, "children" | "design" | "photo">, bundledFonts?:PortableFonts): Uint8Array<ArrayBuffer> {
-  const requested = new Set<string>();
   const design = profile.parse(draft.design);
   const portrait = draft.photo && design.layout && layouts[design.layout].photo ? portableJpeg(draft.photo) : undefined;
-  requested.add(design.font);
-  if (design.typography?.date?.font) requested.add(design.typography.date.font);
-  function collect(nodes: readonly ResumeNode[]) {
-    for (const node of nodes) {
-      if (node.hidden) continue;
-      if (node.style?.font) requested.add(node.style.font);
-      if (isResumeFont(node.typography?.font)) requested.add(node.typography.font);
-      if (node.children) collect(node.children);
-    }
-  }
-  collect(draft.children);
+  const requested = portableReferencedFamilies(draft);
+  const families = bundledFonts?.families.filter(f=>requested.includes(f.family)) ?? [];
+  const referencePaths=new Set(families.flatMap(f=>[
+    ...[f.regular,f.bold,f.italic,f.boldItalic].filter(Boolean).map(path=>"fonts/"+path),
+    "fonts/"+(f.family==="Noto Sans"?"notosans":"spacegrotesk")+"-OFL.txt",
+  ]));
+  const files=(bundledFonts?.files??[]).filter(([path])=>referencePaths.has(path));
+  if(new Set(files.map(([path])=>path)).size!==referencePaths.size || files.length!==referencePaths.size)throw Error("Incomplete or duplicate portable font assets");
+  const included={families,files};
   const manifest = {
     version: 1,
-    requested: [...requested].sort(),
-    resolved: bundledFonts?.families.length ? [...bundledFonts.families.map(f=>f.family), "Latin Modern Roman (fallback)"] : "Latin Modern Roman",
-    bundledAssets: bundledFonts?.files.map(([path])=>path) ?? [],
-    substitution: bundledFonts?.families.length ? "Only pinned SIL OFL families are bundled. Other faces use Latin Modern." : "No custom font assets are redistributed. LuaLaTeX uses Latin Modern from the local TeX distribution.",
+    requested,
+    resolved: families.length ? [...families.map(f=>f.family), "Latin Modern Roman (fallback)"] : "Latin Modern Roman",
+    mappings: requested.map(family=>{
+      const selected=families.find(f=>f.family===family);
+      return {family,resolved:selected?family:"Latin Modern Roman",
+        ...(selected&&!selected.italic?{italic:"Synthetic slant (the pinned family has no italic face)"}:{})};
+    }),
+    bundledAssets: files.map(([path])=>path),
+    substitution: families.length ? "Only pinned SIL OFL families are bundled. Other faces use Latin Modern." : "No custom font assets are redistributed. LuaLaTeX uses Latin Modern from the local TeX distribution.",
   };
   return storedZip([
-    ["main.tex", renderLatex(draft, true, Boolean(portrait),bundledFonts)],
-    ...(bundledFonts?.files??[]),
+    ["main.tex", renderLatex(draft, true, Boolean(portrait),included)],
+    ...files,
     ...(portrait ? [[portablePortraitPath, portrait] as const] : []),
     ["fonts.json", JSON.stringify(manifest, null, 2) + "\n"],
     ["README.txt", [
@@ -257,9 +277,11 @@ export function latexZip(draft: Pick<ResumeDraft, "children" | "design" | "photo
       "Extract to an empty directory. Run offline: lualatex --no-shell-escape main.tex",
       "Install LuaLaTeX, Latin Modern, fontspec, geometry, xcolor, ulem, and hyperref with your TeX distribution before going offline.",
       "Build only source you trust. The Resume AI import profile does not execute TeX.",
-      bundledFonts?.families.length ? "See fonts.json and fonts/ for bundled pinned fonts, licenses and fallback families." : "See fonts.json for font substitutions. This ZIP does not bundle font files.",
+      families.length ? "See fonts.json and fonts/ for bundled pinned fonts, licenses and fallback families." : "See fonts.json for font substitutions. This ZIP does not bundle font files.",
       ...(portrait ? ["The selected portrait is included as assets/portrait.jpg (graphicx; JPEG metadata was removed). Its placement may differ from the web layout."] : []),
       "Editor pagination, unsupported glyphs and rich typography can differ from this editable project.",
+      "Custom list markers, per-block weight, text decoration, emphasis fonts, tabs, multiple columns and non-portrait assets are not fully reproduced.",
+      "Families without a licensed italic face use a synthetic slant; see the font mappings in fonts.json.",
       "",
     ].join("\n")],
   ]);

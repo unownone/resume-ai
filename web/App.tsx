@@ -1,3 +1,5 @@
+import { verifyTree } from "../server/resume-contract.ts";
+import { replacementAllowed } from "./import-review.ts";
 import { assertResumeEdit, resumeLockModes } from "../packages/domain/resume-lock.ts";
 import { LockedTextEditor } from "./LockedTextEditor.tsx";
 import {
@@ -188,6 +190,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   }
   const [drawer, setDrawer] = useState(false);
   const [importOpen,setImportOpen]=useState(false);
+  const [importTarget,setImportTarget]=useState<ResumeDraft|null>(null);
   const settings = useRef<HTMLDialogElement>(null);
   const [appearance, setAppearance] = useState<Appearance>(() => {
     const mode = readPreference("resume-theme");
@@ -1384,7 +1387,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           </div>
           {resumes && (
             <>
-              {folder && <Button variant="outline" onClick={()=>setImportOpen(true)}><Upload size={16}/>Import resume</Button>}
+              {folder && <Button variant="outline" onClick={()=>{setImportTarget(null);setImportOpen(true);}}><Upload size={16}/>Import resume</Button>}
               {folder && (
                 <Button
                   variant="outline"
@@ -1637,12 +1640,34 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           defaults={{ scheme: "grove", mode: "system", density: "comfortable" }} />
       </NativeDialog>
       {importOpen && folder && <ResumeImportDialog folderId={folder.id} folderName={folder.name} design={base}
-        dark={dark} scheme={appearance.scheme} close={()=>setImportOpen(false)} apply={async input=>{
-          const result=await call("draft_save",input);
-          const saved=result.drafts.filter(item=>!drafts.some(prior=>prior.id===item.id)).at(-1);
-          if(!saved)throw Error("The imported draft was not returned.");
+        dark={dark} scheme={appearance.scheme} close={()=>setImportOpen(false)} guest={Boolean(guest)}
+        replacement={importTarget} replacementUnavailable={!replacementAllowed(importTarget,current,dirty)}
+        apply={async (input,replace)=>{
+          if(dirty||saveLock.current)throw Error("Save or discard unsaved edits before importing.");
+          if(replace&&!replacementAllowed(replace,current,dirty))throw Error("The selected revision changed or is locked. Review the latest saved resume before replacing it.");
+          const result=await call("draft_save",{...input,...(replace?{id:replace.id,revision:replace.revision,photo:null}:{})});
+          // The write response is the exact workspace after this mutation. New drafts are appended.
+          // Never identify a result by display name alone or retry a successful write on failed verification.
+          const saved=replace?result.drafts.find(item=>item.id===replace.id):result.drafts.at(-1);
+          if(!saved||saved.revision!==(replace?replace.revision+1:1)||saved.name!==input.name||saved.folderId!==input.folderId||
+              (!replace&&drafts.some(item=>item.id===saved.id))){
+            setImportOpen(false);toast("Import returned an unexpected saved state. Check your workspace before retrying.");return;
+          }
+          let verified=false;
+          try{
+            const verifiedTree=await call("draft_verify",{id:saved.id,revision:saved.revision,expected:input.children});
+            const preview=await call("resume_preview",{id:saved.id,revision:saved.revision});
+            verified=verifiedTree.id===saved.id&&verifiedTree.revision===saved.revision&&verifiedTree.matches&&verifiedTree.differenceCount===0&&
+              preview.draft.id===saved.id&&preview.draft.revision===saved.revision&&verifyTree(input.children,preview.draft.children).matches&&
+              sameEditableDraft({...saved,design:input.design,photo:null},saved)&&
+              sameEditableDraft({...saved,design:preview.draft.design,photo:preview.draft.photo},saved);
+          }catch{/* Saving succeeded; preserve it, but never claim verification. */}
           setImportOpen(false);open(saved);
-          if(!guest)try {setHosted(await saveHostedPdf(call,saved));}catch(e){setHostingError(errorText(e));}
+          if(replace)setUndo([replace]);
+          if(verified){
+            toast("Imported revision "+saved.revision+" · content and preview verified.");
+            if(!guest)try {setHosted(await saveHostedPdf(call,saved));}catch(e){setHostingError(errorText(e));}
+          } else toast("Import saved, but this revision could not be verified. Inspect the saved resume before retrying.");
         }}/>}
       <header className="top" inert={drawer}>
         <Icon
@@ -1693,7 +1718,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               type="button" disabled={fullyLocked || !pending || dragging || busy || saving} onClick={() => void saveDraft()}>
               <Save size={16} aria-hidden="true" /><span>Save</span>
             </Button>
-            {hosted?.id === draft.id && !guest && <Icon icon={FileText} className="private-pdf-shortcut" label={"Copy private saved PDF · Rev "+hosted.revision}
+            {hosted?.id === draft.id && !guest && <Icon icon={FileText} className="icon copy-private" label={"Copy private saved PDF · Rev "+hosted.revision}
               onClick={()=>copy(location.origin+hostedPdfPath(hosted))}/>}
             {draft.slug && !guest && <Icon icon={Link2} className="icon copy-public" label="Copy public link"
               onClick={() => copy(location.origin + "/r/" + draft.slug)} />}
@@ -1706,6 +1731,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               <GitFork size={16} />
               Fork resume
             </Button>
+            <Button variant="outline" className="line import" aria-label="Import resume" disabled={dirty||busy||saving} title={dirty?"Save or discard edits before importing":undefined}
+              onClick={()=>{setImportTarget(current??null);setImportOpen(true);}}><Upload size={16} aria-hidden="true"/><span>Import resume</span></Button>
             <ResumeExportOptions key={draft.id} portal={shell ?? undefined} draft={current ?? draft} dirty={dirty}
               save={saveDraft} guest={Boolean(guest)} hosted={hosted?.id === draft.id ? hosted : null}
               hostingError={hostingError} onHost={async () => {
@@ -1808,6 +1835,10 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               >
                 <GitFork size={15} />
                 Fork
+              </Button>
+              <Button variant="ghost" aria-label="Import resume" disabled={dirty||busy||saving}
+                onClick={()=>{setImportTarget(current??null);setImportOpen(true);}}>
+                <Upload size={15} aria-hidden="true"/>Import
               </Button>
             </div>
             <div className="inspector">

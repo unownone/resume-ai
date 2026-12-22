@@ -1,5 +1,5 @@
 import type { ResumeChange, ResumeDesign, ResumeDraft, ResumeNode } from "../packages/domain/types.ts";
-import { arrayOf, isWorkspaceDraft, isWorkspaceGrant, jsonObject, workspaceData } from "./api-contract.ts";
+import { arrayOf, isWorkspaceDraft, isWorkspaceGrant, jsonObject, workspaceData, previewData } from "./api-contract.ts";
 import type { Workspace, WorkspaceGrant } from "./api-contract.ts";
 
 type Revision = { id: string; revision: number };
@@ -26,6 +26,8 @@ type MutationInputs = {
   remove: { collection: "folders" | "facts" | "templates" | "drafts"; id: string };
 };
 type Inputs = MutationInputs & {
+  draft_verify: Revision & { expected: ResumeNode[] };
+  resume_preview: Revision;
   private_pdf_store: Revision & { pdfBase64: string };
   private_pdf_status: Revision;
   private_pdf_get: Revision;
@@ -38,6 +40,8 @@ type Inputs = MutationInputs & {
 export type PrivatePdfReceipt = { id: string; revision: number; bytes: number };
 export type PrivatePdfFile = PrivatePdfReceipt & { pdfBase64: string };
 type Results = { [K in keyof MutationInputs]: Workspace } & {
+  draft_verify: { id: string; revision: number; matches: boolean; differenceCount: number };
+  resume_preview: { draft: ReturnType<typeof previewData> };
   private_pdf_store: PrivatePdfReceipt;
   private_pdf_status: PrivatePdfReceipt | null;
   private_pdf_get: PrivatePdfFile | null;
@@ -78,6 +82,13 @@ function privateReceipt(value: unknown): PrivatePdfReceipt {
   return {id:row.id, revision:row.revision, bytes:row.bytes};
 }
 const decoders: { [K in WorkspaceAction]: (value: unknown) => Results[K] } = {
+  draft_verify: value => {
+    const row = jsonObject(value);
+    if (!row || typeof row.id !== "string" || !Number.isSafeInteger(row.revision) || typeof row.revision !== "number" ||
+      typeof row.matches !== "boolean" || typeof row.differenceCount !== "number" || !Number.isSafeInteger(row.differenceCount) || row.differenceCount < 0) return invalid();
+    return {id:row.id,revision:row.revision,matches:row.matches,differenceCount:row.differenceCount};
+  },
+  resume_preview: value => ({ draft: previewData(jsonObject(value)?.draft) }),
   private_pdf_store: privateReceipt,
   private_pdf_status: value => value === null ? null : privateReceipt(value),
   private_pdf_get: value => {

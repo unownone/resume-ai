@@ -75,3 +75,152 @@ test("reads authored archive and validates entry type and path", async () => {
   await assert.rejects(readTexZip(storedZip("../resume.tex", main)), /path/);
   await assert.rejects(readTexZip(storedZip("resume.tex", main, 0xa000)), /ZIP/);
 });
+
+test("balanced rich runs, escaped links and comments retain exact readable text and locations", () => {
+  const source = String.raw`\documentclass{article}
+\begin{document}
+\section{Engineering}
+\begin{itemize}
+\item Built \textbf{fast \emph{reliable}} APIs (50\%).
+\item \href{https://example.test/a?q=1\&x=2\#ref}{\underline{A link}} % ignored
+\item \resumeHeading{Platform engineer}{2022--2024}
+\end{itemize}
+\end{document}`;
+  const result = parseTexProject(files({"main.tex":source}));
+  const children = result.nodes[0].children!;
+  assert.equal(children[0].text,"Built fast reliable APIs (50%).");
+  assert.ok(children[0].richText!.some(r=>r.text==="reliable"&&r.bold&&r.italic));
+  assert.equal(children[1].text,"A link");
+  assert.deepEqual(children[1].richText,[{text:"A link",href:"https://example.test/a?q=1&x=2#ref",underline:true}]);
+  assert.equal(children[2].text,"Platform engineer 2022--2024");
+  assert.deepEqual(result.issues.map(i=>[i.line,i.kind]),[[7,"unsupported"]]);
+});
+
+test("nested class/style declaration scans, graphics paths and named font review never evaluate TeX", () => {
+  const source=String.raw`\documentclass{resume}
+\usepackage{styles/local}
+\setmainfont{Inter}
+\graphicspath{{media/}}
+\begin{document}
+\title{Body argument}
+\section{Experience}
+\input{sections/roles}
+\includegraphics{avatar.png}
+\end{document}`;
+  const project=files({
+    "project/main.tex":source,
+    "project/resume.cls":String.raw`\RequirePackage{class-style}`,
+    "project/class-style.sty":String.raw`\newcommand{\untrusted}{\input{never-read.tex}}`,
+    "project/styles/local.sty":String.raw`\RequirePackage{nested}`,
+    "project/sections/roles.tex":String.raw`\item Recovered nested content`,
+    "project/media/avatar.png":"synthetic placeholder; graphic bytes are never executed or used",
+  });
+  const result=parseTexProject(project);
+  assert.ok(result.issues.some(i=>i.kind==="missing-asset"&&i.path==="project/styles/nested.sty"));
+  assert.ok(result.issues.some(i=>i.fontMatch==="Inter"&&i.line===3));
+  assert.ok(result.issues.some(i=>i.kind==="unsupported"&&i.path==="project/media/avatar.png"&&i.line===9));
+  assert.ok(result.issues.some(i=>i.file==="project/class-style.sty"&&i.line===1&&i.message.includes("not expanded")));
+  assert.ok(!result.issues.some(i=>i.path?.includes("never-read")));
+  assert.equal(result.nodes[1].children![0].text,"Recovered nested content");
+  project.set("project/styles/nested.sty",new TextEncoder().encode(String.raw`\RequirePackage{local}`));
+  assert.throws(()=>parseTexProject(project),/cyclic/i);
+});
+
+test("explicit font asset dependencies report actual relative paths and bounded fallback", () => {
+  const result=parseTexProject(files({
+    "resume/main.tex":String.raw`\documentclass{article}
+\setmainfont[Path=fonts/,BoldFont={Custom-Bold.ttf}]{Custom-Regular.ttf}
+\begin{document}A candidate\end{document}`,
+    "resume/fonts/Custom-Regular.ttf":"fictional file",
+  }));
+  assert.ok(result.issues.some(i=>i.kind==="unsupported"&&i.path==="resume/fonts/Custom-Regular.ttf"&&i.proposedFallback));
+  assert.ok(result.issues.some(i=>i.kind==="missing-asset"&&i.path==="resume/fonts/Custom-Bold.ttf"&&i.proposedFallback));
+});
+
+test("rejects case/Unicode duplicate file maps, ambiguous nested dependencies and malformed groups",()=>{
+  assert.throws(()=>parseTexProject(files({"main.tex":main,"Roles.tex":"A","roles.tex":"B"})),/duplicate/i);
+  assert.throws(()=>parseTexProject(files({"main.tex":main,"café.tex":"A","cafe\u0301.tex":"B"})),/duplicate/i);
+  assert.throws(()=>parseTexProject(files({
+    "main.tex":String.raw`\begin{document}\input{nested/child}\end{document}`,
+    "nested/child.tex":String.raw`\input{roles}`,
+    "nested/roles.tex":"A","roles.tex":"B",
+  })),/ambiguous/i);
+  assert.throws(()=>parseTexProject(files({"main.tex":String.raw`\begin{document}\textbf{unfinished\end{document}`})),/unclosed/i);
+});
+
+test("mismatched local ZIP metadata rejects even when the central CRC and content agree", async()=>{
+  const zip=storedZip("main.tex",main);
+  new DataView(zip.buffer).setUint32(18,1,true);
+  await assert.rejects(readTexZip(zip),/ZIP/);
+});
+
+test("plain article title fields recovered without expanding macros or unsafe links",()=>{
+  const result=parseTexProject(files({"main.tex":String.raw`\documentclass{article}
+\title{Fictional Candidate}
+\author{Ada Rivera}
+\begin{document}
+\maketitle
+\section{Work}
+\href{javascript:alert(1)}{Unsafe label}
+\write18{echo forbidden}
+\end{document}`}));
+  assert.equal(result.nodes[0].type,"header");
+  assert.equal(result.nodes[0].text,"Fictional Candidate");
+  assert.equal(result.nodes[1].text,"Ada Rivera");
+  assert.ok(result.issues.some(i=>i.message.includes("Unsafe or relative link")));
+  assert.ok(result.issues.some(i=>i.message.includes("Unsupported TeX command: write")));
+  assert.ok(!result.nodes[2].children?.[0].richText?.some(r=>r.href));
+});
+
+test("real legacy writer source in ZIP reimports editable rich data, without leaking TeX formatting controls",async()=>{
+  const {latex,importTemplate}=await import("./index.ts");
+  const draft={
+    design:{font:"Inter",size:10,gap:7,margin:10,color:"#982020",align:"left",paper:"A4"} as const,
+    children:[{id:"one",type:"section",text:"Systems",children:[
+      {id:"role",type:"role",text:"Engineer",dates:"2020–2024"},
+      {id:"two",type:"bullet",text:"Built systems & 50%; see notes and demo.",richText:[
+        {text:"Built systems",bold:true,italic:true},{text:" & 50%; see "},
+        {text:"notes",href:"https://example.test/?a=1&b=2#notes",underline:true},
+        {text:" and "},{text:"demo",href:"https://example.test/?q=one%20two"},{text:"."},
+      ]},
+    ]}] as import("../domain/types.ts").ResumeNode[],
+  };
+  const archive=await readTexZip(storedZip("main.tex",latex(draft)));
+  assert.deepEqual(importTemplate(new TextDecoder().decode(archive.get("main.tex"))),draft.design);
+  const result=parseTexProject(archive);
+  assert.deepEqual(result.nodes.map(n=>[n.type,n.text]),[["paragraph","Systems"],["paragraph","Engineer 2020–2024"],["bullet","Built systems & 50%; see notes and demo."]]);
+  assert.ok(result.nodes[2].richText?.some(r=>r.text==="Built systems"&&r.bold&&r.italic));
+  assert.ok(result.nodes[2].richText?.some(r=>r.text==="notes"&&r.href==="https://example.test/?a=1&b=2#notes"&&r.underline));
+  assert.ok(result.nodes[2].richText?.some(r=>r.text==="demo"&&r.href==="https://example.test/?q=one%20two"));
+  assert.ok(result.issues.some(i=>i.message.includes("review hierarchy and layout")));
+});
+
+test("deflated ZIP32 archive with data descriptor imports; tampered descriptor and aborted read fail",async()=>{
+  const {deflateRawSync}=await import("node:zlib");
+  const stored=storedZip("main.tex",main);
+  const original=new DataView(stored.buffer);
+  const nameLength=original.getUint16(26,true);
+  const local=stored.slice(0,30+nameLength);
+  const body=stored.slice(local.length,local.length+original.getUint32(22,true));
+  const compressed=deflateRawSync(body);
+  const descriptor=new Uint8Array(16);
+  const descriptorView=new DataView(descriptor.buffer);
+  descriptorView.setUint32(0,0x08074b50,true);
+  descriptorView.setUint32(4,original.getUint32(14,true),true);
+  descriptorView.setUint32(8,compressed.length,true);
+  descriptorView.setUint32(12,body.length,true);
+  const localView=new DataView(local.buffer);
+  localView.setUint16(6,8,true);localView.setUint16(8,8,true);
+  for(const position of [14,18,22])localView.setUint32(position,0,true);
+  const tail=stored.slice(local.length+body.length);
+  const tailView=new DataView(tail.buffer);
+  tailView.setUint16(8,8,true);tailView.setUint16(10,8,true);
+  tailView.setUint32(20,compressed.length,true);
+  tailView.setUint32(tail.length-6,local.length+compressed.length+descriptor.length,true);
+  const zip=new Uint8Array(Buffer.concat([local,compressed,descriptor,tail]));
+  assert.equal(parseTexProject(await readTexZip(zip)).entry,"main.tex");
+  const controller=new AbortController();controller.abort();
+  await assert.rejects(readTexZip(zip,controller.signal),/abort/i);
+  const broken=zip.slice();new DataView(broken.buffer).setUint32(local.length+compressed.length+12,2,true);
+  await assert.rejects(readTexZip(broken),/ZIP/);
+});

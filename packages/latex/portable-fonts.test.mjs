@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFileSync} from "node:fs";
-import {loadPortableFonts,portableFontCommand,requestedPortableFamilies} from "./portable-fonts.ts";
+import {loadPortableFonts,portableFontCommand,requestedPortableFamilies,portableReferencedFamilies} from "./portable-fonts.ts";
 const sample={design:{font:"Noto Sans"},children:[{id:"a",type:"paragraph",text:"A"},{id:"b",type:"paragraph",text:"B",hidden:true,typography:{font:"Space Grotesk"}}]};
 const fetcher=async path=>new Response(readFileSync(new URL("../../public"+path.replace(/^\/fonts/,"/fonts"),import.meta.url)));
 test("only requested pinned and licensed fonts are bundled, with real TrueType tables",async()=>{
@@ -17,4 +17,19 @@ test("only requested pinned and licensed fonts are bundled, with real TrueType t
 test("rejects corrupted source font and never packages unrequested or unknown faces",async()=>{
  await assert.rejects(loadPortableFonts(sample,async()=>new Response(new Uint8Array([1,2,3]))),/integrity/);
  assert.deepEqual(await loadPortableFonts({design:{font:"Inter"},children:[]},async()=>{throw Error("unexpected fetch")}),{families:[],files:[]});
+});
+
+
+test("portable font choices inherit visible typography, exclude unused assets and explain synthetic italic",async()=>{
+ const draft={design:{font:"Inter",typography:{date:{font:"Noto Sans"}}},children:[
+  {id:"g",type:"list",text:"",typography:{font:"Space Grotesk"},children:[
+    {id:"v",type:"bullet",text:"Visible"}, {id:"h",type:"bullet",text:"Hidden",hidden:true,typography:{font:"Noto Sans"}}]},
+  {id:"empty",type:"paragraph",text:" ",style:{font:"Noto Sans"}}]};
+ assert.deepEqual(portableReferencedFamilies(draft),["Inter","Space Grotesk"]);
+ const fonts=await loadPortableFonts(draft,fetcher);
+ assert.equal(fonts.files.length,3);
+ assert.match(portableFontCommand("fontspec","Space Grotesk",fonts),/AutoFakeSlant=0.2/u);
+ assert.throws(()=>portableFontCommand("fontspec","Space Grotesk",{families:[{...fonts.families[0],regular:"notosans-normal-400.ttf"}],files:[]}),/Invalid portable font path/);
+ assert.deepEqual(portableReferencedFamilies({...draft,children:[...draft.children,{id:"r",type:"role",text:"Engineer",dates:"2023–2026"}]}),["Inter","Noto Sans","Space Grotesk"]);
+ await assert.rejects(loadPortableFonts(draft,async path=>path.endsWith("OFL.txt")?new Response("SIL OPEN FONT LICENSE"):fetcher(path)),/Pinned license integrity mismatch/u);
 });

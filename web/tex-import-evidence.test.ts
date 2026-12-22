@@ -43,3 +43,100 @@ test("overflow refuses staging rather than silently dropping rows", async () => 
   const body = Array.from({ length: 61 }, (_, i) => "Line " + i).join("\n\n");
   await assert.rejects(prepareTexImport(loose(doc(body))), /row limit/);
 });
+
+test("missing nested dependency can be mapped from its basename and retried without reselecting the entry",async()=>{
+  const {resolveTexRecoveryPath}=await import("./tex-import-evidence.ts");
+  const file=loose(doc("\\section{Work}\n\\input{sections/roles}\n\\includegraphics{media/avatar.png}"));
+  const incomplete=await prepareTexImport(file);
+  assert.equal(incomplete.evidence,null);
+  assert.equal(resolveTexRecoveryPath("roles.tex",incomplete.issues),"sections/roles.tex");
+  assert.equal(resolveTexRecoveryPath("avatar.png",incomplete.issues),"media/avatar.png");
+  const recovered=await prepareTexImport(file,{entry:incomplete.entry,additionalFiles:new Map([
+    [resolveTexRecoveryPath("roles.tex",incomplete.issues),encoder.encode("\\item Fictional work")],
+    [resolveTexRecoveryPath("avatar.png",incomplete.issues),encoder.encode("synthetic asset")],
+  ])});
+  assert.equal(recovered.entry,incomplete.entry);
+  assert.deepEqual(recovered.evidence?.rows.map(row=>row.runs.map(r=>r.text).join("")),["Work","Fictional work"]);
+  assert.equal(recovered.issues.some(i=>i.kind==="missing-content"||i.kind==="missing-asset"),false);
+  assert.ok(recovered.issues.some(i=>i.message.includes("photo not automatically applied")));
+});
+
+test("ambiguous recovery filename is explicit and additional files cannot overwrite the original",async()=>{
+  const {resolveTexRecoveryPath}=await import("./tex-import-evidence.ts");
+  const file=loose(doc("\\input{one/roles}\n\\input{two/roles}"));
+  const incomplete=await prepareTexImport(file);
+  assert.throws(()=>resolveTexRecoveryPath("roles.tex",incomplete.issues),/ambiguous/i);
+  assert.equal(resolveTexRecoveryPath("one/roles.tex",incomplete.issues),"one/roles.tex");
+  await assert.rejects(prepareTexImport(file,{additionalFiles:new Map([["MAIN.tex",encoder.encode(doc("replacement"))]])}),/duplicate/i);
+});
+
+test("cannot stage dynamic TeX or fetch external inputs",async()=>{
+  const dynamic=await prepareTexImport(loose(doc(String.raw`\iftrue Secret\else Other\fi`)));
+  assert.equal(dynamic.evidence,null);
+  assert.ok(dynamic.issues.some(i=>i.kind==="missing-content"&&i.message.includes("Dynamic TeX")));
+  await assert.rejects(prepareTexImport(loose(doc(String.raw`\input{https://example.invalid/private.tex}`))),/unsafe/i);
+});
+
+test("exact writer dialect retains semantic grouping and separately observed date fields",async()=>{
+  const source=String.raw`\documentclass{article}
+\newcommand{\ResumeAIHeader}[1]{#1}
+\newcommand{\ResumeAIExperienceSection}[1]{#1}
+\newcommand{\ResumeAIEmployer}[2]{#1\hfill {#2}}
+\newcommand{\ResumeAIRole}[2]{#1\hfill {#2}}
+\newcommand{\ResumeAIBullet}[1]{\textbullet{} #1}
+\begin{document}
+\ResumeAIHeader{Ada Rivera}
+\ResumeAIExperienceSection{Experience}
+\ResumeAIEmployer{Fictional Studio}{}
+\ResumeAIRole{Engineer}{\textit{2020–2024}}
+\ResumeAIBullet{Built \textbf{systems} and \href{https://example.test/?a=1\&b=2}{notes}}
+\end{document}`;
+  const result=await prepareTexImport(loose(source));
+  assert.deepEqual(result.evidence?.rows.map(row=>row.kind),["header","experience-heading","employer","role","bullet"]);
+  assert.equal(result.evidence?.rows[3].runs.map(r=>r.text).join(""),"Engineer");
+  assert.deepEqual(result.evidence?.rows[3].date,{text:"2020–2024",basis:"explicit-field"});
+  assert.ok(result.evidence?.rows[4].runs.some(r=>r.link?.href==="https://example.test/?a=1&b=2"));
+  const changed=source.replace(String.raw`\newcommand{\ResumeAIRole}[2]{#1\hfill {#2}}`,String.raw`\newcommand{\ResumeAIRole}[2]{#2}`);
+  const untrusted=await prepareTexImport(loose(changed));
+  assert.equal(untrusted.evidence?.rows.some(row=>row.kind==="role"),false);
+  assert.ok(untrusted.issues.some(i=>i.message.includes("Unsupported TeX command: ResumeAIRole")));
+});
+
+test("generated portable ZIP stages a connected experience tree with explicit dates and complete links",async()=>{
+  const {latexZip}=await import("../packages/latex/index.ts");
+  const {stageImport,importEvidence}=await import("../server/import-evidence.ts");
+  const {z}=await import("zod");
+  const draft={
+    design:{font:"Inter",size:10,gap:7,margin:10,color:"#982020",align:"left",paper:"A4"} as const,
+    children:[
+      {id:"header",type:"header",text:"Carmen Rivera"},
+      {id:"experience",type:"section",kind:"experience",text:"Experience",children:[
+        {id:"company",type:"experience",text:"Fictional Studio",children:[
+          {id:"role",type:"role",text:"Platform engineer",dates:"2020–2024",children:[
+            {id:"list",type:"list",text:"",children:[
+              {id:"bullet",type:"bullet",text:"Built 35% & more; see website and notes.",richText:[
+                {text:"Built 35% & more",bold:true,italic:true},{text:"; see "},
+                {text:"website",href:"https://example.test/?q=x%20y&z=2"},{text:" and "},
+                {text:"notes",href:"https://example.test/?a=1&b=2#details",underline:true},{text:"."},
+              ]},
+            ]},
+          ]},
+        ]},
+      ]},
+    ] as import("../packages/domain/types.ts").ResumeNode[],
+  };
+  const bytes=latexZip(draft);
+  const staged=await prepareTexImport({name:"generated.zip",size:bytes.length,arrayBuffer:async()=>bytes.buffer});
+  const evidence=z.strictObject(importEvidence).parse(staged.evidence);
+  assert.deepEqual(evidence.rows.map(row=>row.kind),["header","experience-heading","employer","role","bullet"]);
+  assert.deepEqual(evidence.rows[3].date,{text:"2020–2024",basis:"explicit-field"});
+  const tree=stageImport(evidence).children;
+  const section=tree[1], employer=section.children![0], role=employer.children![0], list=role.children![0], bullet=list.children![0];
+  assert.deepEqual([section.kind,employer.type,role.type,list.type,bullet.type],["experience","experience","role","list","bullet"]);
+  assert.equal(role.text,"Platform engineer");assert.equal(role.dates,"2020–2024");
+  assert.equal(bullet.text,"Built 35% & more; see website and notes.");
+  assert.ok(bullet.richText?.some(run=>run.bold&&run.italic&&run.text==="Built 35% & more"));
+  assert.deepEqual(bullet.richText?.filter(run=>run.href).map(run=>run.href),
+    ["https://example.test/?q=x%20y&z=2","https://example.test/?a=1&b=2#details"]);
+  assert.ok(staged.issues.some(issue=>issue.message.includes("review hierarchy and layout")));
+});

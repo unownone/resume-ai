@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { importTemplate, latex, latexZip } from "./index.ts";
 import { portableJpeg } from "./portable-portrait.ts";
+import { loadPortableFonts } from "./portable-fonts.ts";
+import { readTexZip } from "./project-import.ts";
+import { readFileSync } from "node:fs";
 import { selectResumeExport } from "../domain/export-selection.ts";
 import type { ResumeDraft } from "../domain/types.ts";
 
@@ -119,5 +122,92 @@ test("portable LaTeX includes only selected eligible JPEGs, strips metadata, and
     } finally {
       rmSync(cwd,{recursive:true,force:true});
     }
+  }
+});
+
+
+test("portable ZIP includes only referenced pinned family assets and reports fallback",async()=>{
+  const styled = { ...draft, design: {...draft.design, typography:{date:{font:"Noto Sans"}}},
+    children:[{id:"section",type:"section" as const,text:"Experience",typography:{font:"Space Grotesk"},
+      children:[{id:"bullet",type:"bullet" as const,text:"José and 50%.",richText:[
+        {text:"José",italic:true,bold:true},{text:" and 50%."}]}]}]};
+  const fetcher=async (path:RequestInfo|URL)=>new Response(readFileSync(new URL("../../public"+String(path),import.meta.url)));
+  const fonts=await loadPortableFonts(styled,fetcher);
+  const ZIP=latexZip(styled,{...fonts,files:[...fonts.files,["fonts/private-unused.ttf",new Uint8Array([1,2,3])]]});
+  assert.deepEqual(ZIP,latexZip(styled,fonts));
+  const archive=await readTexZip(ZIP);
+  assert.deepEqual([...archive.keys()],[
+    "main.tex","fonts/spacegrotesk-normal-400.ttf","fonts/spacegrotesk-normal-700.ttf","fonts/spacegrotesk-OFL.txt","fonts.json","README.txt"]);
+  const decoder=new TextDecoder();
+  const main=decoder.decode(archive.get("main.tex"));
+  assert.match(main,/AutoFakeSlant=0.2/u);
+  assert.equal((main.match(/\\fontspec\[/gu)||[]).length,2,"section and inherited bullet both use bundled face");
+  assert.match(main,/\\textit\{\\textbf\{José\}\}/u);
+  const manifest=JSON.parse(decoder.decode(archive.get("fonts.json")));
+  assert.deepEqual(manifest.requested,["Inter","Space Grotesk"]);
+  assert.deepEqual(manifest.mappings,[
+    {family:"Inter",resolved:"Latin Modern Roman"},
+    {family:"Space Grotesk",resolved:"Space Grotesk",italic:"Synthetic slant (the pinned family has no italic face)"},
+  ]);
+  assert.throws(()=>latexZip(styled,{...fonts,files:fonts.files.filter(([name])=>!name.endsWith("-OFL.txt"))}),/Incomplete or duplicate portable font assets/u);
+  if(process.env.RESUME_NATIVE_LATEX==="1"){
+    const cwd=mkdtempSync(join(tmpdir(),"resume-ai-licensed-font-"));
+    try{
+      writeFileSync(join(cwd,"project.zip"),ZIP);
+      execFileSync("unzip",["-tq","project.zip"],{cwd});
+      execFileSync("unzip",["-q","project.zip"],{cwd});
+      const log=execFileSync("lualatex",["--no-shell-escape","-halt-on-error","-interaction=nonstopmode","main.tex"],{cwd,encoding:"utf8",timeout:40_000});
+      assert.doesNotMatch(log,/Missing character:|Font shape .* undefined/iu);
+      const text=execFileSync("pdftotext",["main.pdf","-"],{cwd,encoding:"utf8"});
+      assert.match(text,/José and 50%\./u);
+      const pdfFonts=execFileSync("pdffonts",["main.pdf"],{cwd,encoding:"utf8"});
+      assert.match(pdfFonts,/SpaceGrotesk/iu);
+    } finally { rmSync(cwd,{recursive:true,force:true}); }
+  }
+});
+
+test("semantic portable source keeps independent dates and a deliberate Letter page boundary",async()=>{
+  const typed={design:{...draft.design,paper:"Letter",marginTop:12,marginRight:16,marginBottom:12,marginLeft:16},
+    children:[{id:"head",type:"header",text:"Riley Sample"},
+      {id:"experience",type:"section",kind:"experience",text:"Experience",children:[
+        {id:"employer",type:"experience",text:"Sample Studio",children:[
+          {id:"role",type:"role",text:"Engineer",dates:"2021–2026",children:[
+            {id:"list",type:"list",text:"",children:[{id:"bullet",type:"bullet",text:"Built source adapters."}]}]},
+        ]}]},
+      {id:"education",type:"section",text:"Training",pageBreakBefore:true,children:[
+        {id:"paragraph",type:"paragraph",text:"Course completed"}]}]} satisfies Pick<ResumeDraft,"children"|"design">;
+  const ZIP=latexZip(typed);
+  const archive=await readTexZip(ZIP);
+  const source=new TextDecoder().decode(archive.get("main.tex"));
+  assert.match(source,/\\ResumeAIHeader\{Riley Sample\}/u);
+  assert.match(source,/\\ResumeAIExperienceSection\{Experience\}/u);
+  assert.match(source,/\\ResumeAIEmployer\{Sample Studio\}\{\}/u);
+  assert.match(source,/\\ResumeAIRole\{Engineer\}\{[^\n]+2021–2026\}/u);
+  assert.match(source,/\\ResumeAIBullet\{Built source adapters.\}/u);
+  assert.match(source,/\\newpage\n[^]*?\\ResumeAISection\{Training\}/u);
+  assert.match(source,/letterpaper,top=12mm,right=16mm,bottom=12mm,left=16mm/u);
+  assert.deepEqual(importTemplate(source),typed.design);
+  assert.doesNotMatch(latex(typed),/\\ResumeAI/u,"legacy source contract remains unchanged");
+  if(process.env.RESUME_NATIVE_LATEX==="1"){
+    const cwd=mkdtempSync(join(tmpdir(),"resume-ai-typed-boundary-"));
+    try{
+      writeFileSync(join(cwd,"project.zip"),ZIP);
+      execFileSync("unzip",["-q","project.zip"],{cwd});
+      const log=execFileSync("lualatex",["--no-shell-escape","-halt-on-error","-interaction=nonstopmode","main.tex"],{cwd,encoding:"utf8",timeout:40_000});
+      assert.doesNotMatch(log,/Missing character:/iu);
+      const info=execFileSync("pdfinfo",["main.pdf"],{cwd,encoding:"utf8"});
+      assert.match(info,/Pages:\s+2/u);
+      assert.match(info,/Page size:\s+612 x 792 pts/u);
+      const xml=execFileSync("pdftotext",["-bbox","main.pdf","-"],{cwd,encoding:"utf8"});
+      const word=(text:string)=>new RegExp('<word xMin="([0-9.]+)" yMin="([0-9.]+)" xMax="([0-9.]+)" yMax="([0-9.]+)">'+text+'</word>','u').exec(xml);
+      const role=word("Engineer"),date=word("2021–2026"); assert.ok(role&&date);
+      assert.ok(Number(date[1])-Number(role[3])>100,"date must be in right-hand column");
+      assert.ok(Math.abs(Number(date[2])-Number(role[2]))<8,"date and title must be on same row");
+      const pages=xml.split("<page ");
+      assert.equal(pages.length,3);
+      assert.doesNotMatch(pages[1],/>Training</u);
+      assert.match(pages[2],/>Training</u);
+      assert.match(pages[2],/>completed</u);
+    } finally { rmSync(cwd,{recursive:true,force:true}); }
   }
 });

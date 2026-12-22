@@ -1,5 +1,9 @@
 import manifest from "../fonts/pinned.json" with {type:"json"};
 import type {ResumeDraft,ResumeNode} from "../domain/types.ts";
+import {isResumeFont} from "../fonts/catalog.ts";
+import {plainInlineText,richTextForNode} from "../domain/rich-text.ts";
+import {roleParts,supportsDateRow} from "../domain/role-parts.ts";
+import {supportsTrailingDetail,trailingDetailRuns} from "../domain/trailing-detail.ts";
 export type PortableFont = { family:string; regular:string; bold:string; italic?:string; boldItalic?:string };
 export type PortableFonts = { families:PortableFont[]; files:ReadonlyArray<readonly [string,Uint8Array<ArrayBuffer>]> };
 const maxSize=2_000_000;
@@ -40,23 +44,49 @@ export async function woffToTrueType(woff:Uint8Array<ArrayBuffer>):Promise<Uint8
   out.setUint32(head+8,(0xb1b0afba-checksum(result))>>>0);
   return result;
 }
-const licenseNames={"Noto Sans":"notosans","Space Grotesk":"spacegrotesk"} as const;
+// Exact OFL bytes shipped beside the integrity-pinned original faces.
+const licenseNames={
+  "Noto Sans": {stem:"notosans",sha256:"e2e177a32561584d4fc13aaa3cd8e53758a12910f013fe9ca125419111722029"},
+  "Space Grotesk": {stem:"spacegrotesk",sha256:"18a4de52385f6b988782639d5d0cc1326e5a8c2de9a7f01d7b20d9aedcc60943"},
+} as const;
+async function sha256(bytes:Uint8Array<ArrayBuffer>){
+ return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
+}
+export function portableRowFont(styleFont:string|undefined,typographyFont:string|undefined){
+ return isResumeFont(typographyFont)?typographyFont:styleFont;
+}
+export function portableReferencedFamilies(draft:Pick<ResumeDraft,"design"|"children">){
+ const used=new Set<string>();
+ if(draft.design.font)used.add(draft.design.font);
+ const visit=(n:ResumeNode,inheritedStyle:string|undefined,inheritedTypography:string|undefined)=>{
+   if(n.hidden)return;
+   const style=n.style?.font??inheritedStyle,typography=n.typography?.font??inheritedTypography;
+   if(n.text.trim()){
+     const font=portableRowFont(style,typography);
+     if(font)used.add(font);
+     const runs=richTextForNode(n);
+     const trailing=supportsTrailingDetail(n.type)&&trailingDetailRuns(n.trailingDetail).length;
+     if(!trailing&&supportsDateRow(n.type)&&roleParts(plainInlineText(runs),runs,n.dates).dates.length&&
+        draft.design.typography?.date?.font)used.add(draft.design.typography.date.font);
+   }
+   n.children?.forEach(child=>visit(child,style,typography));
+ };
+ draft.children.forEach(n=>visit(n,draft.design.font,undefined));
+ return [...used].sort();
+}
 export function requestedPortableFamilies(draft:Pick<ResumeDraft,"design"|"children">){
- const used=new Set<string>();if(draft.design.font)used.add(draft.design.font);
- if(draft.design.typography?.date?.font)used.add(draft.design.typography.date.font);
- const visit=(n:ResumeNode)=>{if(n.hidden)return;if(n.style?.font)used.add(n.style.font);if(n.typography?.font)used.add(n.typography.font);n.children?.forEach(visit)};
- draft.children.forEach(visit);return [...used].filter(f=>Object.hasOwn(licenseNames,f));
+ return portableReferencedFamilies(draft).filter(f=>Object.hasOwn(licenseNames,f));
 }
 export async function loadPortableFonts(draft:Pick<ResumeDraft,"design"|"children">,fetcher:typeof fetch=fetch):Promise<PortableFonts>{
   const files:Array<readonly [string,Uint8Array<ArrayBuffer>]>=[], families:PortableFont[]=[];
   for(const name of requestedPortableFamilies(draft)){
-    const family=name as keyof typeof licenseNames,stem=licenseNames[family],faces=manifest[family];
+    const family=name as keyof typeof licenseNames,{stem,sha256:licenseHash}=licenseNames[family],faces=manifest[family];
     const pick=async(style:string,weight:number)=>{
       const face=faces.find(f=>f.style===style&&f.weight===weight);
       if(!face)return;
       const res=await fetcher(face.asset,{signal:AbortSignal.timeout(10000)});if(!res.ok)throw Error("Could not load "+family);
       const raw=new Uint8Array(await res.arrayBuffer());if(raw.length>maxSize)throw Error("Font too large");
-      const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",raw)),x=>x.toString(16).padStart(2,"0")).join("");
+      const hash=await sha256(raw);
       if(hash!==face.sha256)throw Error("Pinned font integrity mismatch");
       const path=stem+"-"+style+"-"+weight+".ttf";
       files.push(["fonts/"+path,await woffToTrueType(raw)]);return path;
@@ -67,7 +97,7 @@ export async function loadPortableFonts(draft:Pick<ResumeDraft,"design"|"childre
     const license=await fetcher("/fonts/pinned/"+stem+"-OFL.txt",{signal:AbortSignal.timeout(10000)});
     if(!license.ok)throw Error("Could not load redistribution license");
     const data=new Uint8Array(await license.arrayBuffer());
-    if(!data.length||data.length>16000||!new TextDecoder().decode(data).includes("SIL OPEN FONT LICENSE"))throw Error("Pinned license unavailable");
+    if(!data.length||data.length>16000||await sha256(data)!==licenseHash)throw Error("Pinned license integrity mismatch");
     files.push(["fonts/"+stem+"-OFL.txt",data]);families.push({family,regular,bold,italic,boldItalic});
   }
   return {families,files};
@@ -75,9 +105,13 @@ export async function loadPortableFonts(draft:Pick<ResumeDraft,"design"|"childre
 export function portableFontCommand(command:"fontspec"|"setmainfont",family:string,fonts?:PortableFonts){
  const selected=fonts?.families.find(f=>f.family===family);
  if(!selected)return "\\"+command+"{Latin Modern Roman}";
- const paths=[selected.regular,selected.bold,selected.italic,selected.boldItalic].filter((v):v is string=>!!v);
- if(paths.some(p=>!/^(notosans|spacegrotesk)-(normal|italic)-(400|700)\.ttf$/.test(p)))throw Error("Invalid portable font path");
+ const definition=Object.hasOwn(licenseNames,family)?licenseNames[family as keyof typeof licenseNames]:undefined;
+ const stem=definition?.stem;
+ if(!stem||selected.regular!==stem+"-normal-400.ttf"||selected.bold!==stem+"-normal-700.ttf"||
+    (selected.italic!==undefined&&selected.italic!==stem+"-italic-400.ttf")||
+    (selected.boldItalic!==undefined&&selected.boldItalic!==stem+"-italic-700.ttf"))
+   throw Error("Invalid portable font path");
  const options=["Path=fonts/","BoldFont={"+selected.bold+"}",...(selected.italic?["ItalicFont={"+selected.italic+"}"]:[]),
-  ...(selected.boldItalic?["BoldItalicFont={"+selected.boldItalic+"}"]:[])];
+  ...(selected.boldItalic?["BoldItalicFont={"+selected.boldItalic+"}"]:[]),...(!selected.italic?["AutoFakeSlant=0.2"]:[])];
  return "\\"+command+"["+options.join(",")+"]{"+selected.regular+"}";
 }

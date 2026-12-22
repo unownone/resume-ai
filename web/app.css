@@ -858,6 +858,7 @@ textarea {
   }
   .shell .top .fork,
   .shell .export span,
+  .shell .top .import,
   .shell .headings {
     display: none;
   }
@@ -886,7 +887,7 @@ textarea {
   }
   .shell .mobile-tabs button {
     flex: 1;
-    min-height: 42px;
+    min-height: 44px;
   }
   .shell .editor .inspector {
     flex: 1;
@@ -1176,7 +1177,7 @@ textarea {
 .shell .tabs .edit-history .icon { margin-inline-start: 0; }
 .shell .top .save-draft { flex-shrink: 0; }
 @media (max-width: 760px) {
-  .shell .top .save-draft span, .shell .top .copy-public { display: none; }
+  .shell .top .save-draft span, .shell .top .copy-public, .shell .top .copy-private { display: none; }
   .shell .top .save-draft { padding: 5px; }
   .shell .tabs { gap: clamp(5px, 2vw, 12px); }
   .shell .tabs .edit-history { gap: 0; }
