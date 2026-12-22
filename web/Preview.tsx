@@ -18,6 +18,7 @@ import { supportsTrailingDetail, trailingDetailRuns } from "../packages/domain/t
 import { roleParts, supportsDateRow } from "../packages/domain/role-parts.ts";
 import { resolveDateTypography } from "../packages/domain/date-typography.ts";
 import { measurePrintPage } from "./print-geometry.ts";
+import type { ParagraphMetric } from "./pdf-spacing-review.ts";
 import { Copy, Minus, Plus } from "lucide-react";
 import { paginate } from "./paginate.ts";
 import "./preview.css";
@@ -628,6 +629,37 @@ function measurePages(model: ReturnType<typeof compose>, container: HTMLElement)
   for (let i = 0; i < Math.max(main.length, side.length); i++)
     result.push([i ? [] : lastTop, main[i] ?? [], side[i] ?? []]);
   return result;
+}
+
+/** Isolated, actual unscaled candidate line boxes: never read another preview. */
+export async function captureParagraphMetrics(draft:PreviewProps["draft"]):Promise<ParagraphMetric[]> {
+  const remoteNames=usedRemoteFamilies(draft.design?.font,draft.children,draft.design?.typography?.date?.font,draft.design?.typography?.emphasisFont);
+  if(remoteNames.length)throw Error("Spacing review requires bundled, locally measured fonts.");
+  const model=compose(draft.children,{...defaultDesign,...draft.design},draft.photo);
+  const host=document.createElement("div");
+  host.setAttribute("aria-hidden","true");host.inert=true;
+  Object.assign(host.style,{position:"fixed",visibility:"hidden",pointerEvents:"none",zIndex:"-1"});
+  document.body.append(host);
+  const root=createRoot(host),probe=createRef<HTMLDivElement>(),toPt=72/96;
+  try{
+    flushSync(()=>root.render(<Sheet model={model} groups={model.groups} measure={probe}/>));
+    if(!probe.current)throw Error("Could not measure candidate.");
+    probe.current.getBoundingClientRect();
+    let timeout:number|undefined;
+    try{await Promise.race([document.fonts.ready,new Promise<never>((_,reject)=>{
+      timeout=window.setTimeout(()=>reject(Error("Candidate fonts did not settle. Try measuring again.")),5000);
+    })]);}finally{window.clearTimeout(timeout);}
+    const failed=[...document.fonts].some(face=>face.status==="error"&&["Inter Resume","Instrument Sans Resume","Source Serif 4 Resume"].includes(face.family.replace(/^['"]|['"]$/gu,"")));
+    if(failed)throw Error("A bundled candidate font failed to load. Try measuring again.");
+    const paper=probe.current.getBoundingClientRect();
+    return Array.from(probe.current.querySelectorAll<HTMLElement>(".sheet-paragraph")).map(el=>{
+      const box=el.getBoundingClientRect(),css=getComputedStyle(el);
+      return {id:el.dataset.blockId??"",text:el.textContent??"",top:(box.top-paper.top)*toPt,left:(box.left-paper.left)*toPt,
+        height:box.height*toPt,lineHeight:parseFloat(css.lineHeight)*toPt,size:parseFloat(css.fontSize)*toPt,marginTop:parseFloat(css.marginTop)*toPt,
+        face:JSON.stringify([css.fontFamily,css.fontSize,css.fontWeight,css.fontStyle,css.lineHeight,css.fontSynthesis]),
+        region:el.closest(".sheet-main")?1:el.closest(".sheet-side")?2:0};
+    });
+  }finally{root.unmount();host.remove();}
 }
 
 export async function capturePrintPages(draft: PreviewProps["draft"]) {

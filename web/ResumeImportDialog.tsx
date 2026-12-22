@@ -17,7 +17,8 @@ import { proposePdfContinuations, attachPdfContinuation, detachPdfContinuation, 
 import { uniformPdfPaper } from "./import-paper.ts";
 import { correctImport,importCounts,reviewFinding,importWarningKey,pdfSourceNotice } from "./import-review.ts";
 import type { ReviewCorrection, SourceNotice } from "./import-review.ts";
-import Preview from "./Preview.tsx";
+import Preview,{captureParagraphMetrics} from "./Preview.tsx";
+import {proposePdfSpacing,applyPdfSpacing,type SpacingProposal} from "./pdf-spacing-review.ts";
 
 type Candidate = { children:ResumeNode[]; design:Partial<ResumeDesign>; notices:SourceNotice[]; warnings:ImportWarning[]; detail:string; paperBasis?:"pdf-measured"|"tex-declared" };
 type Evidence=ImportEvidence;
@@ -46,6 +47,10 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [preserveFonts,setPreserveFonts]=useState(false);
   const [datePairs,setDatePairs]=useState<DatePair[]>([]);
   const [continuations,setContinuations]=useState<ContinuationPair[]>([]);
+  const [spacing,setSpacing]=useState<{key:string;proposals:SpacingProposal[];accepted:boolean}|null>(null);
+  const [spacingPending,setSpacingPending]=useState(false);
+  const spacingKeyRef=useRef("");
+  const spacingGeneration=useRef(0);
   const [preserveInset,setPreserveInset]=useState(false),[adjustInset,setAdjustInset]=useState<string|null>(null);
   const paperProposal=useRef<string|undefined>(undefined);
   const [previewVisible,setPreviewVisible]=useState(()=>!matchMedia("(max-width: 43rem)").matches);
@@ -58,9 +63,9 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [issues,setIssues]=useState<TexProjectIssue[]>([]);
   const [additional,setAdditional]=useState<Map<string,Uint8Array>>(()=>new Map());
   const [assetPath,setAssetPath]=useState("");
-  useEffect(()=>()=>active.current?.abort(),[]);
+  useEffect(()=>()=>{active.current?.abort();spacingGeneration.current++;},[]);
   function reset(next:File|null){
-    active.current?.abort();setBusy(false);setFile(next);setCandidate(null);setError("");setAccept(false);setStage(0);setEntries([]);setEntry("");setPreservePaper(false);paperProposal.current=undefined;setDatePairs([]);setContinuations([]);setPdfSource(null);setPreserveSizes(false);setPreserveFonts(false);setPreserveInset(false);setAdjustInset(null);setReviewEvidence(null);setReviewFont(design.font||"Inter");setOriginalEvidence(null);setOriginalWarnings([]);setLinkInputs({});setIssues([]);setAdditional(new Map());setAssetPath("");setConfirmReplace(false);setReplace(false);
+    active.current?.abort();setBusy(false);setFile(next);setCandidate(null);setError("");setAccept(false);setStage(0);setEntries([]);setEntry("");setPreservePaper(false);paperProposal.current=undefined;setDatePairs([]);setContinuations([]);setSpacing(null);spacingGeneration.current++;setSpacingPending(false);setPdfSource(null);setPreserveSizes(false);setPreserveFonts(false);setPreserveInset(false);setAdjustInset(null);setReviewEvidence(null);setReviewFont(design.font||"Inter");setOriginalEvidence(null);setOriginalWarnings([]);setLinkInputs({});setIssues([]);setAdditional(new Map());setAssetPath("");setConfirmReplace(false);setReplace(false);
     setName(next?.name.replace(/\.(pdf|tex|zip|json)$/iu,"").slice(0,150)||"");
   }
   async function addAsset(selected:File|null){
@@ -82,7 +87,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   }
   async function read(){
     if(!file||busy)return;active.current?.abort();const controller=new AbortController();active.current=controller;
-    setBusy(true);setError("");setStage(1);setCandidate(null);setAccept(false);setConfirmReplace(false);setDatePairs([]);setContinuations([]);setPdfSource(null);setPreserveSizes(false);setPreserveFonts(false);setPreserveInset(false);setAdjustInset(null);
+    setBusy(true);setError("");setStage(1);setCandidate(null);setAccept(false);setConfirmReplace(false);setDatePairs([]);setContinuations([]);setSpacing(null);spacingGeneration.current++;setSpacingPending(false);setPdfSource(null);setPreserveSizes(false);setPreserveFonts(false);setPreserveInset(false);setAdjustInset(null);
     const signal=controller.signal;const notices:SourceNotice[]=[];let nextDesign={...design};
     try{
       let evidence:unknown;let detail="Evidence file";let paperBasis:Candidate["paperBasis"];
@@ -133,7 +138,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   function revert(){
     if(!originalEvidence||!candidate)return;
     const result=match(originalEvidence);
-    setDatePairs([]);setContinuations([]);setReviewEvidence(originalEvidence);setCandidate({...candidate,children:result.children,warnings:result.warnings});
+    setDatePairs([]);setContinuations([]);setSpacing(null);spacingGeneration.current++;setSpacingPending(false);setReviewEvidence(originalEvidence);setCandidate({...candidate,children:result.children,warnings:result.warnings});
     setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveInset(false);setAdjustInset(null);setLinkInputs({});setError("");
   }
   function reviewDatePair(pair:DatePair,restore=false){
@@ -169,16 +174,32 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   }));
   const fontProposals=pdfSource&&reviewEvidence&&candidate?proposePdfFonts(pdfSource,reviewEvidence,match(reviewEvidence).provenance,candidate.children,continuations):[];
   const sized=candidate&&(preserveSizes?applySizes(candidate.children):candidate.children);
-  const reviewedChildren=sized&&(preserveFonts?applyPdfFonts(sized,fontProposals):sized);
+  const styledChildren=sized&&(preserveFonts?applyPdfFonts(sized,fontProposals):sized);
   const observedInset=pdfSource ? proposePdfLeftInset(pdfSource) : undefined;
   const chosenInset=adjustInset===null ? observedInset : adjustInset.trim()==="" ? undefined : Number(adjustInset);
   const insetValid=chosenInset!==undefined&&Number.isFinite(chosenInset)&&chosenInset>=edgeMarginMm.min&&chosenInset<=edgeMarginMm.max;
   const reviewedDesign=candidate&&{...candidate.design,font:reviewFont,paper:preservePaper?candidate.design.paper:design.paper,
     ...(preserveInset&&insetValid?{marginLeft:chosenInset}:{}),
   };
+  const spacingKey=pdfSource&&reviewEvidence&&styledChildren&&reviewedDesign&&preserveSizes ? JSON.stringify([reviewEvidence,styledChildren,reviewedDesign]) : "";
+  spacingKeyRef.current=spacingKey;
+  const validSpacing=spacingKey&&spacing?.key===spacingKey?spacing:null;
+  useEffect(()=>{spacingGeneration.current++;setSpacing(null);setSpacingPending(false);},[spacingKey]);
+  const reviewedChildren=styledChildren&&(validSpacing?.accepted?applyPdfSpacing(styledChildren,validSpacing.proposals):styledChildren);
+  async function measureSpacing(){
+    if(!spacingKey||!pdfSource||!reviewEvidence||!styledChildren||!reviewedDesign||spacingPending)return;
+    const key=spacingKey,generation=++spacingGeneration.current;setSpacingPending(true);setError("");setAccept(false);setConfirmReplace(false);
+    try{
+      const metrics=await captureParagraphMetrics({children:styledChildren,design:reviewedDesign});
+      if(spacingKeyRef.current!==key||spacingGeneration.current!==generation)return;
+      const proposals=proposePdfSpacing(pdfSource,reviewEvidence,match(reviewEvidence).provenance,styledChildren,metrics);
+      setSpacing({key,proposals,accepted:false});
+    }catch(e){if(spacingKeyRef.current===key&&spacingGeneration.current===generation)setError(e instanceof Error?e.message:"Could not measure spacing.");}
+    finally{if(spacingGeneration.current===generation)setSpacingPending(false);}
+  }
   const findings=[...new Map([...originalWarnings,...(candidate?.warnings??[])].map(w=>[importWarningKey(w),w])).values()];
   const requiresReview=!!(candidate&&(candidate.notices.length||findings.length||reviewEvidence?.rows.length!==originalEvidence?.rows.length));
-  const applyBlocked=busy||(preserveInset&&!insetValid)||(!(replace?replacement?.name:name.trim()))||(requiresReview&&!accept)||(replace&&(!replacement||replacementUnavailable||!confirmReplace));
+  const applyBlocked=busy||spacingPending||(preserveInset&&!insetValid)||(!(replace?replacement?.name:name.trim()))||(requiresReview&&!accept)||(replace&&(!replacement||replacementUnavailable||!confirmReplace));
   async function create(){
     if(!candidate||applyBlocked||committing.current)return;
     committing.current=true;setBusy(true);setError("");
@@ -242,6 +263,13 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
         <FieldDescription>{fontProposals.length>0?([ ...new Set(fontProposals.map(p=>p.name)) ].join(", ")+". "):""}Embedded font names matched to local bundled families, weights and italic faces; not proof of font version or exact glyph metrics. Mixed, changed, unsupported or inherited rows keep the selected draft font. No font files are imported.</FieldDescription>
       </Field>}
       {measured.length>0&&<Field orientation="horizontal"><Checkbox id="preserve-import-sizes" checked={preserveSizes} onCheckedChange={v=>{setPreserveSizes(v===true);setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-sizes">Use measured source text sizes ({measured.length} rows)</FieldLabel><FieldDescription>Only verified horizontal, uniform-size rows. Remaining font families, weights, colors and positions are not inferred.</FieldDescription></Field>}
+      {spacingKey&&<Field>
+        <FieldLabel>Source paragraph spacing</FieldLabel>
+        <FieldDescription>Measure only unchanged, adjacent, same-size single-line paragraphs. Compare their original baseline pitch to actual candidate line boxes; unresolved columns, wrapped candidate text or negative gaps are not adjusted.</FieldDescription>
+        <Button type="button" variant="outline" disabled={busy||spacingPending} onClick={()=>void measureSpacing()}>{spacingPending?"Measuring…":"Review measured source spacing"}</Button>
+        {validSpacing&&(validSpacing.proposals.length?<><TransferSummary items={validSpacing.proposals.map(p=>({label:"Page "+p.page+" · "+p.sourceId,value:p.sourcePitch.toFixed(2)+" pt source pitch · "+p.candidatePitch.toFixed(2)+" pt candidate · "+p.spaceBefore.toFixed(2)+" pt proposed gap"}))}/>
+        <div className="row"><Checkbox id="preserve-import-spacing" checked={validSpacing.accepted} onCheckedChange={v=>{setSpacing({...validSpacing,accepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-spacing">Use reviewed source paragraph spacing ({validSpacing.proposals.length} rows)</FieldLabel></div></>:<FieldDescription>No adjacent rows met the measured spacing safeguards.</FieldDescription>)}
+      </Field>}
       {observedInset!==undefined&&<Field>
         <div className="row"><Checkbox id="preserve-import-left-inset" checked={preserveInset} onCheckedChange={v=>{setPreserveInset(v===true);setAdjustInset(null);setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-left-inset">Use observed left text inset: {observedInset.toFixed(2)} mm</FieldLabel></div>
         <FieldDescription>Repeated left-aligned source rows suggest this inset. It is not verified margin metadata; top, right and bottom margins are unchanged. Compare the candidate and adjust if needed.</FieldDescription>
