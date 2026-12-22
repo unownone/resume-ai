@@ -1,4 +1,4 @@
-import type { ResumeNode, ResumeNodeType, RichTextRun } from "../domain/types.ts";
+import type { ResumeNode, ResumeNodeType, RichTextRun, PaperSize } from "../domain/types.ts";
 
 import { defaultFontName, pdfSupportedFamily } from "../fonts/catalog.ts";
 import { safeHref } from "../domain/rich-text.ts";
@@ -112,7 +112,17 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const entry = requested ?? (entries.length === 1 ? entries[0] : undefined);
   const nodes: ResumeNode[] = [];
   const issues: TexProjectIssue[] = [];
-  if (!entry) return { entries, nodes, issues };
+  const paperHints = new Set<PaperSize>();
+  let paperAmbiguous=false, supportedClassCount=0;
+  function paperOptions(options:string|undefined){
+    for(const raw of options?.split(",")??[]){
+      const token=raw.trim();
+      if(/^(?:paper\s*=\s*)?letterpaper$/.test(token))paperHints.add("Letter");
+      else if(/^(?:paper\s*=\s*)?a4paper$/.test(token))paperHints.add("A4");
+      else if(/paper|landscape|layout|orientation/i.test(token))paperAmbiguous=true;
+    }
+  }
+  if (!entry) return { entries, nodes, issues, declaredPaper:undefined, paperWarning:undefined };
   const active = new Set<string>();
   type DialectName = keyof typeof knownDialect;
   const dialect = new Set<DialectName>();
@@ -158,6 +168,12 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
     const closing = bodyOnly ? /\\end\s*\{document\}/.exec(source.slice(offset)) : null;
     if (bodyOnly && !closing) throw new Error("TeX document is missing its closing boundary");
     const limit = closing ? offset + closing.index : source.length;
+    // Explicit page-register mutations, landscape wrappers, or dynamic
+    // declaration constructs make named-paper hints unsafe. Source is never
+    // compiled, so the result is advisory, not measured physical geometry.
+    if(/\\(?:paperwidth|paperheight|pdfpagewidth|pdfpageheight|pagewidth|pageheight|papersize|special|newgeometry|restoregeometry|loadgeometry|PassOptionsToPackage|PassOptionsToClass|pdfvariable|catcode|csname|directlua)\b|\\begin\s*\{landscape\}/.test(source))paperAmbiguous=true;
+    if(bodyOnly&&/\\(?:geometry|usepackage|documentclass)\b/.test(source.slice(offset,limit)))paperAmbiguous=true;
+    let seenGeometryCommands=0;
     const dir = dirname(file);
     const lineStarts = [0];
     for (let i=0; i<source.length; i++) if(source[i]==="\n") lineStarts.push(i+1);
@@ -200,6 +216,14 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       }
     }
     function dependency(index:number, name:string, argument:string, option?:string) {
+      if(name==="geometry"){seenGeometryCommands++;paperOptions(argument);return;}
+      if(name==="documentclass"){
+        supportedClassCount++;
+        if(/^(article|report|book)$/.test(argument.trim()))paperOptions(option);
+        else paperAmbiguous=true;
+      }
+      if((name==="usepackage"||name==="RequirePackage")&&argument.split(",").map(v=>v.trim()).includes("geometry"))paperOptions(option);
+      if(argument.split(",").some(v=>/^(lscape|pdflscape)$/.test(v.trim())))paperAmbiguous=true;
       if(name==="setmainfont" || name==="setsansfont" || name==="setmonofont" || name==="fontspec"){
         font(index,argument.trim(),option);return;
       }
@@ -229,7 +253,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         const index=i, command=commandAt(source,i,declarationEnd);i=command.next;
         const opt=group(source,i,declarationEnd,"[","]");if(opt)i=opt.next;
         const arg=group(source,i,declarationEnd);
-        if (arg && /^(documentclass|usepackage|RequirePackage|LoadClass|setmainfont|setsansfont|setmonofont|graphicspath)$/.test(command.name)) {
+        if (arg && /^(documentclass|usepackage|RequirePackage|LoadClass|setmainfont|setsansfont|setmonofont|graphicspath|geometry)$/.test(command.name)) {
           dependency(index,command.name,value(arg),opt?value(opt):undefined);i=arg.next;
         } else if (/^(input|include)$/.test(command.name)) {
           if(!arg){report(index,"missing-content","Unsupported preamble input syntax");continue;}
@@ -251,6 +275,11 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           titleFields.push({kind:command.name==="title"?"header":"paragraph",span:arg});i=arg.next;
         } else if (arg) i=arg.next;
       }
+    }
+    const declarationSource=definitionsOnly?source:source.slice(0,offset);
+    if(bodyOnly||definitionsOnly){
+      const observed=(declarationSource.match(/\\geometry\b/g)??[]).length;
+      if(observed!==seenGeometryCommands)paperAmbiguous=true;
     }
     if(definitionsOnly){active.delete(file);return;}
     let runs: RichTextRun[] = [];
@@ -382,8 +411,21 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           }
           if(!environments.has(environment))report(index,"unsupported","Unsupported TeX environment: "+environment+" · body parsed as text");
           if(cmd==="begin"){
-            const n=({tabular:1,"tabular*":2,tabularx:2,minipage:1,multicols:1,array:1} as Record<string,number>)[environment]??0;
-            for(let j=0;j<n;j++)requireArg();
+            // Placement belongs to these environment signatures, not visible
+            // text. Minipage allows position, height and inner position before
+            // the required width. For tabular* / tabularx the width comes
+            // first and the optional placement precedes the column spec.
+            const placements=(max:number)=>{
+              for(let j=0;j<max;j++){
+                const placement=group(source,i,end,"[","]");
+                if(!placement)break;
+                i=placement.next;
+              }
+            };
+            if(environment==="minipage"){placements(3);requireArg();}
+            else if(environment==="tabular"||environment==="array"){placements(1);requireArg();}
+            else if(environment==="tabular*"||environment==="tabularx"){requireArg();placements(1);requireArg();}
+            else if(environment==="multicols")requireArg();
           }
           if(!inline)flush();
           continue;
@@ -396,6 +438,17 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           const setting=value(requireArg());
           if(cmd==="fontseries"){if(/^(b|bx)$/.test(setting))marks.bold=true;else if(setting==="m")delete marks.bold;}
           if(cmd==="fontshape"){if(/^(it|sl)$/.test(setting))marks.italic=true;else if(setting==="n")delete marks.italic;}
+          continue;
+        }
+        if(cmd==="colorbox"||cmd==="fcolorbox"){
+          layoutNotice(index);
+          // Color names describe a layout decoration rather than words to
+          // keep. The content can contain a minipage, lists or paragraphs,
+          // so preserve the current block context instead of flattening it.
+          requireArg();
+          if(cmd==="fcolorbox")requireArg();
+          const content=requireArg();
+          parseRange(content.start,content.end,marks,depth+1,inline);
           continue;
         }
         if(Object.hasOwn(layoutArguments,cmd)){
@@ -418,7 +471,10 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
     active.delete(file);
   }
   visit(entry, true);
-  return { entries, entry, nodes, issues };
+  const declaredPaper=!paperAmbiguous&&supportedClassCount===1&&paperHints.size===1?[...paperHints][0]:undefined;
+  const paperWarning=(!declaredPaper&&(paperHints.size>0||paperAmbiguous))
+    ?"TeX paper declaration is unsupported or conflicting; keep the current paper until reviewed.":undefined;
+  return { entries, entry, nodes, issues, declaredPaper, paperWarning };
 }
 
 /** Read a bounded UTF-8 ZIP in memory. Only stored/deflated regular files. */

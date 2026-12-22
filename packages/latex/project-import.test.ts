@@ -224,3 +224,51 @@ test("deflated ZIP32 archive with data descriptor imports; tampered descriptor a
   const broken=zip.slice();new DataView(broken.buffer).setUint32(local.length+compressed.length+12,2,true);
   await assert.rejects(readTexZip(broken),/ZIP/);
 });
+
+test("generic optional minipage placement and color boxes retain sidebar text without decoration literals",()=>{
+  const result=parseTexProject(files({"main.tex":String.raw`\begin{document}
+\begin{minipage}[t]{0.27\linewidth}
+\colorbox{frost}{\begin{minipage}[t][2in][c]{0.91\linewidth}
+\section{Expertise}
+Go\par
+SQL\par
+\end{minipage}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.69\linewidth}
+\section{Experience}
+\begin{itemize}
+\item Built \textbf{systems} and \href{https://example.test/?a=1\&b=2}{notes}.
+\end{itemize}
+\end{minipage}
+\begin{tabular*}{\linewidth}[t]{lr}Left & Right\\\end{tabular*}
+\end{document}`}));
+  const flatten=(nodes:typeof result.nodes):string[]=>nodes.flatMap(n=>[n.text,...flatten(n.children??[])]);
+  const rows=flatten(result.nodes);
+  assert.deepEqual(rows.slice(0,5),["Expertise","Go","SQL","Experience","Built systems and notes."]);
+  assert.ok(rows.join(" ").includes("Left & Right"));
+  assert.doesNotMatch(rows.join(" "),/frost|linewidth|0\.27|2in|\[t\]/);
+  assert.ok(result.issues.some(issue=>issue.kind==="unsupported"&&issue.message.includes("minipage")));
+  assert.ok(result.issues.some(issue=>issue.message.includes("typography and positioning not applied")));
+});
+
+test("explicit named TeX paper is advisory and conflicting or custom dimensions suppress it",()=>{
+  const doc=(preamble:string)=>preamble+String.raw`\begin{document}Fictional text\end{document}`;
+  const parse=(source:string)=>parseTexProject(files({"main.tex":source}));
+  assert.equal(parse(doc(String.raw`\documentclass[letterpaper,10pt]{article}\geometry{letterpaper,margin=12mm}`)).declaredPaper,"Letter");
+  assert.equal(parse(doc(String.raw`\documentclass{article}\usepackage[a4paper]{geometry}`)).declaredPaper,"A4");
+  assert.equal(parse(doc(String.raw`\documentclass{article}`)).declaredPaper,undefined);
+  assert.equal(parse(doc(String.raw`\documentclass[letterpaper]{article}\geometry{a4paper}`)).declaredPaper,undefined);
+  assert.ok(parse(doc(String.raw`\documentclass[letterpaper]{article}\geometry{a4paper}`)).paperWarning);
+  for(const preamble of [
+    String.raw`\documentclass[letterpaper,landscape]{article}`,
+    String.raw`\documentclass[letterpaper]{article}\geometry{paperwidth=200mm,paperheight=300mm}`,
+    String.raw`\documentclass[letterpaper]{article}\setlength{\paperwidth}{123mm}`,
+    String.raw`\documentclass[letterpaper]{article}\newcommand{\changepaper}{\geometry{a4paper}}`,
+    String.raw`\documentclass[letterpaper]{custom}`,
+  ])assert.equal(parse(doc(preamble)).declaredPaper,undefined,preamble);
+  const project=parseTexProject(files({
+    "main.tex":doc(String.raw`\documentclass[letterpaper]{article}\usepackage{layout}`),
+    "layout.sty":String.raw`\RequirePackage{geometry}\geometry{letterpaper,left=12mm}`,
+  }));
+  assert.equal(project.declaredPaper,"Letter");
+});

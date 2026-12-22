@@ -14,7 +14,7 @@ import { correctImport,importCounts,reviewFinding,importWarningKey,pdfSourceNoti
 import type { ReviewCorrection, SourceNotice } from "./import-review.ts";
 import Preview from "./Preview.tsx";
 
-type Candidate = { children:ResumeNode[]; design:Partial<ResumeDesign>; notices:SourceNotice[]; warnings:ImportWarning[]; detail:string };
+type Candidate = { children:ResumeNode[]; design:Partial<ResumeDesign>; notices:SourceNotice[]; warnings:ImportWarning[]; detail:string; paperBasis?:"pdf-measured"|"tex-declared" };
 type Evidence=ImportEvidence;
 type ImportInput=Pick<ResumeDraft,"name"|"children"|"design"|"folderId">;
 const schema=z.strictObject(importEvidence);
@@ -37,6 +37,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [name,setName]=useState(""),[stage,setStage]=useState(0),[error,setError]=useState(""),[accept,setAccept]=useState(false);
   const [busy,setBusy]=useState(false),[entries,setEntries]=useState<string[]>([]),[entry,setEntry]=useState("");
   const [preservePaper,setPreservePaper]=useState(false);
+  const paperProposal=useRef<string|undefined>(undefined);
   const [previewVisible,setPreviewVisible]=useState(()=>!matchMedia("(max-width: 43rem)").matches);
   const [reviewEvidence,setReviewEvidence]=useState<Evidence|null>(null);
   const [originalEvidence,setOriginalEvidence]=useState<Evidence|null>(null);
@@ -49,7 +50,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [assetPath,setAssetPath]=useState("");
   useEffect(()=>()=>active.current?.abort(),[]);
   function reset(next:File|null){
-    active.current?.abort();setBusy(false);setFile(next);setCandidate(null);setError("");setAccept(false);setStage(0);setEntries([]);setEntry("");setPreservePaper(false);setReviewEvidence(null);setReviewFont(design.font||"Inter");setOriginalEvidence(null);setOriginalWarnings([]);setLinkInputs({});setIssues([]);setAdditional(new Map());setAssetPath("");setConfirmReplace(false);setReplace(false);
+    active.current?.abort();setBusy(false);setFile(next);setCandidate(null);setError("");setAccept(false);setStage(0);setEntries([]);setEntry("");setPreservePaper(false);paperProposal.current=undefined;setReviewEvidence(null);setReviewFont(design.font||"Inter");setOriginalEvidence(null);setOriginalWarnings([]);setLinkInputs({});setIssues([]);setAdditional(new Map());setAssetPath("");setConfirmReplace(false);setReplace(false);
     setName(next?.name.replace(/\.(pdf|tex|zip|json)$/iu,"").slice(0,150)||"");
   }
   async function addAsset(selected:File|null){
@@ -74,11 +75,11 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     setBusy(true);setError("");setStage(1);setCandidate(null);setAccept(false);setConfirmReplace(false);
     const signal=controller.signal;const notices:SourceNotice[]=[];let nextDesign={...design};
     try{
-      let evidence:unknown;let detail="Evidence file";
+      let evidence:unknown;let detail="Evidence file";let paperBasis:Candidate["paperBasis"];
       if(/\.pdf$/iu.test(file.name)){
         const {extractBrowserPdfEvidence}=await import("./pdf-import.ts");const pdf=await extractBrowserPdfEvidence(file,{signal});
         signal.throwIfAborted();detail=pdf.pages.length+" source pages";evidence=pdf.evidence;
-        const paper=uniformPdfPaper(pdf.pages);if(paper)nextDesign={...nextDesign,paper};
+        const paper=uniformPdfPaper(pdf.pages);if(paper){nextDesign={...nextDesign,paper};paperBasis="pdf-measured";}
         notices.push(...pdf.warnings.map(w=>pdfSourceNotice(w.page,w.code)));
         notices.push({location:file.name,original:"PDF layout, links and formatting",proposed:"Local editable evidence",impact:"Compare layout, font and page breaks with the source; extraction is not pixel fidelity."});
       }else if(/\.(tex|zip)$/iu.test(file.name)){
@@ -88,6 +89,10 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
         setAssetPath(path=>required.some(issue=>issue.path===path)?path:required[0]?.path??"");
         if(!result.evidence)throw Error(result.entries.length>1&&!entry?"Choose the main TeX document and retry.":"Required TeX source content could not be recovered.");
         evidence=result.evidence;detail="Editable TeX source";
+        if(result.declaredPaper){
+          nextDesign={...nextDesign,paper:result.declaredPaper};paperBasis="tex-declared";
+          notices.push({location:file.name,original:"Explicit TeX paper declaration",proposed:result.declaredPaper,impact:"Advisory named source paper; no TeX execution or measured source dimensions. Apply only by choosing the paper option."});
+        }else if(result.paperWarning)notices.push({location:file.name,original:"TeX paper declaration",proposed:"Keep current paper",impact:result.paperWarning});
         notices.push(...result.issues.map(issue=>({location:issue.file+":"+issue.line,original:issue.path??issue.kind,proposed:issue.message,impact:issue.kind==="missing-asset"?"Visual asset is not restored automatically; supply the source file or explicitly accept the limitation.":"Unsupported layout or command remains unverified."})));
         notices.push({location:file.name,original:"TeX source and dependencies",proposed:"Parse supported content without execution",impact:"Review unsupported formatting and assets; no pixel fidelity claim."});
       }else if(/\.json$/iu.test(file.name)){
@@ -97,7 +102,10 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       signal.throwIfAborted();setStage(2);
       const parsed=schema.parse(evidence);const result=match(parsed);signal.throwIfAborted();
       setReviewEvidence(parsed);setOriginalEvidence(parsed);setOriginalWarnings(result.warnings);setLinkInputs({});
-      setCandidate({children:result.children,design:nextDesign,notices,warnings:result.warnings,detail});setStage(3);
+      const proposal=paperBasis?paperBasis+":"+nextDesign.paper:undefined;
+      if(proposal!==paperProposal.current)setPreservePaper(false);
+      paperProposal.current=proposal;
+      setCandidate({children:result.children,design:nextDesign,notices,warnings:result.warnings,detail,paperBasis});setStage(3);
     }catch(e){if(!signal.aborted)setError(e instanceof Error?e.message:"Unable to read this file.");}
     finally{if(!signal.aborted)setBusy(false);}
   }
@@ -157,7 +165,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       {replace?<Field orientation="horizontal"><Checkbox id="confirm-import-replace" checked={confirmReplace} onCheckedChange={v=>setConfirmReplace(v===true)}/><FieldLabel htmlFor="confirm-import-replace">I confirm replacing the saved resume content and design, including removal of its current portrait. Published revisions are unchanged.</FieldLabel></Field>:<Field><FieldLabel htmlFor="import-resume-name">Resume name</FieldLabel><Input id="import-resume-name" value={name} maxLength={150} onChange={e=>setName(e.target.value)}/></Field>}
       <Field><FieldLabel htmlFor="import-review-font">Font for editable draft</FieldLabel><NativeSelect id="import-review-font" value={reviewFont} onChange={e=>{setReviewFont(e.target.value);setAccept(false);setConfirmReplace(false);}}>{[...new Set([design.font||"Inter","Inter","Instrument Sans","Noto Sans","Space Grotesk","Source Serif 4",...(originalEvidence?.rows.flatMap(row=>row.observedFont&&isResumeFont(row.observedFont)?[row.observedFont]:[])??[])])].map(font=><NativeSelectOption key={font} value={font}>{font}</NativeSelectOption>)}</NativeSelect><FieldDescription>Choose a substitute if the original font was not verified.</FieldDescription></Field>
       {reviewEvidence&&<Collapsible><CollapsibleTrigger asChild><Button variant="ghost">Review source grouping ({reviewEvidence.rows.length} rows)</Button></CollapsibleTrigger><CollapsibleContent>{reviewEvidence.rows.map((row,i)=><Field key={row.sourceId}><FieldLabel htmlFor={"import-row-kind-"+i}>{row.runs.map(run=>run.text).join("").slice(0,90)}</FieldLabel><NativeSelect id={"import-row-kind-"+i} value={row.kind} onChange={e=>correct({kind:"row-kind",sourceId:row.sourceId,value:e.target.value as Evidence["rows"][number]["kind"]})}>{kinds.map(kind=><NativeSelectOption key={kind} value={kind}>{kind.replaceAll("-"," ")}</NativeSelectOption>)}</NativeSelect><div className="row"><Button variant="ghost" disabled={i===0} onClick={()=>correct({kind:"move-row",sourceId:row.sourceId,direction:-1})}>Move row up</Button><Button variant="ghost" disabled={i===reviewEvidence.rows.length-1} onClick={()=>correct({kind:"move-row",sourceId:row.sourceId,direction:1})}>Move row down</Button></div><Button variant="ghost" onClick={()=>correct({kind:"omit-row",sourceId:row.sourceId})}>Omit this source row</Button></Field>)}<Button variant="outline" onClick={revert}>Reset source corrections</Button></CollapsibleContent></Collapsible>}
-      {candidate.design.paper && candidate.design.paper!==design.paper && <Field orientation="horizontal"><Checkbox id="preserve-import-paper" checked={preservePaper} onCheckedChange={v=>{setPreservePaper(v===true);setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-paper">Use detected source paper: {candidate.design.paper}</FieldLabel></Field>}
+      {candidate.design.paper && candidate.design.paper!==design.paper && <Field orientation="horizontal"><Checkbox id="preserve-import-paper" checked={preservePaper} onCheckedChange={v=>{setPreservePaper(v===true);setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-paper">{candidate.paperBasis==="tex-declared"?"Use declared TeX paper: ":"Use detected source paper: "}{candidate.design.paper}</FieldLabel></Field>}
       {originalEvidence&&reviewEvidence&&findings.map(warning=>{
         const key=importWarningKey(warning),finding=reviewFinding(warning,originalEvidence,reviewEvidence,reviewFont,candidate.children);
         const row=reviewEvidence.rows.find(row=>row.sourceId===warning.sourceId);
