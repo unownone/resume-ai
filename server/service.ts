@@ -1,4 +1,4 @@
-import { applicableEditableFlowPlan, flowLimits } from "../packages/domain/flow-layout.ts";
+import { applicableEditableFlowPlan, flowLimits, validateFirstDisplayBox } from "../packages/domain/flow-layout.ts";
 import { assertResumeEdit, assertResumeWritable, resumeLockModes } from "../packages/domain/resume-lock.ts";
 import { importEvidence, stageImport } from "./import-evidence.ts";
 import { semanticTypographySchema } from "../packages/domain/date-typography-schema.ts";
@@ -41,12 +41,13 @@ const flowPad=z.number().min(0).max(flowLimits.maxPanelPaddingPt);
 const editableFlowPanelSchema=z.strictObject({color:z.string().regex(/^#[0-9a-f]{6}$/i),
   startPt:z.number().min(0).max(flowLimits.maxPanelStartPt).optional(),paddingPt:z.tuple([flowPad,flowPad,flowPad,flowPad]).refine(p=>p[1]+p[3]<=flowLimits.maxPanelHorizontalPaddingPt)});
 const flowTopInset=z.number().min(flowLimits.minTopInsetMm).max(flowLimits.maxTopInsetMm).optional();
+const displayBoxSchema=z.strictObject({firstId:id,nextId:id,firstSha256:z.string().regex(/^[a-f0-9]{64}$/),nextSha256:z.string().regex(/^[a-f0-9]{64}$/),geometrySha256:z.string().regex(/^[a-f0-9]{64}$/),normalHeightPt:z.number(),heightPt:z.number(),baseTopInsetMm:z.number(),compensatedTopInsetMm:z.number(),sourceFirstBaselinePt:z.number(),sourceNextBaselinePt:z.number()}).refine(validateFirstDisplayBox);
 const editableFlowPlanSchema=z.array(z.discriminatedUnion("mode",[
   z.strictObject({mode:z.literal("single"),blocks:flowRoots.min(1),newPage:z.boolean(),topInsetMm:flowTopInset}),
   z.strictObject({mode:z.literal("columns"),lead:flowRoots,left:flowRoots.min(1),right:flowRoots.min(1),
     leftFraction:z.number().min(flowLimits.minFraction).max(flowLimits.maxFraction),
     gutterPt:z.number().min(flowLimits.minGutterPt).max(flowLimits.maxGutterPt),
-    readingOrder:z.enum(["left-first","right-first"]),newPage:z.boolean(),leftPanel:editableFlowPanelSchema.optional(),topInsetMm:flowTopInset}),
+    readingOrder:z.enum(["left-first","right-first"]),newPage:z.boolean(),leftPanel:editableFlowPanelSchema.optional(),topInsetMm:flowTopInset,firstDisplayBox:displayBoxSchema.optional()}),
 ])).min(1).max(flowLimits.segments);
 const style = z.object({
   flowPlan: editableFlowPlanSchema.optional(),
@@ -242,7 +243,7 @@ export function project(d: StoredDraft) {
   // Stale historical plans may refer to a now-hidden root. Never expose its
   // identifier through the public/selected projection or partially render it.
   const {flowPlan:_,...ordinary}=d.design;
-  const design=applicableEditableFlowPlan(d)?d.design:ordinary;
+  const applicable=applicableEditableFlowPlan(d),design=applicable?{...d.design,flowPlan:applicable}:ordinary;
   return {
     id: d.id,
     revision: d.revision,

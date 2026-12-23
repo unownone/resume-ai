@@ -71,3 +71,20 @@ test("reviewed physical top inset is accepted only on exact source segments and 
  assert.deepEqual(project(saved).design.flowPlan,input.design.flowPlan);
  assert.equal(project({...saved,children:children.filter(n=>n.id!=="s")}).design.flowPlan,undefined);
 });
+
+import {firstDisplayGeometrySha256,firstDisplayNodeSha256} from "../packages/domain/flow-layout.ts";
+test("verified first display token survives owner save but stale public projection uses ordinary flow",async()=>{
+ const db=database(),owner=operations(db,"display-owner","http://localhost",true,true),initial=await owner("workspace",{});
+ const nodes=[{id:"h",type:"paragraph",text:"Fictional Name",typography:{font:"Raleway",size:24.7871,weight:700,italic:false,lineHeight:1}},{id:"sub",type:"paragraph",text:"Fictional Specialist",typography:{font:"Raleway",size:14.346,weight:400,italic:false,lineHeight:1}},...children.slice(1)];
+ const d=structuredClone(design),seg=d.flowPlan[0];seg.lead=["h","sub"];seg.topInsetMm=12;
+ const box={firstId:"h",nextId:"sub",firstSha256:firstDisplayNodeSha256(nodes[0]),nextSha256:firstDisplayNodeSha256(nodes[1]),geometrySha256:firstDisplayGeometrySha256(d,seg),normalHeightPt:24.7871,heightPt:20.54,baseTopInsetMm:12,compensatedTopInsetMm:12+(24.7871-20.54)*25.4/144,sourceFirstBaselinePt:57.408,sourceNextBaselinePt:71.356};
+ seg.firstDisplayBox=box;
+ const input={folderId:initial.folders[0].id,name:"Display source proof",children:nodes,design:d};
+ const schema=catalog.draft_save.inputSchema;assert(schema.safeParse(input).success);
+ const bad=structuredClone(input);bad.design.flowPlan[0].firstDisplayBox.heightPt=1;assert(!schema.safeParse(bad).success);
+ const ws=await owner("draft_save",input),saved=ws.drafts.find(r=>r.name===input.name);
+ assert.deepEqual(saved.design.flowPlan[0].firstDisplayBox,box);assert.deepEqual(project(saved).design.flowPlan[0].firstDisplayBox,box);
+ const edited=structuredClone(saved);edited.children[0].text+=" edited";
+ assert.equal(project(edited).design.flowPlan[0].firstDisplayBox,undefined);
+ assert.equal(project(edited).design.flowPlan[0].topInsetMm,12);
+});

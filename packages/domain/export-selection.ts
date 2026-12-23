@@ -1,3 +1,4 @@
+import {applicableEditableFlowPlan} from "./flow-layout.ts";
 import type { PaperSize, ResumeDraft, ResumeNode } from "./types.ts";
 import {resolveTrailingDetailTypography} from "./trailing-detail.ts";
 import { plainInlineText, richTextForNode } from "./rich-text.ts";
@@ -78,10 +79,14 @@ export function selectResumeExport(draft: ResumeDraft, options: ResumeExportOpti
   const photo = options.includeImages ? draft.photo : undefined;
   if (draft.photo && !options.includeImages) excluded.images += 1;
   const filename = resumeExportFilename(options.filename ?? (options.includeContact ? draft.name : "resume"), options.format);
+  let design={...draft.design, ...(options.paper ? {paper:options.paper}:{})};
+  if(design.flowPlan?.some(segment=>segment.mode==="columns"&&segment.firstDisplayBox)){
+    const plan=applicableEditableFlowPlan({children,design,photo}),{flowPlan,...ordinary}=design;
+    design=plan?{...ordinary,flowPlan:plan}:ordinary;
+  }
   return {
     format: options.format, filename, mime: resumeExportFormats[options.format].mime,
-    draft: { name: options.includeContact ? draft.name : "Resume", children,
-      design: { ...draft.design, ...(options.paper ? { paper: options.paper } : {}) }, photo },
+    draft: { name: options.includeContact ? draft.name : "Resume", children, design, photo },
     revision: draft.revision, excluded, empty: selected?.size === 0 || (!hasText && !photo),
   };
 }

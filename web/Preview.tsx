@@ -2,6 +2,7 @@ import {verifiedInlineHeadingMetric} from "./inline-heading-metrics.ts";
 import {joinInlineHeadingRows,supportsInlineHeadingAlignment} from "./inline-heading-flow.ts";
 import {measureTexMarker,type TexBlockMarkerMeasure} from "./measure-tex-marker.ts";
 import {measureNaturalWords,type NaturalWordsMetric} from "./measure-natural-words.ts";
+import {measureTexRegionLeadInk,type TexRegionLeadInk} from "./measure-tex-region-lead.ts";
 import {exactPdfFaceCoversText} from "./pdf-font-review.ts";
 import {measureSourceTrackingOfBlock} from "./measure-source-tracking.ts";
 import type {SourceTrackingMetric} from "./pdf-source-tracking-review.ts";
@@ -31,7 +32,7 @@ import { resolveDateTypography } from "../packages/domain/date-typography.ts";
 import { measurePrintPage } from "./print-geometry.ts";
 import { Copy, Minus, Plus } from "lucide-react";
 import { paginate } from "./paginate.ts";
-import { applicableEditableFlowPlan, resolveEditableFlowPlan } from "../packages/domain/flow-layout.ts";
+import { applicableEditableFlowPlan, resolveEditableFlowPlan, applicableFirstDisplayBox, type FirstDisplayBox } from "../packages/domain/flow-layout.ts";
 import { fitsReviewedFlow } from "./reviewed-flow-fit.ts";
 import "./preview.css";
 import "./resume-fonts.css";
@@ -719,7 +720,7 @@ function measurePages(model: ReturnType<typeof compose>, container: HTMLElement)
   return result;
 }
 
-export type RegionParagraphMetric=ParagraphMetric & {segment:number;region:"lead"|"left"|"right"|"main";lines:number;lineHeight:number;size:number;left:number;panelTop?:number;panelBottom?:number};
+export type RegionParagraphMetric=ParagraphMetric & {segment:number;region:"lead"|"left"|"right"|"main";lines:number;lineHeight:number;size:number;left:number;panelTop?:number;panelBottom?:number;texRegionLeadInk?:TexRegionLeadInk};
 export type ParagraphMetric={id:string;inlineHeadingOf?:string;top:number;height:number;marginBefore:number;baseline:number;lastBaseline?:number;lineCount?:number;sizePt?:number;lineHeightPt?:number;singleLine?:boolean;inkAscentPt?:number;inkDescentPt?:number;inkFace?:{font:string;weight:number;italic:boolean};tracking?:SourceTrackingMetric;naturalWords?:NaturalWordsMetric;markerGlyph?:TexBlockMarkerMeasure};
 /** Measure the ordinary unscaled flow before pagination, using the same Sheet
  * as the editor. Baseline markers are temporary, zero-sized and must not alter
@@ -745,11 +746,11 @@ export async function captureParagraphMetrics(draft:PreviewProps["draft"],option
  }finally{root.unmount();host.remove();}
 }
 
-function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMetric[] {
+function measureParagraphMetrics(sheet:HTMLElement,segment?:number,onlyIds?:ReadonlySet<string>):ParagraphMetric[] {
   const sheetRect=sheet.getBoundingClientRect(),pixels=72/96;
   const metric:ParagraphMetric[]=[];
   for(const block of sheet.querySelectorAll<HTMLElement>(".sheet-block")){
-   const id=block.dataset.blockId;if(!id)continue;
+   const id=block.dataset.blockId;if(!id||onlyIds&&!onlyIds.has(id))continue;
    const walker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT);let first:Text|undefined;
    while(walker.nextNode()){const n=walker.currentNode as Text;if(n.textContent?.trim()&&n.parentElement&&!n.parentElement.closest(".sheet-dates,.sheet-inline-heading,.sheet-marker")){first=n;break;}}
    if(!first?.parentNode)continue;
@@ -809,7 +810,7 @@ function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMet
     if(typeof fs!=="number"||typeof lh!=="number"||!Number.isFinite(fs)||!Number.isFinite(lh)||!centers.length)continue;
     const panel=region==="left"&&sheet.dataset.reviewedLeftPanel?block.closest<HTMLElement>(".sheet-main"):undefined;
     const panelRect=panel?.getBoundingClientRect();
-    regional={segment,region,lines:centers.length,lineHeight:lh*pixels,size:fs*pixels,left:(before.left-sheetRect.left)*pixels,...(panelRect?{panelTop:(panelRect.top-sheetRect.top)*pixels,panelBottom:(panelRect.bottom-sheetRect.top)*pixels}:{})};
+    regional={segment,region,...(region==='lead'&&centers.length===1?{texRegionLeadInk:measureTexRegionLeadInk(block)}:{}),lines:centers.length,lineHeight:lh*pixels,size:fs*pixels,left:(before.left-sheetRect.left)*pixels,...(panelRect?{panelTop:(panelRect.top-sheetRect.top)*pixels,panelBottom:(panelRect.bottom-sheetRect.top)*pixels}:{})};
    }
    const body:ParagraphMetric={id,top:(before.top-sheetRect.top)*pixels,height:before.height*pixels,marginBefore:margin*pixels,baseline:(baseline-sheetRect.top)*pixels,lastBaseline,lineCount:lineCenters.length||undefined,...ink,...regional,tracking:block.dataset.inlineHeadingRow?undefined:measureSourceTrackingOfBlock(block),naturalWords:block.dataset.inlineHeadingRow?undefined:measureNaturalWords(block),markerGlyph:measureTexMarker(block)};
    metric.push(body);
@@ -849,7 +850,7 @@ function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMet
   }return metric;
 }
 
-type SheetModel = ReturnType<typeof compose>;
+type SheetModel = ReturnType<typeof compose> & {firstDisplayBox?:FirstDisplayBox;ordinaryDisplayModel?:ReturnType<typeof compose>};
 type PlannedPage = {model: SheetModel; groups: Groups};
 type PageResult = {pages: PlannedPage[]; warning?: string};
 
@@ -859,7 +860,7 @@ function reviewedModels(draft: PreviewProps["draft"], design: ResumeDesign, cano
   if (!segments) return [];
   const first = (rows: LayoutRow[], retain = false) =>
     rows.map((row, i) => i === 0 && !retain ? { ...row, before: 0 } : row);
-  return segments.map(segment => {
+  return segments.map((segment,index):SheetModel => {
     // This segment starts a distinct physical page. Override only its top
     // inset, using the same dimensions for hidden measurement and print.
     const base=segment.topInsetMm===undefined?canonical:(()=>{
@@ -874,7 +875,7 @@ function reviewedModels(draft: PreviewProps["draft"], design: ResumeDesign, cano
     const lead = first(rowsFor(segment.lead, design,false,true));
     const left = first(rowsFor(segment.left, design,false,true), Boolean(lead.length));
     const right = first(rowsFor(segment.right, design,false,true), Boolean(lead.length));
-    return {
+    const ordinary:SheetModel={
       ...base,
       groups: [lead, left, right],
       reviewedColumns: segment.readingOrder,
@@ -890,14 +891,38 @@ function reviewedModels(draft: PreviewProps["draft"], design: ResumeDesign, cano
         }:{}),
       },
     };
+    const raw=plan![index],token=raw.mode==="columns"?applicableFirstDisplayBox(design,raw,segment.lead[0],segment.lead[1]):undefined;
+    if(!token||lead[0]?.id!==token.firstId||lead[1]?.id!==token.nextId)return ordinary;
+    const [,rightMm,bottomMm,leftMm]=resolvePageMargins(design);
+    const next=[token.compensatedTopInsetMm,rightMm,bottomMm,leftMm].map(v=>v*mm+"px");
+    const compactLead=lead.map((r,i)=>i===0?{...r,style:{...r.style,lineHeight:token.heightPt*pt+"px"}}:r);
+    return {...ordinary,groups:[compactLead,left,right],verticalInsets:(token.compensatedTopInsetMm+bottomMm)*mm,
+      style:{...ordinary.style,padding:next.join(" "),"--inset-top":next[0]},firstDisplayBox:token,ordinaryDisplayModel:ordinary};
   });
 }
 
+/** Even valid revision-bound tokens need actual loaded glyph and line-box
+ * validation. If font/layout differs, ordinary reviewed flow remains safe. */
+function measuredFirstDisplayBox(model:SheetModel,compact:HTMLElement,normal:HTMLElement):boolean{
+ const token=model.firstDisplayBox;if(!token)return false;
+ const ids=new Set([token.firstId,token.nextId]),[a,b]=measureParagraphMetrics(compact,undefined,ids),[x,y]=measureParagraphMetrics(normal,undefined,ids);
+ if(!a||!b||!x||!y||a.id!==token.firstId||b.id!==token.nextId||a.id!==x.id||b.id!==y.id||
+ ![a,b,x,y].every(m=>m.lineCount===1&&m.singleLine&&m.inkFace&&Number.isFinite(m.inkAscentPt)&&Number.isFinite(m.inkDescentPt)))return false;
+ const close=(u:number,v:number,t=.05)=>Math.abs(u-v)<=t;
+ return JSON.stringify(a.inkFace)===JSON.stringify(x.inkFace)&&JSON.stringify(b.inkFace)===JSON.stringify(y.inkFace)&&
+ close(a.height,token.heightPt)&&close(x.height,token.normalHeightPt)&&close(a.sizePt!,x.sizePt!)&&close(b.sizePt!,y.sizePt!)&&
+ a.height>=a.inkAscentPt!+a.inkDescentPt!+.25&&
+ close(a.baseline,token.sourceFirstBaselinePt,.25)&&close(b.baseline,token.sourceNextBaselinePt,.25)&&
+ close(a.baseline,x.baseline,.25)&&b.baseline-b.inkAscentPt!>=a.baseline+a.inkDescentPt!+.25&&
+ a.baseline-a.inkAscentPt!>=0&&b.baseline+b.inkDescentPt!<=model.style.height/pt;
+}
+
 function selectPages(canonical: SheetModel, proposed: SheetModel[], container: HTMLElement, reviewed: boolean): PageResult {
-  const [base, ...probes] = Array.from(container.querySelectorAll<HTMLElement>(":scope > .resume-sheet"));
-  if (!base) throw Error("Could not measure the resume.");
-  if (proposed.length && probes.length === proposed.length && proposed.every((model, i) => {
-    const probe = probes[i], [top, columns] = Array.from(probe.children) as HTMLElement[];
+  const [base, ...allProbes] = Array.from(container.querySelectorAll<HTMLElement>(":scope > .resume-sheet"));
+  const probes=allProbes.slice(0,proposed.length),fallback=allProbes.slice(proposed.length);
+  const fits=({model,probe}:{model:SheetModel;probe?:HTMLElement})=>{
+    if(!probe)return false;
+    const [top, columns] = Array.from(probe.children) as HTMLElement[];
     // Natural heights only; every row must fit on its reviewed source page.
     // The additional 2 CSS px uses the same safety allowance as paginate().
     const columnsTop=columns.getBoundingClientRect().top;
@@ -906,7 +931,11 @@ function selectPages(canonical: SheetModel, proposed: SheetModel[], container: H
     const used = top.getBoundingClientRect().height + regionHeight;
     return !overflow && model.groups[1].length > 0 && (!model.reviewedColumns || model.groups[2].length > 0) &&
       fitsReviewedFlow(used, model.style.height - model.verticalInsets - 2);
-  })) return {pages: proposed.map(model => ({model, groups: model.groups}))};
+  };
+  let ordinaryIndex=0;
+  const accepted=proposed.map((m,i)=>{if(!m.firstDisplayBox||!m.ordinaryDisplayModel)return {model:m,probe:probes[i]};const normal=fallback[ordinaryIndex++];return probes[i]&&normal&&measuredFirstDisplayBox(m,probes[i],normal)&&fits({model:m,probe:probes[i]})?{model:m,probe:probes[i]}:{model:m.ordinaryDisplayModel,probe:normal};});
+  if(!base)throw Error("Could not measure the resume.");
+  if(proposed.length&&probes.length===proposed.length&&accepted.every(fits))return {pages:accepted.map(({model})=>({model,groups:model.groups}))};
   return {
     pages: measurePages(canonical, base).map(groups => ({model: canonical, groups})),
     warning: reviewed ? "Reviewed source layout no longer fits · using normal flow" : undefined,
@@ -917,6 +946,7 @@ function PageProbes({canonical, proposed, probe}: {canonical: SheetModel; propos
   return <div ref={probe} aria-hidden="true" className="reviewed-flow-probes">
     <Sheet model={canonical} groups={canonical.groups} measure={() => {}} />
     {proposed.map((model, i) => <Sheet key={i} model={model} groups={model.groups} measure={() => {}} />)}
+    {proposed.flatMap((model,i)=>model.ordinaryDisplayModel?[<Sheet key={"ordinary-"+i} model={model.ordinaryDisplayModel} groups={model.ordinaryDisplayModel.groups} measure={()=>{}}/>]:[])}
   </div>;
 }
 

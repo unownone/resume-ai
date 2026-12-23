@@ -1,3 +1,5 @@
+import {sha256} from "@noble/hashes/sha2.js";
+import {bytesToHex,utf8ToBytes} from "@noble/hashes/utils.js";
 import { EXPANDED_TREE_LIMITS } from "./import-limits.ts";
 import type { ResumeDesign, ResumeNode } from "./types.ts";
 
@@ -9,7 +11,7 @@ import type { ResumeDesign, ResumeNode } from "./types.ts";
 export type EditableFlowPanel={color:string;paddingPt:[top:number,right:number,bottom:number,left:number];startPt?:number};
 export type EditableFlowSegment =
  | {mode:"single";blocks:string[];newPage:boolean;topInsetMm?:number}
- | {mode:"columns";lead:string[];left:string[];right:string[];leftFraction:number;gutterPt:number;readingOrder:"left-first"|"right-first";newPage:boolean;leftPanel?:EditableFlowPanel;topInsetMm?:number};
+ | {mode:"columns";lead:string[];left:string[];right:string[];leftFraction:number;gutterPt:number;readingOrder:"left-first"|"right-first";newPage:boolean;leftPanel?:EditableFlowPanel;topInsetMm?:number;firstDisplayBox?:FirstDisplayBox};
 export type EditableFlowPlan=EditableFlowSegment[];
 export const flowLimits=Object.freeze({segments:12,roots:EXPANDED_TREE_LIMITS.root,minFraction:.2,maxFraction:.8,minGutterPt:4,maxGutterPt:48,maxPanelPaddingPt:24,maxPanelStartPt:80,maxPanelHorizontalPaddingPt:24,minPanelBodyWidthPt:24,minTopInsetMm:0,maxTopInsetMm:60});
 const safeId=(x:unknown):x is string=>typeof x==="string"&&/^[\w-]{1,100}$/u.test(x);
@@ -53,7 +55,8 @@ export function validateEditableFlowPlan(children:readonly ResumeNode[],plan:unk
     if(!exactKeys(segment,["mode","blocks","newPage",...topKey])||!ids(segment.blocks)||!segment.blocks.length)return false;
     reading=segment.blocks;
   }else if(segment.mode==="columns"){
-    if(!exactKeys(segment,["mode","lead","left","right","leftFraction","gutterPt","readingOrder","newPage",...topKey,...(Object.hasOwn(segment,"leftPanel")?["leftPanel"]:[])])||
+    if(!exactKeys(segment,["mode","lead","left","right","leftFraction","gutterPt","readingOrder","newPage",...topKey,...(Object.hasOwn(segment,"leftPanel")?["leftPanel"]:[]),...(Object.hasOwn(segment,"firstDisplayBox")?["firstDisplayBox"]:[])])||
+       (segment.firstDisplayBox!==undefined&&(!validateFirstDisplayBox(segment.firstDisplayBox)||!Array.isArray(segment.lead)||segment.firstDisplayBox.firstId!==segment.lead[0]||segment.firstDisplayBox.nextId!==segment.lead[1]))||
        (segment.leftPanel!==undefined&&!validateEditableFlowPanel(segment.leftPanel))||
        !ids(segment.lead)||!ids(segment.left)||!ids(segment.right)||!segment.left.length||!segment.right.length||
        !finite(segment.leftFraction,flowLimits.minFraction,flowLimits.maxFraction)||!finite(segment.gutterPt,flowLimits.minGutterPt,flowLimits.maxGutterPt)||
@@ -73,7 +76,7 @@ export function validateEditableFlowPlan(children:readonly ResumeNode[],plan:unk
  return offset===roots.length;
 }
 type ResolvedSingle={mode:"single";newPage:boolean;main:ResumeNode[];reading:ResumeNode[];topInsetMm?:number};
-type ResolvedColumns={mode:"columns";newPage:boolean;lead:ResumeNode[];left:ResumeNode[];right:ResumeNode[];leftFraction:number;gutterPt:number;readingOrder:"left-first"|"right-first";reading:ResumeNode[];leftPanel?:EditableFlowPanel;topInsetMm?:number};
+type ResolvedColumns={mode:"columns";newPage:boolean;lead:ResumeNode[];left:ResumeNode[];right:ResumeNode[];leftFraction:number;gutterPt:number;readingOrder:"left-first"|"right-first";reading:ResumeNode[];leftPanel?:EditableFlowPanel;topInsetMm?:number;firstDisplayBox?:FirstDisplayBox};
 export type ResolvedEditableFlowSegment=ResolvedSingle|ResolvedColumns;
 
 /** Resolve only a complete valid plan; callers must use ordinary canonical
@@ -102,5 +105,49 @@ export function applicableEditableFlowPlan(draft:{children:readonly ResumeNode[]
    (!finite(left,0,60)||!finite(right,0,60)||
     (width-(left+right)*72/25.4-segment.gutterPt)*segment.leftFraction-
       segment.leftPanel.paddingPt[1]-segment.leftPanel.paddingPt[3]<flowLimits.minPanelBodyWidthPt)))return;
- return design.flowPlan;
+ if(!design.flowPlan.some(segment=>segment.mode==="columns"&&segment.firstDisplayBox))return design.flowPlan;
+ return design.flowPlan.map(segment=>{if(segment.mode!=="columns"||!segment.firstDisplayBox)return segment;const first=draft.children.find(n=>n.id===segment.lead[0]),next=draft.children.find(n=>n.id===segment.lead[1]);if(applicableFirstDisplayBox(design,segment,first,next))return segment;const {firstDisplayBox,...ordinary}=segment;return ordinary;});
+}
+
+/** Optional, revision-specific correction of the first, single-line display
+ * box in a reviewed column lead. The ordinary segment inset stays unchanged.
+ * Native renderers can retain ordinary flow while browser applies a verified
+ * compact box only after actual glyph, baseline and fit checks. */
+export type FirstDisplayBox={firstId:string;nextId:string;firstSha256:string;nextSha256:string;geometrySha256:string;normalHeightPt:number;heightPt:number;baseTopInsetMm:number;compensatedTopInsetMm:number;sourceFirstBaselinePt:number;sourceNextBaselinePt:number};
+const sha=(x:unknown):x is string=>typeof x==="string"&&/^[a-f0-9]{64}$/u.test(x);
+export function validateFirstDisplayBox(x:unknown):x is FirstDisplayBox{
+ if(!object(x)||!exactKeys(x,["firstId","nextId","firstSha256","nextSha256","geometrySha256","normalHeightPt","heightPt","baseTopInsetMm","compensatedTopInsetMm","sourceFirstBaselinePt","sourceNextBaselinePt"])||
+ !safeId(x.firstId)||!safeId(x.nextId)||x.firstId===x.nextId||!sha(x.firstSha256)||!sha(x.nextSha256)||!sha(x.geometrySha256)||
+ !finite(x.normalHeightPt,6,60)||!finite(x.heightPt,6,60)||!finite(x.baseTopInsetMm,0,60)||!finite(x.compensatedTopInsetMm,0,60)||
+ !finite(x.sourceFirstBaselinePt,0,842)||!finite(x.sourceNextBaselinePt,0,842))return false;
+ const delta=x.normalHeightPt-x.heightPt;
+ return delta>=.3&&delta<=8&&delta<=x.normalHeightPt*.25&&x.sourceNextBaselinePt>x.sourceFirstBaselinePt&&
+ Math.abs((x.compensatedTopInsetMm-x.baseTopInsetMm)*72/25.4-delta/2)<=.5;
+}
+const canonical=(value:unknown):unknown=>Array.isArray(value)?value.map(canonical):object(value)?Object.fromEntries(Object.entries(value).filter(([,v])=>v!==undefined).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,v])=>[k,canonical(v)])):value;
+const digest=(v:unknown)=>bytesToHex(sha256(utf8ToBytes(JSON.stringify(canonical(v)))));
+export const firstDisplayNodeSha256=(n:ResumeNode)=>digest({id:n.id,type:n.type,text:n.text,richText:n.richText,typography:n.typography,style:n.style,children:n.children?.length?n.children:undefined,listStyle:n.listStyle,dividerAfter:n.dividerAfter,inlineAfter:n.inlineAfter,dates:n.dates,trailingDetail:n.trailingDetail,hidden:n.hidden||undefined,pageBreakBefore:n.pageBreakBefore||undefined});
+export function firstDisplayGeometrySha256(design:Partial<ResumeDesign>,s:Extract<EditableFlowSegment,{mode:"columns"}>){
+ const {flowPlan, ...rest}=design;const {firstDisplayBox, ...segment}=s;
+ return digest({design:{font:"Instrument Sans",gap:14,size:11,color:"#006b58",align:"left",margin:16,paper:"A4",...rest},segment});
+}
+export function eligibleFirstDisplayPair(first:ResumeNode|undefined,next:ResumeNode|undefined):boolean{
+ const uniform=(n:ResumeNode)=>{
+  const runs=n.richText;if(!runs?.length)return true;
+  const visible=runs.filter(r=>r.text.trim());if(!visible.length||runs.map(r=>r.text).join("")!==n.text||
+   runs.some(r=>r.href||r.sizePt!==undefined||r.spacePt!==undefined||r.underline||r.strike||r.color!==undefined))return false;
+  const bold=!!visible[0].bold,italic=!!visible[0].italic;
+  return visible.every(r=>!!r.bold===bold&&!!r.italic===italic)&&(!bold||n.typography?.weight===700)&&(!italic||n.typography?.italic===true);
+ };
+ if(!first||!next||first.hidden||next.hidden||![first,next].every(n=>["paragraph","header","subtitle"].includes(n.type)&&!!n.text.trim()&&!/[\r\n\t]/u.test(n.text)&&!n.children?.length&&!n.inlineAfter&&!n.dividerAfter&&!n.trailingDetail&&!n.dates&&!n.style&&!n.listStyle&&uniform(n)))return false;
+ const a=first.typography,b=next.typography;
+ return !!a&&!!b&&finite(a.size,18,60)&&finite(b.size,6,24)&&b.size<=a.size*.8&&finite(a.weight,600,900)&&finite(b.weight,100,900)&&!!a.font&&!!b.font&&finite(a.lineHeight,1,3)&&finite(b.lineHeight,1,3);
+}
+export function applicableFirstDisplayBox(design:Partial<ResumeDesign>,s:Extract<EditableFlowSegment,{mode:"columns"}>,first:ResumeNode|undefined,next:ResumeNode|undefined):FirstDisplayBox|undefined{
+ const token=s.firstDisplayBox;if(!validateFirstDisplayBox(token)||!eligibleFirstDisplayPair(first,next)||!first||!next||
+ token.firstId!==s.lead[0]||token.nextId!==s.lead[1]||first.id!==token.firstId||next.id!==token.nextId||
+ token.firstSha256!==firstDisplayNodeSha256(first)||token.nextSha256!==firstDisplayNodeSha256(next)||token.geometrySha256!==firstDisplayGeometrySha256(design,s)||
+ Math.abs(token.baseTopInsetMm-(s.topInsetMm??design.marginTop??design.margin??16))>.001||
+ token.heightPt<(first.typography!.size??60)*.8)return;
+ return token;
 }

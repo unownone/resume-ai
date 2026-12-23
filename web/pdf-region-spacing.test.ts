@@ -129,3 +129,26 @@ test("verified mixed-size successor uses measured multiline predecessor's last b
  assert(!proposeRegionLead(data,metrics.map((m,i)=>i===0?{...m,lastBaseline:130}:m)).pitch.some(p=>p.blockId===mixed));
  assert(!proposeRegionLead(data,metrics.map((m,i)=>i===1?{...m,lines:2}:m)).pitch.some(p=>p.blockId===mixed));
 });
+
+import {proposeRegionFirstDisplayBoxes,applyRegionFirstDisplayBoxes} from "./pdf-region-spacing.ts";
+test("first display box comes from independently verified source lead baselines, not a page-fit objective",()=>{
+ const {input}=fixture(),s=input.source;
+ const page=s.pages[0];
+ page.rows[0]={sourceId:"h",bbox:[38,36,330,57.408],measuredSizePt:24.7871};
+ page.rows.splice(1,0,{sourceId:"sub",bbox:[38,62,305,71.356],measuredSizePt:14.346});
+ page.rows[3].bbox[3]=140; // ensure independently valid overlapping column vertical extent
+ s.evidence.rows[0].runs=[{text:"Fictional Professional"}];
+ s.evidence.rows.splice(1,0,{sourceId:"sub",page:1,kind:"paragraph",runs:[{text:"Specialist"}]});
+ s.observedFaceNames={...s.observedFaceNames,h:"Raleway-Bold",sub:"Raleway-Regular"};
+ const staged=stageImport(s.evidence),plan=proposePdfEditableFlow(s,s.evidence,staged.provenance,staged.children);assert(plan);
+ const nodes=staged.children.map((n,i)=>({...n,typography:i===0?{font:"Raleway",size:24.7871,weight:700,lineHeight:1,italic:false}:i===1?{font:"Raleway",size:14.346,weight:400,lineHeight:1,italic:false}:{font:"Inter",size:10,weight:400,italic:false}}));
+ const a=nodes[0],b=nodes[1],metrics:RegionParagraphMetric[]=[
+ {id:a.id,segment:0,region:"lead",top:38,baseline:57.437,height:24.7871,lineHeight:24.7871,size:24.7871,left:38,marginBefore:0,lines:1,lineCount:1,inkAscentPt:16,inkDescentPt:2,inkFace:{font:"Raleway",weight:700,italic:false}},
+ {id:b.id,segment:0,region:"lead",top:62.7871,baseline:73.508,height:14.346,lineHeight:14.346,size:14.346,left:38,marginBefore:0,lines:1,lineCount:1,inkAscentPt:8,inkDescentPt:2,inkFace:{font:"Raleway",weight:400,italic:false}}];
+ const data={...input,source:s,review:s.evidence,proofChildren:staged.children,children:nodes,provenance:staged.provenance,plan},design={paper:"A4" as const,margin:16,flowPlan:plan};
+ const p=proposeRegionFirstDisplayBoxes(data,metrics,design);assert.equal(p.length,1);assert(Math.abs(p[0].box.heightPt-20.5411)<.02);
+ assert.equal(applyRegionFirstDisplayBoxes(plan,p)[0].mode,"columns");
+ assert.deepEqual(proposeRegionFirstDisplayBoxes(data,metrics.map(m=>m.id===b.id?{...m,lines:2,lineCount:2}:m),design),[]);
+ assert.deepEqual(proposeRegionFirstDisplayBoxes(data,metrics.map(m=>m.id===a.id?{...m,inkDescentPt:9}:m),design),[]);
+ assert.deepEqual(proposeRegionFirstDisplayBoxes(data,metrics.map(m=>m.id===a.id?{...m,baseline:58}:m),design),[]);
+});

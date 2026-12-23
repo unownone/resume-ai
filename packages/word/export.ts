@@ -2,6 +2,7 @@ import {inlineHeadingPairsForRegion} from "../domain/inline-heading.ts";
 import {resolveTrailingDetailTypography} from "../domain/trailing-detail.ts";
 import {applicableEditableFlowPlan,resolveEditableFlowPlan} from "../domain/flow-layout.ts";
 import { cleanPortrait } from "./portrait.ts";
+import {nativeBodyRelativeLeading,nativeDisplayRow,reviewedNativeDisplayLeading} from "./native-leading.ts";
 import { plainInlineText, richTextForNode, safeHref } from "../domain/rich-text.ts";
 import {resumeRowMetrics,resumeRowLeading} from "../domain/row-metrics.ts";
 import { roleParts, supportsDateRow } from "../domain/role-parts.ts";
@@ -124,6 +125,8 @@ function planResumeDocx(draft: DocxDraft) {
     }).join("");
   };
   let hasVisibleParagraph=false,inlineSerial=0;
+  let reviewedLeading:ReadonlyMap<string,number>=new Map();
+  let reviewedBodyFlow=false;
   let pairs=new Map<string,ResumeNode>(),consumed=new Set<string>();
   const beginInlineRegion=(nodes:readonly ResumeNode[],allow=true)=>{
     pairs=allow?inlineHeadingPairsForRegion(nodes):new Map();consumed=new Set();
@@ -166,6 +169,7 @@ function planResumeDocx(draft: DocxDraft) {
       const explicitBefore=bounded(node.typography?.spaceBefore,0,80)??bounded(ls?.gap,0,40);
       const before=explicitBefore??(hasVisibleParagraph?space*(bounded(settings.gap,0,40)??7):0);
       const line=bounded(typography.lineHeight,1,3)??(!design.layout?resumeRowLeading(node.type):undefined);
+      let autoLeading=reviewedLeading.get(node.id);
       const style=node.type==="header"?"Title":node.type==="section"?"Heading1":node.type==="role"&&parentType==="experience"?"Heading3":
         ["subtitle","role","experience"].includes(node.type)?"Heading2":"Normal";
       let title=richTextForNode(node), details:RichTextRun[]=[];
@@ -246,6 +250,21 @@ function planResumeDocx(draft: DocxDraft) {
       // engine from silently using the 11pt document default for empty
       // marks and list labels. No exact line height is forced; native
       // larger glyph boxes and edited contents can still reflow.
+      if(autoLeading===undefined&&reviewedBodyFlow&&["paragraph","bullet"].includes(node.type)&&
+        !node.children?.length&&!inline&&!hasDetails&&!visibleDivider&&!node.typography?.tabWidth&&
+        (weight===400||weight===700)&&!appearance.underline&&!appearance.strike&&
+        bounded(node.typography?.lineHeight,1.1,1.5)!==undefined&&
+        (node.type!=="bullet"||currentList?.level===0&&currentList.marker==="bullet"&&markerOf(ls?.marker)==="bullet")&&
+        title.length&&title.every(run=>!run.spacePt&&!run.underline&&!run.strike&&
+          (run.sizePt===undefined||run.sizePt===size)&&(!run.bold||weight===700)&&
+          (!run.italic||Boolean(appearance.italic))&&(!run.bold||!appearance.emphasisFont||appearance.emphasisFont===roleFont)&&
+          (!run.href||appearance.underlineLinks===false))){
+        autoLeading=nativeBodyRelativeLeading({
+          text:title.map(run=>run.text).join("")+(node.type==="bullet"?" •":""),
+          family:roleFont,sizePt:size,weight,italic:Boolean(appearance.italic),trackingPt:appearance.tracking,
+        },node.typography!.lineHeight!);
+        if(autoLeading!==undefined)warnings.add("Explicit reviewed body line pitch uses editable native proportional spacing where the verified static face and current glyph heights support it; substituted fonts or later edits may change line spacing.");
+      }
       const markerInk=node.type==="bullet"?(validColor(ls?.color)??(!design.layout?validColor(design.color):undefined)):undefined;
       const baseInk=markerInk??color;
       const markPr=fontsXml(roleFont)+
@@ -258,7 +277,7 @@ function planResumeDocx(draft: DocxDraft) {
         (node.type==="bullet" && currentList ? `<w:numPr><w:ilvl w:val="${currentList.level}"/><w:numId w:val="${currentList.id}"/></w:numPr>`:"")+
         dividerXml+
         (hasDetails?`<w:tabs><w:tab w:val="right" w:pos="${tab}"/></w:tabs>`:listTab)+
-        `<w:spacing w:before="${Math.round(before*20)}" w:after="0"${line!==undefined?` w:line="${Math.round(Math.max(size*line,inline?headingSize*(bounded(hType.lineHeight,1,3)??resumeRowLeading("section")):0)*20)}" w:lineRule="atLeast"`:""}/>${listIndent}<w:jc w:val="${jc}"/>`;
+        `<w:spacing w:before="${Math.round(before*20)}" w:after="0"${autoLeading!==undefined?` w:line="${autoLeading}" w:lineRule="auto"`:line!==undefined?` w:line="${Math.round(Math.max(size*line,inline?headingSize*(bounded(hType.lineHeight,1,3)??resumeRowLeading("section")):0)*20)}" w:lineRule="atLeast"`:""}/>${listIndent}<w:jc w:val="${jc}"/>`;
       const visible=title.some(r=>r.text.trim())||hasDetails;
       if(visible)hasVisibleParagraph=true;
       if(visible && node.type==="bullet" && currentList){
@@ -299,8 +318,8 @@ function planResumeDocx(draft: DocxDraft) {
     (richTextForNode(n).some(r=>r.text.trim())||!!n.dates?.trim()||!!n.trailingDetail?.text.trim()||visibleText(n.children??[])));
   const complete=segments?.every(segment=>segment.mode==="single"?visibleText(segment.main):
     visibleText(segment.left)&&visibleText(segment.right)&&(!segment.lead.length||visibleText(segment.lead)));
-  const renderRange=(nodes:readonly ResumeNode[],available:number,hasPrior:boolean,suppressBreak:boolean,allowInline=true)=>{
-    tab=available;hasVisibleParagraph=hasPrior;
+  const renderRange=(nodes:readonly ResumeNode[],available:number,hasPrior:boolean,suppressBreak:boolean,allowInline=true,leading:ReadonlyMap<string,number>=new Map())=>{
+    tab=available;hasVisibleParagraph=hasPrior;reviewedLeading=leading;reviewedBodyFlow=true;
     beginInlineRegion(nodes,allowInline);
     return renderNodes(nodes.map((n,i)=>i===0&&suppressBreak&&n.pageBreakBefore?{...n,pageBreakBefore:false}:n),design,undefined,{});
   };
@@ -322,7 +341,28 @@ function planResumeDocx(draft: DocxDraft) {
       }
       warnings.add("Reviewed source columns use editable Word sections and column breaks; native reflow may change page boundaries.");
       const hasLead=segment.lead.length>0;
-      if(hasLead)sections.push({body:renderRange(segment.lead,bodyWidth,false,segment.newPage),props:sectionProps("nextPage",undefined,segment.topInsetMm)});
+      if(hasLead){
+        const leading=new Map<string,number>();
+        // applicableEditableFlowPlan has already verified the token against
+        // the exact selected root nodes and design, stripping stale tokens.
+        // The browser correction itself is not a Word spacing value: derive
+        // native editable relative line spacing from measured source baselines.
+        const token=segment.firstDisplayBox,firstNode=segment.lead[0],nextNode=segment.lead[1];
+        if(token&&firstNode&&nextNode){
+          const a=nativeDisplayRow(firstNode,design),b=nativeDisplayRow(nextNode,design);
+          const firstBefore=bounded(firstNode.typography?.spaceBefore,0,80)??0;
+          const nextBefore=bounded(nextNode.typography?.spaceBefore,0,80)??
+            (resumeRowMetrics[nextNode.type]??resumeRowMetrics.paragraph)[1]*(bounded(nextNode.style?.gap??design.gap,0,40)??7);
+          const nativeInset=segment.topInsetMm??design.marginTop??design.margin??12;
+          const projected=a&&b&&firstBefore===0&&Math.abs(token.baseTopInsetMm-nativeInset)<.001?
+            reviewedNativeDisplayLeading(token,a,b,bodyWidth/20,nextBefore):undefined;
+          if(projected){
+            leading.set(firstNode.id,projected.first);leading.set(nextNode.id,projected.next);
+            warnings.add("The reviewed single-line display pair uses native proportional line spacing to preserve source baselines. Installed font substitution or future edits in Word can change wrapping; adjust paragraph line spacing if needed.");
+          }else warnings.add("Reviewed compact display spacing was not safe in this Word projection; normal editable leading is retained.");
+        }
+        sections.push({body:renderRange(segment.lead,bodyWidth,false,segment.newPage,true,leading),props:sectionProps("nextPage",undefined,segment.topInsetMm)});
+      }
       let first=renderRange(segment.left,leftInner,hasLead,segment.newPage&&!hasLead);
       if(panel&&padding){
         // Native one-cell table is an editable, natural-height block inside

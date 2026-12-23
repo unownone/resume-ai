@@ -2,10 +2,10 @@ import {proposePdfRunSizes} from "./pdf-run-size-review.ts";
 import {proposePdfRunEmphasis} from "./pdf-run-emphasis.ts";
 import {continuationSourceIds} from "./pdf-continuation-review.ts";
 import type {TrailingDetailPair} from "./pdf-trailing-detail-review.ts";
-import type {ResumeNode} from "../packages/domain/types.ts";
+import type {ResumeDesign,ResumeNode} from "../packages/domain/types.ts";
 import type {ImportEvidence} from "../server/import-evidence.ts";
 import {exactBundledPdfFace,type PdfFontEvidence} from "./pdf-font-review.ts";
-import {resolveEditableFlowPlan,type EditableFlowPlan} from "../packages/domain/flow-layout.ts";
+import {resolveEditableFlowPlan,eligibleFirstDisplayPair,firstDisplayNodeSha256,firstDisplayGeometrySha256,validateFirstDisplayBox,type FirstDisplayBox,type EditableFlowPlan} from "../packages/domain/flow-layout.ts";
 import {proposePdfEditableFlow,classifyPdfSourceRegions} from "./pdf-region-review.ts";
 import type {ContinuationPair} from "./pdf-continuation-review.ts";
 import type {DatePair} from "./pdf-role-date-review.ts";
@@ -178,4 +178,36 @@ export function proposeRegionTopInsets(i:Input,metrics:readonly RegionParagraphM
 }
 export function applyRegionTopInsets(plan:EditableFlowPlan,top:readonly RegionTop[]):EditableFlowPlan{
  const bySegment=new Map(top.map(p=>[p.segment,p.topInsetMm]));return plan.map((p,i)=>bySegment.has(i)?{...p,topInsetMm:bySegment.get(i)!}:p);
+}
+
+/** Source-proven first-display geometry: only reduce a physical line box,
+ * not its font, after ordinary regional spacing has matched the first baseline. */
+export function proposeRegionFirstDisplayBoxes(i:Input,metrics:readonly RegionParagraphMetric[],design:Partial<ResumeDesign>):{segment:number;box:FirstDisplayBox}[]{
+ const rows=observations(i,metrics),out:{segment:number;box:FirstDisplayBox}[]=[];
+ const current=design.flowPlan;if(!current||current.length!==i.plan.length)return [];
+ for(let segment=0;segment<current.length;segment++){
+  const s=current[segment];if(s.mode!=="columns"||s.firstDisplayBox)continue;
+  const lead=metrics.filter(m=>m.segment===segment&&m.region==="lead"),[a,b]=rows.filter(r=>r.segment===segment&&r.region==="lead");
+  if(!a||!b||a.m!==lead[0]||b.m!==lead[1]||a.id!==s.lead[0]||b.id!==s.lead[1]||a.mixed||b.mixed||!neighbors(a,b)||a.lines!==1||b.lines!==1||a.date||b.date||
+     a.m.lineCount!==1||b.m.lineCount!==1||!close(a.sourceLeft,b.sourceLeft,.75)||!close(a.m.left,b.m.left,.75))continue;
+  const first=i.children.find(n=>n.id===a.id),next=i.children.find(n=>n.id===b.id);
+  if(!eligibleFirstDisplayPair(first,next)||!first||!next)continue;
+  const af=a.name&&exactBundledPdfFace(a.name),bf=b.name&&exactBundledPdfFace(b.name);
+  if(!af||!bf||!same(a.m.inkFace,af)||!same(b.m.inkFace,bf))continue;
+  const m=a.m,n=b.m;
+  if(m.inkAscentPt===undefined||m.inkDescentPt===undefined||n.inkAscentPt===undefined||
+     !close(m.height,m.lineHeight,.05)||!close(n.height,n.lineHeight,.05)||!close(m.lineHeight,a.size,.05)||
+     !close(n.lineHeight,b.size,.05)||!close(n.marginBefore,0,.05)||!close(n.top-m.top,m.height,.05)||
+     !close(m.baseline,a.sourceBaseline,.25))continue;
+  const delta=(n.baseline-m.baseline)-(b.sourceBaseline-a.sourceBaseline),normalHeightPt=m.height,heightPt=normalHeightPt-2*delta;
+  if(delta<.15||delta>4||heightPt<a.size*.8||heightPt<m.inkAscentPt+m.inkDescentPt+.25||
+    n.baseline-m.baseline-m.inkDescentPt-n.inkAscentPt-delta<.25)continue;
+  const baseTopInsetMm=s.topInsetMm??design.marginTop??design.margin??16;
+  const box:FirstDisplayBox={firstId:first.id,nextId:next.id,firstSha256:firstDisplayNodeSha256(first),nextSha256:firstDisplayNodeSha256(next),geometrySha256:firstDisplayGeometrySha256(design,s),normalHeightPt:round(normalHeightPt,10000),heightPt:round(heightPt,10000),baseTopInsetMm,compensatedTopInsetMm:round(baseTopInsetMm+delta*25.4/72,10000),sourceFirstBaselinePt:a.sourceBaseline,sourceNextBaselinePt:b.sourceBaseline};
+  if(validateFirstDisplayBox(box))out.push({segment,box});
+ }
+ return out;
+}
+export function applyRegionFirstDisplayBoxes(plan:EditableFlowPlan,boxes:readonly {segment:number;box:FirstDisplayBox}[]):EditableFlowPlan{
+ return plan.map((p,i)=>{const found=boxes.filter(x=>x.segment===i);return p.mode==="columns"&&found.length===1?{...p,firstDisplayBox:found[0].box}:p});
 }

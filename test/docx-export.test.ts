@@ -455,3 +455,44 @@ test("inline semantic root heading remains one editable paragraph with independe
  assert.doesNotMatch(doc2,/ResumeAIInlineHeading/);
  assert.match(doc2,/<w:pStyle w:val="Heading1"\/>/);
 });
+
+test("Word compact display proof only affects the exact reviewed display pair as editable proportional spacing", async()=>{
+ const {reviewedLeadingFixture}=await import("./fixtures/word-reviewed-leading.mjs");
+ const draft=reviewedLeadingFixture() as Parameters<typeof encodeResumeDocx>[0];
+ const original=structuredClone(draft);
+ const candidate=encodeResumeDocx(draft);
+ const doc=storedEntries(candidate.bytes).get("word/document.xml")!;
+ assert.match(doc,/w:line="181" w:lineRule="auto"/);
+ assert.match(doc,/w:line="148" w:lineRule="auto"/);
+ assert.equal((doc.match(/w:lineRule="auto"/g)||[]).length,2);
+ assert.doesNotMatch(doc,/<w:w\s|<w:position|<w:fitText/);
+ assert.match(doc,/w:sz w:val="50"/);assert.match(doc,/w:sz w:val="29"/);
+ assert.match(doc,/w:hyperlink/);
+ assert.ok(candidate.warnings.some(w=>w.includes("reviewed single-line display pair")));
+ assert.deepEqual(draft,original);
+ const stale=structuredClone(draft);stale.children[0].text+=" edited";
+ assert.doesNotMatch(storedEntries(encodeResumeDocx(stale).bytes).get("word/document.xml")!,/w:lineRule="auto"/);
+ const changed=structuredClone(draft);changed.design.marginTop=20;
+ assert.doesNotMatch(storedEntries(encodeResumeDocx(changed).bytes).get("word/document.xml")!,/w:lineRule="auto"/);
+});
+
+test("reviewed Word flow uses safe proportional physical body pitch only on uniform supported runs",()=>{
+ const draft:Parameters<typeof encodeResumeDocx>[0]={
+  design:{paper:"A4",size:9.9626,margin:15,font:"Noto Sans",flowPlan:[{mode:"single",blocks:["safe","mixed","link","unsupported"],newPage:false}]},
+  children:[
+   {id:"safe",type:"paragraph",text:"Verified body line pitch across wrapped editable text.",typography:{font:"Noto Sans",size:9.9626,weight:400,lineHeight:1.2}},
+   {id:"mixed",type:"paragraph",text:"Mixed small and large.",typography:{font:"Noto Sans",size:9.9626,weight:400,lineHeight:1.2},richText:[{text:"Mixed small and "},{text:"large.",sizePt:15,bold:true}]},
+   {id:"link",type:"paragraph",text:"Underlined link",typography:{font:"Noto Sans",size:9.9626,weight:400,lineHeight:1.2},richText:[{text:"Underlined link",href:"https://example.test",underline:true}]},
+   {id:"unsupported",type:"paragraph",text:"unknown unsupported 文字",typography:{font:"Noto Sans",size:9.9626,weight:400,lineHeight:1.2}},
+  ]
+ };
+ const result=encodeResumeDocx(draft);
+ const doc=storedEntries(result.bytes).get("word/document.xml")!;
+ assert.equal((doc.match(/w:lineRule="auto"/g)||[]).length,1);
+ assert.match(doc,/w:line="211" w:lineRule="auto"/);
+ assert.equal((doc.match(/w:line="239" w:lineRule="atLeast"/g)||[]).length,3);
+ assert.match(doc,/w:hyperlink/);
+ assert.ok(result.warnings.some(w=>w.includes("Explicit reviewed body line pitch")));
+ const ordinary=structuredClone(draft);delete ordinary.design.flowPlan;
+ assert.doesNotMatch(storedEntries(encodeResumeDocx(ordinary).bytes).get("word/document.xml")!,/w:lineRule="auto"/);
+});

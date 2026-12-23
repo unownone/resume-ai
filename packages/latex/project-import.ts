@@ -1,6 +1,7 @@
 import { proveTexSourceFlow, type TexFlowEvent } from "./static-flow.ts";
 import type { ResumeNode, ResumeNodeType, RichTextRun, PaperSize } from "../domain/types.ts";
 import {portableHangingMarkerCommand,validPortableHangingMarker} from "./hanging-marker.ts";
+import {portableWholeWordFlowCommand} from "./whole-word-flow.ts";
 import {portablePlainDetailCommand,portableStyledDetailCommand} from "./trailing-detail.ts";
 import {trailingDetailMax} from "../domain/trailing-detail.ts";
 import {portableInlineSpaceCommand,portableInlineSpaceValue} from "./inline-space.ts";
@@ -176,6 +177,9 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const recognizedInlineHeading=preambleLines.includes(portableInlineHeadingCommand)&&
     allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|def|gdef|let|edef|xdef|futurelet)\s*\{?\\ResumeAIInlineHeading\b/g)?.length===1&&
     !dynamicallyDefinedMacros.has("ResumeAIInlineHeading");
+  const recognizedWholeWordFlow=preambleLines.includes(portableWholeWordFlowCommand)&&
+    allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|def|gdef|let|edef|xdef|futurelet)\s*\{?\\ResumeAIPreferWholeWords\b/g)?.length===1&&
+    !dynamicallyDefinedMacros.has("ResumeAIPreferWholeWords");
   const recognizedHangingMarker=preamble.includes(uncomment(portableHangingMarkerCommand))&&decoder.decode(files.get(entry)!).includes(portableHangingMarkerCommand)&&
     allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|def|gdef|let|edef|xdef|futurelet)\s*\{?\\ResumeAIHangingBullet\b/g)?.length===1;
   const recognizedPlainDetail=preambleLines.includes(portablePlainDetailCommand)&&
@@ -196,7 +200,8 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   let standardMinipageZero=false,standardMinipageJustified=false;
   type RowBoundary={id:string;end:number};
   type ParagraphBoundary=RowBoundary&{kind:"regular"|"section";exitPitchPt?:number;ordinaryBody?:true};
-  type LiteralInputCarry={paragraph?:ParagraphBoundary;role?:RowBoundary;list?:RowBoundary};
+  type LiteralColumnSkip=RowBoundary&{skipPt:number};
+  type LiteralInputCarry={paragraph?:ParagraphBoundary;role?:RowBoundary;list?:RowBoundary;columnSkip?:LiteralColumnSkip};
   const sourceTypography:Record<string,TexSourceRowTypography>=Object.create(null);
   type SourceMarks={sourceFont?:string;sourceSize?:number;sourceLeading?:number;sourceColor?:string};
   const runSource=new WeakMap<RichTextRun,SourceMarks>();
@@ -382,7 +387,8 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           const line=source.slice(index,source.indexOf("\n",index)<0?declarationEnd:Math.min(declarationEnd,source.indexOf("\n",index))).trim();
           const declared=(Object.keys(knownDialect) as DialectName[]).find(name=>line.includes("\\"+name));
           if (declared && (file!==entry||line!==knownDialect[declared].decl))dialect.delete(declared);
-          if (!declared || !dialect.has(declared))report(index,"unsupported","Preamble macro definition not expanded: "+command.name);
+          const exactWholeWord=file===entry&&recognizedWholeWordFlow&&line===portableWholeWordFlowCommand;
+          if ((!declared || !dialect.has(declared))&&!exactWholeWord)report(index,"unsupported","Preamble macro definition not expanded: "+command.name);
           if(arg&&/^(newcommand|renewcommand|providecommand|DeclareRobustCommand)$/.test(command.name)){
             const macro=/^\\([a-zA-Z]+)$/.exec(value(arg).trim())?.[1];
             if(macro){
@@ -444,6 +450,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
     let runs: RichTextRun[] = [];
     let kind: ResumeNodeType = "paragraph";
     let previousBoundary:ParagraphBoundary|undefined=incoming?.paragraph?{...incoming.paragraph,end:offset}:undefined;
+    let previousColumnSkip:LiteralColumnSkip|undefined=incoming?.columnSkip?{...incoming.columnSkip,end:offset}:undefined;
     let scopedDisplay:{start:number;end:number;font:string}|undefined;
     let inlinePlainStart:number|undefined;
     let literalBoldTitle:{start:number;end:number;text:string}|undefined;
@@ -469,7 +476,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
     // provenance remain those actually emitted by the ordinary parser.
     const carryAt=(position:number):LiteralInputCarry=>{
       const last=lastId(),valid=(b:RowBoundary|undefined)=>b!==undefined&&b.id===last&&literalWhitespaceOnly(b.end,position);
-      return {...(valid(previousBoundary)?{paragraph:previousBoundary}:{}),...(valid(previousRole)?{role:previousRole}:{}),...(valid(previousList)?{list:previousList}:{})};
+      return {...(valid(previousBoundary)?{paragraph:previousBoundary}:{}),...(valid(previousRole)?{role:previousRole}:{}),...(valid(previousList)?{list:previousList}:{}),...(valid(previousColumnSkip)?{columnSkip:previousColumnSkip}:{})};
     };
     const implicitOrdinaryEnd=(index:number,depth:number,inline:boolean,raw:boolean,math:boolean)=>
       standardMinipageZero&&depth===0&&!inline&&!raw&&!math&&kind==="paragraph"&&!!previousBoundary&&previousBoundary.id===lastId()&&
@@ -480,7 +487,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       const literal=original.slice(inlinePlainStart,end);
       return !/[\\{}$%~]/u.test(literal)&&!!literal.trim()&&runs.map(r=>r.text).join("").trim()===literal.trim().replace(/\s+/gu," ");
     };
-    const flush = (explicitEnd?:number,parContext?:{index:number;depth:number;marks:Marks}) => {
+    const flush = (explicitEnd?:number,parContext?:{index:number;depth:number;marks:Marks},firstBaselineOnly=false) => {
       const list=environmentStack.at(-1),normalPitch=normalPitchForScope(),listBoundaryGap=listBoundaryGapForScope();
       const previous=lastId(),style=uniformSource(runs);
       const sameBase=style.size!==undefined&&style.size===staticSource?.baseSize&&style.lineHeight!==undefined;
@@ -493,7 +500,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       // explicit outer \par runs uses the ordinary article paragraph
       // baseline. The display size must never become an inferred baseline.
       const scoped=!!(scopedDisplay&&parContext?.depth===0&&style.size!==undefined&&style.size!==staticSource?.baseSize&&style.font===scopedDisplay.font&&parContext.marks.sourceSize===staticSource?.baseSize&&parContext.marks.sourceLeading!==undefined&&whitespaceOnly(scopedDisplay.end,parContext.index));
-      const visible=runs.some(r=>r.text.trim()),ordinary=visible&&kind==="paragraph"&&(sameBase||scoped)&&explicitEnd!==undefined&&!environmentStack.some(scope=>/^(itemize|enumerate|description|tabular|multicols|array|math)$/.test(scope.name));
+      const visible=runs.some(r=>r.text.trim()),ordinary=visible&&kind==="paragraph"&&(sameBase||scoped)&&(explicitEnd!==undefined||firstBaselineOnly)&&!environmentStack.some(scope=>/^(itemize|enumerate|description|tabular|multicols|array|math)$/.test(scope.name));
       const pitch=ordinary&&previousBoundary&&previous===previousBoundary.id&&normalPitch!==undefined?literalPitch(previousBoundary.id,previousBoundary.kind==="section"?(previousBoundary.exitPitchPt??NaN):normalPitch,previousBoundary.kind==="section"?"literal-section-exit":"literal-paragraph"):undefined;
       // The literal body must really end at this paragraph boundary; an
       // unsupported or locally positioned trailing command cannot certify
@@ -526,7 +533,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         (kind==="paragraph"&&environmentStack.every(s=>s.name==="minipage")||kind==="bullet"&&list?.name==="itemize"&&list.listProof&&!!staticSource?.list&&environmentStack.filter(s=>s.name==="itemize").length===1)&&
         runs.map(r=>r.text).join("").trim().split(/\s+/u).length>1&&runs.every(r=>r.spacePt===undefined&&r.sizePt===undefined)?{align:"justify" as const}:undefined;
       emit(kind,runs,undefined,{...proof,...justified,...(topSkip?{topSkip}:{}),...(roleListPitch||paragraphListPitch||listParagraphPitch||pitch?{baselinePitch:roleListPitch??paragraphListPitch??listParagraphPitch??pitch}:{}),...(itemize?{itemize}:{})});
-      if(visible)previousBoundary=ordinary&&lastId()?{id:lastId()!,end:explicitEnd!,kind:"regular",...(plainBody?{ordinaryBody:true as const}:{})}:undefined;
+      if(visible)previousBoundary=ordinary&&explicitEnd!==undefined&&lastId()?{id:lastId()!,end:explicitEnd,kind:"regular",...(plainBody?{ordinaryBody:true as const}:{})}:undefined;
       runs = []; kind = "paragraph";scopedDisplay=undefined;inlinePlainStart=undefined;literalBoldTitle=undefined;
     };
     function put(text: string, marks: Marks) {
@@ -612,6 +619,12 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           emit("paragraph",title);const prior=lastId();emit("section",heading,undefined,{...(prior?{inlineAfterSourceId:prior}:{})});
           previousBoundary=previousRole=previousList=undefined;inlinePlainStart=undefined;
           report(index,"unsupported","Portable inline section content recovered · same-region layout requires explicit review");continue;
+        }
+        if(cmd==="ResumeAIPreferWholeWords"){
+          if(!recognizedWholeWordFlow||option||raw||math){
+            report(index,"missing-content","Unverified native whole-word preference cannot be safely recovered");continue;
+          }
+          layoutNotice(index);continue;
         }
         if(cmd==="ResumeAIHangingBullet"){
           if(!recognizedHangingMarker||inline){
@@ -742,7 +755,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
             typeof childOriginal==="string"&&uncomment(childOriginal.trimEnd().split(/\r?\n/).at(-1)??"")===(childOriginal.trimEnd().split(/\r?\n/).at(-1)??"")&&
             !/\\(?:begin|end)\s*\{document\}/.test(child);
           const outgoing=literal?carryAt(index):undefined;
-          previousBoundary=previousRole=previousList=undefined;
+          previousBoundary=previousRole=previousList=previousColumnSkip=undefined;
           if(!asset.found||!sources.has(asset.found)||!/\.tex$/i.test(asset.found))report(index,"missing-content","Referenced TeX content was not imported",asset.found??asset.expected);
           else {
             const issueStart=issues.length;
@@ -751,6 +764,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
               previousBoundary=resumed.paragraph?{...resumed.paragraph,end:i}:undefined;
               previousRole=resumed.role?{...resumed.role,end:i}:undefined;
               previousList=resumed.list?{...resumed.list,end:i}:undefined;
+              previousColumnSkip=resumed.columnSkip?{...resumed.columnSkip,end:i}:undefined;
             }
           }
           continue;
@@ -780,7 +794,14 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
             runs.every(r=>!r.href&&!r.bold&&!r.italic&&!r.underline&&!r.strike&&r.spacePt===undefined&&r.sizePt===undefined)&&
             !!literalPrior&&!!separator&&(separator.match(/\n/g)??[]).length<=1&&!/[\\{}$%~]/u.test(literalPrior)&&!/\n[ \t\r]*\n/u.test(literalPrior)&&
             priorVisible.trim()===literalPrior.trim().replace(/\s+/gu," ")&&priorVisible.endsWith(" ");
-          const before=expandedNodes;flush();
+          // The preceding section's first-prose baseline is independent
+          // of the eventual inline heading. This literal paragraph is still
+          // in horizontal mode: preserve only its first-baseline pitch,
+          // never synthesize a paragraph ending or a subsequent role/list
+          // boundary. The existing inline relation must remain unchanged.
+          const firstBaselineOnly=horizontal&&previousBoundary?.kind==="section"&&previousBoundary.id===lastId()&&
+            inlinePlainStart!==undefined&&literalWhitespaceOnly(previousBoundary.end,inlinePlainStart);
+          const before=expandedNodes;flush(undefined,undefined,firstBaselineOnly);
           const inlinePredecessor=horizontal&&expandedNodes===before+1?lastId():undefined;
           const normalPitch=normalPitchForScope(),listBoundaryGap=listBoundaryGapForScope();
           if(wrapper.kind==="section"){
@@ -977,7 +998,11 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
               const width=value(requireArg()).trim();
               const scope=environmentStack.at(-1);
               if(scope?.name==="minipage")scope.minipageZero=standardMinipageZero&&count===1&&position==="t"&&/^0?\.\d{1,5}\s*\\linewidth$/.test(width)&&Number.parseFloat(width)>0&&Number.parseFloat(width)<=1;
-              if(depth===0&&!inline&&environmentStack.length===1)flowEvents.push({kind:"begin",file,offset:index,row:expandedNodes,width,placement:count===1?position:""});
+              if(depth===0&&!inline&&environmentStack.length===1){
+                const skip=previousColumnSkip&&previousColumnSkip.id===lastId()&&/^\s*\\noindent[ \t]*$/.test(original.slice(previousColumnSkip.end,index))?previousColumnSkip.skipPt:undefined;
+                flowEvents.push({kind:"begin",file,offset:index,row:expandedNodes,width,placement:count===1?position:"",...(skip===undefined?{}:{entranceSkipPt:skip})});
+                previousColumnSkip=undefined;
+              }
             }
             else if(environment==="tabular"||environment==="array"){placements(1);requireArg();}
             else if(environment==="tabular*"||environment==="tabularx"){requireArg();placements(1);requireArg();}
@@ -1034,6 +1059,16 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         if(cmd==="normalcolor"){
           marks.sourceColor=staticSource?.ink?.defaultColor;delete marks.color;if(!marks.sourceColor)layoutNotice(index);continue;
         }
+        if(cmd==="vspace"&&standardMinipageZero&&command.name==="vspace"&&!option&&!raw&&!math&&!inline&&depth===0&&!environmentStack.length&&minipageScope()===undefined){
+          const before=previousBoundary,gap=requireArg(),rawValue=value(gap).trim(),m=/^([0-9]{1,3}(?:\.[0-9]{1,5})?)\s*(pt|bp|mm)$/.exec(rawValue);
+          const lineStart=original.lastIndexOf("\n",index-1)+1,lineEnd=original.indexOf("\n",i);
+          if(before?.kind==="regular"&&before.id===lastId()&&original.slice(0,before.end).endsWith("\\par")&&literalWhitespaceOnly(before.end,index)&&
+             literalWhitespaceOnly(lineStart,index)&&lineEnd>=0&&literalWhitespaceOnly(i,lineEnd)&&m){
+            const skipPt=Math.round(Number(m[1])*({pt:72/72.27,bp:1,mm:72/25.4}[m[2] as "pt"|"bp"|"mm"])*10000)/10000;
+            if(skipPt>0&&skipPt<=24)previousColumnSkip={id:before.id,end:i,skipPt};
+          }
+          layoutNotice(index);continue;
+        }
         if(Object.hasOwn(layoutArguments,cmd)){
           layoutNotice(index);
           for(let n=0;n<layoutArguments[cmd];n++)requireArg();
@@ -1088,7 +1123,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const declaredPaper=!paperAmbiguous&&supportedClassCount===1&&paperHints.size===1?[...paperHints][0]:undefined;
   const paperWarning=(!declaredPaper&&(paperHints.size>0||paperAmbiguous))
     ?"TeX paper declaration is unsupported or conflicting; keep the current paper until reviewed.":undefined;
-  const sourceFlow=issues.some(issue=>issue.kind==="missing-content")?undefined:proveTexSourceFlow(flowEvents,sources,[...reachableDeclarations.values()],expandedNodes,declaredPaper,staticSource?.margins);
+  const sourceFlow=issues.some(issue=>issue.kind==="missing-content")?undefined:proveTexSourceFlow(flowEvents,sources,[...reachableDeclarations.values()],expandedNodes,declaredPaper,staticSource?.margins,standardMinipageZero?staticSource:undefined);
   return { entries, entry, nodes, issues, declaredPaper, paperWarning, sourceTypography, sourceFlow, sourceDesign:staticSource?{font:staticSource.mainFont,size:staticSource.baseSize,...(declaredPaper?staticSource.margins:{}),...(staticSource.ink?.linkColor&&staticSource.ink.underlineLinks===false?{linkStyle:{color:staticSource.ink.linkColor,underlineLinks:false as const}}:{})}:undefined };
 }
 
