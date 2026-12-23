@@ -126,7 +126,7 @@ test('wide separators fail closed for lone, unequal, glyph-wide, linked or unsaf
 
 test("actual multi-run line count, not a single-node ink witness, validates explicit spaces",async()=>{
  const {validateMeasuredPdfExplicitSpaces}=await import("./pdf-explicit-space-review.ts");
- const p=[{blockId:"link"}] as Parameters<typeof validateMeasuredPdfExplicitSpaces>[0];
+ const p=[{blockId:"link"}];
  const before=[{id:"link",lineCount:2,segment:0,region:"main"},{id:"other",lineCount:1,segment:0,region:"main"}];
  const after=[{...before[0],lineCount:1},{...before[1]}]; // multi-run, no singleLine ink witness
  assert(validateMeasuredPdfExplicitSpaces(p,before,after));

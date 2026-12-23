@@ -198,7 +198,7 @@ export function applyPdfExplicitSpaces(nodes:readonly ResumeNode[],proposals:rea
 /** Multi-run and linked rows intentionally lack the single-text-node ink
  * witness. Full actual visual line count is the independent wrap witness.
  * The complete row sequence and every unaffected line count must persist. */
-export function validateMeasuredPdfExplicitSpaces(proposals:readonly PdfExplicitSpaceProposal[],before:readonly {id:string;lineCount?:number;segment?:number;region?:string}[],after:readonly {id:string;lineCount?:number;segment?:number;region?:string}[]):boolean{
+export function validateMeasuredPdfExplicitSpaces(proposals:readonly Pick<PdfExplicitSpaceProposal,"blockId">[],before:readonly {id:string;lineCount?:number;segment?:number;region?:string}[],after:readonly {id:string;lineCount?:number;segment?:number;region?:string}[]):boolean{
  if(before.length!==after.length||new Set(before.map(m=>m.id)).size!==before.length||new Set(after.map(m=>m.id)).size!==after.length)return false;
  const selected=new Set(proposals.map(p=>p.blockId));
  if(selected.size!==proposals.length)return false;
