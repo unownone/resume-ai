@@ -55,6 +55,11 @@ const licenseNames={
   Raleway:{stem:"raleway",...portableBundled.Raleway.license},
 } as const;
 type PinnedFontFace={asset:string;style:string;weight:number;sha256:string};
+export function portableLicensePath(family:string):string{
+ const known=Object.hasOwn(licenseNames,family)?licenseNames[family as keyof typeof licenseNames]:undefined;
+ if(!known)throw Error("Unverified portable font license");
+ return "fonts/"+known.stem+"-OFL.txt";
+}
 const allFaces:Record<string,readonly PinnedFontFace[]>={
   ...manifest,Inter:portableBundled.Inter.faces,Raleway:portableBundled.Raleway.faces,
 };

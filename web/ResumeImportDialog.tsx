@@ -1,3 +1,5 @@
+import {proposePdfSideInsets} from "./pdf-side-insets-review.ts";
+import {proposePdfSpacing,applyPdfSpacing,type GapProposal,type TopProposal} from "./pdf-spacing-review.ts";
 import {applyPdfLinePitch,proposePdfLinePitch} from "./pdf-line-pitch-review.ts";
 import {proposePdfDateTypography} from "./pdf-date-typography-review.ts";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -17,12 +19,13 @@ import { applyPdfFonts, proposePdfFonts, type PdfFontEvidence } from "./pdf-font
 import { proposePdfRoleDates, attachPdfRoleDate, detachPdfRoleDate, type DatePair } from "./pdf-role-date-review.ts";
 import { proposePdfContinuations, attachPdfContinuation, detachPdfContinuation, type ContinuationPair } from "./pdf-continuation-review.ts";
 import { proposePdfRunEmphasis,applyPdfRunEmphasis } from "./pdf-run-emphasis.ts";
+import { proposePdfLinkAccent } from "./pdf-source-link-color.ts";
 import { proposePdfColors,applyPdfColors,pdfFontSuggestion } from "./pdf-visual-review.ts";
 import { proposePdfGroups,applyPdfGroup } from "./pdf-group-review.ts";
 import { uniformPdfPaper } from "./import-paper.ts";
 import { correctImport,importCounts,reviewFinding,importWarningKey,ImportOutcomeUnknown,pdfSourceNotice } from "./import-review.ts";
 import type { ReviewCorrection } from "./import-review.ts";
-import Preview from "./Preview.tsx";
+import Preview,{captureParagraphMetrics} from "./Preview.tsx";
 
 type Candidate = { children:ResumeNode[]; design:Partial<ResumeDesign>; warnings:ImportWarning[]; detail:string; paperBasis?:"tex-declared"|"pdf-measured" };
 type Evidence=ImportEvidence;
@@ -64,10 +67,11 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [preserveSizes,setPreserveSizes]=useState(false),[preserveFonts,setPreserveFonts]=useState(false),[preserveColors,setPreserveColors]=useState(false),[preserveEmphasis,setPreserveEmphasis]=useState(false);
   const [datePairs,setDatePairs]=useState<DatePair[]>([]);
   const [acceptedDateFace,setAcceptedDateFace]=useState("");
+  const [acceptedSides,setAcceptedSides]=useState("");
   const [acceptedPitch,setAcceptedPitch]=useState("");
   const [continuations,setContinuations]=useState<ContinuationPair[]>([]);
   const [preserveInset,setPreserveInset]=useState(false),[adjustInset,setAdjustInset]=useState<string|null>(null);
-  const clearPdfReview=()=>{setAcceptedPitch("");setAcceptedDateFace("");setDatePairs([]);setContinuations([]);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);};
+  const clearPdfReview=()=>{setAcceptedSides("");setAcceptedPitch("");setAcceptedDateFace("");setDatePairs([]);setContinuations([]);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);};
   const [restaged,setRestaged]=useState(false);
   const [paperWarning,setPaperWarning]=useState<string|undefined>(undefined);
   useEffect(()=>()=>active.current?.abort(),[]);
@@ -215,7 +219,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     ...(node.children?{children:applySizes(node.children)}:{}),
   }));
   const reviewProvenance=useMemo(()=>reviewEvidence?match(reviewEvidence).provenance:[],[reviewEvidence]);
-  const fontProposals=pdfSource&&reviewEvidence&&candidate?proposePdfFonts(pdfSource,reviewEvidence,reviewProvenance,candidate.children,continuations):[];
+  const fontProposals=pdfSource&&reviewEvidence&&candidate?proposePdfFonts(pdfSource,reviewEvidence,reviewProvenance,candidate.children,continuations,datePairs):[];
   const sized=candidate&&(preserveSizes?applySizes(candidate.children):candidate.children);
   const styledChildren=sized&&(preserveFonts?applyPdfFonts(sized,fontProposals):sized);
   const observedInset=pdfSource ? proposePdfLeftInset(pdfSource) : undefined;
@@ -224,18 +228,47 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const dateFace=pdfSource&&reviewEvidence&&candidate?proposePdfDateTypography(pdfSource,reviewEvidence,datePairs,reviewProvenance,candidate.children):undefined;
   const dateFaceKey=dateFace?JSON.stringify([reviewEvidence,datePairs,dateFace]):"";
   useEffect(()=>setAcceptedDateFace(""),[dateFaceKey]);
-  const reviewedDesign=candidate&&{...candidate.design,font:reviewFont,paper:preservePaper?candidate.design.paper:design.paper,
+  const selectedPaper=candidate&&(preservePaper?candidate.design.paper:design.paper);
+  const sides=pdfSource&&reviewEvidence?proposePdfSideInsets(pdfSource,reviewEvidence,datePairs,selectedPaper||undefined):undefined;
+  const sidesKey=sides?JSON.stringify([reviewEvidence,datePairs,selectedPaper,sides]):"";
+  useEffect(()=>setAcceptedSides(""),[sidesKey]);
+  const linkAccent=pdfSource&&reviewEvidence&&candidate?proposePdfLinkAccent(pdfSource,reviewEvidence,candidate.children):undefined;
+  const linkAccentKey=linkAccent?JSON.stringify([reviewEvidence,linkAccent]):"";
+  const [acceptedLinkAccent,setAcceptedLinkAccent]=useState("");
+  useEffect(()=>setAcceptedLinkAccent(""),[linkAccentKey]);
+  const reviewedDesign=candidate&&{...candidate.design,font:reviewFont,paper:selectedPaper||undefined,
+    ...(linkAccent&&linkAccentKey===acceptedLinkAccent?{color:linkAccent.color}:{}),
     ...(dateFace&&dateFaceKey===acceptedDateFace?{typography:{...candidate.design.typography,date:dateFace}}:{}),
     ...(preserveInset&&insetValid?{marginLeft:chosenInset}:{}),
+    ...(sides&&sidesKey===acceptedSides?{marginLeft:sides.leftMm,marginRight:sides.rightMm}:{}),
   };
   const colorProposals=pdfSource&&reviewEvidence&&candidate?proposePdfColors(pdfSource,reviewEvidence,reviewProvenance,candidate.children):[];
   const emphasisProposals=pdfSource&&reviewEvidence&&candidate?proposePdfRunEmphasis(pdfSource,reviewEvidence,reviewProvenance,candidate.children):[];
   const coloredChildren=styledChildren&&(preserveColors?applyPdfColors(styledChildren,colorProposals):styledChildren);
   const emphasizedChildren=coloredChildren&&(preserveEmphasis?applyPdfRunEmphasis(coloredChildren,emphasisProposals):coloredChildren);
-  const pitchProposals=pdfSource&&reviewEvidence&&emphasizedChildren&&preserveSizes&&preserveFonts?proposePdfLinePitch(pdfSource,reviewEvidence,reviewProvenance,emphasizedChildren,continuations):[];
+  const pitchProposals=pdfSource&&reviewEvidence&&emphasizedChildren&&preserveSizes&&preserveFonts?proposePdfLinePitch(pdfSource,reviewEvidence,reviewProvenance,emphasizedChildren,continuations,datePairs,reviewedDesign?.paper):[];
   const pitchKey=pitchProposals.length?JSON.stringify([reviewEvidence,emphasizedChildren,pitchProposals]):"";
   useEffect(()=>setAcceptedPitch(""),[pitchKey]);
   const reviewedChildren=emphasizedChildren&&(pitchKey&&acceptedPitch===pitchKey?applyPdfLinePitch(emphasizedChildren,pitchProposals):emphasizedChildren);
+  const [spacingReview,setSpacingReview]=useState<{key:string;gaps:GapProposal[];top?:TopProposal;accepted:boolean;topAccepted:boolean}|null>(null);
+  const [spacingPending,setSpacingPending]=useState(false);
+  const spacingGeneration=useRef(0),spacingLatest=useRef("");
+  const spacingKey=pdfSource&&reviewEvidence&&reviewedChildren&&reviewedDesign&&preserveFonts&&preserveSizes&&!reviewedDesign.layout?JSON.stringify([reviewEvidence,reviewedChildren,reviewedDesign]):"";
+  spacingLatest.current=spacingKey;
+  const spacing=spacingKey&&spacingReview?.key===spacingKey?spacingReview:null;
+  useEffect(()=>{spacingGeneration.current++;setSpacingReview(null);setSpacingPending(false);return()=>{spacingGeneration.current++;};},[spacingKey]);
+  async function reviewSourceSpacing(){
+    if(!spacingKey||!pdfSource||!reviewEvidence||!reviewedChildren||!reviewedDesign||spacingPending)return;
+    const key=spacingKey,generation=++spacingGeneration.current;setSpacingPending(true);setError("");
+    try{const metrics=await captureParagraphMetrics({children:reviewedChildren,design:reviewedDesign});
+      if(spacingLatest.current!==key||spacingGeneration.current!==generation)return;
+      const result=proposePdfSpacing(pdfSource,reviewEvidence,reviewProvenance,reviewedChildren,continuations,datePairs,metrics,reviewedDesign);
+      setSpacingReview({key,...result,accepted:false,topAccepted:false});setAccept(false);setConfirmReplace(false);
+    }catch(e){if(spacingLatest.current===key&&spacingGeneration.current===generation)setError(e instanceof Error?e.message:"Could not measure source spacing.");}
+    finally{if(spacingLatest.current===key&&spacingGeneration.current===generation)setSpacingPending(false);}
+  }
+  const spacingChildren=reviewedChildren&&(spacing?.accepted?applyPdfSpacing(reviewedChildren,spacing.gaps):reviewedChildren);
+  const spacingDesign=reviewedDesign&&{...reviewedDesign,...(spacing?.topAccepted&&spacing.top?{marginTop:spacing.top.marginTopMm}:{})};
   const observedFonts=pdfSource?[...new Set([
     ...Object.values(pdfSource.observedFaceNames??{}),
     ...pdfSource.evidence.rows.flatMap(row=>row.observedFont?[row.observedFont]:[]),
@@ -255,7 +288,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   async function create(){
     if(!candidate||applyBlocked||committing.current)return;
     committing.current=true;setBusy(true);setError("");
-    try{await apply({name:replace?replacement!.name:name.trim(),folderId:replace?replacement!.folderId:folderId,children:reviewedChildren!,design:reviewedDesign!},replace?replacement!:undefined);}
+    try{await apply({name:replace?replacement!.name:name.trim(),folderId:replace?replacement!.folderId:folderId,children:spacingChildren!,design:spacingDesign!},replace?replacement!:undefined);}
     catch(e){if(e instanceof ImportOutcomeUnknown)setOutcomeUnknown(true);setError(e instanceof Error?e.message:"Could not create resume.");setBusy(false);}
     finally{committing.current=false;}
   }
@@ -265,7 +298,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   return <TransferDialog open onClose={()=>{if(!committing.current){active.current?.abort();close()}}} title="Import resume" stage={stages[stage]} state={state}
       appearance={{dark,scheme}} preview={candidate?<Collapsible open={previewVisible} onOpenChange={setPreviewVisible}>
         <CollapsibleTrigger asChild><Button variant="ghost" type="button">{previewVisible?"Hide candidate preview":"Show candidate preview"}</Button></CollapsibleTrigger>
-        <CollapsibleContent><p className="muted">Editable candidate preview · not source fidelity</p><Preview readonly draft={{children:reviewedChildren!,design:reviewedDesign!}}/></CollapsibleContent>
+        <CollapsibleContent><p className="muted">Editable candidate preview · not source fidelity</p><Preview readonly draft={{children:spacingChildren!,design:spacingDesign!}}/></CollapsibleContent>
       </Collapsible>:<TransferPaper working={busy}>Choose a resume to review</TransferPaper>}
       actions={<><Button variant="ghost" type="button" disabled={committing.current} onClick={()=>{active.current?.abort();close()}}>{outcomeUnknown?"Close and inspect workspace":"Cancel"}</Button>{candidate?<Button disabled={applyBlocked} onClick={()=>void create()}>{replace?"Replace saved resume":"Create imported resume"}</Button>:<Button disabled={!file||busy} onClick={()=>void read()}>{busy?<><Spinner/>Reading…</>:stage===0?"Read and review":"Retry read"}</Button>}</>}>
     <TransferSteps labels={stages} current={stage}/>
@@ -323,6 +356,8 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
         <TransferSummary items={[{label:"Source",value:"Page "+pair.page+" · "+pair.roleSourceId+" + "+pair.dateSourceId},{label:"Date",value:pair.text},{label:"Impact",value:"The independently extracted date is now rendered with its role. Restore its source row before editing the role grouping."}]}/>
         <Button variant="outline" onClick={()=>reviewDatePair(pair,true)}>Restore separate date {pair.text}</Button>
       </TransferFinding>)}
+      {sides&&<Field><div className="row"><Checkbox id="review-source-sides" checked={acceptedSides===sidesKey} onCheckedChange={v=>{setAcceptedSides(v===true?sidesKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-sides">Use verified source side insets: {sides.leftMm} / {sides.rightMm} mm</FieldLabel></div><FieldDescription>Repeated left edge and independently reviewed aligned date cells support these physical margins. Overrides the single observed-left choice when accepted.</FieldDescription></Field>}
+      {spacingKey&&<Field><FieldLabel>Source spacing review</FieldLabel><FieldDescription>Measure the editable candidate against independently verified source baselines. Only positive bounded gaps and a measured top inset are proposed.</FieldDescription><Button variant="outline" disabled={spacingPending||busy} onClick={()=>void reviewSourceSpacing()}>{spacingPending?"Measuring source spacing…":"Review measured source spacing"}</Button>{spacing&&(spacing.gaps.length||spacing.top?<><TransferSummary items={[...spacing.gaps.map(p=>({label:p.blockId,value:p.sourcePitch.toFixed(2)+" pt source · "+p.candidatePitch.toFixed(2)+" pt candidate · "+p.spaceBefore.toFixed(2)+" pt gap"})),...(spacing.top?[{label:"Top inset",value:spacing.top.marginTopMm+" mm"}]:[])]}/>{!!spacing.gaps.length&&<div className="row"><Checkbox id="review-source-gaps" checked={spacing.accepted} onCheckedChange={v=>{setSpacingReview({...spacing,accepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-gaps">Use reviewed source spacing ({spacing.gaps.length} gaps)</FieldLabel></div>}{spacing.top&&<div className="row"><Checkbox id="review-source-top" checked={spacing.topAccepted} onCheckedChange={v=>{setSpacingReview({...spacing,topAccepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-top">Use measured source top inset: {spacing.top.marginTopMm} mm</FieldLabel></div>}</>:<FieldDescription>No adjacent rows met the measured spacing safeguards.</FieldDescription>)}</Field>}
       {!!pitchProposals.length&&<Field><div className="row"><Checkbox id="review-source-pitch" checked={acceptedPitch===pitchKey} onCheckedChange={v=>{setAcceptedPitch(v===true?pitchKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-pitch">Use reviewed source line pitch ({pitchProposals.length} paragraphs)</FieldLabel></div><FieldDescription>Verified source baselines of explicitly joined lines with the same measured bundled face and size. This does not force wrapping or page breaks.</FieldDescription></Field>}
       {dateFace&&<Field><div className="row"><Checkbox id="review-date-face" checked={acceptedDateFace===dateFaceKey} onCheckedChange={v=>{setAcceptedDateFace(v===true?dateFaceKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-date-face">Use verified source date typography: {dateFace.font} · {dateFace.size} pt{dateFace.italic?" · italic":""}</FieldLabel></div><FieldDescription>Every attached date independently matches the same bundled regular face and source size. Mixed or edited dates keep the existing date style.</FieldDescription></Field>}
       {observedFonts.length>0&&<Collapsible><CollapsibleTrigger asChild><Button variant="ghost">Review observed font mappings ({observedFonts.length})</Button></CollapsibleTrigger><CollapsibleContent>
@@ -342,6 +377,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
         </CollapsibleContent></Collapsible>
       </Field>}
       {colorProposals.length>0&&<Field orientation="horizontal"><Checkbox id="preserve-import-colors" checked={preserveColors} onCheckedChange={v=>{setPreserveColors(v===true);setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-colors">Use measured uniform source text colors ({colorProposals.length} rows)</FieldLabel><FieldDescription>Only unchanged rows with one verified color. Mixed runs, inherited or linked accent colors may differ from the source.</FieldDescription></Field>}
+      {linkAccent&&<Field orientation="horizontal"><Checkbox id="preserve-import-link-accent" checked={acceptedLinkAccent===linkAccentKey} onCheckedChange={v=>{setAcceptedLinkAccent(v===true?linkAccentKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-link-accent">Use verified source link accent: {linkAccent.color} ({linkAccent.count} links)</FieldLabel><FieldDescription>Every exact source link has this same measured text color. This changes the template accent too.</FieldDescription></Field>}
       {pdfSource&&<Collapsible><CollapsibleTrigger asChild><Button variant="ghost">Inspect local source geometry ({pdfSource.pages.length} pages)</Button></CollapsibleTrigger><CollapsibleContent>
         {pdfSource.pages.map(page=><TransferFinding severity="warning" title={"Source page "+page.page} key={page.page}>
           <TransferSummary items={[{label:"Page size",value:page.widthPt.toFixed(2)+" × "+page.heightPt.toFixed(2)+" pt"},{label:"Rows",value:String(page.rows.length)},{label:"Rotation",value:String(page.rotation)}]}/>

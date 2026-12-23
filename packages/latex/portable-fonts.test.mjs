@@ -71,6 +71,13 @@ test("official pinned Inter and Raleway static faces are licensed and portable w
  assert.match(portableFontCommand("fontspec","Raleway",bundle,800),/raleway-normal-800\.ttf/);
  assert.ok(bundle.files.some(([name])=>name==="fonts/raleway-italic-400.ttf"));
  assert.ok(bundle.files.some(([name])=>name==="fonts/inter-OFL.txt"));
+ const {latexZip}=await import("./index.ts");
+ const {readTexZip}=await import("./project-import.ts");
+ const generated=latexZip({...draft,design:{paper:"Letter",gap:14,margin:16,color:"#006b58",align:"left",size:11,...draft.design}},bundle);
+ // The final ZIP must carry both declared licenses, not only load their bytes.
+ assert.ok(generated.length>0);
+ const entries=await readTexZip(generated);
+ assert.ok(entries.has("fonts/inter-OFL.txt"));assert.ok(entries.has("fonts/raleway-OFL.txt"));
  assert.equal(isPortableFontAsset("/fonts/portable/unknown.woff"),false);
  await assert.rejects(loadPortableFonts(draft,async path=>path.endsWith("raleway-OFL.txt")?new Response("not the original license"):fetcher(path)),/Pinned license integrity mismatch/);
 });

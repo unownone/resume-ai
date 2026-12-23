@@ -13,9 +13,17 @@ const equalRuns = (a: Row, b: Row) => a.runs.length === b.runs.length &&
       run.link?.evidence === other.link?.evidence &&
       (["bold", "italic", "underline", "strike"] as const).every(key => run[key] === other[key]);
   });
+/** Exact editable replacement for the literal standard bullet; keep every
+ * authored run and mark. A linked marker or empty body is not eligible. */
+export function groupedPdfBullet(original: Row): Row | undefined {
+  const first=original.runs[0], prefix=/^\s*•\s+/u.exec(first?.text??"")?.[0];
+  if(original.kind!=="paragraph"||original.date||!prefix||first.link||first.text.length<=prefix.length)return;
+  return {...original,kind:"bullet",runs:[{...first,text:first.text.slice(prefix.length)},...original.runs.slice(1)]};
+}
 const exact = (row: Row, original: Row) => row.sourceId === original.sourceId &&
-  row.kind === "paragraph" && original.kind === "paragraph" && !row.date && !original.date &&
-  row.page === original.page && row.observedFont === original.observedFont && equalRuns(row, original);
+  !row.date && !original.date && row.page === original.page && row.observedFont === original.observedFont &&
+  (row.kind === "paragraph" && original.kind === "paragraph" && equalRuns(row, original) ||
+    row.kind === "bullet" && Boolean(groupedPdfBullet(original) && equalRuns(row, groupedPdfBullet(original)!)));
 
 function merged(first: Row, next: Row): Row {
   const runs = [...first.runs];
@@ -43,7 +51,7 @@ export function proposePdfContinuations(source: PdfEvidence, review: ImportEvide
     const next = review.rows[index + 1];
     if (!next || occupied.has(first.sourceId) || occupied.has(next.sourceId)) continue;
     const a = originals.get(first.sourceId), b = originals.get(next.sourceId);
-    if (!a || !b || b.i !== a.i + 1 || !exact(first, a.row) || !exact(next, b.row) ||
+    if (!a || !b || b.i !== a.i + 1 || !exact(first, a.row) || next.kind!=="paragraph" || !exact(next, b.row) ||
       first.page === undefined || first.page !== next.page) continue;
     const firstText = text(first).trim(), nextText = text(next).trim();
     if (!firstText || !nextText || bullet.test(nextText) ||
@@ -67,7 +75,7 @@ export function proposePdfContinuations(source: PdfEvidence, review: ImportEvide
       page.rows.some(row => row !== g && row !== h && (Math.abs(row.bbox[3] - baseline) <= .75 ||
         Math.abs(row.bbox[3] - nextBaseline) <= .75))) continue;
     const indent = nextLeft - left;
-    if (bullet.test(firstText) ? indent < size * .3 || indent > size * 1.5 : Math.abs(indent) > .75) continue;
+    if ((first.kind==="bullet"||bullet.test(firstText)) ? indent < size * .3 || indent > size * 1.5 : Math.abs(indent) > .75) continue;
     try { merged(first, next); } catch { continue; }
     pairs.push({ firstSourceId: first.sourceId, nextSourceId: next.sourceId, page: page.page });
     occupied.add(first.sourceId); occupied.add(next.sourceId);
@@ -88,10 +96,11 @@ export function detachPdfContinuation(source: PdfEvidence, review: ImportEvidenc
   const firstIndex = source.evidence.rows.findIndex(row => row.sourceId === pair.firstSourceId);
   const first = source.evidence.rows[firstIndex], next = source.evidence.rows[firstIndex + 1];
   const current = review.rows.find(row => row.sourceId === pair.firstSourceId);
+  const restoredFirst = current?.kind==="bullet"&&first ? groupedPdfBullet(first) : first;
   if (!first || !next || next.sourceId !== pair.nextSourceId || first.page !== pair.page || next.page !== pair.page ||
-    !current || current.kind !== first.kind || current.page !== first.page || current.date ||
-    current.observedFont !== first.observedFont || !equalRuns(current, merged(first, next)) ||
+    !current || !restoredFirst || current.kind !== restoredFirst.kind || current.page !== first.page || current.date ||
+    current.observedFont !== first.observedFont || !equalRuns(current, merged(restoredFirst, next)) ||
     review.rows.some(row => row.sourceId === pair.nextSourceId))
     throw Error("The joined rows no longer match the reviewed source.");
-  return { ...review, rows: review.rows.flatMap(row => row === current ? [first, next] : [row]) };
+  return { ...review, rows: review.rows.flatMap(row => row === current ? [restoredFirst, next] : [row]) };
 }

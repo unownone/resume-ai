@@ -10,7 +10,7 @@ import { layoutIds, layouts } from "../templates/index.ts";
 import type { ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun, ListStyle, Typography } from "../domain/types.ts";
 import { z } from "zod";
 
-import { portableFontCommand,portableRowFont,portableReferencedFamilies,portableRowWeight,type PortableFonts } from "./portable-fonts.ts";
+import { portableFontCommand,portableRowFont,portableReferencedFamilies,portableRowWeight,portableLicensePath,type PortableFonts } from "./portable-fonts.ts";
 import { portableLineBox, portableFaceMetrics, portableEditorLineBox } from "./font-linebox.ts";
 import { portableJpeg, portablePortraitPath } from "./portable-portrait.ts";
 
@@ -336,7 +336,7 @@ export function latexZip(draft: Pick<ResumeDraft, "children" | "design" | "photo
   const families = bundledFonts?.families.filter(f=>requested.includes(f.family)) ?? [];
   const referencePaths=new Set(families.flatMap(f=>[
     ...[f.regular,f.bold,f.italic,f.boldItalic,...(f.weights??[]).flatMap(w=>[w.regular,w.italic])].filter(Boolean).map(path=>"fonts/"+path),
-    "fonts/"+(f.family==="Noto Sans"?"notosans":"spacegrotesk")+"-OFL.txt",
+    portableLicensePath(f.family),
   ]));
   const files=(bundledFonts?.files??[]).filter(([path])=>referencePaths.has(path));
   if(new Set(files.map(([path])=>path)).size!==referencePaths.size || files.length!==referencePaths.size)throw Error("Incomplete or duplicate portable font assets");

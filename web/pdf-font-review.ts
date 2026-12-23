@@ -1,7 +1,9 @@
 import type { ResumeNode, Typography } from "../packages/domain/types.ts";
 import type { ImportEvidence } from "../server/import-evidence.ts";
 import type { PdfEvidence } from "./pdf-import-evidence.ts";
-import { attachPdfContinuation, detachPdfContinuation, type ContinuationPair } from "./pdf-continuation-review.ts";
+import { attachPdfContinuation, detachPdfContinuation, type ContinuationPair, groupedPdfBullet } from "./pdf-continuation-review.ts";
+
+import {attachPdfRoleDate,detachPdfRoleDate,type DatePair} from "./pdf-role-date-review.ts";
 
 export type PdfFontEvidence=PdfEvidence & { observedFaceNames?: Record<string,string> };
 type Face=Required<Pick<Typography,"font"|"weight"|"italic">>;
@@ -41,17 +43,31 @@ export function mergePdfFontNames(base:PdfEvidence,metadata:PdfEvidence):PdfFont
     !base.evidence.rows.filter(r=>r.page===w.page).every(r=>observedFaceNames[r.sourceId]));
   return {...base,warnings,observedFaceNames};
 }
-export function proposePdfFonts(source:PdfFontEvidence,review:ImportEvidence,provenance:readonly {sourceId:string;blockId:string;page?:number}[],children:readonly ResumeNode[],continuations:readonly ContinuationPair[]=[]):Proposal[]{
+export function proposePdfFonts(source:PdfFontEvidence,review:ImportEvidence,provenance:readonly {sourceId:string;blockId:string;page?:number}[],children:readonly ResumeNode[],continuations:readonly ContinuationPair[]=[],datePairs:readonly DatePair[]=[]):Proposal[]{
   if(!source.observedFaceNames||review.format!=="pdf")return [];
   const nodes=new Map<string,ResumeNode>();
   function walk(list:readonly ResumeNode[]){for(const n of list){nodes.set(n.id,n);walk(n.children??[]);}}
   walk(children);
   return review.rows.flatMap(row=>{
     const original=source.evidence.rows.find(r=>r.sourceId===row.sourceId);
-    if(!original||row.page!==original.page||row.date)return [];
+    if(!original||row.page!==original.page||row.observedFont!==original.observedFont||review.rows.filter(r=>r.sourceId===row.sourceId).length!==1)return [];
+    if(row.date){
+      const claims=datePairs.filter(p=>p.roleSourceId===row.sourceId);
+      const pair=claims[0];
+      if(row.kind!=="role"||claims.length!==1||pair.page!==row.page||
+         datePairs.filter(p=>p.dateSourceId===pair.dateSourceId).length!==1||
+         review.rows.some(r=>r.sourceId===pair.dateSourceId)||provenance.some(p=>p.sourceId===pair.dateSourceId)||
+         !equalRuns(row.runs,original.runs))return [];
+      try{
+        const isolated={...review,rows:[row]};
+        if(!equalRuns(attachPdfRoleDate(source,detachPdfRoleDate(source,isolated,pair),pair).rows,[row]))return [];
+      }catch{return [];}
+    }
     const name=source.observedFaceNames![row.sourceId];
     const face=name&&exactBundledPdfFace(name);
-    if(!equalRuns(row.runs,original.runs)){
+    const grouped=row.kind==="bullet"?groupedPdfBullet(original):undefined;
+    if(row.kind==="bullet"&&!grouped)return [];
+    if(!equalRuns(row.runs,original.runs)&&!(grouped&&equalRuns(row.runs,grouped.runs))){
       // Only the explicit local Join action may retain a source face across
       // two rows. The removed row must have exactly the same supported face;
       // replay the existing inverse and forward contracts on the selected
@@ -78,9 +94,10 @@ export function proposePdfFonts(source:PdfFontEvidence,review:ImportEvidence,pro
     const node=nodes.get(blockId);
     // Section/header typography inherits down the tree; never let it alter an
     // unknown, mixed or unrecovered child's face. Leaf rows and independent
-    // role/employer labels are safe provided they contain no separate date.
+    // role/employer labels are safe; attached role dates require the independent
+    // exact replay above. The date typography remains a separate reviewed token.
     if(!node||provenance.filter(p=>p.blockId===blockId).length!==1||
-       node.dates||node.trailingDetail||((node.type==="section"||node.type==="header")&&node.children?.length)||
+       node.hidden||(row.date&&node.type!=="role")||(row.kind==="bullet"&&node.type!=="bullet")||node.dates!==row.date?.text||node.trailingDetail||((node.type==="section"||node.type==="header")&&node.children?.length)||
        node.richText?.some(run=>run.bold||run.italic)||node.text!==row.runs.map(r=>r.text).join(""))return [];
     return [{sourceId:row.sourceId,blockId,name,face}];
   });

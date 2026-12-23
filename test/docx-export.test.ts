@@ -126,7 +126,7 @@ test("native typography, hierarchical role dates and links retain editable seman
   assert.equal(doc.match(/Jan 2024 – Present/g)?.length,1,"legacy date and typed date must not be duplicated");
   assert.match(doc,/<w:pStyle w:val="Heading3"\/>/);
   assert.match(doc,/<w:tab\/>.*w:ascii="Georgia".*<w:i\/>.*w:sz w:val="18".*Jan 2024 – Present/);
-  assert.match(doc,/<w:spacing w:before="60" w:after="0" w:line="300" w:lineRule="auto"\/><w:jc w:val="both"\/>/);
+  assert.match(doc,/<w:spacing w:before="60" w:after="0" w:line="300" w:lineRule="atLeast"\/><w:jc w:val="both"\/>/);
   assert.match(doc,/<w:color w:val="114455"\/><w:spacing w:val="4"\/><w:sz w:val="24"/);
   assert.match(doc,/<w:t xml:space="preserve">Tab<\/w:t><w:tab\/><w:t xml:space="preserve">text<\/w:t><w:br\/>/);
   assert.equal(doc.match(/<w:hyperlink /g)?.length,1,"contiguous marked label one accessible hyperlink");
@@ -152,4 +152,43 @@ test("nested list uses a real Word list level and preserves the outer numbering 
   assert.deepEqual([...doc.matchAll(/<w:ilvl w:val="(\d+)"\/><w:numId w:val="(\d+)"\/>/g)].map(m=>m.slice(1)),[["0","1"],["1","2"],["1","2"],["0","1"]]);
   assert.match(numbering,/<w:abstractNum w:abstractNumId="2"><w:multiLevelType w:val="multilevel"\/>/);
   assert.match(numbering,/<w:lvl w:ilvl="1">.*?<w:numFmt w:val="decimal"\/>.*?<w:lvlText w:val="%2\."\/>.*?<w:ind w:left="840"/);
+});
+
+test("first visible default gap is suppressed, explicit gaps and physical minimum line heights survive",()=>{
+ const draft={design:{font:"Inter",size:10,gap:14},children:[
+  {id:"hidden",type:"paragraph",text:"Hidden",hidden:true},
+  {id:"empty",type:"section",text:"",children:[{id:"first",type:"paragraph",text:"First actual paragraph",typography:{size:24.79,lineHeight:1.02}}]},
+  {id:"second",type:"paragraph",text:"Second normal paragraph"},
+  {id:"third",type:"paragraph",text:"Third explicit gap",typography:{spaceBefore:2,lineHeight:1.2,size:9.96}},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const output=encodeResumeDocx(draft),doc=storedEntries(output.bytes).get("word/document.xml")!;
+ const paragraphs=[...doc.matchAll(/<w:p>.*?<\/w:p>/g)].map(m=>m[0]);
+ assert.equal(paragraphs.length,3);
+ assert.match(paragraphs[0],/<w:spacing w:before="0" w:after="0" w:line="506" w:lineRule="atLeast"/);
+ assert.match(paragraphs[0],/<w:sz w:val="50"\/>/);
+ assert.match(paragraphs[1],/<w:spacing w:before="134" w:after="0"/);
+ assert.match(paragraphs[2],/<w:spacing w:before="40" w:after="0" w:line="239" w:lineRule="atLeast"/);
+ assert.match(output.warnings.join(" "),/half-point increments/);
+ assert.deepEqual(inspectResumeDocx(draft),output.warnings);
+ const explicit=encodeResumeDocx({design:{size:10,gap:14},children:[{id:"start",type:"paragraph",text:"Start",typography:{spaceBefore:3}}]});
+ assert.match(storedEntries(explicit.bytes).get("word/document.xml")!,/<w:spacing w:before="60"/);
+});
+
+test("verified explicit standard bullet indentation is editable and varies per actual item size",()=>{
+ const output=encodeResumeDocx({design:{size:10,gap:7},children:[
+  {id:"group",type:"list",text:"",listStyle:{marker:"bullet",indent:1.4,markerInset:2},children:[
+   {id:"b1",type:"bullet",text:"First",typography:{size:10}},
+   {id:"b2",type:"bullet",text:"Second",typography:{size:12},listStyle:{indent:1.5}},
+   {id:"bad",type:"bullet",text:"Unsupported inset",listStyle:{markerInset:30}},
+  ]},
+ ]});
+ const parts=storedEntries(output.bytes),doc=parts.get("word/document.xml")!;
+ const p=[...doc.matchAll(/<w:p>.*?<\/w:p>/g)].map(m=>m[0]);
+ assert.match(p[0],/<w:tab w:val="left" w:pos="280"/);
+ assert.match(p[0],/<w:ind w:left="280" w:hanging="240"/);
+ assert.match(p[1],/<w:ind w:left="360" w:hanging="320"/);
+ assert.doesNotMatch(p[2],/<w:ind /);
+ assert.deepEqual([...doc.matchAll(/<w:numId w:val="(\d+)"/g)].map(m=>m[1]),["1","1","1"]);
+ assert.match(parts.get("word/numbering.xml")!,/<w:numFmt w:val="bullet"/);
+ assert.match(output.warnings.join(" "),/Custom list indentation/);
 });

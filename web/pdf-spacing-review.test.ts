@@ -1,0 +1,20 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {appendPdfPage,emptyPdfEvidence} from "./pdf-import-evidence.ts";
+import {stageImport} from "../server/import-evidence.ts";
+import type {PdfFontEvidence} from "./pdf-font-review.ts";
+import {applyPdfSpacing,proposePdfSpacing} from "./pdf-spacing-review.ts";
+test("measured source baselines propose only bounded ordinary gaps for exact rows",()=>{
+ const source:PdfFontEvidence=emptyPdfEvidence();const item=(str:string,y:number)=>({str,transform:[10,0,0,10,44,y],width:200,height:10,fontName:"f",hasEOL:true});
+ appendPdfPage(source,{number:1,width:612,height:792,rotation:0,items:[item("First line",700),item("Second line",688)],annotations:[],fonts:new Map(),convert:(x,y)=>[x,792-y]});
+ source.observedFaceNames={"pdf-row-1":"Inter-Regular","pdf-row-2":"Inter-Regular"};
+ const review=source.evidence,staged=stageImport(review);
+ for(const n of staged.children)n.typography={font:"Inter",size:10,weight:400,italic:false};
+ const metrics=staged.children.map((n,i)=>({id:n.id,top:40+i*20,height:12,marginBefore:i?8:0,baseline:50+i*20}));
+ const run=()=>proposePdfSpacing(source,review,staged.provenance,staged.children,[],[],metrics,{paper:"Letter",margin:16});
+ const p=run();assert.equal(p.gaps.length,1);assert.equal(p.gaps[0].spaceBefore,0);assert.ok(p.top);assert.equal(applyPdfSpacing(staged.children,p.gaps)[1].typography?.spaceBefore,0);
+ assert.equal(staged.children[1].typography?.spaceBefore,undefined);
+ metrics[1].top+=10;assert.deepEqual(run().gaps,[]);metrics[1].top-=10;
+ metrics[1].baseline+=20;assert.deepEqual(run().gaps,[]);metrics[1].baseline-=20;
+ source.warnings.push({page:1,code:"multi_column_reading_order_requires_review"});assert.deepEqual(run(),{gaps:[]});
+});

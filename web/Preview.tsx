@@ -620,6 +620,45 @@ function measurePages(model: ReturnType<typeof compose>, container: HTMLElement)
   return result;
 }
 
+export type ParagraphMetric={id:string;top:number;height:number;marginBefore:number;baseline:number};
+/** Measure the ordinary unscaled flow before pagination, using the same Sheet
+ * as the editor. Baseline markers are temporary, zero-sized and must not alter
+ * any block geometry. Only verified observations are returned. */
+export async function captureParagraphMetrics(draft:PreviewProps["draft"]):Promise<ParagraphMetric[]>{
+ const model=compose(draft.children,{...defaultDesign,...draft.design},draft.photo);
+ if(draft.design?.layout||draft.photo||model.groups[2].length)throw Error("Source spacing needs an ordinary one-column candidate.");
+ const host=document.createElement("div");host.inert=true;host.setAttribute("aria-hidden","true");
+ Object.assign(host.style,{position:"fixed",top:"0",left:"0",visibility:"hidden",pointerEvents:"none",zIndex:"-1"});document.body.append(host);
+ const root=createRoot(host),probe=createRef<HTMLDivElement>();
+ try{
+  flushSync(()=>root.render(<Sheet model={model} groups={model.groups} measure={probe}/>));
+  if(!probe.current)throw Error("Could not measure editable candidate.");
+  probe.current.getBoundingClientRect();await document.fonts.ready;
+  const pages=measurePages(model,probe.current);
+  if(pages.length!==1)throw Error("Measured source spacing requires one complete candidate page.");
+  // The paginator removes ordinary first-row gap. Measure the actual page,
+  // never the unpaginated probe whose first gap differs from both outputs.
+  flushSync(()=>root.render(<Sheet model={model} groups={pages[0]}/>));
+  const sheet=host.querySelector<HTMLElement>(".resume-sheet");if(!sheet)throw Error("Could not measure editable candidate page.");
+  const sheetRect=sheet.getBoundingClientRect(),pixels=72/96;
+  const metric:ParagraphMetric[]=[];
+  for(const block of sheet.querySelectorAll<HTMLElement>(".sheet-block")){
+   const id=block.dataset.blockId;if(!id)continue;
+   const walker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT);let first:Text|undefined;
+   while(walker.nextNode()){const n=walker.currentNode as Text;if(n.textContent?.trim()&&n.parentElement&&!n.parentElement.closest(".sheet-dates")){first=n;break;}}
+   if(!first?.parentNode)continue;
+   const before=block.getBoundingClientRect(),style=getComputedStyle(block),margin=parseFloat(style.marginTop);
+   const marker=document.createElement("span");Object.assign(marker.style,{display:"inline-block",width:"0px",height:"0px",verticalAlign:"baseline",margin:"0px",padding:"0px",border:"0px"});
+   first.parentNode.insertBefore(marker,first);
+   let baseline=NaN,during:DOMRect|undefined;
+   try{baseline=marker.getBoundingClientRect().bottom;during=block.getBoundingClientRect();}finally{marker.remove();}
+   const after=block.getBoundingClientRect();
+   if(!during||![baseline,margin,before.top,before.height].every(Number.isFinite)||Math.abs(before.height-during.height)>.02||Math.abs(before.top-during.top)>.02||Math.abs(before.height-after.height)>.02||Math.abs(before.top-after.top)>.02)continue;
+   metric.push({id,top:(before.top-sheetRect.top)*pixels,height:before.height*pixels,marginBefore:margin*pixels,baseline:(baseline-sheetRect.top)*pixels});
+  }return metric;
+ }finally{root.unmount();host.remove();}
+}
+
 export async function capturePrintPages(draft: PreviewProps["draft"]) {
   const model = compose(draft.children, { ...defaultDesign, ...draft.design }, draft.photo);
   const host = document.createElement("div");

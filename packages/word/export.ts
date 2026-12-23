@@ -94,6 +94,7 @@ function planResumeDocx(draft: DocxDraft) {
     for(const run of runs){
       const link = safeHref(run.href) || undefined;
       if (run.href && !link) warnings.add("An unsupported link target was kept as plain text.");
+      if(Math.abs(appearance.size-halfPt(appearance.size)/2)>1e-6)warnings.add("Word stores font sizes in half-point increments; sizes are rounded to the nearest valid half-point and may affect wrapping.");
       const runFont=run.bold && appearance.emphasisFont ? appearance.emphasisFont : appearance.font;
       families.add(runFont);
       const ink=link?(appearance.linkColor??appearance.color):appearance.color;
@@ -115,6 +116,7 @@ function planResumeDocx(draft: DocxDraft) {
       return `<w:hyperlink r:id="${rels.get(group.href)}" w:history="1">${joined}</w:hyperlink>`;
     }).join("");
   };
+  let hasVisibleParagraph=false;
   const renderNodes=(nodes:readonly ResumeNode[], inherited:Partial<ResumeDesign>, parentType:ResumeNode["type"]|undefined, parentTypography:Typography, inheritedList?:List):string=>{
     let siblingList:List|undefined;
     return nodes.map(node=>{
@@ -148,9 +150,10 @@ function planResumeDocx(draft: DocxDraft) {
         warnings.add("Item-specific marker overrides in a native Word list use that list's marker to preserve numbering.");
       }
       const ls=node.type==="bullet"?{...currentList?.style,...node.listStyle}:undefined;
-      if(node.listStyle?.indent!==undefined || node.listStyle?.markerInset!==undefined) warnings.add("Custom list indentation and marker inset use Word defaults.");
+
       if(node.type==="bullet" && node.listStyle?.color!==undefined)warnings.add("Item-specific marker colors use the native list's color.");
-      const before=bounded(node.typography?.spaceBefore,0,80)??(bounded(ls?.gap,0,40)??space*(bounded(settings.gap,0,40)??7));
+      const explicitBefore=bounded(node.typography?.spaceBefore,0,80)??bounded(ls?.gap,0,40);
+      const before=explicitBefore??(hasVisibleParagraph?space*(bounded(settings.gap,0,40)??7):0);
       const line=bounded(typography.lineHeight,1,3);
       const style=node.type==="header"?"Title":node.type==="section"?"Heading1":node.type==="role"&&parentType==="experience"?"Heading3":
         ["subtitle","role","experience"].includes(node.type)?"Heading2":"Normal";
@@ -169,12 +172,32 @@ function planResumeDocx(draft: DocxDraft) {
       const dateFont=fontName(date?.font)||roleFont;
       const dateAppearance:ResolvedRun=dated?{...appearance,font:dateFont,size:bounded(date?.size,6,60)??size*.89,italic:date?.italic??true,weight:400}:appearance;
       if(dated && date?.font)families.add(dateFont);
+      // Match the editor's explicit standard bullet geometry as editable
+      // paragraph indentation and a native numbering suffix tab. Preserve
+      // numbering identity; unsupported nested/alternate/date rows keep Word's
+      // natural list defaults instead of inventing offsets.
+      let listIndent="";
+      let listTab="";
+      const customIndent=ls?.indent!==undefined||ls?.markerInset!==undefined;
+      if(customIndent){
+        const indent=bounded(ls?.indent,0,8)??1.15;
+        const inset=bounded(ls?.markerInset,0,30)??size*.1;
+        const left=Math.round(indent*size*20),markerLeft=Math.round(inset*20);
+        if(currentList?.level===0&&currentList.marker==="bullet"&&markerOf(ls?.marker)==="bullet"&&!details.length&&
+          (ls?.indent===undefined||bounded(ls.indent,0,8)!==undefined)&&
+          (ls?.markerInset===undefined||bounded(ls.markerInset,0,30)!==undefined)&&
+          left>markerLeft&&left<tab){
+          listIndent=`<w:ind w:left="${left}" w:hanging="${left-markerLeft}"/>`;
+          listTab=`<w:tabs><w:tab w:val="left" w:pos="${left}"/></w:tabs>`;
+        }else warnings.add("Custom list indentation and marker inset use Word defaults for unsupported marker, nesting, detail or geometry.");
+      }
       const props=`<w:pStyle w:val="${style}"/>`+
         (node.pageBreakBefore?"<w:pageBreakBefore/>":"")+
         (node.type==="bullet" && currentList ? `<w:numPr><w:ilvl w:val="${currentList.level}"/><w:numId w:val="${currentList.id}"/></w:numPr>`:"")+
-        (details.length?`<w:tabs><w:tab w:val="right" w:pos="${tab}"/></w:tabs>`:"")+
-        `<w:spacing w:before="${Math.round(before*20)}" w:after="0"${line!==undefined?` w:line="${Math.round(240*line)}" w:lineRule="auto"`:""}/><w:jc w:val="${jc}"/>`;
+        (details.length?`<w:tabs><w:tab w:val="right" w:pos="${tab}"/></w:tabs>`:listTab)+
+        `<w:spacing w:before="${Math.round(before*20)}" w:after="0"${line!==undefined?` w:line="${Math.round(size*line*20)}" w:lineRule="atLeast"`:""}/>${listIndent}<w:jc w:val="${jc}"/>`;
       const visible=title.some(r=>r.text.trim())||details.length;
+      if(visible)hasVisibleParagraph=true;
       if(visible && node.type==="bullet" && currentList)usedListIds.add(currentList.id);
       const p=visible ? `<w:p><w:pPr>${props}</w:pPr>${styled(title,appearance)}${details.length?"<w:r><w:tab/></w:r>"+styled(details,dateAppearance):""}</w:p>`:"";
       const sharesStyle=node.type==="section"||node.type==="header";
@@ -190,6 +213,7 @@ function planResumeDocx(draft: DocxDraft) {
   // Embed the image once as a native inline shape, not as a page screenshot.
   // The first visible header is its natural location; absent a header, put it before other content.
   const firstHeader=draft.children.findIndex(n=>n.type==="header"&&!n.hidden&&n.text.trim());
+  hasVisibleParagraph=Boolean(picture&&firstHeader<0);
   const body=(!picture ? renderNodes(draft.children,design,undefined,{}) : firstHeader<0
     ? picture+renderNodes(draft.children,design,undefined,{})
     : renderNodes(draft.children.slice(0,firstHeader+1),design,undefined,{})+picture+renderNodes(draft.children.slice(firstHeader+1),design,undefined,{})) || "<w:p/>";

@@ -124,8 +124,10 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
         range.setStart(next!, startAt);
         range.setEnd(next!, endAt);
         const text = value.slice(startAt, endAt);
-        if (!text.trim()) return;
         const b = box(range.getBoundingClientRect());
+        // A rich-text run can contain only a visible space between two links.
+        // Keep its measured advance; collapsed spaces have no ink width.
+        if (!text.trim() && (b.width < .01 || b.height <= 0)) return;
         const rightAligned = !!el!.closest(".sheet-dates, .sheet-trailing-detail");
         page.text.push({
           ...b, text: variant === "uppercase" ? text.toUpperCase() : variant === "lowercase" ? text.toLowerCase() : text,

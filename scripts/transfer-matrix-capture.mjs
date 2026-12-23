@@ -55,8 +55,17 @@ try{
  // Preserve independently detected paper, if the product offers the reviewed choice.
  const paper=dialog.getByLabel(/Use (detected source|declared TeX) paper:/);
  if(await paper.count()&&await paper.isEnabled())await paper.check();
- for(const label of [/Use measured source text sizes/,/Use exact-name bundled source faces/,/Use measured uniform source text colors/,/Use observed left text inset:/,/Use verified mixed source emphasis/,/Use verified source date typography:/,/Use reviewed source line pitch/]) {
+ for(const label of [/Use measured source text sizes/,/Use exact-name bundled source faces/,/Use measured uniform source text colors/,/Use verified source link accent:/,/Use observed left text inset:/,/Use verified mixed source emphasis/,/Use verified source date typography:/,/Use verified source side insets:/,/Use reviewed source line pitch/]) {
   const option=dialog.getByLabel(label);if(await option.count()&&await option.isEnabled())await option.check();
+ }
+ if(spec.source_format==="pdf"){
+  const measure=dialog.getByRole("button",{name:"Review measured source spacing",exact:true});
+  if(await measure.count()&&await measure.isEnabled()){
+   await measure.click();
+   const gaps=dialog.getByLabel(/Use reviewed source spacing/),top=dialog.getByLabel(/Use measured source top inset:/),none=dialog.getByText("No adjacent rows met the measured spacing safeguards.",{exact:true});
+   await gaps.or(top).or(none).first().waitFor({timeout:30000});
+   for(const choice of [gaps,top])if(await choice.count()&&await choice.isEnabled())await choice.check();
+  }
  }
  const acknowledgement=dialog.getByLabel("I reviewed the original values, proposed changes and remaining limitations");
  const review=await dialog.innerText();
@@ -83,16 +92,15 @@ try{
  await sheet.getByText("Saved revision "+draft.revision,{exact:false}).waitFor();
  const downloads=[];
  for(const [format,selection,file] of [["pdf","pdf","export.pdf"],["latex-zip","latex","export.zip"],["docx","docx","export.docx"]]){
-  await sheet.getByLabel("Format",{exact:true}).selectOption(selection);
+  const formatSelect=sheet.locator('select:has(option[value="docx"])');assert.equal(await formatSelect.count(),1,"Export format select is not unique");await formatSelect.selectOption(selection);
   const portrait=sheet.getByRole("checkbox",{name:"Portrait",exact:true});if(await portrait.count()&&await portrait.isEnabled()&&!await portrait.isChecked())await portrait.check();
   if(format==="latex-zip"){const fonts=sheet.getByRole("checkbox",{name:"Include licensed fonts",exact:true});if(await fonts.count()&&await fonts.isEnabled()&&!await fonts.isChecked())await fonts.check();}
   let trigger;
   if(format==="pdf"){await sheet.getByRole("button",{name:"Export PDF",exact:true}).click();trigger=sheet.getByRole("link",{name:"Download PDF",exact:true});}
   else if(format==="latex-zip"){await sheet.getByRole("button",{name:"Export LaTeX ZIP",exact:true}).click();trigger=sheet.getByRole("link",{name:"Download LaTeX ZIP",exact:true});}
   else trigger=sheet.getByRole("button",{name:"Download Word DOCX",exact:true});
-  const event=page.waitForEvent("download",{timeout:90000});
-  await trigger.click({noWaitAfter:true});
-  const download=await event;assert.equal(await download.failure(),null);
+  try{await trigger.waitFor({timeout:90000});}catch(e){writeFileSync(join(dir,"download-"+format+"-failure.txt"),await sheet.innerText());throw e;}
+  const [download]=await Promise.all([page.waitForEvent("download",{timeout:90000}),trigger.click({noWaitAfter:true})]);assert.equal(await download.failure(),null);
   await download.saveAs(join(dir,file));
   downloads.push({format,file,sha256:hash(file),revision:draft.revision});
   const latest=(await api("resume_preview",{id:draft.id,revision:draft.revision})).draft;
