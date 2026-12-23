@@ -83,6 +83,8 @@ test("only terminal natural two-line wrapping may receive an independently corro
  const target=metrics[2].id;
  assert.equal(proposeRegionGaps(updated,metrics).find(g=>g.blockId===target)?.spaceBefore,0);
  assert(!proposeRegionGaps(updated,metrics.slice(1)).some(g=>g.blockId===target));
+ const single=metrics.map((m,i)=>i===2?{...m,lines:1,height:12}:m);
+ assert.equal(proposeRegionGaps(updated,single).find(g=>g.blockId===target)?.spaceBefore,0);
  assert(!proposeRegionGaps(updated,metrics.map((m,i)=>i===2?{...m,lines:3}:m)).some(g=>g.blockId===target));
 });
 

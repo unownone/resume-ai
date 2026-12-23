@@ -58,11 +58,12 @@ function observations(i:Input,metrics:readonly RegionParagraphMetric[],allowTerm
   // A source's final independently measured one-line paragraph may still
   // wrap naturally in the editable candidate. Never force-wrap it or use it
   // as a preceding baseline for any other source row.
-  const terminalWrap=allowTerminalWrap&&expectedLines===1&&m.lines===2&&!join&&!date&&!detail&&node.type==="paragraph"&&page.rows.at(-1)?.sourceId===row.sourceId;
+  const terminal=expectedLines===1&&!join&&!date&&!detail&&node.type==="paragraph"&&page.rows.at(-1)?.sourceId===row.sourceId;
+  const terminalWrap=allowTerminalWrap&&terminal&&m.lines===2;
   if(index<0||m.lines!==expectedLines&&!terminalWrap||!close(m.size,size,.1)||![m.top,m.height,m.baseline,m.marginBefore,m.left,m.lineHeight].every(Number.isFinite)||m.marginBefore<0)return [];
   let internalPitch:number|undefined;
   if(join){let prior=g;for(const id of continuationSourceIds(join).slice(1)){const next=page.rows.find(r=>r.sourceId===id);if(!next||next.measuredSizePt!==g.measuredSizePt||source.observedFaceNames?.[id]!==name)return [];const d=next.bbox[3]-prior.bbox[3];if(d<size||d>1.5*size||internalPitch!==undefined&&Math.abs(d-internalPitch)>.25)return [];internalPitch??=d;prior=next;}}
-  return [{id,index,end:index+(join?expectedLines-1:date||detail?1:0),size,name,mixed,sourceLeft:g.bbox[0],sourceBaseline:g.bbox[3],lines:expectedLines,internalPitch,date:!!(date||detail),terminalWrap,m,...loc}];
+  return [{id,index,end:index+(join?expectedLines-1:date||detail?1:0),size,name,mixed,sourceLeft:g.bbox[0],sourceBaseline:g.bbox[3],lines:expectedLines,internalPitch,date:!!(date||detail),terminal,terminalWrap,m,...loc}];
  });
 }
 const neighbors=(a:ReturnType<typeof observations>[number],b:ReturnType<typeof observations>[number])=>a.segment===b.segment&&a.region===b.region&&a.end+1===b.index;
@@ -72,7 +73,7 @@ const neighbors=(a:ReturnType<typeof observations>[number],b:ReturnType<typeof o
 function terminalPairs(i:Input,metrics:readonly RegionParagraphMetric[]){
  const rows=observations(i,metrics,true),out:{a:typeof rows[number];b:typeof rows[number];p:number}[]=[];
  for(let k=1;k<rows.length;k++){const a=rows[k-1],b=rows[k],p=b.sourceBaseline-a.sourceBaseline;
-  if(a.mixed||b.mixed||!b.terminalWrap||a.terminalWrap||a.m.lines!==1||a.date||!neighbors(a,b)||a.name!==b.name||a.size!==b.size||!close(a.sourceLeft,b.sourceLeft,.75)||p<a.size||p>1.35*a.size)continue;
+  if(a.mixed||b.mixed||!b.terminal||(!b.terminalWrap&&b.m.lines!==1)||a.terminalWrap||a.m.lines!==1||a.date||!neighbors(a,b)||a.name!==b.name||a.size!==b.size||!close(a.sourceLeft,b.sourceLeft,.75)||p<a.size||p>1.35*a.size)continue;
   if(!rows.some(r=>r.id!==a.id&&r.id!==b.id&&r.segment===a.segment&&r.region===a.region&&r.name===a.name&&r.size===a.size&&r.internalPitch!==undefined&&close(r.internalPitch,p,.15)))continue;
   out.push({a,b,p});
  }return out;
