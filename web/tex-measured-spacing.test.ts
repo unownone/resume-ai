@@ -61,3 +61,17 @@ test("verified inline heading uses shared physical bottom for its authored divid
  assert.deepEqual(proposeTexMeasuredDividers(input,wrong),[]);
  assert.deepEqual(proposeTexMeasuredGaps(input,wrong),[]);
 });
+
+test('authored ordinary prose to first item and last item to title measure preceding final baseline, not first baseline',()=>{
+ const review:ImportEvidence={format:'latex',rows:[{sourceId:'p',kind:'paragraph',runs:[{text:'Two line body'}]},{sourceId:'a',kind:'bullet',runs:[{text:'First item'}]},{sourceId:'b',kind:'bullet',runs:[{text:'Last item'}]},{sourceId:'t',kind:'paragraph',runs:[{text:'Direct title',bold:true}]}]};
+ const stage=stageImport(review),base={font:'Inter',size:10,lineHeight:1.2,weight:400,italic:false},source={evidence:review,declaredPaper:'A4' as const,sourceTypography:{p:base,a:{...base,baselinePitch:{previousSourceId:'p',distancePt:16.9365,basis:'literal-paragraph-list-entry' as const}},b:base,t:{...base,weight:700,baselinePitch:{previousSourceId:'b',distancePt:16.9365,basis:'literal-list-paragraph-entry' as const}}}};
+ const typography=proposeTexTypography(source,review,stage.provenance,stage.children,'A4'),children=applyTexTypography(stage.children,typography);
+ assert.equal(typography.pitches.length,2);assert.equal(typography.gaps.length,0);
+ const input:TexMeasuredInput={source,review,refs:stage.provenance,proofChildren:stage.children,children,typography,design:{paper:'A4'}};
+ const [p,a,b,t]=stage.provenance.map(r=>r.blockId),metrics:ParagraphMetric[]=[{id:p,top:20,height:24,marginBefore:0,baseline:30,lastBaseline:42,lineCount:2},{id:a,top:53,height:12,marginBefore:9,baseline:61,lastBaseline:61,lineCount:1},{id:b,top:67,height:24,marginBefore:2,baseline:75,lastBaseline:87,lineCount:2},{id:t,top:102,height:12,marginBefore:11,baseline:106,lastBaseline:106,lineCount:1}];
+ const gaps=proposeTexMeasuredGaps(input,metrics);assert.equal(gaps.find(g=>g.blockId===a)?.spaceBefore,6.94);assert.equal(gaps.find(g=>g.blockId===t)?.spaceBefore,8.94);
+ const absent=metrics.map(m=>m.id===p?{...m,lastBaseline:undefined}:m);assert(!proposeTexMeasuredGaps(input,absent).some(g=>g.blockId===a));
+ const cross=metrics.map(m=>({...m,segment:m.id===p?0:1,region:'main' as const}));assert(!proposeTexMeasuredGaps(input,cross).some(g=>g.blockId===a));
+ const changed=structuredClone(input);changed.children[0].text='Changed';assert.deepEqual(proposeTexMeasuredGaps(changed,metrics),[]);
+ const wrong=structuredClone(source);wrong.sourceTypography.t.weight=400;assert.equal(proposeTexTypography(wrong,review,stage.provenance,stage.children,'A4').pitches.some(p=>p.sourceId==='t'),false);
+});

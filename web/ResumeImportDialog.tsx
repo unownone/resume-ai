@@ -5,7 +5,7 @@ import {applyTexMeasuredItemize} from "./tex-measured-spacing.ts";
 import {proposePdfExplicitSpaces,applyPdfExplicitSpaces,validateMeasuredPdfExplicitSpaces,type PdfExplicitSpaceProposal} from "./pdf-explicit-space-review.ts";
 import {validateEditableFlowPlan,type EditableFlowPlan} from "../packages/domain/flow-layout.ts";
 import {proposePdfPlainUnderlines,applyPdfPlainUnderlines} from "./pdf-plain-underline-review.ts";
-import {proposeTexCompactLeading,proposeTexMeasuredDividers,proposeTexMeasuredGaps,proposeTexMeasuredTopInset,applyTexMeasuredGeometry,type TexMeasuredPitch,type TexMeasuredGap,type TexMeasuredDivider} from "./tex-measured-spacing.ts";
+import {proposeTexCompactLeading,proposeTexMeasuredDividers,proposeTexMeasuredGaps,proposeTexMeasuredTopInsets,applyTexMeasuredGeometry,type TexMeasuredPitch,type TexMeasuredGap,type TexMeasuredDivider} from "./tex-measured-spacing.ts";
 import {proposeTexEditableFlow,texFlowConsentKey} from "./tex-flow-review.ts";
 import {proposeTexInlineHeadings,applyTexInlineHeadings} from "./tex-inline-heading-review.ts";
 import {proposePdfTrailingDetails,attachPdfTrailingDetail,detachPdfTrailingDetail,proposePdfTrailingDetailTypography,applyPdfTrailingDetailTypography,type TrailingDetailPair} from "./pdf-trailing-detail-review.ts";
@@ -514,7 +514,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     }catch(e){if(regionalLatest.current===key)setError(e instanceof Error?e.message:"Could not measure regional spacing.");}
     finally{if(regionalLatest.current===key)setRegionalPending(false);}
   }
-  const texGeometryKey=useMemo(()=>texSource&&reviewEvidence&&candidate&&reviewedChildren&&reviewedDesign&&useTexType&&useTexMargins&&texProposal&&(texProposal.pitches.length||texProposal.dividers.length||texProposal.topSkip)?JSON.stringify([reviewEvidence,reviewProvenance,reviewedChildren,reviewedDesign,texProposal.pitches,texProposal.dividers,texProposal.topSkip]):"",[texSource,reviewEvidence,candidate,reviewProvenance,reviewedChildren,reviewedDesign,useTexType,useTexMargins,texProposal]);
+  const texGeometryKey=useMemo(()=>texSource&&reviewEvidence&&candidate&&reviewedChildren&&reviewedDesign&&useTexType&&useTexMargins&&texProposal&&(texProposal.pitches.length||texProposal.dividers.length||texProposal.topSkip||texProposal.pageTopSkips?.length)?JSON.stringify([reviewEvidence,reviewProvenance,reviewedChildren,reviewedDesign,texProposal.pitches,texProposal.dividers,texProposal.topSkip,texProposal.pageTopSkips]):"",[texSource,reviewEvidence,candidate,reviewProvenance,reviewedChildren,reviewedDesign,useTexType,useTexMargins,texProposal]);
   const [texGeometryReview,setTexGeometryReview]=useState<{key:string;pitch:TexMeasuredPitch[];gaps:TexMeasuredGap[];dividers:TexMeasuredDivider[];itemize?:TexItemizeMeasuredProposal[];plan?:EditableFlowPlan;accepted:boolean}|null>(null),[texGeometryPending,setTexGeometryPending]=useState(false);
   const texGeometryLatest=useRef("");texGeometryLatest.current=texGeometryKey;
   const texGeometry=texGeometryKey&&texGeometryReview?.key===texGeometryKey?texGeometryReview:null;
@@ -554,12 +554,12 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       let plan:EditableFlowPlan|undefined;
       const finalChildren=applyTexMeasuredGeometry(applyTexMeasuredItemize(reviewedChildren,itemize),compact.pitch,combined,dividers);
       let finalMetrics=await provisional({children:finalChildren,design:reviewedDesign});
-      const top=proposeTexMeasuredTopInset({...input,children:finalChildren},finalMetrics);
+      const top=proposeTexMeasuredTopInsets({...input,children:finalChildren},finalMetrics);
       if(top){
         try{
           const actual=await captureRegionParagraphMetrics({children:finalChildren,design:{...reviewedDesign,flowPlan:top.plan}});
           const sameRegion=(a:typeof finalMetrics,b:typeof actual)=>a.every((m,i)=>!("region" in m)||"segment" in m&&m.region===b[i].region&&m.segment===b[i].segment);
-          if(sameLines(finalMetrics,actual)&&sameRegion(finalMetrics,actual)&&inkSafe(actual)&&Math.abs(actual[0].baseline-top.expectedBaseline)<=.25){plan=top.plan;finalMetrics=actual;}
+          if(sameLines(finalMetrics,actual)&&sameRegion(finalMetrics,actual)&&inkSafe(actual)&&top.anchors.every(anchor=>{const row=actual.find(m=>m.id===anchor.blockId&&m.segment===anchor.segment);return !!row&&Math.abs(row.baseline-anchor.expectedBaseline)<=.25;})){plan=top.plan;finalMetrics=actual;}
         }catch{/* ordinary source geometry retained if exact top cannot fit */}
       }
       try{

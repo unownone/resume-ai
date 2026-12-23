@@ -13,8 +13,8 @@ type RowProposal={sourceId:string;blockId:string;typography:Typography};
 type GapProposal={sourceId:string;blockId:string;previousSourceId:string;spaceBefore:number};
 export type TexPitchProposal={sourceId:string;blockId:string;previousSourceId:string;previousBlockId:string;distancePt:number;basis:NonNullable<TexSourceRowTypography["baselinePitch"]>["basis"]};
 export type TexDividerProposal={sourceId:string;blockId:string;color:string;widthPt:number;baselineDistancePt:number};
-export type TexTopSkipProposal={sourceId:string;blockId:string;distancePt:number;basis:"literal-article-first-display"};
-export type TexTypographyProposal={topSkip?:TexTopSkipProposal;rows:RowProposal[];gaps:GapProposal[];pitches:TexPitchProposal[];dividers:TexDividerProposal[];design:SourceDesign;margins?:SourceDesign;date?:DateTypography;linkStyle?:{color:string;underlineLinks:false}};
+export type TexTopSkipProposal={sourceId:string;blockId:string;distancePt:number;basis:"literal-article-first-display"|"literal-article-page-heading"};
+export type TexTypographyProposal={topSkip?:TexTopSkipProposal;pageTopSkips?:TexTopSkipProposal[];rows:RowProposal[];gaps:GapProposal[];pitches:TexPitchProposal[];dividers:TexDividerProposal[];design:SourceDesign;margins?:SourceDesign;date?:DateTypography;linkStyle?:{color:string;underlineLinks:false}};
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const bounded=(x:unknown,min:number,max:number):x is number=>typeof x==="number"&&Number.isFinite(x)&&x>=min&&x<=max;
 const font=(x:unknown):x is string=>typeof x==="string"&&pdfSupportedFamily(x);
@@ -124,11 +124,31 @@ export function proposeTexTypography(source:TexTypographySource,review:ImportEvi
   if(i===0&&children[0]?.id===ref.blockId&&result.margins&&top?.basis==="literal-article-first-display"&&bounded(top.distancePt,9.96,9.97)&&
     font(proof.font)&&first?.font===proof.font&&bounded(first?.size,10,60)&&first?.weight===700&&!first.italic&&node.type==="paragraph"&&!node.dates&&!node.trailingDetail)
     result.topSkip={sourceId:row.sourceId,blockId:ref.blockId,...top};
+  if(i>0&&children.some(n=>n.id===ref.blockId)&&result.margins&&top?.basis==="literal-article-page-heading"&&bounded(top.distancePt,9.96,9.97)&&
+    source.sourceFlow?.segments.some(s=>s.mode==="single"&&s.newPage&&s.blocks[0]===row.sourceId)&&
+    font(proof.font)&&first?.font===proof.font&&bounded(first?.size,6,60)&&first?.weight===700&&!first.italic&&node.type==="section"&&!node.dates&&!node.trailingDetail)
+    (result.pageTopSkips??=[]).push({sourceId:row.sourceId,blockId:ref.blockId,...top});
   const d=proof.divider;
   if(d&&node.type==="section"&&/^#[0-9a-f]{6}$/iu.test(d.color)&&bounded(d.widthPt,.25,3)&&bounded(d.baselineDistancePt,0,24))result.dividers.push({sourceId:row.sourceId,blockId:ref.blockId,...d});
   const pitch=proof.baselinePitch,previous=review.rows[i-1],previousRef=previous&&refs.find(r=>r.sourceId===previous.sourceId);
-  if(pitch&&previous&&previousRef&&pitch.previousSourceId===previous.sourceId&&bounded(pitch.distancePt,.1,120)&&["literal-paragraph","literal-section-entry","literal-section-exit","literal-list-section-entry","literal-list-role-entry","literal-role-list-entry"].includes(pitch.basis)&&byBlock.get(previousRef.blockId)?.typography.size&&byBlock.get(previousRef.blockId)?.typography.font)
+  if(pitch&&previous&&previousRef&&pitch.previousSourceId===previous.sourceId&&bounded(pitch.distancePt,.1,120)&&["literal-paragraph","literal-section-entry","literal-section-exit","literal-list-section-entry","literal-list-role-entry","literal-role-list-entry","literal-paragraph-list-entry","literal-list-paragraph-entry"].includes(pitch.basis)&&byBlock.get(previousRef.blockId)?.typography.size&&byBlock.get(previousRef.blockId)?.typography.font){
+   if(pitch.basis==="literal-paragraph-list-entry"||pitch.basis==="literal-list-paragraph-entry"){
+    // These two source pitches are measured relative to the preceding FINAL
+    // baseline, not direct CSS gaps. Verify the exact staged sibling/list
+    // relationship, uniform accepted style, and any explicit source region.
+    const a=occurrences.get(previousRef.blockId),b=occurrences.get(ref.blockId),x=byBlock.get(previousRef.blockId)?.typography,y=byBlock.get(ref.blockId)?.typography;
+    if(!a||!b||!x?.font||x.font!==y?.font||!x.size||x.size!==y?.size||!x.lineHeight||x.lineHeight!==y?.lineHeight)continue;
+    const siblings=(owner:ResumeNode|undefined)=>owner?.children??children;
+    const enter=a.node.type==="paragraph"&&!a.node.dates&&!a.node.trailingDetail&&!a.node.children?.length&&b.node.type==="bullet"&&b.parent?.type==="list"&&
+      b.parent.children?.[0]===b.node&&b.ancestors.at(-2)===a.parent&&siblings(a.parent).indexOf(b.parent)===siblings(a.parent).indexOf(a.node)+1;
+    const exit=a.node.type==="bullet"&&a.parent?.type==="list"&&a.parent.children?.at(-1)===a.node&&b.node.type==="paragraph"&&!b.node.dates&&!b.node.trailingDetail&&!b.node.children?.length&&
+      y?.weight===700&&b.node.richText?.filter(r=>r.text.trim()).every(r=>r.bold&&!r.italic&&!r.href)&&a.ancestors.at(-2)===b.parent&&siblings(b.parent).indexOf(b.node)===siblings(b.parent).indexOf(a.parent)+1;
+    if(!(pitch.basis==="literal-paragraph-list-entry"?enter:exit))continue;
+    const regions=source.sourceFlow?.segments.flatMap(s=>s.mode==="single"?[s.blocks]:[s.lead,s.left,s.right]);
+    if(regions&&regions.filter(r=>r.indexOf(previous.sourceId)>=0&&r.indexOf(row.sourceId)===r.indexOf(previous.sourceId)+1).length!==1)continue;
+   }
    result.pitches.push({sourceId:row.sourceId,blockId:ref.blockId,previousSourceId:previous.sourceId,previousBlockId:previousRef.blockId,distancePt:pitch.distancePt,basis:pitch.basis});
+  }
  }
  return result;
 }

@@ -146,3 +146,33 @@ test('ordinary standard minipage text and items have justified intent only witho
  const localList=parse(pre+body.replace('\\begin{itemize}','\\begin{itemize}[itemsep=7pt]'));
  assert.equal(proof(localList,'Inner bullet one')?.align,undefined);
 });
+
+test('ordinary direct body and literal bold title share exact scoped list-entry/exit final-baseline proof',()=>{
+ const content=String.raw`A first ordinary body with no previous row.
+\begin{itemize}
+\item First item
+\item Last item
+\end{itemize}
+\textbf{Direct title}\par
+A second explicit ordinary body.\par
+\begin{itemize}
+\item Another item
+\end{itemize}`;
+ const read=(text:string)=>parse(pre+text+'\n\\end{document}');
+ const p=read(content);
+ assert.equal(proof(p,'First item')?.baselinePitch?.basis,'literal-paragraph-list-entry');
+ assert.equal(proof(p,'First item')?.baselinePitch?.distancePt,16.9365);
+ assert.equal(proof(p,'Direct title')?.baselinePitch?.basis,'literal-list-paragraph-entry');
+ assert.equal(proof(p,'Direct title')?.baselinePitch?.distancePt,16.9365);
+ assert.equal(proof(p,'Another item')?.baselinePitch?.distancePt,16.9365);
+ assert.equal(proof(p,'First item')?.spaceBefore,undefined); // measured final baseline, not guessed CSS gap
+ const scoped=read('\\begin{minipage}[t]{0.5\\linewidth}\n'+content+'\n\\end{minipage}');
+ assert.equal(proof(scoped,'First item')?.baselinePitch?.distancePt,14.944);
+ assert.equal(proof(scoped,'Direct title')?.baselinePitch?.distancePt,14.944);
+ for(const bad of [content.replace('body with no previous row.','body with no previous row.\\vspace{2pt}'),content.replace('\\begin{itemize}','\\begin{itemize}[itemsep=7pt]'),content.replace('\\item First item','% comment on boundary\n\\item First item'),content.replace('A first ordinary','\\unknown{An unsupported macro} first ordinary')]){
+  assert.notEqual(proof(read(bad),'First item')?.baselinePitch?.basis,'literal-paragraph-list-entry',bad);
+ }
+ for(const bad of [content.replace('\\textbf{Direct title}','\\vspace{2pt}\n\\textbf{Direct title}'),content.replace('\\textbf{Direct title}\\par','\\textbf{Direct title} followed by prose\\par'),content.replace('\\textbf{Direct title}','\\textbf{Direct \\textit{title}}'),content.replace('\\textbf{Direct title}\\par','\\textbf{Direct title}\\vspace{2pt}\\par')]){
+  assert.notEqual(proof(read(bad),'Direct title')?.baselinePitch?.basis,'literal-list-paragraph-entry',bad);
+ }
+});

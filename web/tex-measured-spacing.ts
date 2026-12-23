@@ -115,3 +115,36 @@ export function proposeTexMeasuredTopInset(i:TexMeasuredInput,metrics:readonly M
    [{mode:"single",newPage:false,blocks:i.children.filter(n=>!n.hidden).map(n=>n.id),topInsetMm:inset}];
  return validateEditableFlowPlan(i.children,plan)?{plan,expectedBaseline}:undefined;
 }
+
+/** Combine independently verified physical first boxes of explicitly authored
+ * pages. Each segment starts at its own article top skip, never at a guessed
+ * absolute offset. Preserve the user's global margin, source page membership
+ * and all other region/column settings. */
+export function proposeTexMeasuredTopInsets(i:TexMeasuredInput,metrics:readonly Metric[]):{plan:EditableFlowPlan;anchors:{blockId:string;segment:number;expectedBaseline:number}[]}|undefined{
+ const first=proposeTexMeasuredTopInset(i,metrics);
+ const anchors:{blockId:string;segment:number;expectedBaseline:number}[]=first&&i.typography.topSkip?[{blockId:i.typography.topSkip.blockId,segment:0,expectedBaseline:first.expectedBaseline}]:[];
+ const existing=i.design.flowPlan,margin=i.typography.margins?.marginTop;
+ let plan=first?.plan??existing;
+ if(existing&&plan&&bounded(margin,0,60)&&i.design.marginTop===margin&&i.design.paper===i.source.declaredPaper&&
+    validateEditableFlowPlan(i.children,existing)&&same(proposeTexEditableFlow(i.source,i.review,i.refs,i.proofChildren,i.design),existing)){
+  const obs=observations(i,metrics),updates=new Map<number,number>();
+  for(const top of i.typography.pageTopSkips??[]){
+   const row=obs.find(r=>r.sourceId===top.sourceId&&r.id===top.blockId),m=row?.m;
+   if(!row||!m||!bounded(top.distancePt,9.96,9.97)||top.basis!=="literal-article-page-heading"||
+      !same(row.proof.topSkip,{distancePt:top.distancePt,basis:top.basis})||!m.singleLine||!m.inkFace||
+      !bounded(m.inkAscentPt,.01,60)||!bounded(m.sizePt,6,60)||!close(m.sizePt,row.node.typography?.size??NaN,.02)||
+      m.inkFace.font!==row.node.typography?.font||m.inkFace.weight!==row.node.typography?.weight||
+      m.inkFace.italic!==!!row.node.typography?.italic||m.region!=="main"||m.segment===undefined||m.segment<=0||
+      metrics.find(x=>x.segment===m.segment)!==m||row.node.type!=="section"||row.node.inlineAfter)continue;
+   const segment=existing[m.segment],sourceSegment=i.source.sourceFlow?.segments[m.segment];
+   if(!segment||segment.mode!=="single"||!segment.newPage||segment.blocks[0]!==row.id||segment.topInsetMm!==undefined&&segment.topInsetMm!==margin||
+      !sourceSegment||sourceSegment.mode!=="single"||!sourceSegment.newPage||sourceSegment.blocks[0]!==row.sourceId||updates.has(m.segment))continue;
+   const expectedBaseline=margin*72/25.4+Math.max(top.distancePt,m.inkAscentPt);
+   const inset=round(margin+(expectedBaseline-m.baseline)*25.4/72,1000);
+   if(!bounded(inset,0,60)||Math.abs(inset-margin)>3||Math.abs(expectedBaseline-m.baseline)<=.025)continue;
+   updates.set(m.segment,inset);anchors.push({blockId:row.id,segment:m.segment,expectedBaseline});
+  }
+  if(updates.size)plan=plan.map((segment,k)=>updates.has(k)?{...segment,topInsetMm:updates.get(k)!}:segment);
+ }
+ return anchors.length&&plan&&validateEditableFlowPlan(i.children,plan)?{plan,anchors}:undefined;
+}

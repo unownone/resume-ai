@@ -77,3 +77,25 @@ test("alternate title/body compaction uses independently loaded actual faces and
  assert.deepEqual(proposeTexCompactLeading(input,[{...a,inkFace:undefined},b]),{pitch:[],gaps:[]});
  assert.deepEqual(proposeTexCompactLeading(input,[a,{...b,inkFace:{font:"Raleway",weight:400,italic:false}}]),{pitch:[],gaps:[]});
 });
+
+test("literal page break and nonstar verified section wrapper independently recover next segment top skip",async()=>{
+ const {proposeTexMeasuredTopInsets}=await import("./tex-measured-spacing.ts");
+ const literal=document.replace("\\setlength{\\parskip}{2pt}",String.raw`\definecolor{accent}{HTML}{175B83}
+\newcommand{\labelrow}[1]{\vspace{4pt}{\large\bfseries\color{ink} #1}\par\vspace{-2pt}{\color{accent}\rule{\linewidth}{0.55pt}}\vspace{1pt}\par}
+\setlength{\parskip}{2pt}`).replaceAll("\\section{","\\labelrow{");
+ const f=await fixture(literal);assert(f.plan);
+ const top=f.typography.pageTopSkips?.[0];assert(top);assert.equal(top.basis,"literal-article-page-heading");assert.equal(top.distancePt,9.9626);
+ const input:TexMeasuredInput={source:f.source,review:f.source.evidence,refs:f.s.provenance,proofChildren:f.s.children,children:f.children,typography:f.typography,design:{...f.design,flowPlan:f.plan}};
+ const metric:RegionParagraphMetric={id:top.blockId,segment:1,region:"main",lines:1,lineHeight:14,size:11.9552,left:42,top:39.685,height:14,marginBefore:0,baseline:50.96,lineCount:1,singleLine:true,sizePt:11.9552,inkAscentPt:9,inkFace:{font:"Noto Sans",weight:700,italic:false}};
+ const result=proposeTexMeasuredTopInsets(input,[metric]);assert(result);
+ assert.equal(result.anchors.length,1);assert.equal(result.anchors[0].segment,1);assert(Math.abs(result.anchors[0].expectedBaseline-49.648)<.01);
+ assert.deepEqual(result.plan[0],f.plan[0]);assert.equal(result.plan[1].topInsetMm,13.537);assert.equal(input.design.marginTop,14);
+ for(const wrong of [{...metric,segment:0},{...metric,region:"right" as const},{...metric,inkFace:undefined},{...metric,singleLine:false}])
+  assert.equal(proposeTexMeasuredTopInsets(input,[wrong]),undefined);
+ assert.equal(proposeTexMeasuredTopInsets(input,[{...metric,id:"wrong"},metric]),undefined);
+ for(const invalid of [literal.replace("\\newpage","\\newpage*"),literal.replace("\\newpage","\\newpage\n\\vspace{2pt}"),literal.replace("\\vspace{4pt}","\\vspace*{4pt}"),literal.replace("\\newpage","\\newpage\n\\unknown")]){
+  const bytes=new TextEncoder().encode(invalid),p=await prepareTexImport({name:"main.tex",size:bytes.length,arrayBuffer:async()=>bytes.buffer});
+  if(!p.evidence||!p.sourceTypography){assert(p.issues.length);continue;}
+  const s=stageImport(p.evidence);assert.equal(proposeTexTypography({...p,evidence:p.evidence,sourceTypography:p.sourceTypography},p.evidence,s.provenance,s.children,"A4").pageTopSkips,undefined);
+ }
+});
