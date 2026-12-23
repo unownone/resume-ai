@@ -111,3 +111,21 @@ export function clearImportRejection(error:unknown) {
   const status=error&&typeof error==="object"&&"status" in error?error.status:undefined;
   return typeof status==="number"&&[400,401,403,404,409,412,422,429].includes(status);
 }
+
+export type SourceNotice = { location:string; original:string; proposed:string; impact:string };
+export function pdfSourceNotice(page:number, code:string):SourceNotice {
+  const location="Page "+page;
+  const details:Record<string,[string,string,string]>={
+    source_visual_elements_require_review:["Images or drawn elements detected","Keep source observations locally","Images, rules and other decorations are not copied as editable assets; compare original page."],
+    source_visual_metadata_unavailable:["Visual metadata unavailable","Use extracted text only","Font/color/path information may be incomplete; no decoration fidelity claim."],
+    source_text_color_unverified:["Source text color not verified","Keep editable colors","No color is inferred from incomplete source metadata."],
+    rotated_text_order_unverified:["Rotated or non-horizontal source text","Extracted text in source stream order","Review and reorder source rows; geometric reading order is not verified."],
+    unsupported_link_annotation:["Unsupported source annotation","No unsupported hyperlink added","Text may remain visible but the target is not reproduced."],
+    link_range_requires_review:["Partial or conflicting annotation span","Only exact link spans become clickable","Review links in source and preview; no ambiguous target is invented."],
+    page_has_no_extractable_text:["Source page without extractable text","No editable rows recovered for this page","The page may contain image-only content; use OCR or explicitly accept the omission."],
+    original_font_unverified:["Source font unavailable from extraction","Use the selected editable draft font","Text widths and pagination may differ."],
+    multi_column_reading_order_requires_review:["Potential multiple-column source layout","Preserve extracted stream order","Review grouping and move source rows to the confirmed reading order."],
+  };
+  const [original,proposed,impact]=details[code]??[code.replaceAll("_"," "),"Source retained only where verified","Inspect the preview; this source property is not reproduced automatically."];
+  return {location,original,proposed,impact};
+}
