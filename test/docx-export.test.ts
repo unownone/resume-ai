@@ -442,6 +442,14 @@ test("inline semantic root heading remains one editable paragraph with independe
  assert.match(paired,/<w:pBdr>.*?w:color="175B83"/);
  assert.match(paired,/Ends here.<\/w:t>.*?<w:t xml:space="preserve"> <\/w:t>.*?<w:bookmarkStart.*?<w:rFonts w:ascii="Raleway".*?<w:b\/>.*?<w:color w:val="175B83".*?<w:sz w:val="24".*?Next heading.*?<w:bookmarkEnd/);
  assert(paragraphs.some(p=>p.includes("Continued child.")));
+ const justified:Parameters<typeof encodeResumeDocx>[0]=structuredClone(draft);
+ justified.children[0].children![0].typography={...justified.children[0].children![0].typography,align:"justify"};
+ justified.children[1].typography={...justified.children[1].typography,align:"left"};
+ const justifiedDoc=storedEntries(encodeResumeDocx(justified).bytes).get("word/document.xml")!;
+ const shared=justifiedDoc.match(/<w:p>.*?<\/w:p>/g)!.find(p=>p.includes("Ends here."))!;
+ assert.match(shared,/<w:jc w:val="both"\/>/);
+ assert.match(shared,/Ends here.*ResumeAIInlineHeading.*Next heading/);
+ assert.doesNotMatch(shared,/w:val="distribute"|w:val="thaiDistribute"/);
  const stale=structuredClone(draft);stale.children[1].inlineAfter="absent";
  const doc2=storedEntries(encodeResumeDocx(stale).bytes).get("word/document.xml")!;
  assert.doesNotMatch(doc2,/ResumeAIInlineHeading/);

@@ -245,6 +245,12 @@ test("portable TeX combines a verified root inline heading in editable native fl
  assert.equal((source.match(/Next heading/g)||[]).length,1);
  assert.match(source,/Next heading\}\\par\}\n\\nopagebreak\[4\]\n\\vspace\{1bp\}\{\\color\[HTML\]\{175b83\}\\hrule height 0\.5bp\}/);
  assert.match(source,/Continued child\./);
+ draft.children[0].children[0].typography.align="justify";
+ draft.children[1].typography.align="left";
+ const justified=new TextDecoder().decode((await readTexZip(latexZip(draft))).get("main.tex"));
+ const justifiedRow=justified.match(/\{[^\n]+\n[^\n]*\nEnds here\.[^\n]*Next heading\}\\par\}/u)?.[0];
+ assert(justifiedRow);
+ assert.doesNotMatch(justifiedRow,/\\raggedright|\\raggedleft|\\centering|\\hfill|\\parfillskip/);
  draft.children[1].inlineAfter="absent";
  const fallback=new TextDecoder().decode((await readTexZip(latexZip(draft))).get("main.tex"));
  assert.doesNotMatch(fallback,/ResumeAIInlineHeading/);

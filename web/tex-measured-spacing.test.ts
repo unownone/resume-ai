@@ -47,7 +47,7 @@ test("changed text, missing previous baseline, or another source region invalida
 
 test("verified inline heading uses shared physical bottom for its authored divider and next role pitch",()=>{
  const {input,id}=fixture();
- input.children[1]={...input.children[1],inlineAfter:id[0],typography:{...input.children[1].typography,spaceBefore:0}};
+ input.children=input.children.map((node,index)=>index===1?{...node,inlineAfter:id[0],typography:{...node.typography,spaceBefore:0}}:node);
  const metrics:ParagraphMetric[]=[
   {id:id[0],top:20,height:24,marginBefore:0,baseline:30,lastBaseline:42,lineCount:2},
   {id:id[1],inlineHeadingOf:id[0],top:31,height:13,marginBefore:0,baseline:42,lastBaseline:42,lineCount:1},

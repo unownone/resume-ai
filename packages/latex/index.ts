@@ -234,7 +234,9 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
       })() : null;
       const title = render(parts ? parts.title : richTextForNode(node));
       const h=pairs.get(node.id),ht=h?.typography??{},ha=ht.align??design.align;
-      const inline=portable&&h&&align===ha&&ha!=="justify"?h:undefined;
+      // TeX normal paragraph fill stretches only non-final lines; the
+      // literal inline heading shares the naturally ragged final line.
+      const inline=portable&&h&&ha==="left"&&(align==="left"||align==="justify")?h:undefined;
       let inlineText="";
       if(inline){
         consumed.add(inline.id);keepPrevious=true;

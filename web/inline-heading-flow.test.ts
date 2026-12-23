@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {joinInlineHeadingRows} from "./inline-heading-flow.ts";
+import {joinInlineHeadingRows,supportsInlineHeadingAlignment} from "./inline-heading-flow.ts";
 import type {ResumeNode} from "../packages/domain/types.ts";
 type Row={id:string;text:string;ink:string;inlineHeading?:Row};
 const p:ResumeNode={id:"p",type:"paragraph",text:"Preceding content."};
@@ -21,4 +21,14 @@ test("stale, reordered, separately selected, hidden, unsupported and barrier pai
  // Different physical regions are passed separately by the caller.
  assert.equal(joinInlineHeadingRows(rows([p]),()=>true).length,1);
  assert.equal(joinInlineHeadingRows(rows([h,c]),()=>true).length,2);
+});
+
+test("ordinary justified prior paragraph supports a ragged final line; centered, right and forced heading alignments do not",()=>{
+ assert(supportsInlineHeadingAlignment("justify","left"));
+ assert(supportsInlineHeadingAlignment("left","left"));
+ for(const a of ["center","right","start","end",undefined])assert(!supportsInlineHeadingAlignment(a,"left"));
+ for(const a of ["justify","center","right",undefined])assert(!supportsInlineHeadingAlignment("justify",a));
+ const original=rows([p,h,c]);
+ const output=joinInlineHeadingRows(original,()=>supportsInlineHeadingAlignment("justify","left"));
+ assert.equal(output[0].inlineHeading?.id,h.id);assert.equal(output[1].id,c.id);
 });

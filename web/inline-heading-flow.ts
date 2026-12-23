@@ -18,3 +18,11 @@ export function joinInlineHeadingRows<Row extends {id:string;inlineHeading?:Row}
  }
  return output;
 }
+
+/** An ordinary justified paragraph has a naturally ragged last line. The
+ * inline heading extends that line without introducing a forced justification
+ * mode, extra wrapper or semantic row. Other alignment combinations remain
+ * separate. */
+export function supportsInlineHeadingAlignment(previous:unknown,heading:unknown):boolean{
+ return (previous==="left"||previous==="justify")&&heading==="left";
+}

@@ -171,7 +171,10 @@ function planResumeDocx(draft: DocxDraft) {
       let title=richTextForNode(node), details:RichTextRun[]=[];
       const heading=pairs.get(node.id);
       const hType=heading?.typography??{},hAlign=hType.align??design.align??"left";
-      const inline=heading&&alignment===hAlign&&alignment!=="justify"?heading:undefined;
+      // Native "both" justification keeps the last paragraph line natural.
+      // The attached heading has left inline run semantics, not a second
+      // independently aligned paragraph or distributed last line.
+      const inline=heading&&hAlign==="left"&&(alignment==="left"||alignment==="justify")?heading:undefined;
       const inlineRuns=inline?richTextForNode(inline):[];
       const headingSize=bounded(hType.size,6,60)??Math.min(60,(bounded(design.size,6,60)??11)*(resumeRowMetrics.section??resumeRowMetrics.paragraph)[0]);
       const headingWeight=bounded(hType.weight,100,900)??(resumeRowMetrics.section??resumeRowMetrics.paragraph)[2];

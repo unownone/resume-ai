@@ -1,5 +1,5 @@
 import {verifiedInlineHeadingMetric} from "./inline-heading-metrics.ts";
-import {joinInlineHeadingRows} from "./inline-heading-flow.ts";
+import {joinInlineHeadingRows,supportsInlineHeadingAlignment} from "./inline-heading-flow.ts";
 import {measureTexMarker,type TexBlockMarkerMeasure} from "./measure-tex-marker.ts";
 import {measureNaturalWords,type NaturalWordsMetric} from "./measure-natural-words.ts";
 import {exactPdfFaceCoversText} from "./pdf-font-review.ts";
@@ -245,7 +245,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
   nodes.forEach((node) => visit(node, defaults, {}, null, true));
   return inline?joinInlineHeadingRows(sources,(previous,heading)=>
     !previous.style.textDecorationLine&&!previous.dates&&!previous.trailing?.length&&
-    previous.style.textAlign==="left"&&heading.style.textAlign==="left"&&
+    supportsInlineHeadingAlignment(previous.style.textAlign,heading.style.textAlign)&&
     !/[\t\r\n]/u.test(previous.text+heading.text)&&
     !previous.marker&&!heading.marker&&!previous.dividerAfter
   ).map(row=>row.inlineHeading?{...row,keep:true,exactSourceSizePt:undefined}:row):rows;
@@ -326,6 +326,7 @@ function Block({ row, selected, headingSelected, onSelect, reading = false }: { 
       }
       style={{
         ...style,
+        ...(heading&&style.textAlign==="justify"?{textAlignLast:"left"}:{}),
         marginTop: before,
         ...(reading && { "--public-row-size": style.fontSize + "px" }),
       }}
