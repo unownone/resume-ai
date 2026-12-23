@@ -124,3 +124,11 @@ test("template lock denies color edits even when editable wording stays valid",a
  const date=structuredClone(before);date.design.typography.date.color="#445566";
  assert.throws(()=>assertResumeEdit(before,date),/Template locked/);
 });
+test('explicit physical inline size survives editor, nested colors, marks, links and slice without changing text or lock',async()=>{
+ const runs=[{text:'Normal '},{text:'Mixed',sizePt:9.96,color:'#000000'},{text:' '},{text:'Heading',sizePt:11.96,bold:true,color:'#192b3b',href:'https://example.test/heading'}];
+ assert.deepEqual(parseInlineMarkdown(serializeInlineMarkdown(runs)),runs);
+ assert.deepEqual(validateRichText(runs,plainInlineText(runs)),runs);
+ for(const sizePt of [NaN,Infinity,0,5.99,60.01,'12'])assert.throws(()=>validateRichText([{text:'X',sizePt}],'X'),/Invalid resume inline size/);
+ assert.deepEqual(sliceInlineRuns([{text:'AB',sizePt:12}],1),[{text:'B',sizePt:12}]);
+ const {assertResumeEdit}=await import('./resume-lock.ts');const before={id:'d',name:'D',folderId:'f',revision:1,lockMode:'template',design:{},children:[{id:'n',type:'paragraph',text:'A',richText:[{text:'A',sizePt:12}]}]};const after=structuredClone(before);after.children[0].richText[0].sizePt=13;assert.throws(()=>assertResumeEdit(before,after),/Template locked/);
+});

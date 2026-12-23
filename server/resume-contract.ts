@@ -41,6 +41,7 @@ export function safeLink(value: string): boolean {
 const richText = z.array(z.strictObject({
   text,
   color: color.optional(),
+  sizePt: z.number().min(6).max(60).optional(),
   bold: z.boolean().optional(),
   italic: z.boolean().optional(),
   underline: z.boolean().optional(),

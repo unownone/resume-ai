@@ -154,3 +154,12 @@ test('local paragraph divider validates exact physical bounds, projects visible 
  const role=structuredClone(input);role.children[0].children[0].children[0].dividerAfter=updated.children[0].dividerAfter;
  assert.equal(edit.safeParse(role).success,false);
 });
+test('bounded run size survives exact draft projection and source evidence import',async()=>{
+ const update=structuredClone(input),leaf=update.children[0].children[0].children[0].children[0].children[0];
+ leaf.richText[0].sizePt=9.96;leaf.richText[1].sizePt=11.96;
+ const saved=edit.parse(update),projected=projectVisibleNodes(saved.children)[0].children[0].children[0].children[0].children[0];
+ assert.deepEqual(projected.richText,leaf.richText);
+ for(const bad of [0,5.99,60.01,'12']){leaf.richText[0].sizePt=bad;assert.equal(edit.safeParse(update).success,false);}
+ const {importEvidence,stageImport}=await import('./import-evidence.ts');const source=z.strictObject(importEvidence).parse({format:'latex',rows:[{sourceId:'r',kind:'paragraph',runs:[{text:'A',sizePt:9.96},{text:'B',sizePt:11.96}]}]});
+ assert.deepEqual(stageImport(source).children[0].richText,[{text:'A',sizePt:9.96},{text:'B',sizePt:11.96}]);
+});

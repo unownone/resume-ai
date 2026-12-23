@@ -64,3 +64,36 @@ test("domain rejects invalid created plans and lock compares plan presentation, 
  assert.throws(()=>createDraft({...input,design:{...input.design,layout:"single"}}),/source flow/);
  before.lockMode="resume";assert.throws(()=>assertResumeEdit(before,renamed),/Resume locked/);
 });
+
+test("opaque left panel is a bounded document-level region decoration with useful remaining width",()=>{
+ const panel=structuredClone(plan);assert(panel[0].mode==="columns");
+ panel[0].leftPanel={color:"#e7f0f5",paddingPt:[0,2.997,0,2.988]};
+ const resolved=resolveEditableFlowPlan(children,panel);
+ assert(resolved?.[0].mode==="columns");assert.deepEqual(resolved[0].leftPanel,panel[0].leftPanel);
+ assert.deepEqual(resolved[0].reading.map(n=>n.id),["head","s1","s2"]);
+ for(const leftPanel of [{color:"rgba(1,2,3,.2)",paddingPt:[0,1,0,1]},{color:"#e7f0f5",paddingPt:[0,13,0,13]},
+ {color:"#e7f0f5",paddingPt:[0,2,-1,2]},{color:"#e7f0f5",paddingPt:[0,2,0]}, {color:"#e7f0f5",paddingPt:[0,2,0,2],bbox:[0,0,100,100]}]){
+  const invalid=structuredClone(panel);Object.assign(invalid[0],{leftPanel});assert(!validateEditableFlowPlan(children,invalid));
+ }
+ const single=structuredClone(panel);Object.assign(single[1],{leftPanel:panel[0].leftPanel});assert(!validateEditableFlowPlan(children,single));
+ const narrow=structuredClone(panel);assert(narrow[0].mode==="columns");narrow[0].leftFraction=.2;narrow[0].gutterPt=48;narrow[0].leftPanel!.paddingPt=[0,12,0,12];
+ assert(validateEditableFlowPlan(children,narrow));assert.equal(applicableEditableFlowPlan({children,design:{flowPlan:narrow,paper:"A4",marginLeft:60,marginRight:60}}),undefined);
+ const before=createDraft({id:"draft",folderId:"folder",name:"Panel",children,design:{flowPlan:panel}});before.lockMode="template";
+ const after=structuredClone(before);const segment=after.design.flowPlan![0];assert(segment.mode==="columns");segment.leftPanel!.color="#000000";
+ assert.throws(()=>assertResumeEdit(before,after),/Template locked/);
+});
+
+test("reviewed segment top is explicit physical page geometry on either layout and cannot be inherited by stale trees",()=>{
+ const changed=structuredClone(plan);
+ changed[0].topInsetMm=0;changed[1].topInsetMm=13.7;
+ assert(validateEditableFlowPlan(children,changed));
+ assert.deepEqual(resolveEditableFlowPlan(children,changed)?.map(s=>s.topInsetMm),[0,13.7]);
+ for(const invalid of [-1,60.01,NaN,Infinity,"12"]){
+  const b=structuredClone(changed);Object.assign(b[1],{topInsetMm:invalid});
+  assert(!validateEditableFlowPlan(children,b));assert.equal(resolveEditableFlowPlan(children,b),undefined);
+ }
+ assert.equal(applicableEditableFlowPlan({children:children.filter(n=>n.id!=="s2"),design:{flowPlan:changed}}),undefined);
+ const before=createDraft({id:"draft",folderId:"folder",name:"Source page inset",children,design:{flowPlan:changed}});before.lockMode="template";
+ const next=structuredClone(before);next.design.flowPlan![1].topInsetMm=14;
+ assert.throws(()=>assertResumeEdit(before,next),/Template locked/);
+});

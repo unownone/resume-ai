@@ -130,3 +130,24 @@ test("native colored run boundaries preserve source interword space inside exist
   assert.deepEqual(node.richText,draft.children[i].richText);
  }
 });
+
+test("native TeX emits exact scoped physical inline sizes and round-trips mixed linked marks without shrinking rows",async()=>{
+ const {latexZip}=await import("./index.ts"),{readTexZip,parseTexProject}=await import("./project-import.ts");
+ const draft=seed(true).drafts[0];
+ const href="https://example.test/a?x=1&y=2",runs=[
+   {text:"Label",sizePt:13.7,bold:true,color:"#175b83",href},
+   {text:" smaller",sizePt:8.962,italic:true,color:"#000000",href},
+   {text:" plain body"}
+ ];
+ draft.children=[{id:"p",type:"paragraph",text:runs.map(r=>r.text).join(""),typography:{size:10,lineHeight:1.2},richText:runs}];
+ const files=await readTexZip(latexZip(draft)),source=new TextDecoder().decode(files.get("main.tex"));
+ assert.match(source,/\\ResumeAIRunSize\{13\.7bp\}\{\\textcolor\[HTML\]\{175B83\}\{\\textbf\{Label\}\}\}/);
+ assert.match(source,/\\ResumeAIRunSize\{8\.962bp\}\{\\textcolor\[HTML\]\{000000\}\{\\textit\{\\ smaller\}\}\}/);
+ assert.match(source,/\\fontsize\{10bp\}\{12bp\}\\selectfont/);
+ assert.doesNotMatch(source,/\\rule\[-[\d.]+bp\]\{0bp\}/,"mixed sizes use native glyph line boxes");
+ assert.deepEqual(parseTexProject(files).nodes[0].richText,runs);
+ const changed=source.replace("\\fontsize{#1}{\\baselineskip}","\\fontsize{12bp}{\\baselineskip}");
+ assert(parseTexProject(new Map([["main.tex",new TextEncoder().encode(changed)]])).issues.some(i=>i.kind==="missing-content"&&i.message.includes("Unverified inline-size")));
+ const invalid=source.replace("\\ResumeAIRunSize{13.7bp}","\\ResumeAIRunSize{99bp}");
+ assert.throws(()=>parseTexProject(new Map([["main.tex",new TextEncoder().encode(invalid)]])),/Invalid reviewed inline text size/);
+});

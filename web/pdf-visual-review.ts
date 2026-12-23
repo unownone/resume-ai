@@ -1,6 +1,7 @@
 import type {ResumeNode} from "../packages/domain/types.ts";
 import type {ImportEvidence} from "../server/import-evidence.ts";
 import type {PdfEvidence} from "./pdf-import-evidence.ts";
+import {proposePdfRunColors} from "./pdf-run-color-review.ts";
 import {exactSourceTextColors,exactSpanColor} from "./pdf-source-link-color.ts";
 import {attachPdfContinuation,detachPdfContinuation,groupedPdfBullet,type ContinuationPair} from "./pdf-continuation-review.ts";
 import {attachPdfRoleDate,detachPdfRoleDate,type DatePair} from "./pdf-role-date-review.ts";
@@ -8,7 +9,7 @@ import {exactBundledPdfFace} from "./pdf-font-review.ts";
 type ColorProposal={sourceId:string;blockId:string;page:number;color:string;markerColor?:string};
 const rowText=(row:ImportEvidence["rows"][number])=>row.runs.map(run=>run.text).join("");
 /** Apply a uniform color only to a uniquely mapped, unchanged source row, with independent exact evidence for every inheriting descendant. */
-export function proposePdfColors(source:PdfEvidence,review:ImportEvidence,provenance:readonly {sourceId:string;blockId:string;page?:number}[],nodes:readonly ResumeNode[],continuations:readonly ContinuationPair[]=[],datePairs:readonly DatePair[]=[]):ColorProposal[]{
+export function proposePdfColors(source:PdfEvidence,review:ImportEvidence,provenance:readonly {sourceId:string;blockId:string;page?:number}[],nodes:readonly ResumeNode[],continuations:readonly ContinuationPair[]=[],datePairs:readonly DatePair[]=[],mixedRunColorsAccepted=false):ColorProposal[]{
  if(!source.visualEvidence||review.format!=="pdf")return [];
  const byId=new Map<string,ResumeNode>();
  function visit(items:readonly ResumeNode[]){for(const item of items){byId.set(item.id,item);visit(item.children??[]);}}
@@ -47,6 +48,13 @@ export function proposePdfColors(source:PdfEvidence,review:ImportEvidence,proven
    return [{sourceId:row.sourceId,blockId:node.id,page:row.page,color,...(markerColor&&markerColor!==color?{markerColor}:{})}];
  });
  const verified=new Set(proposals.map(p=>p.blockId));
+ if(mixedRunColorsAccepted)for(const p of proposePdfRunColors(source,review,provenance,nodes,continuations,datePairs)){
+   const node=byId.get(p.blockId);
+   // A mixed run proposal covers every visible text glyph, but a bullet's
+   // marker and separated date are independent inherited ink. Only count a
+   // bullet when its literal marker also has an exact accepted color.
+   if(node&&!node.dates&&!node.trailingDetail&&(node.type!=="bullet"||p.markerColor))verified.add(p.blockId);
+ }
  const allExact=(items:readonly ResumeNode[]):boolean=>items.every(node=>node.hidden||(!node.text.trim()||verified.has(node.id))&&allExact(node.children??[]));
  return proposals.filter(p=>{const node=byId.get(p.blockId)!;return node.type!=="section"&&node.type!=="header"||allExact(node.children??[]);});
 }

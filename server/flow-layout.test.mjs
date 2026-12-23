@@ -41,3 +41,33 @@ test("invalid historical/public flow cannot reveal hidden membership or partiall
  const visible=project(stale);assert.equal(visible.design.flowPlan,undefined);assert(!visible.children.some(n=>n.id==="l"));
  assert.deepEqual(project({...stale,children}).design.flowPlan,design.flowPlan);
 });
+
+test("reviewed panel survives exact owner revision and falls back with stale public membership",async()=>{
+ const db=database(),owner=operations(db,"panel-owner","http://localhost",true,true),initial=await owner("workspace",{});
+ const input={folderId:initial.folders[0].id,name:"Fictional shaded region",children,design:structuredClone(design)};
+ input.design.flowPlan[0].leftPanel={color:"#e7f0f5",paddingPt:[0,2.997,0,2.988]};
+ const schema=catalog.draft_save.inputSchema;
+ assert(schema.safeParse(input).success);
+ for(const value of [{color:"#abc",paddingPt:[0,1,0,1]},{color:"#112233",paddingPt:[0,13,0,12]},{color:"#112233",paddingPt:[0,1,0,1],height:300}]){
+  const bad=structuredClone(input);bad.design.flowPlan[0].leftPanel=value;assert(!schema.safeParse(bad).success);
+ }
+ const ws=await owner("draft_save",input),saved=ws.drafts.find(r=>r.name===input.name);
+ assert.deepEqual(saved.design.flowPlan,input.design.flowPlan);
+ assert.deepEqual(project(saved).design.flowPlan,input.design.flowPlan);
+ assert.equal(project({...saved,children:children.map(n=>n.id==="l"?{...n,hidden:true}:n)}).design.flowPlan,undefined);
+ const locked=await owner("draft_lock",{id:saved.id,revision:saved.revision,mode:"template"});
+ const current=locked.drafts.find(r=>r.id===saved.id),changed=structuredClone(input);changed.design.flowPlan[0].leftPanel.paddingPt[0]=5;
+ await assert.rejects(owner("draft_save",{...changed,id:current.id,revision:current.revision}),/Template locked/);
+});
+
+test("reviewed physical top inset is accepted only on exact source segments and survives public projection",async()=>{
+ const db=database(),owner=operations(db,"page-top-owner","http://localhost",true,true),initial=await owner("workspace",{});
+ const input={folderId:initial.folders[0].id,name:"Fictional page top",children,design:structuredClone(design)};
+ input.design.flowPlan[0].topInsetMm=0;input.design.flowPlan[1].topInsetMm=13.7;
+ const schema=catalog.draft_save.inputSchema;assert(schema.safeParse(input).success);
+ const bad=structuredClone(input);bad.design.flowPlan[1].topInsetMm=61;assert(!schema.safeParse(bad).success);
+ const ws=await owner("draft_save",input),saved=ws.drafts.find(r=>r.name===input.name);
+ assert.deepEqual(saved.design.flowPlan,input.design.flowPlan);
+ assert.deepEqual(project(saved).design.flowPlan,input.design.flowPlan);
+ assert.equal(project({...saved,children:children.filter(n=>n.id!=="s")}).design.flowPlan,undefined);
+});

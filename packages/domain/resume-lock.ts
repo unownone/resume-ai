@@ -15,9 +15,9 @@ function templateNode(node: ResumeNode): unknown {
   const { text, dates, richText, trailingDetail, children, ...fixed } = node;
   // Compare rendered marks, not source Markdown spelling or run segmentation.
   // Plain labels can be freely rewritten, but cannot add, remove or move links.
-  const styles: (boolean | string | null)[][] = [];
+  const styles: (boolean | string | number | null)[][] = [];
   for (const run of richTextForNode(node)) {
-    const style = [!!run.bold, !!run.italic, !!run.underline, !!run.strike, run.href ?? null, run.color ?? null];
+    const style = [!!run.bold, !!run.italic, !!run.underline, !!run.strike, run.href ?? null, run.color ?? null, run.sizePt ?? null];
     if (JSON.stringify(styles.at(-1)) !== JSON.stringify(style)) styles.push(style);
   }
   return { ...fixed, trailingDetail: trailingDetail ? { href: trailingDetail.href ?? null } : null,

@@ -48,6 +48,24 @@ export function proposeRegionPitches(i:Input,metrics:readonly RegionParagraphMet
  for(const q of pairs){if(!pairs.some(r=>r!==q&&r.a.segment===q.a.segment&&r.a.region===q.a.region&&r.a.name===q.a.name&&r.a.size===q.a.size&&close(r.a.sourceLeft,q.a.sourceLeft,.75)&&close(r.p,q.p,.15)))continue;push(q.a,q.p);push(q.b,q.p);}
  return out.filter((p,k)=>out.findIndex(q=>q.blockId===p.blockId)===k&&out.every(q=>q.blockId!==p.blockId||close(q.lineHeight,p.lineHeight,.015)));
 }
+/** A verified larger lead label followed by an independently verified smaller
+ * label can use compact leading and a zero ordinary gap. Never reduce font
+ * size; the caller must remeasure unchanged wrapping and nonoverlapping ink. */
+export function proposeRegionLead(i:Input,metrics:readonly RegionParagraphMetric[]):{pitch:RegionPitch[];gaps:RegionGap[]}{
+ const rows=observations(i,metrics),pitch:RegionPitch[]=[],gaps:RegionGap[]=[];
+ for(let segment=0;segment<i.plan.length;segment++){
+  const leads=metrics.filter(m=>m.segment===segment&&m.region==="lead"),[a,b]=rows.filter(r=>r.segment===segment&&r.region==="lead");
+  if(!a||!b||leads[0]!==a.m||leads[1]!==b.m||!neighbors(a,b)||a.lines!==1||b.lines!==1||a.date||b.date||a.size<b.size*1.2||!close(a.sourceLeft,b.sourceLeft,.75)||
+     a.m.inkDescentPt===undefined||b.m.inkAscentPt===undefined||!close(a.m.height,a.m.lineHeight)||!close(b.m.height,b.m.lineHeight)||!close(b.m.top-a.m.top,a.m.height+b.m.marginBefore))continue;
+  const sourcePitch=b.sourceBaseline-a.sourceBaseline,candidatePitch=b.m.baseline-a.m.baseline;
+  if(sourcePitch<b.size*.95||sourcePitch>=a.size||candidatePitch<=sourcePitch+.3)continue;
+  const intrinsic=candidatePitch-b.m.marginBefore,need=2*(intrinsic-sourcePitch),ea=Math.max(0,a.m.lineHeight-a.size),eb=Math.max(0,b.m.lineHeight-b.size),available=ea+eb;
+  if(available<=0||need<=0)continue;
+  const ratio=Math.min(1,need/available);
+  pitch.push({blockId:a.id,lineHeight:round(Math.max(1,(a.m.lineHeight-ea*ratio)/a.size),10000),sourcePitch:round(sourcePitch)},{blockId:b.id,lineHeight:round(Math.max(1,(b.m.lineHeight-eb*ratio)/b.size),10000),sourcePitch:round(sourcePitch)});
+  gaps.push({blockId:b.id,spaceBefore:0,sourcePitch:round(sourcePitch),candidatePitch:round(candidatePitch)});
+ }return {pitch,gaps};
+}
 export function proposeRegionGaps(i:Input,metrics:readonly RegionParagraphMetric[]):RegionGap[]{
  const rows=observations(i,metrics),out:RegionGap[]=[];
  for(let k=1;k<rows.length;k++){const a=rows[k-1],b=rows[k];if(!neighbors(a,b)||!close(a.sourceLeft,b.sourceLeft,Math.max(a.size,b.size)*1.5))continue;
@@ -56,9 +74,44 @@ export function proposeRegionGaps(i:Input,metrics:readonly RegionParagraphMetric
   const sourcePitch=b.sourceBaseline-a.sourceBaseline,candidatePitch=n.baseline-m.baseline,space=n.marginBefore+sourcePitch-candidatePitch;
   if(sourcePitch<Math.min(a.size,b.size)*.95||sourcePitch>Math.max(a.size,b.size)*(a.lines+2)||candidatePitch<=0||space<-.05||space>80||close(space,n.marginBefore,.1))continue;
   out.push({blockId:b.id,sourcePitch,candidatePitch,spaceBefore:round(Math.max(0,space))});
+ }
+ // Anchor each first column row independently relative to the last verified
+ // lead row. Source and candidate must both have that exact membership;
+ // this does not create a cross-column adjacency or a negative gap.
+ for(let segment=0;segment<i.plan.length;segment++){
+  const lead=metrics.filter(v=>v.segment===segment&&v.region==="lead").at(-1),a=rows.find(r=>r.m===lead);
+  if(!a)continue;
+  for(const region of ["left","right"] as const){
+   const first=metrics.find(v=>v.segment===segment&&v.region===region),b=rows.find(r=>r.m===first);
+   if(!b||!first||out.some(g=>g.blockId===b.id))continue;
+   const m=a.m,n=b.m;
+   if(!close(n.top-m.top,m.height+n.marginBefore))continue;
+   const sourcePitch=b.sourceBaseline-a.sourceBaseline,candidatePitch=n.baseline-m.baseline,space=n.marginBefore+sourcePitch-candidatePitch;
+   if(sourcePitch<=0||candidatePitch<=0||space<-.05||space>80||close(space,n.marginBefore,.1))continue;
+   out.push({blockId:b.id,sourcePitch,candidatePitch,spaceBefore:round(Math.max(0,space))});
+  }
  }return out;
 }
 export function applyRegionSpacing(nodes:readonly ResumeNode[],pitch:readonly RegionPitch[],gaps:readonly RegionGap[]):ResumeNode[]{
  const p=new Map(pitch.map(r=>[r.blockId,r.lineHeight])),g=new Map(gaps.map(r=>[r.blockId,r.spaceBefore]));
  return nodes.map(n=>({...n,...(p.has(n.id)||g.has(n.id)?{typography:{...n.typography,...(p.has(n.id)?{lineHeight:p.get(n.id)!}:{}),...(g.has(n.id)?{spaceBefore:g.get(n.id)!}:{})}}:{}),...(n.children?{children:applyRegionSpacing(n.children,pitch,gaps)}:{})}));
+}
+
+export type RegionTop={segment:number;topInsetMm:number;sourceBaseline:number;candidateBaseline:number};
+/** Independently recover the first actual baseline on each reviewed source
+ * page. No offset is offered for ambiguous initial columns or wrong paper. */
+export function proposeRegionTopInsets(i:Input,metrics:readonly RegionParagraphMetric[],design:{paper?:"A4"|"Letter";marginTop?:number;margin?:number;flowPlan?:EditableFlowPlan}):RegionTop[]{
+ if(!design.paper||!design.flowPlan||design.flowPlan.length!==i.plan.length)return [];
+ const [w,h]=design.paper==="Letter"?[612,792]:[210*72/25.4,297*72/25.4];
+ if(i.source.pages.some(p=>p.rotation||Math.abs(p.widthPt-w)>.25||Math.abs(p.heightPt-h)>.25))return [];
+ const rows=observations(i,metrics),out:RegionTop[]=[];
+ for(let segment=0;segment<i.plan.length;segment++){
+  const first=metrics.find(m=>m.segment===segment),r=rows.find(r=>r.m===first),page=i.source.pages[segment],actual=design.flowPlan[segment];
+  if(!r||!page||!actual||!first||r.m.region!=="lead"&&r.m.region!=="main"||page.rows[0]?.sourceId!==i.source.evidence.rows[r.index]?.sourceId)continue;
+  const current=actual.topInsetMm??design.marginTop??design.margin??16,topInsetMm=round(current+(r.sourceBaseline-first.baseline)*25.4/72);
+  if(Number.isFinite(topInsetMm)&&topInsetMm>=0&&topInsetMm<=60&&Math.abs(topInsetMm-current)>.05)out.push({segment,topInsetMm,sourceBaseline:r.sourceBaseline,candidateBaseline:first.baseline});
+ }return out;
+}
+export function applyRegionTopInsets(plan:EditableFlowPlan,top:readonly RegionTop[]):EditableFlowPlan{
+ const bySegment=new Map(top.map(p=>[p.segment,p.topInsetMm]));return plan.map((p,i)=>bySegment.has(i)?{...p,topInsetMm:bySegment.get(i)!}:p);
 }

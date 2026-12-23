@@ -8,6 +8,7 @@ import type { ResumeNode, RichTextRun } from "../packages/domain/types.ts";
 const evidenceRun = z.strictObject({
   text: z.string().min(1).max(2000),
   color: z.string().regex(/^#[0-9a-f]{6}$/iu).optional(),
+  sizePt: z.number().min(6).max(60).optional(),
   bold: z.boolean().optional(),
   italic: z.boolean().optional(),
   underline: z.boolean().optional(),

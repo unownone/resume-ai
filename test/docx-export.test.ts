@@ -127,7 +127,7 @@ test("native typography, hierarchical role dates and links retain editable seman
   assert.match(doc,/<w:pStyle w:val="Heading3"\/>/);
   assert.match(doc,/<w:tab\/>.*w:ascii="Georgia".*<w:i\/>.*w:sz w:val="18".*Jan 2024 – Present/);
   assert.match(doc,/<w:spacing w:before="60" w:after="0" w:line="300" w:lineRule="atLeast"\/><w:jc w:val="both"\/>/);
-  assert.match(doc,/<w:color w:val="114455"\/><w:spacing w:val="4"\/><w:sz w:val="24"/);
+  assert.match(doc,/<w:color w:val="114455"\/><w:spacing w:val="4"\/><w:kern w:val="2"\/><w:sz w:val="24"/);
   assert.match(doc,/<w:t xml:space="preserve">Tab<\/w:t><w:tab\/><w:t xml:space="preserve">text<\/w:t><w:br\/>/);
   assert.equal(doc.match(/<w:hyperlink /g)?.length,1,"contiguous marked label one accessible hyperlink");
   assert.equal(rels.match(/Target="https:/g)?.length,1);
@@ -288,5 +288,88 @@ test("native numbering and paragraph mark use actual resolved typography and rev
  assert.match(pp[1],/<w:spacing w:before="42" w:after="0" w:line="239" w:lineRule="atLeast"\/><w:jc w:val="both"\/><w:rPr><w:rFonts w:ascii="Noto Sans".*?<w:sz w:val="20"/);
  assert.doesNotMatch(doc,/w:lineRule="exact"/);
  assert.match(doc,/<w:spacing w:val="-17"\/>/,"default browser name tracking matches native title where no template overrides");
+ assert.match(output.warnings.join(" "),/half-point increments/);
+});
+
+test("Word reviewed panel uses a native natural-height shaded cell inside the left column",()=>{
+ const draft={design:{size:10,paper:"Letter",margin:10,flowPlan:[
+  {mode:"columns",newPage:false,lead:[],left:["l"],right:["r"],leftFraction:.3,gutterPt:24,readingOrder:"left-first",leftPanel:{color:"#e8eef3",paddingPt:[1.25,2.997,0,2.988]}},
+ ]},children:[
+  {id:"l",type:"section",text:"Left",children:[{id:"p",type:"paragraph",text:"Editable panel body"}]},
+  {id:"r",type:"section",text:"Right"},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const output=encodeResumeDocx(draft),doc=storedEntries(output.bytes).get("word/document.xml")!;
+ const cell=doc.match(/<w:tcPr>(.*?)<\/w:tcPr>(.*?)<\/w:tc>/);
+ assert(cell);
+ assert.match(cell[1],/<w:shd w:val="clear" w:color="auto" w:fill="E8EEF3"\/>/);
+ assert.match(cell[1],/<w:tcMar><w:top w:w="25" w:type="dxa"\/><w:left w:w="60" w:type="dxa"\/><w:bottom w:w="0" w:type="dxa"\/><w:right w:w="60" w:type="dxa"\/><\/w:tcMar>/);
+ assert.match(cell[2],/Left.*Editable panel body/);assert.doesNotMatch(cell[2],/Right/);
+ assert.equal((doc.match(/<w:tbl>/g)||[]).length,1);
+ assert.doesNotMatch(doc,/w:trHeight|w:tblpPr|w:drawing|w:txbxContent/);
+ assert.match(doc,/<w:br w:type="column"\/>/);
+ assert.match(output.warnings.join(" "),/natural height/);
+ assert.match(output.warnings.join(" "),/nearest twentieth/);
+ assert.deepEqual(inspectResumeDocx(draft),output.warnings);
+});
+
+test("Word reviewed page top inset is physical per-section margin, shared by lead and continuous columns; incompatible plans use global margin",()=>{
+ const draft={design:{size:10,margin:12,marginTop:13,flowPlan:[
+  {mode:"columns",newPage:false,lead:["h"],left:["l"],right:["r"],leftFraction:.3,gutterPt:20,readingOrder:"left-first",topInsetMm:8.25},
+  {mode:"single",newPage:true,blocks:["p2"],topInsetMm:0},
+  {mode:"single",newPage:true,blocks:["p3"]},
+ ]},children:[
+  {id:"h",type:"header",text:"Full-width header"},
+  {id:"l",type:"paragraph",text:"Left"},
+  {id:"r",type:"paragraph",text:"Right"},
+  {id:"p2",type:"section",text:"Second page",pageBreakBefore:true},
+  {id:"p3",type:"section",text:"Third page",pageBreakBefore:true},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const getDoc=(d:Parameters<typeof encodeResumeDocx>[0])=>storedEntries(encodeResumeDocx(d).bytes).get("word/document.xml")!;
+ const tops=(doc:string)=>[...doc.matchAll(/<w:pgMar w:top="(\d+)"/g)].map(m=>Number(m[1]));
+ const doc=getDoc(draft),first=Math.round(8.25*1440/25.4),global=Math.round(13*1440/25.4);
+ assert.deepEqual(tops(doc),[first,first,0,global]);
+ assert.doesNotMatch(doc,/<w:pageBreakBefore\/>/);
+ const invalid=structuredClone(draft);invalid.children.push({id:"x",type:"paragraph",text:"New root"});
+ assert.deepEqual(tops(getDoc(invalid)),[global]);
+ const incompatible=structuredClone(draft),s=incompatible.design.flowPlan[0];assert(s.mode==="columns");
+ s.readingOrder="right-first";[s.left,s.right]=[s.right,s.left];
+ assert.deepEqual(tops(getDoc(incompatible)),[global,0,global]);
+ assert.match(getDoc(incompatible),/Left.*Right/);
+});
+
+test("layout-free native Word enables the selected font's own pair kerning without inventing tracking or scaling",()=>{
+ const draft={design:{font:"Inter",size:10},children:[
+  {id:"body",type:"paragraph",text:"Backend-focused",typography:{font:"Inter",size:9.96,weight:400}},
+  {id:"role",type:"role",text:"Office manager",dates:"2022–2024",typography:{font:"Inter",size:9.96,weight:400}},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const xml=storedEntries(encodeResumeDocx(draft).bytes).get("word/document.xml")!;
+ const body=xml.match(/<w:r><w:rPr>(.*?)<\/w:rPr><w:t xml:space="preserve">Backend-focused/);
+ assert(body);
+ assert.match(body[1],/<w:rFonts w:ascii="Inter"/);
+ assert.match(body[1],/<w:kern w:val="2"\/><w:sz w:val="20"\/>/);
+ assert.doesNotMatch(body[1],/<w:spacing |<w:w /);
+ assert.equal((xml.match(/<w:kern w:val="2"\/>/g)||[]).length,3,"body, role and date all use native font kerning");
+ const template=storedEntries(encodeResumeDocx({...draft,design:{...draft.design,layout:"twoColumn"}}).bytes).get("word/document.xml")!;
+ assert.doesNotMatch(template,/<w:kern /);
+});
+
+test("Word mixed physical inline sizes retain native links/marks and nearest legal halfpoints without changing paragraph minimum",()=>{
+ const href="https://example.test/inline";
+ const draft={design:{font:"Inter",size:10},children:[
+  {id:"p",type:"paragraph",text:"Large small base",typography:{size:10,lineHeight:1.2},richText:[
+   {text:"Large",sizePt:13.7,bold:true,color:"#175b83",href},
+   {text:" small",sizePt:8.962,italic:true,color:"#000000",href},
+   {text:" base"},
+  ]},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const output=encodeResumeDocx(draft),doc=storedEntries(output.bytes).get("word/document.xml")!;
+ const runs=Array.from(doc.matchAll(/<w:r><w:rPr>(.*?)<\/w:rPr><w:t xml:space="preserve">(.*?)<\/w:t>/g));
+ assert.deepEqual(runs.map(m=>m[2]),["Large"," small"," base"]);
+ assert.match(runs[0][1],/<w:b\/>.*?<w:color w:val="175B83"\/>.*?<w:sz w:val="27"/);
+ assert.match(runs[1][1],/<w:i\/>.*?<w:color w:val="000000"\/>.*?<w:sz w:val="18"/);
+ assert.match(runs[2][1],/<w:sz w:val="20"/);
+ assert.equal((doc.match(/<w:hyperlink /g)||[]).length,1);
+ assert.match(doc,/w:line="240" w:lineRule="atLeast"/);
+ assert.doesNotMatch(doc,/w:lineRule="exact"/);
  assert.match(output.warnings.join(" "),/half-point increments/);
 });

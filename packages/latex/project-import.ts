@@ -1,5 +1,6 @@
 import type { ResumeNode, ResumeNodeType, RichTextRun, PaperSize } from "../domain/types.ts";
-import {portableFlowCommands,validPortableFlowDimensions} from "./portable-flow.ts";
+import {portableInlineSizeCommand,portableInlineSizeValue} from "./inline-size.ts";
+import {portableFlowCommands,validPortableFlowDimensions,portablePanelCommands,validPortablePanelDimensions,portableTopInsetCommand,validPortableTopInsets} from "./portable-flow.ts";
 
 import { defaultFontName, pdfSupportedFamily } from "../fonts/catalog.ts";
 import { safeHref } from "../domain/rich-text.ts";
@@ -62,7 +63,7 @@ function commandAt(text: string, start: number, end: number) {
   return { name, next: start + 1 + name.length };
 }
 
-const textMarks: Record<string, keyof Omit<RichTextRun, "text" | "href" | "color">> = {
+const textMarks: Record<string, keyof Omit<RichTextRun, "text" | "href" | "color" | "sizePt">> = {
   textbf:"bold", textit:"italic", emph:"italic", underline:"underline", uline:"underline", sout:"strike",
 };
 const symbols: Record<string, string> = {
@@ -156,6 +157,15 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const preambleLines=preamble.split(/\r?\n/).map(line=>line.trim());
   const portableFlow= preamble.includes(portableFlowCommands)&&
     [...sources.values()].join("\n").match(/\\(?:newcommand|renewcommand|providecommand|def|let|edef)\s*\{?\\ResumeAIFlowPage\b/g)?.length===1;
+  const allFlowSources=[...sources.values()].join("\n");
+  const portableTop=preamble.includes(portableTopInsetCommand)&&
+    allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|def|let|edef)\s*\{?\\ResumeAIFlowTop\b/g)?.length===1;
+  const portableInlineSize=preambleLines.includes(portableInlineSizeCommand)&&
+    allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|def|gdef|let|edef|xdef|futurelet)\s*\{?\\ResumeAIRunSize\b/g)?.length===1&&
+    !dynamicallyDefinedMacros.has("ResumeAIRunSize");
+  const portablePanel=portableFlow&&preamble.includes(portablePanelCommands)&&
+    allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|def|let|edef)\s*\{?\\ResumeAIFlowPanelPage\b/g)?.length===1&&
+    allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|def|let|edef)\s*\{?\\ResumeAIFlowSetPanelPadding\b/g)?.length===1;
   for(const name of Object.keys(knownDialect) as DialectName[]){
     const declarations=preambleLines.filter(line=>/\\(?:newcommand|renewcommand|providecommand|def|let|edef)\b/.test(line)&&line.includes("\\"+name));
     if(declarations.length===1&&declarations[0]===knownDialect[name].decl)dialect.add(name);
@@ -215,7 +225,8 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
     // Explicit page-register mutations, landscape wrappers, or dynamic
     // declaration constructs make named-paper hints unsafe. Source is never
     // compiled, so the result is advisory, not measured physical geometry.
-    if(/\\(?:paperwidth|paperheight|pdfpagewidth|pdfpageheight|pagewidth|pageheight|papersize|special|newgeometry|restoregeometry|loadgeometry|PassOptionsToPackage|PassOptionsToClass|pdfvariable|catcode|csname|directlua)\b|\\begin\s*\{landscape\}/.test(source))paperAmbiguous=true;
+    const paperSource=bodyOnly&&portableTop?source.replace(portableTopInsetCommand,""):source;
+    if(/\\(?:paperwidth|paperheight|pdfpagewidth|pdfpageheight|pagewidth|pageheight|papersize|special|newgeometry|restoregeometry|loadgeometry|PassOptionsToPackage|PassOptionsToClass|pdfvariable|catcode|csname|directlua)\b|\\begin\s*\{landscape\}/.test(paperSource))paperAmbiguous=true;
     if(bodyOnly&&/\\(?:geometry|usepackage|documentclass)\b/.test(source.slice(offset,limit)))paperAmbiguous=true;
     let seenGeometryCommands=0;
     const dir = dirname(file);
@@ -385,7 +396,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       const {sourceFont,sourceSize,sourceLeading,...richMarks}=marks;
       const observed={sourceFont,sourceSize,sourceLeading};
       const previous=runs.at(-1),old=previous&&runSource.get(previous);
-      if(previous&&previous.href===richMarks.href&&previous.color===richMarks.color&&["bold","italic","underline","strike"].every(k=>previous[k as keyof Omit<RichTextRun,"text">]===richMarks[k as keyof Omit<RichTextRun,"text">])&&
+      if(previous&&previous.href===richMarks.href&&previous.color===richMarks.color&&previous.sizePt===richMarks.sizePt&&["bold","italic","underline","strike"].every(k=>previous[k as keyof Omit<RichTextRun,"text">]===richMarks[k as keyof Omit<RichTextRun,"text">])&&
         old?.sourceFont===sourceFont&&old?.sourceSize===sourceSize&&old?.sourceLeading===sourceLeading)previous.text+=text;
       else {const run={text,...richMarks};runs.push(run);runSource.set(run,observed);}
     }
@@ -426,6 +437,17 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           else report(index,"unsupported","Missing argument for TeX command: "+cmd);
         };
         const requireArg=()=>{const g=arg();if(!g)throw Error("Missing required argument: "+cmd);return g};
+        if(cmd==="ResumeAIRunSize"){
+          if(!portableInlineSize){
+            for(let n=0;n<2;n++)if(!arg())break;
+            report(index,"missing-content","Unverified inline-size command cannot be safely recovered");
+            continue;
+          }
+          const sizePt=portableInlineSizeValue(value(requireArg())),body=requireArg();
+          if(sizePt===undefined)throw Error("Invalid reviewed inline text size");
+          parseArg(body,{...marks,sizePt,sourceSize:sizePt,sourceLeading:undefined});
+          continue;
+        }
         if(Object.hasOwn(textMarks,cmd)){parseArg(arg(),{...marks,[textMarks[cmd]]:true});continue;}
         if(cmd==="texttt"){layoutNotice(index);parseArg(requireArg(),{...marks,sourceFont:undefined},true);continue;}
         if(cmd==="ttfamily"){raw=true;marks.sourceFont=undefined;layoutNotice(index);continue;}
@@ -511,6 +533,26 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
             previousRole=base&&lastId()?{end:i,id:lastId()!}:undefined;
           }else {report(index,"unsupported","Forwarded right cell is not a verified literal date; retained visibly");emit("paragraph",[...title,{text:" "},...dateRuns]);previousRole=undefined;}
           continue;
+        }
+        if(cmd==="ResumeAIFlowPanelPage"){
+          if(!portablePanel||inline){
+            for(let n=0;n<7;n++)if(!arg())break;
+            report(index,"missing-content","Unverified reviewed-panel command cannot be safely recovered");
+            continue;
+          }
+          flush();const fraction=value(requireArg()),gutter=value(requireArg()),color=value(requireArg()),padding=value(requireArg());
+          if(!validPortableFlowDimensions(fraction,gutter)||!validPortablePanelDimensions(color,padding))throw Error("Invalid reviewed TeX panel geometry");
+          for(let part=0;part<3;part++){
+            const body=requireArg();parseRange(body.start,body.end,marks,depth+1,false,raw||math);flush();
+          }
+          report(index,"unsupported","Reviewed portable panel content recovered · source regions and color require explicit layout review");
+          continue;
+        }
+        if(cmd==="ResumeAIFlowTop"){
+          if(!portableTop||inline){for(let n=0;n<4;n++)if(!arg())break;report(index,"missing-content","Unverified reviewed-page margin command cannot be safely recovered");continue;}
+          flush();const dimensions=Array.from({length:4},()=>value(requireArg()));
+          if(!validPortableTopInsets(dimensions))throw Error("Invalid reviewed TeX page inset");
+          report(index,"unsupported","Reviewed physical page margins require explicit layout review");continue;
         }
         if(cmd==="ResumeAIFlowPage"&&(!portableFlow||inline)){
           for(let n=0;n<5;n++)if(!arg())break;

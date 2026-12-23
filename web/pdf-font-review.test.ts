@@ -157,3 +157,11 @@ test('source heading face can be selected only when all visible descendants inde
  const applied=applyPdfFonts(staged.children,p());assert.equal(applied[0].typography?.font,'Raleway');assert.equal(applied[0].children?.[0].typography?.font,'Noto Sans');
  source.observedFaceNames['pdf-row-2']='Unknown';assert.deepEqual(p(),[]);
 });
+test('accepted exact mixed same-family descendant emphasis isolates it from a recovered heading face',()=>{
+ const e=emptyPdfEvidence();appendPdfPage(e,{number:1,width:612,height:792,rotation:0,convert:(x,y)=>[x,792-y],fonts:new Map([['h','Raleway-Bold'],['n','NotoSans-Regular'],['b','NotoSans-Bold']]),annotations:[],items:[item('Expertise','h',40,700),item('Regular','n',40,680,false),item('Bold','b',85,680)]});
+ const source={...e,observedFaceNames:{'pdf-row-1':'Raleway-Bold'},visualEvidence:{pages:[],rows:{'pdf-row-2':[{text:'Regular',start:0,end:7,bbox:[40,102,80,112] as [number,number,number,number],faceName:'NotoSans-Regular'},{text:'Bold',start:8,end:12,bbox:[85,102,125,112] as [number,number,number,number],faceName:'NotoSans-Bold'}]}}};
+ const review:ImportEvidence=structuredClone(source.evidence);review.rows[0].kind='heading';const st=stageImport(review);
+ assert.deepEqual(proposePdfFonts(source,review,st.provenance,st.children),[]);
+ assert.deepEqual(proposePdfFonts(source,review,st.provenance,st.children,[],[],true).map(p=>p.face.font),['Raleway']);
+ source.visualEvidence.rows['pdf-row-2'][1].faceName='Unknown';assert.deepEqual(proposePdfFonts(source,review,st.provenance,st.children,[],[],true),[]);
+});

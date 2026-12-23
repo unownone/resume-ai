@@ -69,3 +69,19 @@ test("exact opaque closed rectangle is distinct from line and records paint orde
  assert(visual.complete);assert.deepEqual(visual.elements,[{kind:"filled-rect",bbox:[40,142,160,342],color:"#e7f0f5",paintIndex:1}]);
  assert.equal(readPdfVisualPage(1,list([["clip"],...commands]),OPS,convert,595,842).elements[0].kind,"unsupported-path");
 });
+
+test('a complete same-resource source row recovers operator ink across justified PDF text-item splits without altering canonical evidence',()=>{
+ const make=(changed=false)=>{
+  const e=emptyPdfEvidence();
+  const items=[{str:'• Coached',transform:[10,0,0,10,40,100],width:45,height:10,fontName:'f',hasEOL:false},
+    {str:'three',transform:[10,0,0,10,91,changed?100.1:100],width:26,height:10,fontName:'f',hasEOL:false},
+    {str:'analysts',transform:[10,0,0,10,123,100],width:42,height:10,fontName:'f',hasEOL:true}];
+  const segments=[{text:'•',fontId:'f',size:10,x:40,y:100,endX:44,color:'#000000',paintIndex:1},
+    {text:'Coached three analysts',fontId:'f',size:10,x:49,y:100,endX:165,color:'#000000',paintIndex:2}];
+  const page={number:1,width:612,height:792,rotation:0,items,annotations:[],fonts:new Map([['f','NotoSans-Regular']]),convert:(x,y)=>[x,792-y]};
+  const base=emptyPdfEvidence();appendPdfPage(base,page);appendPdfPage(e,{...page,segments,visualPage:{page:1,complete:true,elements:[]}});
+  assert.deepEqual(e.evidence,base.evidence);assert.deepEqual(e.pages,base.pages);return e;
+ };
+ const observed=make();assert.deepEqual(observed.visualEvidence.rows['pdf-row-1'].map(x=>[x.text,x.color,x.start,x.end]),[['•','#000000',0,1],['Coached three analysts','#000000',2,24]]);
+ const changed=make(true);assert.equal(changed.visualEvidence.rows['pdf-row-1'].some(x=>x.color),false);
+});

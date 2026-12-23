@@ -5,7 +5,7 @@ import {attachPdfContinuation,detachPdfContinuation,groupedPdfBullet,type Contin
 import {attachPdfRoleDate,detachPdfRoleDate,type DatePair} from "./pdf-role-date-review.ts";
 import {exactSourceTextColors,exactSpanColor} from "./pdf-source-link-color.ts";
 type ColoredRun=RichTextRun&{color?:string};
-type Proposal={sourceId:string;blockId:string;page:number;colors:{index:number;color:string}[]};
+type Proposal={sourceId:string;blockId:string;page:number;colors:{index:number;color:string}[];markerColor?:string};
 /** Preserve only exact same run boundaries and source link targets. Unknown
  * glyph/color, changed text, mixed colors within a run or uncertain mapping
  * invalidate the proposal; never split links or invent editable formatting. */
@@ -21,7 +21,9 @@ export function proposePdfRunColors(source:PdfEvidence,review:ImportEvidence,pro
    const grouped=row.kind==="bullet"?groupedPdfBullet(original):undefined;
    if(row.kind==="bullet"&&!grouped)return [];
    const base=grouped??original;
-   if(grouped)glyphs=glyphs.slice(textOf(original).length-textOf(grouped).length);
+   const markerPrefix=grouped?textOf(original).length-textOf(grouped).length:0;
+   const markerColor=markerPrefix?exactSpanColor(textOf(original),glyphs,0,markerPrefix):undefined;
+   if(grouped)glyphs=glyphs.slice(markerPrefix);
    if(row.date){
      const claims=datePairs.filter(p=>p.roleSourceId===row.sourceId),pair=claims[0];
      if(claims.length!==1||row.kind!=="role"||pair.page!==row.page||review.rows.some(r=>r.sourceId===pair.dateSourceId)||provenance.some(p=>p.sourceId===pair.dateSourceId)||datePairs.filter(p=>p.dateSourceId===pair.dateSourceId).length!==1)return [];
@@ -55,10 +57,10 @@ export function proposePdfRunColors(source:PdfEvidence,review:ImportEvidence,pro
    }
    // Uniform rows already have a separate reviewed typography proposal.
    if(new Set(colors.map(c=>c.color)).size<2)return [];
-   return [{sourceId:row.sourceId,blockId:node.id,page:row.page,colors}];
+   return [{sourceId:row.sourceId,blockId:node.id,page:row.page,colors,...(markerColor?{markerColor}:{})}];
  });
 }
 export function applyPdfRunColors(nodes:readonly ResumeNode[],proposals:readonly Proposal[]):ResumeNode[]{
- const map=new Map(proposals.map(p=>[p.blockId,new Map(p.colors.map(({index,color})=>[index,color]))]));
- return nodes.map(node=>({...node,...(map.has(node.id)&&node.richText?{richText:node.richText.map((run,i):ColoredRun=>map.get(node.id)!.has(i)?{...run,color:map.get(node.id)!.get(i)}:run)}:{}),...(node.children?{children:applyPdfRunColors(node.children,proposals)}:{})}));
+ const map=new Map(proposals.map(p=>[p.blockId,{colors:new Map(p.colors.map(({index,color})=>[index,color])),markerColor:p.markerColor}]));
+ return nodes.map(node=>({...node,...(map.has(node.id)&&node.richText?{richText:node.richText.map((run,i):ColoredRun=>map.get(node.id)!.colors.has(i)?{...run,color:map.get(node.id)!.colors.get(i)}:run),...(map.get(node.id)!.markerColor?{listStyle:{...node.listStyle,color:map.get(node.id)!.markerColor}}:{})}:{}),...(node.children?{children:applyPdfRunColors(node.children,proposals)}:{})}));
 }

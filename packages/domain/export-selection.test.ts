@@ -45,3 +45,13 @@ test("editable divider survives selected export projection without resurrecting 
  const changed=structuredClone(draft);changed.children[0].dividerAfter={color:"#175b83",widthPt:.548,gapPt:3};changed.children[1].dividerAfter={color:"#000000",widthPt:1,gapPt:1};
  for(const format of ["pdf","latex","docx"] as const){const out=selectResumeExport(changed,{...opts,format});assert.deepEqual(out.draft.children[0].dividerAfter,changed.children[0].dividerAfter);assert.equal(out.draft.children.length,1);}
 });
+
+test("selected exports preserve inline physical size and marks while removing links and excluded source metadata",()=>{
+ const changed=structuredClone(draft),node=changed.children[0].children![1];
+ node.richText=[{text:"safe",sizePt:8.962,bold:true,color:"#175b83",href:"https://private.test"}];
+ for(const format of ["pdf","latex","docx"] as const){
+  const projected=selectResumeExport(changed,{...opts,format});
+  assert.deepEqual(projected.draft.children[0]?.children?.[0]?.richText,[{text:"safe",sizePt:8.962,bold:true,color:"#175b83"}]);
+  assert.doesNotMatch(JSON.stringify(projected),/private|secret/);
+ }
+});

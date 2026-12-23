@@ -53,7 +53,7 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
   const geometry:Geometry[]=[];
   const [originX,originY]=convert(0,0), [unitX,unitY]=convert(0,1);
   const pointScale=Math.hypot(unitX-originX,unitY-originY);
-  let line:{runs:Run[]; box:Box; baseline:number; font?:string; lastFontId:string; measuredSizePt?:number; eol:boolean; observations:PdfObservedText[]}|undefined;
+  let line:{runs:Run[]; box:Box; baseline:number; font?:string; lastFontId:string; measuredSizePt?:number; eol:boolean; observations:PdfObservedText[]; firstItem:Item; lastItem:Item; rawCount:number; rowSpanEligible:boolean}|undefined;
   const visual:PdfVisualEvidence|undefined=input.visualPage?(out.visualEvidence??={pages:[],rows:Object.create(null)}):undefined;
   if(input.visualPage&&visual){
     visual.pages.push(input.visualPage);
@@ -68,7 +68,24 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
       const sourceId="pdf-row-"+(out.evidence.rows.length+1);
       out.evidence.rows.push({sourceId,page:number,kind:"paragraph",runs:line.runs,...(line.font ? {observedFont:line.font}:{})});
       geometry.push({sourceId,bbox:roundBox(line.box),...(line.measuredSizePt===undefined ? {} : {measuredSizePt:line.measuredSizePt})});
-      if(visual)visual.rows[sourceId]=line.observations;
+      if(visual){
+        const rowText=line.runs.map(run=>run.text).join("");
+        // PDF.js may split a single exact showText command at justified
+        // word gaps. Recover only a complete same-resource horizontal row,
+        // with unchanged canonical text and independently measured raw ends.
+        // Keep original text/link/row geometry untouched.
+        if(input.segments&&line.rawCount>1&&line.rowSpanEligible&&line.font&&line.measuredSizePt!==undefined&&line.observations.some(o=>o.text.trim()&&!o.color)){
+          const first=line.firstItem,last=line.lastItem,t=first.transform,x=t[4],y=t[5];
+          const rowWidth=last.transform[4]+last.width-x;
+          const spans=exactPdfItemColorSpans({str:rowText,transform:t,width:rowWidth,fontName:first.fontName},input.segments);
+          if(spans?.length&&spans.every(span=>!!span.color))line.observations=spans.map(span=>({
+            text:rowText.slice(span.start,span.end),bbox:roundBox(projectedBox(convert(span.x,y),convert(span.endX,y+first.height))),start:span.start,end:span.end,sizePt:line!.measuredSizePt,faceName:line!.font,color:span.color,
+            ...(span.paintIndex!==undefined?{paintIndex:span.paintIndex}:{}),...(span.wordAdvances?.length?{wordAdvances:span.wordAdvances}:{}),
+          }));
+        }
+        if(line.observations.some(o=>o.text.trim()&&!o.color))codes.add("source_text_color_unverified");
+        visual.rows[sourceId]=line.observations;
+      }
     }
     line=undefined;
   }
@@ -101,12 +118,14 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
     const gap = line ? box[0]-line.box[2] : 0;
     if(line && (line.eol || Math.abs(baseline-line.baseline)>0.75 || gap<-0.75 || gap>Math.max(18,h*1.5))) flush();
     const color=visual&&horizontal&&Math.abs(pointScale-1)<=.001&&input.segments?exactPdfItemColor(item,input.segments):undefined;
-    if(visual&&!color)codes.add("source_text_color_unverified");
     const colorSpans=visual&&horizontal&&Math.abs(pointScale-1)<=.001&&input.segments?exactPdfItemColorSpans(item,input.segments):undefined;
     const observations=(start:number):PdfObservedText[]=>colorSpans&&colorSpans.length>1?colorSpans.map(span=>({text:str.slice(span.start,span.end),bbox:roundBox(projectedBox(convert(span.x,y),convert(span.endX,y+h))),start:start+span.start,end:start+span.end,...(measuredSizePt===undefined?{}:{sizePt:measuredSizePt}),...(font?{faceName:font}:{}),...(span.color?{color:span.color}:{}),...(span.paintIndex!==undefined?{paintIndex:span.paintIndex}:{}),...(span.wordAdvances?.length?{wordAdvances:span.wordAdvances.map(a=>({...a,offset:start+a.offset}))}:{})})):[{text:str,bbox:roundBox(box),start,end:start+str.length,
       ...(measuredSizePt===undefined?{}:{sizePt:measuredSizePt}),...(font?{faceName:font}:{}),...(color?{color}:{}),...(colorSpans?.[0]?.paintIndex!==undefined?{paintIndex:colorSpans[0].paintIndex}:{}),
       ...(colorSpans?.[0]?.wordAdvances?.length?{wordAdvances:colorSpans[0].wordAdvances.map(a=>({...a,offset:start+a.offset}))}:{})}];
-    if(!line) { line={runs,box,baseline,font,lastFontId:fontName,measuredSizePt,eol:hasEOL,observations:visual?observations(0):[]}; continue; }
+    if(!line) { line={runs,box,baseline,font,lastFontId:fontName,measuredSizePt,eol:hasEOL,observations:visual?observations(0):[],firstItem:item,lastItem:item,rawCount:1,rowSpanEligible:horizontal&&Math.abs(pointScale-1)<=.001&&!!font&&measuredSizePt!==undefined}; continue; }
+    const ft=line.firstItem.transform,previous=line.lastItem;
+    line.rowSpanEligible&&=horizontal&&fontName===line.firstItem.fontName&&line.rawCount<64&&Math.abs(t[0]-ft[0])<=.01&&Math.abs(t[3]-ft[3])<=.01&&Math.abs(t[5]-ft[5])<=.025&&Math.abs(h-line.firstItem.height)<=.025&&x>=previous.transform[4]+previous.width-.025;
+    line.rawCount++;line.lastItem=item;
     const last=line.runs.at(-1)!;
     if(gap>Math.max(1,h*.12)&&!/\s$/u.test(last.text)&&!/^\s/u.test(str)) line.runs.push({text:" "});
     if(visual)line.observations.push(...observations(line.runs.reduce((n,r)=>n+r.text.length,0)));

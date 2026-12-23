@@ -1,3 +1,5 @@
+import {measureSourceTrackingOfBlock} from "./measure-source-tracking.ts";
+import type {SourceTrackingMetric} from "./pdf-source-tracking-review.ts";
 import { resumeRowMetrics as metrics } from "../packages/domain/row-metrics.ts";
 import { nameSizePt, resolvePageMargins } from "../packages/domain/page-design.ts";
 import { Button } from "@unownone/destiny";
@@ -6,6 +8,7 @@ import {
   plainInlineText,
   richTextForNode,
   safeInlineColor,
+  safeInlineSize,
   sliceInlineRuns,
 } from "../packages/domain/rich-text.ts";
 import { seed } from "../server/seed.ts";
@@ -248,7 +251,7 @@ function Inline({ runs }: { runs: readonly RichTextRun[] }) {
         {inlineTags.reduce<ReactNode>(
           (value, [mark, tag]) =>
             marks[mark] ? React.createElement(tag, null, value) : value,
-          safeInlineColor(marks.color)?<span style={{color:safeInlineColor(marks.color)}}>{text}</span>:text,
+          (safeInlineColor(marks.color)||safeInlineSize(marks.sizePt))?<span style={{color:safeInlineColor(marks.color),fontSize:safeInlineSize(marks.sizePt)!==undefined?safeInlineSize(marks.sizePt)!*pt:undefined}}>{text}</span>:text,
         )}
       </React.Fragment>
     ));
@@ -342,10 +345,10 @@ function appendMeasuredInline(element: HTMLElement, runs: readonly RichTextRun[]
     }
     const parent = anchor ?? element;
     for (const { text, ...marks } of group) {
-      const color=safeInlineColor(marks.color);
+      const color=safeInlineColor(marks.color),size=safeInlineSize(marks.sizePt);
       const leaf=doc.createTextNode(text);
-      const ink=color?doc.createElement("span"):null;
-      if(ink&&color){ink.style.color=color;ink.append(leaf);}
+      const ink=color||size!==undefined?doc.createElement("span"):null;
+      if(ink){if(color)ink.style.color=color;if(size!==undefined)ink.style.fontSize=`${size*pt}px`;ink.append(leaf);}
       parent.append(
         inlineTags.reduce<Node>((node, [mark, tag]) => {
           if (!marks[mark]) return node;
@@ -421,6 +424,8 @@ type SheetStyle = CSSProperties & {
   "--emphasis-font"?: string;
   "--tracks": string;
   "--reviewed-gutter"?: string;
+  "--reviewed-left-panel-color"?: string;
+  "--reviewed-left-panel-padding"?: string;
 };
 export function compose(children: ResumeNode[], design: ResumeDesign, photo?: string | null) {
   const layout = design.layout ? layouts[design.layout] : undefined;
@@ -455,6 +460,7 @@ export function compose(children: ResumeNode[], design: ResumeDesign, photo?: st
   return {
     groups,
     reviewedColumns: undefined as "left-first" | "right-first" | undefined,
+    reviewedLeftPanel: false,
     verticalInsets: top + bottom,
     pageBreaksSuppressed: !!layout?.side && children.some((node) => node.type === "section" && node.pageBreakBefore && !node.hidden),
     portrait: layout?.photo && groups[0].some((row) => row.type === "header"),
@@ -528,6 +534,7 @@ function Sheet({
     <div
       {...model.attributes}
       data-reviewed-columns={model.reviewedColumns}
+      data-reviewed-left-panel={model.reviewedLeftPanel || undefined}
       ref={measure}
       aria-hidden={measure || thumbnail ? true : undefined}
       className={"resume-sheet" + (measure ? " sheet-probe" : "")}
@@ -641,7 +648,7 @@ function measurePages(model: ReturnType<typeof compose>, container: HTMLElement)
 }
 
 export type RegionParagraphMetric=ParagraphMetric & {segment:number;region:"lead"|"left"|"right"|"main";lines:number;lineHeight:number;size:number;left:number};
-export type ParagraphMetric={id:string;top:number;height:number;marginBefore:number;baseline:number;sizePt?:number;lineHeightPt?:number;singleLine?:boolean;inkAscentPt?:number;inkDescentPt?:number};
+export type ParagraphMetric={id:string;top:number;height:number;marginBefore:number;baseline:number;sizePt?:number;lineHeightPt?:number;singleLine?:boolean;inkAscentPt?:number;inkDescentPt?:number;tracking?:SourceTrackingMetric};
 /** Measure the ordinary unscaled flow before pagination, using the same Sheet
  * as the editor. Baseline markers are temporary, zero-sized and must not alter
  * any block geometry. Only verified observations are returned. */
@@ -703,7 +710,7 @@ function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMet
     if(typeof fs!=="number"||typeof lh!=="number"||!Number.isFinite(fs)||!Number.isFinite(lh)||!centers.length)continue;
     regional={segment,region,lines:centers.length,lineHeight:lh*pixels,size:fs*pixels,left:(before.left-sheetRect.left)*pixels};
    }
-   metric.push({id,top:(before.top-sheetRect.top)*pixels,height:before.height*pixels,marginBefore:margin*pixels,baseline:(baseline-sheetRect.top)*pixels,...ink,...regional});
+   metric.push({id,top:(before.top-sheetRect.top)*pixels,height:before.height*pixels,marginBefore:margin*pixels,baseline:(baseline-sheetRect.top)*pixels,...ink,...regional,tracking:measureSourceTrackingOfBlock(block)});
   }return metric;
 }
 
@@ -718,20 +725,33 @@ function reviewedModels(draft: PreviewProps["draft"], design: ResumeDesign, cano
   const first = (rows: LayoutRow[], retain = false) =>
     rows.map((row, i) => i === 0 && !retain ? { ...row, before: 0 } : row);
   return segments.map(segment => {
+    // This segment starts a distinct physical page. Override only its top
+    // inset, using the same dimensions for hidden measurement and print.
+    const base=segment.topInsetMm===undefined?canonical:(()=>{
+      const [,right,bottom,left]=resolvePageMargins(design);
+      const next=[segment.topInsetMm!,right,bottom,left].map(v=>v*mm+"px");
+      return {...canonical,verticalInsets:(segment.topInsetMm!+bottom)*mm,
+        style:{...canonical.style,padding:next.join(" "),"--inset-top":next[0]}};
+    })();
     if (segment.mode === "single") return {
-      ...canonical, groups: [[], first(rowsFor(segment.main, design)), []],
+      ...base, groups: [[], first(rowsFor(segment.main, design)), []],
     };
     const lead = first(rowsFor(segment.lead, design));
     const left = first(rowsFor(segment.left, design), Boolean(lead.length));
     const right = first(rowsFor(segment.right, design), Boolean(lead.length));
     return {
-      ...canonical,
+      ...base,
       groups: [lead, left, right],
       reviewedColumns: segment.readingOrder,
+      reviewedLeftPanel: !!segment.leftPanel,
       style: {
-        ...canonical.style,
+        ...base.style,
         "--tracks": "minmax(0," + segment.leftFraction + "fr) minmax(0," + (1 - segment.leftFraction) + "fr)",
         "--reviewed-gutter": segment.gutterPt * pt + "px",
+        ...(segment.leftPanel?{
+          "--reviewed-left-panel-color":segment.leftPanel.color,
+          "--reviewed-left-panel-padding":segment.leftPanel.paddingPt.map(value=>value*pt+"px").join(" "),
+        }:{}),
       },
     };
   });

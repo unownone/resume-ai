@@ -59,3 +59,10 @@ test('heading source ink is safe only if every inheriting visible child has an i
  const updated=applyPdfColors(st.children,p());assert.equal(updated[0].typography?.color,'#ff0000');assert.equal(updated[0].children?.[0].typography?.color,'#000000');
  s.visualEvidence!.rows.r2[0].color=undefined;assert.deepEqual(p(),[]);
 });
+test('accepted independently verified mixed child ink safely permits exact heading color; unavailable without mixed consent',()=>{
+ const s=structuredClone(source);s.evidence.rows.push({sourceId:'r2',kind:'paragraph',page:1,runs:[{text:'Black '},{text:'Link',link:{href:'https://example.test/link',evidence:'exact-annotation-span'}}]});s.visualEvidence!.rows.r2=[{text:'Black',start:0,end:5,color:'#000000',bbox:[20,50,30,60]},{text:'Link',start:6,end:10,color:'#175b83',bbox:[35,50,45,60]}];
+ const review:import('../server/import-evidence.ts').ImportEvidence=structuredClone(s.evidence);review.rows[0].kind='heading';
+ const st=stageImport(review);assert.deepEqual(proposePdfColors(s,review,st.provenance,st.children),[]);
+ assert.deepEqual(proposePdfColors(s,review,st.provenance,st.children,[],[],true).map(p=>p.color),['#ff0000']);
+ s.visualEvidence!.rows.r2[1].color=undefined;assert.deepEqual(proposePdfColors(s,review,st.provenance,st.children,[],[],true),[]);
+});

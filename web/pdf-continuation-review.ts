@@ -11,7 +11,7 @@ const equalRuns = (a: Row, b: Row) => a.runs.length === b.runs.length &&
   a.runs.every((run, i) => {
     const other = b.runs[i];
     return run.text === other.text && run.link?.href === other.link?.href &&
-      run.link?.evidence === other.link?.evidence && run.color===other.color &&
+      run.link?.evidence === other.link?.evidence && run.color===other.color && run.sizePt===other.sizePt &&
       (["bold", "italic", "underline", "strike"] as const).every(key => run[key] === other[key]);
   });
 /** Exact editable replacement for the literal standard bullet; keep every

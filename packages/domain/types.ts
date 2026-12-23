@@ -10,6 +10,8 @@ export interface RichTextRun {
   text: string;
   href?: string;
   color?: ColorHex;
+  /** Explicit local inline size in physical points; omitted inherits paragraph. */
+  sizePt?: number;
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;

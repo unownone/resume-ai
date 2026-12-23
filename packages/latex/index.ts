@@ -14,7 +14,8 @@ import { portableFontCommand,portableRowFont,portableReferencedFamilies,portable
 import { portableLineBox, portableFaceMetrics, portableEditorLineBox } from "./font-linebox.ts";
 import { portableJpeg, portablePortraitPath } from "./portable-portrait.ts";
 import { applicableEditableFlowPlan, resolveEditableFlowPlan } from "../domain/flow-layout.ts";
-import { portableFlowCommands } from "./portable-flow.ts";
+import {portableInlineSizeCommand} from "./inline-size.ts";
+import { portableFlowCommands,portablePanelCommands,portableTopInsetCommand } from "./portable-flow.ts";
 
 // This portable profile carries only the global design. Imported document
 // bodies, private content, and TeX instructions never enter the application.
@@ -85,7 +86,8 @@ function renderRuns(runs: readonly RichTextRun[]): string {
     if(index){lineHasText=false;previousEndsSpace=false;}
     if (!chunk) return "";
     const ink=safeInlineColor(run.color);
-    const boundary=Boolean(ink&&lineHasText&&!previousEndsSpace&&/^ +/u.test(chunk));
+    const inlineSize=typeof run.sizePt==="number"&&Number.isFinite(run.sizePt)&&run.sizePt>=6&&run.sizePt<=60?run.sizePt:undefined;
+    const boundary=Boolean((ink||inlineSize)&&lineHasText&&!previousEndsSpace&&/^ +/u.test(chunk));
     let text = boundary ? "\\ "+escapeText(chunk.replace(/^ +/u,"")) : escapeText(chunk);
     if(chunk.trim())lineHasText=true;
     previousEndsSpace=/\s$/u.test(chunk);
@@ -94,6 +96,7 @@ function renderRuns(runs: readonly RichTextRun[]): string {
     if (run.underline) text = "\\uline{" + text + "}";
     if (run.strike) text = "\\sout{" + text + "}";
     if(ink)text=String.raw`\textcolor[HTML]{${ink.slice(1).toUpperCase()}}{${text}}`;
+    if(inlineSize!==undefined)text=String.raw`\ResumeAIRunSize{${length(inlineSize)}}{${text}}`;
     const target = safeHref(run.href)?.replace(/[{}^~$]/g, (ch) =>
       "%" + ch.charCodeAt(0).toString(16).toUpperCase())
       .replace(/[%#&_]/g, (ch) => "\\" + ch);
@@ -127,6 +130,9 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
   const plan=portable&&!hasPortrait&&applicableEditableFlowPlan(draft);
   const segments=plan?resolveEditableFlowPlan(draft.children,plan):undefined;
   const nativeColumns=segments?.some(s=>s.mode==="columns"&&s.readingOrder==="left-first");
+  const nativePanels=segments?.some(s=>s.mode==="columns"&&s.readingOrder==="left-first"&&s.leftPanel);
+  const [top,right,bottom,left]=resolvePageMargins(design);
+  const nativeTop=segments?.some(s=>s.topInsetMm!==undefined&&s.topInsetMm!==top);
   let suppressFirstGap=false, insideReviewedFlow=false;
   const fonts = new Set([design.font]);
   // Fontspec constructs a font family once per effective selection, not once
@@ -234,7 +240,7 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
         return !!m&&!!baseMetrics&&Math.abs(m.ascent-baseMetrics.ascent)<1e-7&&Math.abs(m.descent-baseMetrics.descent)<1e-7;
       };
       const usedRuns=[...(parts?parts.title:richTextForNode(node)),...(supportsTrailingDetail(node.type)?trailingDetailRuns(node.trailingDetail):[])];
-      const rowFacesCompatible=!!baseMetrics&&usedRuns.every(run=>compatible(getFace(spec,!!run.bold,!!(typography.italic||run.italic))));
+      const rowFacesCompatible=!!baseMetrics&&usedRuns.every(run=>(run.sizePt===undefined||run.sizePt===size)&&compatible(getFace(spec,!!run.bold,!!(typography.italic||run.italic))));
       // The measured pinned editor families reproduce the browser's
       // canonical 96-dpi font box. Other faces retain native metrics.
       const editorMetrics=["Inter","Noto Sans","Raleway"].includes(roleFont);
@@ -247,7 +253,7 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
         const db=lineBox(dateBytes,dateType.size,dateType.size*1.4);
         if(dateFamily!==roleFont||!db||!compatible(dateBytes)||
           (!editorMetrics&&(db.height>box.height||db.depth>box.depth))||
-          !parts?.dates.every(run=>compatible(getFace(dateSpec,!!run.bold,!!(dateType.italic||run.italic)))))box=undefined;
+          !parts?.dates.every(run=>(run.sizePt===undefined||run.sizePt===dateType.size)&&compatible(getFace(dateSpec,!!run.bold,!!(dateType.italic||run.italic)))))box=undefined;
         // Editor flex baseline alignment uses the union of quantized boxes.
         // A divider must not change the next known row's line semantics.
         else if(editorMetrics)box={height:Math.max(box.height,db.height),depth:Math.max(box.depth,db.depth)};
@@ -286,23 +292,34 @@ ${edge}${semanticText}${edge}\par}`);
       for(const node of nodes)visit(node,design,true);
       return rows.splice(start).join("\n");
     }
+    let currentTop=top;
+    const physical=(value:number)=>Number(value.toFixed(6))+"mm";
     for(const segment of segments){
-      if(segment.newPage&&rows.length)rows.push(String.raw`\newpage`);
+      const nextTop=segment.topInsetMm??top;
+      if(nextTop!==currentTop){
+        // newgeometry itself starts a fresh page and updates text height.
+        // Do not emit a redundant explicit break, and restore the ordinary
+        // top edge for the next segment that does not override it.
+        rows.push(String.raw`\ResumeAIFlowTop{${physical(nextTop)}}{${physical(right)}}{${physical(bottom)}}{${physical(left)}}`);
+        currentTop=nextTop;
+      }else if(segment.newPage&&rows.length)rows.push(String.raw`\newpage`);
       if(segment.mode==="single"){rows.push(region(segment.main));continue;}
       if(segment.readingOrder==="right-first"){
         rows.push("% Reviewed right-first region: canonical editable single-flow fallback.",region(segment.reading));
         continue;
       }
-      const lead=region(segment.lead),left=region(segment.left,!!lead.trim()),right=region(segment.right,!!lead.trim());
+      const lead=region(segment.lead),leftRows=region(segment.left,!!lead.trim()),rightRows=region(segment.right,!!lead.trim());
       // The content is present once in the source. The fixed command measures
       // its natural normal-flow minipages and emits canonical flow on overflow.
-      rows.push(String.raw`\ResumeAIFlowPage{${Number(segment.leftFraction.toFixed(6))}}{${length(segment.gutterPt)}}{${lead}}{${left}}{${right}}`);
+      if(segment.leftPanel){
+        const pad=segment.leftPanel.paddingPt.map(n=>"{"+length(Math.floor(n*1000+1e-7)/1000)+"}").join("");
+        rows.push(String.raw`\ResumeAIFlowPanelPage{${Number(segment.leftFraction.toFixed(6))}}{${length(segment.gutterPt)}}{${segment.leftPanel.color.slice(1)}}{${pad}}{${lead}}{${leftRows}}{${rightRows}}`);
+      }else rows.push(String.raw`\ResumeAIFlowPage{${Number(segment.leftFraction.toFixed(6))}}{${length(segment.gutterPt)}}{${lead}}{${leftRows}}{${rightRows}}`);
     }
   }else{
     if(draft.design.flowPlan)rows.push("% Reviewed layout unavailable in this output; canonical editable single flow.");
     for (const node of draft.children) visit(node, design, true);
   }
-  const [top, right, bottom, left] = resolvePageMargins(design);
   const marginOptions = top === right && top === bottom && top === left
     ? "margin=" + top + "mm"
     : "top=" + top + "mm,right=" + right + "mm,bottom=" + bottom + "mm,left=" + left + "mm";
@@ -315,7 +332,7 @@ ${edge}${semanticText}${edge}\par}`);
 ${hasPortrait ? String.raw`\usepackage{graphicx}` + "\n" : ""}\usepackage[normalem]{ulem}
 ${portable?String.raw`\definecolor{ResumeAILink}{HTML}{${design.color.slice(1)}}
 \usepackage[colorlinks=true,urlcolor=ResumeAILink]{hyperref}`:String.raw`\usepackage[hidelinks]{hyperref}`}
-${portable ? portableCommands+"\n" : ""}${nativeColumns?portableFlowCommands+"\n":""}${fontCommand("setmainfont",design.font)}${fontAliases.size?"\n"+[...fontAliases].map(([spec,name])=>spec.replace(/^\\fontspec/,"\\newfontfamily\\"+name)).join("\n"):""}
+${portable ? portableCommands+"\n" : ""}${rows.some(row=>row.includes("\\ResumeAIRunSize{"))?portableInlineSizeCommand+"\n":""}${nativeColumns?portableFlowCommands+"\n":""}${nativePanels?portablePanelCommands+"\n":""}${nativeTop?portableTopInsetCommand+"\n":""}${fontCommand("setmainfont",design.font)}${fontAliases.size?"\n"+[...fontAliases].map(([spec,name])=>spec.replace(/^\\fontspec/,"\\newfontfamily\\"+name)).join("\n"):""}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0pt}

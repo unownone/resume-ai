@@ -1,3 +1,4 @@
+import {proposePdfRunEmphasis} from "./pdf-run-emphasis.ts";
 import ralewayLatinCoverage from "../packages/fonts/raleway-latin-coverage.json" with {type:"json"};
 import type { ResumeNode, Typography } from "../packages/domain/types.ts";
 import type { ImportEvidence } from "../server/import-evidence.ts";
@@ -50,7 +51,7 @@ export function mergePdfFontNames(base:PdfEvidence,metadata:PdfEvidence):PdfFont
     !base.evidence.rows.filter(r=>r.page===w.page).every(r=>observedFaceNames[r.sourceId]));
   return {...base,warnings,observedFaceNames};
 }
-export function proposePdfFonts(source:PdfFontEvidence,review:ImportEvidence,provenance:readonly {sourceId:string;blockId:string;page?:number}[],children:readonly ResumeNode[],continuations:readonly ContinuationPair[]=[],datePairs:readonly DatePair[]=[]):Proposal[]{
+export function proposePdfFonts(source:PdfFontEvidence,review:ImportEvidence,provenance:readonly {sourceId:string;blockId:string;page?:number}[],children:readonly ResumeNode[],continuations:readonly ContinuationPair[]=[],datePairs:readonly DatePair[]=[],mixedEmphasisAccepted=false):Proposal[]{
   if(!source.observedFaceNames||review.format!=="pdf")return [];
   const nodes=new Map<string,ResumeNode>();
   function walk(list:readonly ResumeNode[]){for(const n of list){nodes.set(n.id,n);walk(n.children??[]);}}
@@ -112,6 +113,12 @@ export function proposePdfFonts(source:PdfFontEvidence,review:ImportEvidence,pro
   // when every visible text-bearing descendant has an independent exact
   // proposal, so no unknown child ever silently adopts a new source face.
   const exactBlocks=new Set(proposals.map(p=>p.blockId));
+  if(mixedEmphasisAccepted)for(const proposal of proposePdfRunEmphasis(source,review,provenance,children)){
+    // Mixed emphasis proof establishes explicit same-family base font,
+    // regular weight/italic baseline, and every visible run's actual mark.
+    // Its accepted application therefore isolates it from parent font changes.
+    exactBlocks.add(proposal.blockId);
+  }
   const allExact=(items:readonly ResumeNode[]):boolean=>items.every(n=>n.hidden||(!n.text.trim()||exactBlocks.has(n.id))&&allExact(n.children??[]));
   return proposals.filter(p=>{const node=nodes.get(p.blockId)!;return (node.type!=="section"&&node.type!=="header")||allExact(node.children??[]);});
 }

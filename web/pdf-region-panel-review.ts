@@ -84,3 +84,17 @@ export function proposePdfRegionPanels(source:PdfEvidence,review:ImportEvidence,
  if(!acceptedFlow||!plan||!same(plan,acceptedFlow))return [];
  return provePdfSourcePanels(source).filter(p=>acceptedFlow[p.page-1]?.mode==="columns");
 }
+
+/** Physical outer inset is shared only if every page independently supports
+ * the same repeated left and right ink edges and the selected paper agrees. */
+export function proposePdfPanelInsets(source:PdfEvidence,panels:readonly SourcePanelProof[],paper:"A4"|"Letter"|undefined):{marginLeft:number;marginRight:number}|undefined{
+ if(!paper||!panels.length||source.pages.length<2)return;
+ const [w,h]=paper==="Letter"?[612,792]:[210*72/25.4,297*72/25.4];
+ const first=panels[0],left=first.contentLeftPt,right=first.contentRightPt;
+ if(panels.some(p=>Math.abs(p.contentLeftPt-left)>.5||Math.abs(p.contentRightPt-right)>.5))return;
+ if(left<0||w-right<0||left>60*72/25.4||w-right>60*72/25.4)return;
+ if(!source.pages.every(p=>!p.rotation&&Math.abs(p.widthPt-w)<.25&&Math.abs(p.heightPt-h)<.25&&
+   p.rows.every(r=>r.bbox[0]>=left-.75&&r.bbox[2]<=right+.75)&&
+   p.rows.filter(r=>Math.abs(r.bbox[0]-left)<.75).length>=2&&p.rows.filter(r=>Math.abs(r.bbox[2]-right)<.75).length>=2))return;
+ return {marginLeft:round(left*25.4/72),marginRight:round((w-right)*25.4/72)};
+}

@@ -37,12 +37,16 @@ import type { ResumeDatabase, SqlValue } from "./contracts.ts";
 const name = z.string().trim().min(1).max(150),
   revision = z.number().int().positive();
 const flowRoots=z.array(id).max(flowLimits.roots);
+const flowPad=z.number().min(0).max(flowLimits.maxPanelPaddingPt);
+const editableFlowPanelSchema=z.strictObject({color:z.string().regex(/^#[0-9a-f]{6}$/i),
+  paddingPt:z.tuple([flowPad,flowPad,flowPad,flowPad]).refine(p=>p[1]+p[3]<=flowLimits.maxPanelHorizontalPaddingPt)});
+const flowTopInset=z.number().min(flowLimits.minTopInsetMm).max(flowLimits.maxTopInsetMm).optional();
 const editableFlowPlanSchema=z.array(z.discriminatedUnion("mode",[
-  z.strictObject({mode:z.literal("single"),blocks:flowRoots.min(1),newPage:z.boolean()}),
+  z.strictObject({mode:z.literal("single"),blocks:flowRoots.min(1),newPage:z.boolean(),topInsetMm:flowTopInset}),
   z.strictObject({mode:z.literal("columns"),lead:flowRoots,left:flowRoots.min(1),right:flowRoots.min(1),
     leftFraction:z.number().min(flowLimits.minFraction).max(flowLimits.maxFraction),
     gutterPt:z.number().min(flowLimits.minGutterPt).max(flowLimits.maxGutterPt),
-    readingOrder:z.enum(["left-first","right-first"]),newPage:z.boolean()}),
+    readingOrder:z.enum(["left-first","right-first"]),newPage:z.boolean(),leftPanel:editableFlowPanelSchema.optional(),topInsetMm:flowTopInset}),
 ])).min(1).max(flowLimits.segments);
 const style = z.object({
   flowPlan: editableFlowPlanSchema.optional(),

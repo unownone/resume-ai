@@ -46,21 +46,29 @@ try{
  await dialog.getByLabel("Resume name").fill("Matrix fixture "+spec.id);
  // Apply only independently verified, user-visible source review proposals.
  if(spec.source_format==="pdf"){
+  console.log("Source extraction complete; grouping");
   const regionGroups=dialog.getByRole("button",{name:/Review source region grouping/});if(await regionGroups.count())await regionGroups.click();
   for(const kind of ["header","heading","experience-heading"])for(let i=0;i<180;i++){const option=dialog.getByRole("button",{name:"Use source region "+kind,exact:true}).first();if(!await option.count()||!await option.isVisible())break;await option.click();}
   const groups=dialog.getByRole("button",{name:/Review suggested PDF grouping/});if(await groups.count())await groups.click();
   for(const kind of ["heading","bullet","role"])for(let i=0;i<180;i++){const option=dialog.getByRole("button",{name:"Use suggested "+kind,exact:true}).first();if(!await option.count()||!await option.isVisible())break;await option.click();}
   for(let i=0;i<180;i++){const date=dialog.getByRole("button",{name:/^Attach date .* to role$/}).first();if(!await date.count()||!await date.isVisible())break;await date.click();}
+  console.log("Source grouping and dates done; joining lines");
   const wraps=dialog.getByRole("button",{name:/Review source line wraps/});if(await wraps.count())await wraps.click();
   for(let i=0;i<180;i++){const join=dialog.getByRole("button",{name:"Join source lines",exact:true}).first();if(!await join.count()||!await join.isVisible())break;await join.click();}
  }
  // Preserve independently detected paper, if the product offers the reviewed choice.
+ console.log("Source joins done; reviewing presentation");
  const paper=dialog.getByLabel(/Use (detected source|declared TeX) paper:/);
  if(await paper.count()&&await paper.isEnabled())await paper.check();
- for(const label of [/Use declared TeX typography/,/Use declared TeX margins:/,/Use verified TeX date typography:/,/Use declared TeX list spacing/,/Use measured source text sizes/,/Use exact-name bundled source faces/,/Use measured uniform source text colors/,/Use verified mixed source run colors/,/Use verified source link accent:/,/Use verified source links without underlines/,/Use observed left text inset:/,/Use verified mixed source emphasis/,/Use verified source date typography:/,/Use verified source side insets:/,/Use reviewed editable page regions/,/Use verified source bullet marker geometry/,/Use verified source justification/,/Use reviewed source line pitch/]) {
-  const option=dialog.getByLabel(label);if(await option.count()&&await option.isEnabled())await option.check();
+ for(const label of [/Use declared TeX typography/,/Use declared TeX margins:/,/Use verified TeX date typography:/,/Use declared TeX list spacing/,/Use verified mixed source run sizes/,/Use measured source text sizes/,/Use exact-name bundled source faces/,/Use measured uniform source text colors/,/Use verified mixed source run colors/,/Use verified source link accent:/,/Use verified source links without underlines/,/Use observed left text inset:/,/Use verified mixed source emphasis/,/Use verified source date typography:/,/Use verified source side insets:/,/Use reviewed editable page regions/,/Use verified source region background/,/Use verified source bullet marker geometry/,/Use verified source justification/,/Use reviewed source line pitch/]) {
+  const option=dialog.getByLabel(label);if(await option.count()&&await option.isEnabled()){console.log("Accepting",String(label));await option.check();}
  }
  if(spec.source_format==="pdf"){
+  const tracking=dialog.getByRole("button",{name:"Review measured source letter spacing",exact:true});
+  if(await tracking.count()&&await tracking.isEnabled()){
+   console.log("Measuring source letter spacing");await tracking.click();const option=dialog.getByLabel(/Use verified source letter spacing/),none=dialog.getByText("No headings met the measured letter spacing safeguards.",{exact:true});
+   await option.or(none).first().waitFor({timeout:30000});if(await option.count()&&await option.isEnabled())await option.check();
+  }
   const divider=dialog.getByRole("button",{name:"Review measured source dividers",exact:true});
   if(await divider.count()&&await divider.isEnabled()){
     await divider.click();const option=dialog.getByLabel(/Use reviewed source dividers/),none=dialog.getByText("No source dividers met the measured spacing safeguards.",{exact:true});
@@ -68,8 +76,8 @@ try{
   }
   const regional=dialog.getByRole("button",{name:"Review measured regional spacing",exact:true});
   if(await regional.count()&&await regional.isEnabled()){
-    await regional.click();const option=dialog.getByLabel(/Use reviewed regional spacing/),none=dialog.getByText("No regional rows met the measured spacing safeguards.",{exact:true});
-    await option.or(none).first().waitFor({timeout:30000});if(await option.count()&&await option.isEnabled())await option.check();
+    console.log("Measuring regional spacing");await regional.click();const option=dialog.getByLabel(/Use reviewed regional spacing/),none=dialog.getByText("No regional rows met the measured spacing safeguards.",{exact:true});
+    try{await option.or(none).first().waitFor({timeout:30000});}catch(e){writeFileSync(join(dir,"regional-review-failure.txt"),await dialog.innerText());await dialog.screenshot({path:join(dir,"regional-review-failure.png")});throw e;}if(await option.count()&&await option.isEnabled())await option.check();
   }
   const measure=dialog.getByRole("button",{name:"Review measured source spacing",exact:true});
   if(await measure.count()&&await measure.isEnabled()){

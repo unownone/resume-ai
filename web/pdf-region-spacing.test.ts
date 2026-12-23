@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {stageImport} from "../server/import-evidence.ts";
 import type {PdfFontEvidence} from "./pdf-font-review.ts";
 import {proposePdfEditableFlow} from "./pdf-region-review.ts";
-import {applyRegionSpacing,proposeRegionGaps,proposeRegionPitches} from "./pdf-region-spacing.ts";
+import {applyRegionSpacing,proposeRegionGaps,proposeRegionPitches,proposeRegionTopInsets,applyRegionTopInsets} from "./pdf-region-spacing.ts";
 import type {RegionParagraphMetric} from "./Preview.tsx";
 function fixture(){
  const raw=[["h",38,40,330,55],["l1",40,100,140,110],["l2",40,112,130,122],["l3",40,124,145,134],["r1",170,100,550,110],["r2",170,140,500,150],["r3",170,180,530,190],["p",40,40,550,50],["q",40,70,400,80]];
@@ -40,4 +40,17 @@ test("stale plan, changed text, mismatched layout metrics, missing rows cannot m
  assert.deepEqual(proposeRegionPitches(input,wrapped),[]);
  const moved=metrics.map((m,i)=>i===2?{...m,region:"right" as const}:m);
  assert.deepEqual(proposeRegionPitches(input,moved),[]);
+});
+
+test("page top only from exact first baseline on each selected paper page",()=>{
+ const {input,metrics}=fixture();
+ input.source.pages.forEach(p=>{p.widthPt=595.276;p.heightPt=841.89});
+ const staged=stageImport(input.review),plan=proposePdfEditableFlow(input.source,input.review,staged.provenance,staged.children);assert(plan);input.plan=plan;
+ const changed=metrics.map(m=>({...m,baseline:m.baseline+3}));
+ const top=proposeRegionTopInsets(input,changed,{paper:"A4",margin:16,flowPlan:plan});
+ assert(top.length>=1);assert(top.every(p=>p.topInsetMm>=0&&p.topInsetMm<=60));
+ assert(applyRegionTopInsets(plan,top).some(p=>p.topInsetMm!==undefined));
+ assert.deepEqual(proposeRegionTopInsets(input,changed,{paper:"Letter",flowPlan:plan}),[]);
+ const stale=structuredClone(input);stale.children[0].text="different";
+ assert.deepEqual(proposeRegionTopInsets(stale,changed,{paper:"A4",flowPlan:plan}),[]);
 });

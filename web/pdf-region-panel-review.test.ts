@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { provePdfSourcePanels,proposePdfRegionPanels } from "./pdf-region-panel-review.ts";
+import { provePdfSourcePanels,proposePdfRegionPanels,proposePdfPanelInsets } from "./pdf-region-panel-review.ts";
 import {proposePdfEditableFlow} from "./pdf-region-review.ts";
 import {stageImport} from "../server/import-evidence.ts";
 import type {PdfEvidence} from "./pdf-import-evidence.ts";
@@ -27,4 +27,18 @@ test("opaque overprint, ambiguous stack, clipped proof, partial/cross-region con
  (s:PdfEvidence)=>{s.visualEvidence!.pages[0].elements[0].bbox[3]=180},(s:PdfEvidence)=>{s.visualEvidence!.pages[0].elements.push({kind:"filled-rect",bbox:[40,90,145,200],color:"#aa0000",paintIndex:6})}]){
   const s=source();mutate(s);assert.equal(provePdfSourcePanels(s).length,0);
  }
+});
+
+test("shared physical insets require repeated edges on every matching paper page",()=>{
+ const s=source(),p=provePdfSourcePanels(s)[0];assert(p);
+ // The panel fixture has only one independent full-width page and cannot
+ // infer a shared multi-page margin.
+ assert.equal(proposePdfPanelInsets(s,[p],"A4"),undefined);
+ const a={...s.pages[0],widthPt:595.276,heightPt:841.89,rows:[{sourceId:"left1",bbox:[40,40,550,50] as [number,number,number,number]},{sourceId:"left2",bbox:[40,60,550,70] as [number,number,number,number]}]};
+ s.pages=[a,{...a,page:2,rows:structuredClone(a.rows)}];
+ const proof={...p,contentLeftPt:40,contentRightPt:550};
+ assert(proposePdfPanelInsets(s,[proof],"A4"));
+ assert.equal(proposePdfPanelInsets(s,[proof],"Letter"),undefined);
+ s.pages[1].rows[0].bbox[0]=41;
+ assert.equal(proposePdfPanelInsets(s,[proof],"A4"),undefined);
 });

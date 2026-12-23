@@ -74,3 +74,42 @@ test("native compilation fits a short reviewed page and naturally reflows overfl
   }finally{rmSync(cwd,{recursive:true,force:true});}
  }
 });
+
+test("native panel has natural content height and independent physical edge padding; parser recovers literal bodies once",async()=>{
+ const draft=fixture(),segment=draft.design.flowPlan?.[0];
+ assert(segment?.mode==="columns");
+ segment.leftPanel={color:"#e8eef3",paddingPt:[1.25,2.997,0,2.988]};
+ const archive=await readTexZip(latexZip(draft)),source=decode(archive.get("main.tex")!);
+ assert.match(source,/\\ResumeAIFlowPanelPage\{0\.28\}\{26bp\}\{e8eef3\}\{\{1\.25bp\}\{2\.997bp\}\{0bp\}\{2\.988bp\}\}/);
+ assert.match(source,/\\colorbox\[HTML\]\{#3\}\{\\vbox/);
+ assert.match(source,/Reviewed panel columns overflow; using canonical single flow/);
+ assert.equal(source.match(/LEFTREGION/g)?.length,1);
+ assert.equal(source.match(/RIGHTREGION/g)?.length,1);
+ const parsed=parseTexProject(archive);
+ assert(!parsed.issues.some(i=>i.kind==="missing-content"),JSON.stringify(parsed.issues));
+ const flat=(nodes:ResumeNode[]):string[]=>nodes.flatMap(n=>[n.text,...flat(n.children??[])]);
+ assert.deepEqual(flat(parsed.nodes),["Fictional Header","LEFTREGION","Editable native left description","RIGHTREGION","Native Role","Verified link","NEXTREGION","Full width second source page"]);
+ const altered=source.replace("\\colorbox[HTML]{#3}","\\colorbox[HTML]{FFFFFF}");
+ assert(parseTexProject(new Map([["main.tex",new TextEncoder().encode(altered)]])).issues.some(i=>i.kind==="missing-content"&&i.message.includes("Unverified reviewed-panel")));
+ const forged=source.replace("{e8eef3}{{1.25bp}{2.997bp}{0bp}{2.988bp}}","{e8eef3}{{1.25bp}{24bp}{0bp}{2.988bp}}");
+ assert.throws(()=>parseTexProject(new Map([["main.tex",new TextEncoder().encode(forged)]])),/Invalid reviewed TeX panel geometry/);
+});
+
+test("reviewed top inset updates native physical page geometry, resets to global edge, and reimports only known literal command",async()=>{
+ const d=fixture();d.design.flowPlan![0].topInsetMm=0;d.design.flowPlan![1].topInsetMm=15.2;
+ d.design.marginLeft=12;d.design.marginRight=13;d.design.marginBottom=14;
+ const third:ResumeNode={id:"third",type:"paragraph",text:"Third source page"};
+ d.children.push(third);d.design.flowPlan!.push({mode:"single",newPage:true,blocks:["third"]});
+ const zip=latexZip(d),source=decode((await readTexZip(zip)).get("main.tex")!);
+ assert.match(source,/\\ResumeAIFlowTop\{0mm\}\{13mm\}\{14mm\}\{12mm\}/);
+ assert.match(source,/\\ResumeAIFlowTop\{15.2mm\}\{13mm\}\{14mm\}\{12mm\}/);
+ assert.match(source,/\\ResumeAIFlowTop\{10mm\}\{13mm\}\{14mm\}\{12mm\}/);
+ assert.doesNotMatch(source,/\\newpage\s*\\ResumeAIFlowTop/);
+ const staged=await prepareTexImport(new File([zip],"reviewed-top.zip"));
+ assert(staged.evidence);assert.equal(staged.declaredPaper,"A4");assert.equal(staged.evidence.rows.at(-1)?.runs.map(r=>r.text).join(""),"Third source page");
+ assert(staged.issues.some(x=>x.message.includes("physical page margins require explicit layout review")));
+ const changed=source.replace("\\ResumeAIFlowTop{15.2mm}","\\ResumeAIFlowTop{61mm}");
+ assert.throws(()=>parseTexProject(new Map([["main.tex",new TextEncoder().encode(changed)]])),/Invalid reviewed TeX page inset/);
+ const forged=source.replace("\\newgeometry{top=#1","\\geometry{top=#1");
+ assert(parseTexProject(new Map([["main.tex",new TextEncoder().encode(forged)]])).issues.some(x=>x.kind==="missing-content"&&x.message.includes("Unverified reviewed-page margin")));
+});

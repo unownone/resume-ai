@@ -559,3 +559,13 @@
 }
 [data-reviewed-columns] .sheet-main { grid-area: 1 / 1; }
 [data-reviewed-columns] .sheet-side { grid-area: 1 / 2; }
+
+/* Reviewed opaque panel is the actual natural left grid item, not a fixed
+   height overlay. The shared unscaled probe and vector rect capture the
+   same padding/background. A stale or overflowing page has no panel. */
+[data-reviewed-left-panel] .sheet-main {
+  background-color: var(--reviewed-left-panel-color);
+  padding: var(--reviewed-left-panel-padding);
+  box-sizing: border-box;
+  align-self: start;
+}

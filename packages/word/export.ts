@@ -92,7 +92,8 @@ function planResumeDocx(draft: DocxDraft) {
     for(const run of runs){
       const link = safeHref(run.href) || undefined;
       if (run.href && !link) warnings.add("An unsupported link target was kept as plain text.");
-      if(Math.abs(appearance.size-halfPt(appearance.size)/2)>1e-6)warnings.add("Word stores font sizes in half-point increments; sizes are rounded to the nearest valid half-point and may affect wrapping.");
+      const runSize=bounded(run.sizePt,6,60)??appearance.size;
+      if(Math.abs(runSize-halfPt(runSize)/2)>1e-6)warnings.add("Word stores font sizes in half-point increments; sizes are rounded to the nearest valid half-point and may affect wrapping.");
       const runFont=run.bold && appearance.emphasisFont ? appearance.emphasisFont : appearance.font;
       families.add(runFont);
       const ink=validColor(run.color)??(link?(appearance.linkColor??appearance.color):appearance.color);
@@ -102,7 +103,12 @@ function planResumeDocx(draft: DocxDraft) {
         (run.strike||appearance.strike?"<w:strike/>":"")+
         (ink?`<w:color w:val="${ink}"/>`:"")+
         (appearance.tracking!==undefined?`<w:spacing w:val="${Math.round(appearance.tracking*20)}"/>`:"")+
-        `<w:sz w:val="${halfPt(appearance.size)}"/><w:szCs w:val="${halfPt(appearance.size)}"/>`+
+        // CSS normal kerning and native TeX use the font's pair metrics.
+        // Word stores a minimum kerning size in half points; 2 enables
+        // the font's own kern rules throughout our supported 6..60pt range.
+        // No artificial tracking or horizontal scaling is introduced.
+        (!design.layout?'<w:kern w:val="2"/>':"")+
+        `<w:sz w:val="${halfPt(runSize)}"/><w:szCs w:val="${halfPt(runSize)}"/>`+
         (run.underline||appearance.underline||(link&&appearance.underlineLinks!==false)?'<w:u w:val="single"/>':""));
       const previous=groups.at(-1);
       if(link&&previous?.href===link)previous.runs.push(string);else groups.push({href:link,runs:[string]});
@@ -247,10 +253,10 @@ function planResumeDocx(draft: DocxDraft) {
   // The first visible header is its natural location; absent a header, put it before other content.
   const firstHeader=draft.children.findIndex(n=>n.type==="header"&&!n.hidden&&n.text.trim());
   hasVisibleParagraph=Boolean(picture&&firstHeader<0);
-  const pageProps=`<w:pgSz w:w="${width}" w:h="${height}"/><w:pgMar w:top="${margin(design.marginTop)}" w:right="${right}" w:bottom="${margin(design.marginBottom)}" w:left="${left}" w:header="0" w:footer="0" w:gutter="0"/>`;
+  const pageProps=(topInsetMm=design.marginTop)=>`<w:pgSz w:w="${width}" w:h="${height}"/><w:pgMar w:top="${margin(topInsetMm)}" w:right="${right}" w:bottom="${margin(design.marginBottom)}" w:left="${left}" w:header="0" w:footer="0" w:gutter="0"/>`;
   type NativeColumns={left:number;right:number;gutter:number};
-  const sectionProps=(start:"nextPage"|"continuous",columns?:NativeColumns)=>
-    `<w:sectPr><w:type w:val="${start}"/>${pageProps}${columns?
+  const sectionProps=(start:"nextPage"|"continuous",columns?:NativeColumns,topInsetMm?:number)=>
+    `<w:sectPr><w:type w:val="${start}"/>${pageProps(topInsetMm)}${columns?
       `<w:cols w:num="2" w:equalWidth="0" w:space="${columns.gutter}"><w:col w:w="${columns.left}" w:space="${columns.gutter}"/><w:col w:w="${columns.right}" w:space="0"/></w:cols>`:
       '<w:cols w:num="1"/>'}</w:sectPr>`;
   const plan=applicableEditableFlowPlan(draft),segments=plan&&resolveEditableFlowPlan(draft.children,plan);
@@ -271,24 +277,40 @@ function planResumeDocx(draft: DocxDraft) {
       const gutter=segment.mode==="columns"?Math.round(segment.gutterPt*20):0;
       const leftWidth=segment.mode==="columns"?Math.round((bodyWidth-gutter)*segment.leftFraction):bodyWidth;
       const rightWidth=bodyWidth-gutter-leftWidth;
+      const panel=segment.mode==="columns"?segment.leftPanel:undefined;
+      const padding=panel?.paddingPt.map(n=>Math.round(n*20));
+      const leftInner=leftWidth-(padding?padding[1]+padding[3]:0);
       // Right-first geometry would need bidirectional column flow, which
       // changes more than layout in Word. Keep the exact canonical reading
       // order and reviewed page boundary in a native one-column section.
-      if(segment.mode==="single"||segment.readingOrder!=="left-first"||leftWidth<720||rightWidth<720){
+      if(segment.mode==="single"||segment.readingOrder!=="left-first"||leftWidth<720||rightWidth<720||(panel&&leftInner<480)){
         if(segment.mode==="columns")warnings.add("This reviewed column geometry or reading direction uses a single editable Word column in source reading order.");
-        sections.push({body:renderRange(segment.reading,bodyWidth,false,segment.newPage),props:sectionProps("nextPage")});
+        sections.push({body:renderRange(segment.reading,bodyWidth,false,segment.newPage),props:sectionProps("nextPage",undefined,segment.mode==="single"?segment.topInsetMm:undefined)});
         continue;
       }
       warnings.add("Reviewed source columns use editable Word sections and column breaks; native reflow may change page boundaries.");
       const hasLead=segment.lead.length>0;
-      if(hasLead)sections.push({body:renderRange(segment.lead,bodyWidth,false,segment.newPage),props:sectionProps("nextPage")});
-      const first=renderRange(segment.left,leftWidth,hasLead,segment.newPage&&!hasLead);
+      if(hasLead)sections.push({body:renderRange(segment.lead,bodyWidth,false,segment.newPage),props:sectionProps("nextPage",undefined,segment.topInsetMm)});
+      let first=renderRange(segment.left,leftInner,hasLead,segment.newPage&&!hasLead);
+      if(panel&&padding){
+        // Native one-cell table is an editable, natural-height block inside
+        // the left Word column. Cell shading covers its actual content and
+        // positive reviewed edge padding, not a page-relative rectangle.
+        // No row height, positioning, overlay or noneditable screenshot.
+        const [top,right,bottom,left]=padding;
+        const edges=(vals:number[])=>["top","left","bottom","right"].map((edge,i)=>
+          `<w:${edge} w:w="${vals[i]}" w:type="dxa"/>`).join("");
+        const borders=["top","left","bottom","right","insideH","insideV"].map(edge=>`<w:${edge} w:val="nil"/>`).join("");
+        first=`<w:tbl><w:tblPr><w:tblW w:w="${leftWidth}" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/><w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar>${edges([0,0,0,0])}</w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${leftWidth}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${leftWidth}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="${panel.color.slice(1).toUpperCase()}"/><w:tcMar>${edges([top,left,bottom,right])}</w:tcMar></w:tcPr>${first}</w:tc></w:tr></w:tbl>`;
+        warnings.add("Word renders the reviewed panel as a native shaded editable cell with natural height; pagination and cell spacing may differ.");
+        if(panel.paddingPt.some((n,i)=>Math.abs(n-padding[i]/20)>1e-6))warnings.add("Word panel padding is rounded to the nearest twentieth of a point.");
+      }
       const second=renderRange(segment.right,rightWidth,hasLead,false);
       // The explicit column break is part of the first real right-column
       // paragraph. It preserves the canonical order and native text edits.
       const columnBreak='<w:r><w:br w:type="column"/></w:r>';
       const next=second.replace("</w:pPr>","</w:pPr>"+columnBreak);
-      sections.push({body:first+next,props:sectionProps(hasLead?"continuous":"nextPage",{left:leftWidth,right:rightWidth,gutter})});
+      sections.push({body:first+next,props:sectionProps(hasLead?"continuous":"nextPage",{left:leftWidth,right:rightWidth,gutter},segment.topInsetMm)});
     }
   }else if(design.flowPlan)warnings.add("Reviewed source flow no longer matches the complete visible structure or contains an empty region; Word uses normal editable flow.");
   let body:string,finalSection:string;
@@ -304,7 +326,7 @@ function planResumeDocx(draft: DocxDraft) {
     body=(!picture ? renderNodes(draft.children,design,undefined,{}) : firstHeader<0
       ? picture+renderNodes(draft.children,design,undefined,{})
       : renderNodes(draft.children.slice(0,firstHeader+1),design,undefined,{})+picture+renderNodes(draft.children.slice(firstHeader+1),design,undefined,{})) || "<w:p/>";
-    finalSection=`<w:sectPr>${pageProps}</w:sectPr>`;
+    finalSection=`<w:sectPr>${pageProps()}</w:sectPr>`;
   }
   const doc=`<w:document xmlns:w="${w}" xmlns:r="${r}"><w:body>${body}${finalSection}</w:body></w:document>`;
   const styles=`<w:styles xmlns:w="${w}"><w:docDefaults><w:rPrDefault><w:rPr>${fontsXml(font)}<w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style>${[1,2,3].map(i=>`<w:style w:type="paragraph" w:styleId="Heading${i}"><w:name w:val="heading ${i}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:outlineLvl w:val="${i-1}"/></w:pPr><w:rPr><w:b/></w:rPr></w:style>`).join("")}</w:styles>`;

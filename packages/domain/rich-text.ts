@@ -3,7 +3,7 @@ import type { InlineMark, ResumeNode, RichTextRun } from "./types.ts";
 type Marks = Omit<RichTextRun, "text">;
 interface Frame { runs: RichTextRun[]; symbol: string; length: number }
 const markKeys: readonly InlineMark[] = ["bold", "italic", "underline", "strike"];
-const allowedRunKeys = new Set(["text", "href", "color", ...markKeys]);
+const allowedRunKeys = new Set(["text", "href", "color", "sizePt", ...markKeys]);
 const escapes = new Set(["\\", "*", "_", "~", "+", "[", "]", "(", ")", " ", "<", ">"]);
 const allowedProtocol = /^(https?:\/\/|mailto:|tel:)/i;
 const forbiddenUrlChars = /[\s\u0000-\u001f\u007f-\u009f\\<>"']/u;
@@ -27,8 +27,10 @@ export function safeHref(input: unknown): string | null {
 
 export const safeInlineColor = (input: unknown): string | undefined => typeof input==="string"&&/^#[0-9a-f]{6}$/iu.test(input)?input.toLowerCase():undefined;
 
+export const safeInlineSize=(input:unknown):number|undefined=>typeof input==="number"&&Number.isFinite(input)&&input>=6&&input<=60?input:undefined;
+
 function sameStyle(a: RichTextRun, b: RichTextRun) {
-  return a.href === b.href && a.color === b.color && markKeys.every((key) => a[key] === b[key]);
+  return a.href === b.href && a.color === b.color && a.sizePt===b.sizePt && markKeys.every((key) => a[key] === b[key]);
 }
 
 function pushRun(runs: RichTextRun[], text: string, marks: Marks) {
@@ -63,6 +65,7 @@ export function validateRichText(runs: unknown, text: unknown): RichTextRun[] {
       if(!color)throw new TypeError("Invalid resume inline color");
       marks.color=color;
     }
+    if("sizePt" in run){const sizePt=safeInlineSize(run.sizePt);if(sizePt===undefined)throw new TypeError("Invalid resume inline size");marks.sizePt=sizePt;}
     if ("href" in run) {
       const href = safeHref(run.href);
       if (!href) throw new TypeError("Unsafe resume link");
@@ -131,6 +134,12 @@ export function parseInlineMarkdown(input: unknown): RichTextRun[] {
       if(ch==="["&&depth<8){
         const labelEnd=pairs.get(i)??-1;
         const color=labelEnd>i+1&&labelEnd-i<=4096&&labelEnd+10<=end&&source[labelEnd+1]==="{"&&source[labelEnd+9]==="}"&&safeInlineColor(source.slice(labelEnd+2,labelEnd+9));
+        const sizeLabel=labelEnd>i+1&&labelEnd-i<=4096&&source[labelEnd+1]==="{"? /^(\d{1,2}(?:\.\d{1,17})?)pt\}/u.exec(source.slice(labelEnd+2,Math.min(end,labelEnd+27))):null;
+        const sizePt=sizeLabel?safeInlineSize(Number(sizeLabel[1])):undefined;
+        if(sizeLabel&&sizePt!==undefined){
+          for(const {text,...marks} of parse(i+1,labelEnd,allowLinks,depth+1))pushRun(current,text,{...marks,sizePt:marks.sizePt??sizePt});
+          i=labelEnd+2+sizeLabel[0].length;continue;
+        }
         if(color){
           for(const {text,...marks} of parse(i+1,labelEnd,allowLinks,depth+1))pushRun(current,text,{...marks,color:marks.color??color});
           i=labelEnd+10;
@@ -215,7 +224,9 @@ function serializeSpan(run: RichTextRun) {
   else if (run.bold) value = "**" + value + "**";
   else if (run.italic) value = "*" + value + "*";
   const color=safeInlineColor(run.color);
-  return color?"["+value+"]{"+color+"}":value;
+  if(color)value="["+value+"]{"+color+"}";
+  const sizePt=safeInlineSize(run.sizePt);
+  return sizePt===undefined?value:"["+value+"]{"+sizePt+"pt}";
 }
 
 export function richTextForNode(node: Pick<ResumeNode, "text" | "richText"> | null | undefined): RichTextRun[] {
