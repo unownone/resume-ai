@@ -1,3 +1,4 @@
+import { IMPORT_LIMITS } from "../packages/domain/import-limits.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { prepareTexImport } from "./tex-import-evidence.ts";
@@ -40,7 +41,7 @@ test("multiple entry files require explicit selection", async () => {
   assert.deepEqual(result.entries, ["alternate.tex", "main.tex"]);
 });
 test("overflow refuses staging rather than silently dropping rows", async () => {
-  const body = Array.from({ length: 61 }, (_, i) => "Line " + i).join("\n\n");
+  const body = Array.from({ length: IMPORT_LIMITS.rows + 1 }, (_, i) => "Line " + i).join("\n\n");
   await assert.rejects(prepareTexImport(loose(doc(body))), /row limit/);
 });
 
@@ -207,3 +208,10 @@ test("literal font switches are cosmetic and found graphic remains an explicit o
   assert.ok(result.issues.some(i=>i.fontMatch==="Raleway"));
   assert.ok(result.issues.some(i=>i.path==="avatar.png"&&i.message.includes("photo not automatically applied")));
 });
+
+ test("dense TeX adapter retains all rows at shared bound",async()=>{
+ const body=Array.from({length:IMPORT_LIMITS.rows},(_,i)=>"Fictional row "+i).join("\n\n");
+ const result=await prepareTexImport(loose(doc(body)));
+ assert.equal(result.evidence?.rows.length,IMPORT_LIMITS.rows);
+ assert.equal(result.evidence?.rows.at(-1)?.runs[0].text,"Fictional row "+(IMPORT_LIMITS.rows-1));
+ });

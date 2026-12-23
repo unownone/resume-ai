@@ -1,3 +1,4 @@
+import { IMPORT_LIMITS } from "../packages/domain/import-limits.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
@@ -26,7 +27,7 @@ const fixture = [
 ];
 test("stages ordered source evidence through the read-only service and returns a valid editable tree", async () => {
   assert.equal(catalog.import_stage.scope, "read");
-  assert.ok(z.toJSONSchema(catalog.import_stage.inputSchema).properties.rows);
+  assert.equal(z.toJSONSchema(catalog.import_stage.inputSchema).properties.rows.maxItems,IMPORT_LIMITS.rows);
   for (const format of ["pdf", "docx", "latex"]) {
     const staged = await call("import_stage", { format, rows: fixture });
     assert.equal(staged.status, "unverified_candidate");
@@ -91,8 +92,23 @@ test("rejects raw document instructions, duplicate provenance identifiers, and o
     { format: "latex", source: "\\input{arbitrary}", rows: fixture },
     { format: "pdf", rows: [fixture[0], fixture[0]] },
     { format: "docx", rows: Array.from({ length: 11 }, (_, i) => long(i)) },
-    { format: "docx", rows: Array.from({ length: 61 }, (_, i) => evidence(`short-${i}`, "paragraph", "x")) },
+    { format: "docx", rows: Array.from({ length: IMPORT_LIMITS.rows + 1 }, (_, i) => evidence(`short-${i}`, "paragraph", "x")) },
   ]) {
     await assert.rejects(call("import_stage", input));
   }
+});
+
+
+test("shared row budget keeps flat and grouped dense evidence without fabricating structure",async()=>{
+ const rows=Array.from({length:IMPORT_LIMITS.rows},(_,i)=>evidence("dense-"+i,"paragraph","Fictional row "+i));
+ const flat=await call("import_stage",{format:"pdf",rows});
+ assert.equal(flat.children.length,IMPORT_LIMITS.rows);
+ assert.equal(flat.children.at(-1).text,"Fictional row "+(IMPORT_LIMITS.rows-1));
+ assert.deepEqual(flat.children.map(x=>x.text),rows.map(x=>x.runs[0].text));
+ const nested=await call("import_stage",{format:"pdf",rows:[evidence("section","heading","Known heading"),...rows.slice(1)]});
+ assert.equal(nested.children[0].children.length,IMPORT_LIMITS.rows-1);
+ const input={folderId:"f",name:"Dense",children:flat.children,design:{font:"Inter",size:10,gap:7,margin:6,color:"#123456",align:"left",paper:"A4"}};
+ assert(catalog.draft_save.inputSchema.safeParse(input).success);
+ assert(catalog.draft_save.inputSchema.safeParse({...input,children:nested.children}).success);
+ assert(catalog.draft_verify.inputSchema.safeParse({id:"d",revision:1,expected:flat.children}).success);
 });

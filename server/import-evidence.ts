@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { IMPORT_LIMITS } from "../packages/domain/import-limits.ts";
 import { safeHref } from "../packages/domain/rich-text.ts";
 import { id, resumeFont, safeLink } from "./resume-contract.ts";
 import { validateExperienceTree } from "../packages/domain/experience.ts";
@@ -23,13 +24,13 @@ const row = z.strictObject({
   sourceId: id,
   page: z.number().int().min(1).max(1000).optional(),
   kind: z.enum(["header", "heading", "experience-heading", "employer", "role", "bullet", "paragraph"]),
-  runs: z.array(evidenceRun).min(1).max(40),
+  runs: z.array(evidenceRun).min(1).max(IMPORT_LIMITS.runsPerRow),
   date: dateEvidence.optional(),
   observedFont: z.string().trim().min(1).max(150).optional(),
 });
 export const importEvidence = {
   format: z.enum(["pdf", "docx", "latex", "other"]),
-  rows: z.array(row).min(1).max(60).superRefine((rows, ctx) => {
+  rows: z.array(row).min(1).max(IMPORT_LIMITS.rows).superRefine((rows, ctx) => {
     const seen = new Set<string>();
     let total = 0;
     for (const [index, value] of rows.entries()) {
@@ -38,11 +39,11 @@ export const importEvidence = {
       total += length;
       if (seen.has(value.sourceId))
         ctx.addIssue({ code: "custom", path: [index, "sourceId"], message: "Evidence IDs must be unique." });
-      if (length > 10000)
+      if (length > IMPORT_LIMITS.rowText)
         ctx.addIssue({ code: "custom", path: [index, "runs"], message: "Evidence row exceeds its size budget." });
       seen.add(value.sourceId);
     }
-    if (total > 100000)
+    if (total > IMPORT_LIMITS.totalText)
       ctx.addIssue({ code: "custom", message: "Evidence exceeds its size budget." });
   }),
 };
@@ -55,6 +56,7 @@ const dateRange = /(?:19|20)\d{2}\s*(?:[-–—]|\bto\b)\s*(?:(?:[\p{L}]{3,12}\.
 export type ImportWarning = { sourceId: string; blockId: string; page?: number; code: EvidenceWarning; runIndex?: number };
 
 export function stageImport({ format, rows }: ImportEvidence) {
+  if (rows.length > IMPORT_LIMITS.rows) throw Error("Evidence exceeds the "+IMPORT_LIMITS.rows+"-row staging limit.");
   const children: ResumeNode[] = [];
   const warnings: ImportWarning[] = [];
   const provenance: { sourceId: string; blockId: string; page?: number; observedFont?: string }[] = [];

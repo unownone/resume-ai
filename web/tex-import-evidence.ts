@@ -1,3 +1,4 @@
+import { IMPORT_LIMITS } from "../packages/domain/import-limits.ts";
 import { parseTexProject, readTexZip, texPathKey, type TexProjectIssue } from "../packages/latex/project-import.ts";
 import type { ResumeNode, RichTextRun } from "../packages/domain/types.ts";
 
@@ -45,18 +46,21 @@ export async function prepareTexImport(file: BrowserFile, options: Options = {})
     return { ...project, evidence: null };
   }
   const rows: ReviewRow[] = [];
+  let totalText=0;
   function visit(node: ResumeNode) {
-    if (rows.length >= 60) throw new Error("The project exceeds the import review row limit");
+    if (rows.length >= IMPORT_LIMITS.rows) throw new Error("The project exceeds the import review row limit");
     const kind = node.type === "section" ? (node.kind==="experience"?"experience-heading":"heading") :
       node.type === "experience" ? "employer" :
       node.type === "bullet" || node.type === "header" || node.type === "role" ? node.type : "paragraph";
     const runs: ReviewRow["runs"] = (node.richText ?? [{ text: node.text }]).filter((run) => run.text !== "")
       .map(({ href, ...run }) => href ? { ...run, link: { href, evidence: "explicit-source" as const } } : run);
-    if (!runs.length || runs.length > 40 ||
+    if (!runs.length || runs.length > IMPORT_LIMITS.runsPerRow ||
         runs.some((run) => run.text.length > 2000 || (run.link?.href.length ?? 0) > 2048)) {
       throw new Error("A TeX section exceeds the import review text limit");
     }
     if(node.dates&&node.dates.length>150)throw Error("A TeX date field exceeds the import review text limit");
+    const length=runs.reduce((n,r)=>n+r.text.length+(r.link?.href.length??0),node.dates?.length??0);
+    if(length>IMPORT_LIMITS.rowText||(totalText+=length)>IMPORT_LIMITS.totalText)throw Error("The project exceeds the import review text budget");
     rows.push({ sourceId: node.id, kind, runs, ...(node.dates?{date:{text:node.dates,basis:"explicit-field" as const}}:{}) });
     for (const child of node.children ?? []) visit(child);
   }
