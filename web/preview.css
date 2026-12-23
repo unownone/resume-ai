@@ -547,3 +547,13 @@
 [data-banner="true"] .sheet-top .sheet-block a {
   color: #fff;
 }
+
+/* An explicitly reviewed source region is ordinary measured grid flow, not a
+   named template: keep native dates, headings and text formatting unchanged. */
+[data-reviewed-columns] .sheet-top:not(:empty) { margin-bottom: 0; }
+[data-reviewed-columns] .sheet-columns {
+  column-gap: var(--reviewed-gutter);
+  align-items: start;
+}
+[data-reviewed-columns] .sheet-main { grid-area: 1 / 1; }
+[data-reviewed-columns] .sheet-side { grid-area: 1 / 2; }

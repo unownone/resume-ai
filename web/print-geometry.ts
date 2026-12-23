@@ -55,7 +55,7 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
     if (border>0) rectShape(x,y,w+2*border,h+2*border,css.borderLeftColor,r,Number(css.opacity));
     rectShape(x+border,y+border,w,h,css.backgroundColor,Math.max(0,r-border),Number(css.opacity));
   }
-  for (const el of sheet.querySelectorAll<HTMLElement>(".sheet-top, .sheet-columns, .sheet-main, .sheet-side, .sheet-block, .sheet-portrait")) {
+  for (const el of sheet.querySelectorAll<HTMLElement>(".sheet-top, .sheet-columns, .sheet-main, .sheet-side, .sheet-block, .sheet-portrait, .sheet-local-divider")) {
     const b = box(el.getBoundingClientRect());
     const style = getComputedStyle(el);
     rectShape(b.x,b.y,b.width,b.height,style.backgroundColor,radiusInPoints(style.borderTopLeftRadius,b.width,b.height));

@@ -46,6 +46,8 @@ try{
  await dialog.getByLabel("Resume name").fill("Matrix fixture "+spec.id);
  // Apply only independently verified, user-visible source review proposals.
  if(spec.source_format==="pdf"){
+  const regionGroups=dialog.getByRole("button",{name:/Review source region grouping/});if(await regionGroups.count())await regionGroups.click();
+  for(const kind of ["header","heading","experience-heading"])for(let i=0;i<180;i++){const option=dialog.getByRole("button",{name:"Use source region "+kind,exact:true}).first();if(!await option.count()||!await option.isVisible())break;await option.click();}
   const groups=dialog.getByRole("button",{name:/Review suggested PDF grouping/});if(await groups.count())await groups.click();
   for(const kind of ["heading","bullet","role"])for(let i=0;i<180;i++){const option=dialog.getByRole("button",{name:"Use suggested "+kind,exact:true}).first();if(!await option.count()||!await option.isVisible())break;await option.click();}
   for(let i=0;i<180;i++){const date=dialog.getByRole("button",{name:/^Attach date .* to role$/}).first();if(!await date.count()||!await date.isVisible())break;await date.click();}
@@ -55,10 +57,15 @@ try{
  // Preserve independently detected paper, if the product offers the reviewed choice.
  const paper=dialog.getByLabel(/Use (detected source|declared TeX) paper:/);
  if(await paper.count()&&await paper.isEnabled())await paper.check();
- for(const label of [/Use measured source text sizes/,/Use exact-name bundled source faces/,/Use measured uniform source text colors/,/Use verified mixed source run colors/,/Use verified source link accent:/,/Use observed left text inset:/,/Use verified mixed source emphasis/,/Use verified source date typography:/,/Use verified source side insets:/,/Use reviewed source line pitch/]) {
+ for(const label of [/Use declared TeX typography/,/Use declared TeX margins:/,/Use verified TeX date typography:/,/Use declared TeX list spacing/,/Use measured source text sizes/,/Use exact-name bundled source faces/,/Use measured uniform source text colors/,/Use verified mixed source run colors/,/Use verified source link accent:/,/Use verified source links without underlines/,/Use observed left text inset:/,/Use verified mixed source emphasis/,/Use verified source date typography:/,/Use verified source side insets:/,/Use reviewed editable page regions/,/Use verified source bullet marker geometry/,/Use reviewed source line pitch/]) {
   const option=dialog.getByLabel(label);if(await option.count()&&await option.isEnabled())await option.check();
  }
  if(spec.source_format==="pdf"){
+  const divider=dialog.getByRole("button",{name:"Review measured source dividers",exact:true});
+  if(await divider.count()&&await divider.isEnabled()){
+    await divider.click();const option=dialog.getByLabel(/Use reviewed source dividers/),none=dialog.getByText("No source dividers met the measured spacing safeguards.",{exact:true});
+    await option.or(none).first().waitFor({timeout:30000});if(await option.count()&&await option.isEnabled())await option.check();
+  }
   const measure=dialog.getByRole("button",{name:"Review measured source spacing",exact:true});
   if(await measure.count()&&await measure.isEnabled()){
    await measure.click();

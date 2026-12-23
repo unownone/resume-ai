@@ -1,7 +1,9 @@
 import type { ResumeNode, ResumeNodeType, RichTextRun, PaperSize } from "../domain/types.ts";
+import {portableFlowCommands,validPortableFlowDimensions} from "./portable-flow.ts";
 
 import { defaultFontName, pdfSupportedFamily } from "../fonts/catalog.ts";
 import { safeHref } from "../domain/rich-text.ts";
+import { staticTexTypography, type StaticTexTypography, type TexSourceRowTypography } from "./static-typography.ts";
 
 export interface TexProjectIssue {
   kind: "missing-content" | "missing-asset" | "unsupported";
@@ -137,7 +139,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       else if(/paper|landscape|layout|orientation/i.test(token))paperAmbiguous=true;
     }
   }
-  if (!entry) return { entries, nodes, issues, declaredPaper:undefined, paperWarning:undefined };
+  if (!entry) return { entries, nodes, issues, declaredPaper:undefined, paperWarning:undefined, sourceTypography:undefined, sourceDesign:undefined };
   const active = new Set<string>();
   const declaredProseMacros=new Map<string,boolean>();
   const declaredFontSwitches=new Set<string>();
@@ -152,17 +154,34 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const rootSource=sources.get(entry)!;
   const preamble=rootSource.slice(0,/\\begin\s*\{document\}/.exec(rootSource)!.index);
   const preambleLines=preamble.split(/\r?\n/).map(line=>line.trim());
+  const portableFlow= preamble.includes(portableFlowCommands)&&
+    [...sources.values()].join("\n").match(/\\(?:newcommand|renewcommand|providecommand|def|let|edef)\s*\{?\\ResumeAIFlowPage\b/g)?.length===1;
   for(const name of Object.keys(knownDialect) as DialectName[]){
     const declarations=preambleLines.filter(line=>/\\(?:newcommand|renewcommand|providecommand|def|let|edef)\b/.test(line)&&line.includes("\\"+name));
     if(declarations.length===1&&declarations[0]===knownDialect[name].decl)dialect.add(name);
   }
+  const reachableDeclarations=new Map<string,string>();
+  let staticSource:StaticTexTypography|undefined;
+  const sourceTypography:Record<string,TexSourceRowTypography>=Object.create(null);
+  type SourceMarks={sourceFont?:string;sourceSize?:number;sourceLeading?:number};
+  const runSource=new WeakMap<RichTextRun,SourceMarks>();
+  const uniformSource=(runs:readonly RichTextRun[]):TexSourceRowTypography=>{
+    const visible=runs.filter(r=>r.text.trim()),observed=visible.map(r=>runSource.get(r));
+    if(!visible.length)return {};
+    const all=(k:keyof SourceMarks)=>observed[0]?.[k]!==undefined&&observed.every(r=>r?.[k]===observed[0]?.[k])?observed[0]?.[k]:undefined;
+    const font=all("sourceFont"),size=all("sourceSize"),lineHeight=all("sourceLeading");
+    return {...(typeof font==="string"?{font}:{}),...(typeof size==="number"?{size}:{}),
+      ...(typeof lineHeight==="number"?{lineHeight}:{}),
+      ...(size!==undefined?{weight:visible.every(r=>r.bold)?700:400}:{}),...(visible.every(r=>r.italic)?{italic:true}:{})};
+  };
   let expanded = 0;
   let section: ResumeNode | undefined;
   let expandedNodes = 0;
   let tokenCount = 0;
-  const emit = (type: ResumeNodeType, richText: RichTextRun[], extra?: Pick<ResumeNode,"kind"|"dates">) => {
+  const emit = (type: ResumeNodeType, richText: RichTextRun[], extra?: Pick<ResumeNode,"kind"|"dates">, proof?:TexSourceRowTypography) => {
     const first = richText.findIndex((run) => run.text.trim() !== "");
     if (first === -1) return;
+    const typography={...uniformSource(richText),...proof};
     richText = richText.slice(first, richText.findLastIndex((run) => run.text.trim() !== "") + 1);
     richText[0] = { ...richText[0], text: richText[0].text.trimStart() };
     const last = richText.length - 1;
@@ -170,6 +189,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
     const text = richText.map((run) => run.text).join("");
     if (expandedNodes >= 2000) throw new Error("Too many imported blocks");
     const node: ResumeNode = { id: "tex-" + (expandedNodes++), type, text, richText,...extra };
+    if(Object.keys(typography).length)sourceTypography[node.id]=typography;
     if(type==="header"){section=undefined;nodes.push(node);}
     else if (type === "section") { section = node; nodes.push(node); }
     else if (section) (section.children ??= []).push(node);
@@ -178,7 +198,8 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const dirname = (file: string) => file.includes("/") ? file.slice(0, file.lastIndexOf("/") + 1) : "";
   const entryDir = dirname(entry);
   const graphicDirs: string[] = [];
-  type Marks = Omit<RichTextRun, "text">;
+  type Marks = Omit<RichTextRun, "text"> & SourceMarks;
+  const sourceMarks=():SourceMarks=>{const normal=staticSource?.size("normalsize");return {sourceFont:staticSource?.mainFont,sourceSize:normal?.size,sourceLeading:normal?.lineHeight};};
   function visit(file: string, bodyOnly: boolean, definitionsOnly = false) {
     if (active.has(file)) throw new Error("Cyclic TeX inputs");
     if (active.size > 16) throw new Error("TeX input nesting exceeds limit");
@@ -270,6 +291,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
     const titleFields: { kind: ResumeNodeType; span: Span }[] = [];
     if(bodyOnly||definitionsOnly){
       const declarationEnd=definitionsOnly?source.length:start!.index;
+      reachableDeclarations.set(file, source.slice(0,declarationEnd));
       for(let i=0;i<declarationEnd;){
         if(source[i]!=="\\"){i++;continue;}
         if(++tokenCount>100000)throw Error("TeX token expansion exceeds limit");
@@ -329,6 +351,8 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       if(observed!==seenGeometryCommands)paperAmbiguous=true;
     }
     if(definitionsOnly){active.delete(file);return;}
+    if(bodyOnly&&!issues.some(issue=>issue.kind==="missing-asset"&&/^(Class|Style) /.test(issue.message)))staticSource=staticTexTypography(preamble,[...reachableDeclarations.values()],[...sources.values()],
+      [...files.keys()].some(path=>/(^|\/)article\.cls$/i.test(path)));
     let runs: RichTextRun[] = [];
     let kind: ResumeNodeType = "paragraph";
     let layoutReported=false;
@@ -336,17 +360,34 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       if(layoutReported)return;layoutReported=true;
       report(index,"unsupported","Explicit TeX typography and positioning not applied · review hierarchy and layout");
     }
-    const flush = () => { emit(kind, runs); runs = []; kind = "paragraph"; };
-    const environmentStack: {name:string;index:number}[]=[];
+    const environmentStack: {name:string;index:number;listProof?:boolean;items?:number;beginOffset?:number;entranceRole?:string;firstBoundary?:boolean}[]=[];
+    let previousRole:{end:number;id:string}|undefined;
+    let previousList:{end:number;id:string}|undefined;
+    const lastId=()=>expandedNodes?"tex-"+(expandedNodes-1):undefined;
+    const whitespaceOnly=(a:number,b:number)=>a<=b&&/^\s*$/.test(source.slice(a,b));
+    const flush = () => {
+      const list=environmentStack.at(-1);
+      const previous=lastId(),style=uniformSource(runs);
+      const sameBase=style.size!==undefined&&style.size===staticSource?.baseSize&&style.lineHeight!==undefined;
+      const proof=kind==="bullet"&&list?.name==="itemize"&&list.listProof&&sameBase&&staticSource?.list?
+        list.items===1&&list.firstBoundary&&list.entranceRole===previous?
+          {spaceBefore:staticSource.list.boundaryGap,gapBasis:"literal-list-boundary" as const,previousSourceId:previous}:
+        (list.items??0)>1&&previous&&sourceTypography[previous]?.size===style.size?
+          {spaceBefore:staticSource.list.itemGap,gapBasis:"literal-item-gap" as const,previousSourceId:previous}:undefined:undefined;
+      emit(kind,runs,undefined,proof); runs = []; kind = "paragraph";
+    };
     function put(text: string, marks: Marks) {
       text=text.replace(/\s+/g," ");
       if(!text)return;
       const last=runs.at(-1);
       if(last?.text.endsWith(" ")&&text.startsWith(" ")) text=text.slice(1);
       if(!text)return;
-      const previous=runs.at(-1);
-      if(previous&&previous.href===marks.href&&previous.color===marks.color&&["bold","italic","underline","strike"].every(k=>previous[k as keyof Marks]===marks[k as keyof Marks])) previous.text+=text;
-      else runs.push({text,...marks});
+      const {sourceFont,sourceSize,sourceLeading,...richMarks}=marks;
+      const observed={sourceFont,sourceSize,sourceLeading};
+      const previous=runs.at(-1),old=previous&&runSource.get(previous);
+      if(previous&&previous.href===richMarks.href&&previous.color===richMarks.color&&["bold","italic","underline","strike"].every(k=>previous[k as keyof Omit<RichTextRun,"text">]===richMarks[k as keyof Omit<RichTextRun,"text">])&&
+        old?.sourceFont===sourceFont&&old?.sourceSize===sourceSize&&old?.sourceLeading===sourceLeading)previous.text+=text;
+      else {const run={text,...richMarks};runs.push(run);runSource.set(run,observed);}
     }
     function parseRange(from:number,end:number,initial:Marks,depth:number,inline=false,literal=false){
       if(depth>DEPTH)throw Error("TeX group nesting exceeds limit");
@@ -386,9 +427,9 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         };
         const requireArg=()=>{const g=arg();if(!g)throw Error("Missing required argument: "+cmd);return g};
         if(Object.hasOwn(textMarks,cmd)){parseArg(arg(),{...marks,[textMarks[cmd]]:true});continue;}
-        if(cmd==="texttt"){layoutNotice(index);parseArg(requireArg(),marks,true);continue;}
-        if(cmd==="ttfamily"){raw=true;layoutNotice(index);continue;}
-        if(cmd==="rmfamily"||cmd==="sffamily"){raw=literal;layoutNotice(index);continue;}
+        if(cmd==="texttt"){layoutNotice(index);parseArg(requireArg(),{...marks,sourceFont:undefined},true);continue;}
+        if(cmd==="ttfamily"){raw=true;marks.sourceFont=undefined;layoutNotice(index);continue;}
+        if(cmd==="rmfamily"||cmd==="sffamily"){raw=literal;marks.sourceFont=cmd==="rmfamily"?staticSource?.mainFont:undefined;layoutNotice(index);continue;}
         if(cmd==="("||cmd==="["){math=true;report(index,"unsupported","Math formatting not applied");continue;}
         if(cmd===")"||cmd==="]"){math=false;continue;}
         if(cmd==="detokenize"){
@@ -422,7 +463,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         if(cmd==="bfseries"||cmd==="itshape"||cmd==="em"||cmd==="normalfont"||cmd==="mdseries"||cmd==="upshape"){
           if(cmd==="bfseries")marks.bold=true;
           if(cmd==="itshape"||cmd==="em")marks.italic=true;
-          if(cmd==="normalfont"){marks={};raw=literal;}
+          if(cmd==="normalfont"){marks={...sourceMarks(),sourceSize:marks.sourceSize,sourceLeading:marks.sourceLeading};raw=literal;}
           if(cmd==="mdseries")delete marks.bold;
           if(cmd==="upshape")delete marks.italic;
           while(i<end&&/[ \t]/.test(source[i]))i++;continue;
@@ -445,6 +486,44 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           const asset=g?resolve(name,["",".png",".jpg",".jpeg",".pdf"],graphicDirs):undefined;
           report(index,asset?.found?"unsupported":"missing-asset",
             asset?.found?`${asset.found} found · photo not automatically applied`:`${name} missing · photo omitted`,asset?.found??asset?.expected);
+          continue;
+        }
+        const wrapper=staticSource?.wrappers.get(cmd);
+        if(!inline&&wrapper){
+          flush();
+          if(wrapper.kind==="section"){
+            const size=staticSource?.size(wrapper.size);parseArg(requireArg(),{...marks,bold:true,sourceSize:size?.size,sourceLeading:size?.lineHeight});
+            emit("section",runs);runs=[];continue;
+          }
+          parseArg(requireArg(),{...marks,bold:true});const title=runs;runs=[];
+          parseArg(requireArg(),{...marks,italic:true});const dateRuns=runs,dates=dateRuns.map(r=>r.text).join("").trim();runs=[];
+          const dateProof=uniformSource(dateRuns);
+          // Only literal dates with a distinct complete standalone year/range.
+          // Other text remains visible in a normal paragraph.
+          const isDate=/^(?:[A-Za-z]{3,9}\s+)?(?:19|20)\d{2}(?:\s*[-–—]\s*(?:(?:[A-Za-z]{3,9}\s+)?(?:19|20)\d{2}|Present|Current|Now))?$/iu.test(dates);
+          if(isDate&&title.some(r=>r.text.trim())&&!dateRuns.some(r=>r.href)){
+            const titleProof=uniformSource(title);
+            const base=titleProof.size!==undefined&&titleProof.size===staticSource?.baseSize&&titleProof.size===dateProof.size&&titleProof.lineHeight!==undefined&&
+              !environmentStack.some(scope=>/^(itemize|enumerate|description)$/.test(scope.name));
+            const boundary=base&&staticSource?.list&&previousList&&lastId()===previousList.id&&whitespaceOnly(previousList.end,index)?
+              {spaceBefore:staticSource.list.boundaryGap,gapBasis:"literal-list-boundary" as const,previousSourceId:previousList.id}:{};
+            emit("role",title,{dates},{...boundary,date:{...(dateProof.font?{font:dateProof.font}:{}),...(dateProof.size?{size:dateProof.size}:{}),italic:true}});
+            previousRole=base&&lastId()?{end:i,id:lastId()!}:undefined;
+          }else {report(index,"unsupported","Forwarded right cell is not a verified literal date; retained visibly");emit("paragraph",[...title,{text:" "},...dateRuns]);previousRole=undefined;}
+          continue;
+        }
+        if(cmd==="ResumeAIFlowPage"&&(!portableFlow||inline)){
+          for(let n=0;n<5;n++)if(!arg())break;
+          report(index,"missing-content","Unverified reviewed-flow command cannot be safely recovered");
+          continue;
+        }
+        if(!inline&&portableFlow&&cmd==="ResumeAIFlowPage"){
+          flush();const fraction=value(requireArg()),gutter=value(requireArg());
+          if(!validPortableFlowDimensions(fraction,gutter))throw Error("Invalid reviewed TeX column geometry");
+          for(let part=0;part<3;part++){
+            const body=requireArg();parseRange(body.start,body.end,marks,depth+1,false,raw||math);flush();
+          }
+          report(index,"unsupported","Reviewed portable column content recovered · source regions require explicit layout review");
           continue;
         }
         if(!inline&&dialect.has(cmd as DialectName)){
@@ -477,10 +556,13 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           parseArg(g);
           emit(cmd==="subsection"?"subtitle":"section",runs);runs=[];continue;
         }
+        if(cmd==="par"||cmd==="vspace"||cmd==="hspace"||cmd==="setlength"||cmd==="addtolength"||/^(smallskip|medskip|bigskip|newline|linebreak)$/.test(cmd))
+          for(const scope of environmentStack)if(scope.name==="itemize")scope.listProof=false;
         if(cmd==="item"||cmd==="par"||cmd==="textbullet"||cmd==="\\"||cmd==="newline"||cmd==="linebreak"||cmd==="newpage"||cmd==="clearpage"){
           if(cmd==="textbullet"){const empty=group(source,i,end);if(empty&&empty.start===empty.end)i=empty.next;}
           if(inline)put(" ",marks);
-          else {flush();if(cmd==="item"||cmd==="textbullet"){kind="bullet";if(option)parseArg(option);}}
+          else {flush();if(cmd==="item"||cmd==="textbullet"){kind="bullet";const scope=environmentStack.at(-1);if(scope?.name==="itemize"){scope.items=(scope.items??0)+1;if(option)scope.listProof=false;
+              if(scope.items===1)scope.firstBoundary=scope.beginOffset!==undefined&&whitespaceOnly(scope.beginOffset,index);}if(option)parseArg(option);}}
           if(cmd==="newpage"||cmd==="clearpage")report(index,"unsupported","Explicit page break requires layout review");
           continue;
         }
@@ -495,7 +577,17 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
             }
             continue;
           }
-          if(cmd==="begin")environmentStack.push({name:environment,index});
+          const ending=cmd==="end"&&environment==="itemize"&&environmentStack.at(-1)?.name==="itemize"?environmentStack.at(-1):undefined;
+          const endingBullet=ending&&kind==="bullet"&&runs.some(r=>r.text.trim())&&ending.listProof&&uniformSource(runs).size===staticSource?.baseSize;
+          if(!inline)flush();
+          if(endingBullet&&lastId())previousList={end:i,id:lastId()!};
+          const listOption=cmd==="begin"&&/^(itemize|enumerate|description)$/.test(environment)?group(source,i,end,"[","]"):undefined;
+          if(listOption){i=listOption.next;layoutNotice(index);}
+          if(cmd==="begin"&&environmentStack.some(scope=>scope.name==="itemize"))
+            for(const scope of environmentStack)if(scope.name==="itemize")scope.listProof=false;
+          if(cmd==="begin")environmentStack.push({name:environment,index,
+            ...(environment==="itemize"?{listProof:!option&&!listOption&&!environmentStack.some(s=>s.name==="itemize"||s.name==="enumerate"),
+              items:0,beginOffset:i,entranceRole:previousRole&&lastId()===previousRole.id&&whitespaceOnly(previousRole.end,index)?previousRole.id:undefined}:{})});
           else if(environmentStack.at(-1)?.name===environment)environmentStack.pop();
           else report(index,"missing-content","Unmatched TeX environment closing: "+environment);
           if(/^(math|displaymath|equation\*?|align\*?|gather\*?|multline\*?|array)$/.test(environment))math=cmd==="begin";
@@ -517,14 +609,14 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
             else if(environment==="tabular*"||environment==="tabularx"){requireArg();placements(1);requireArg();}
             else if(environment==="multicols")requireArg();
           }
-          if(!inline)flush();
           continue;
         }
         if(cmd==="fontspec"||cmd==="setmainfont"||cmd==="setsansfont"||cmd==="setmonofont"){
-          const g=requireArg();font(index,value(g).trim(),option?value(option):undefined);layoutNotice(index);continue;
+          const g=requireArg();font(index,value(g).trim(),option?value(option):undefined);marks.sourceFont=undefined;layoutNotice(index);continue;
         }
         if(cmd==="hfill"||cmd==="quad"||cmd==="qquad"){if(cmd==="hfill")layoutNotice(index);put(" ",marks);continue;}
         if(cmd==="fontseries"||cmd==="fontshape"){
+          marks.sourceFont=undefined;
           const setting=value(requireArg());
           if(cmd==="fontseries"){if(/^(b|bx)$/.test(setting))marks.bold=true;else if(setting==="m")delete marks.bold;}
           if(cmd==="fontshape"){if(/^(it|sl)$/.test(setting))marks.italic=true;else if(setting==="n")delete marks.italic;}
@@ -555,7 +647,10 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           if(cmd==="textcolor")parseArg(arg());
           continue;
         }
-        if(layoutWords.has(cmd)){while(i<end&&/[ \t]/.test(source[i]))i++;continue;}
+        if(layoutWords.has(cmd)){
+          const observed=staticSource?.size(cmd);
+          if(observed){marks.sourceSize=observed.size;marks.sourceLeading=observed.lineHeight;}
+          while(i<end&&/[ \t]/.test(source[i]))i++;continue;}
         if(cmd==="rule"&&option){
           // Bounded zero-width font-metric edge of the portable writer. Its
           // dimensions are pure layout, not imported content or executed TeX.
@@ -566,11 +661,12 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           }
         }
         if(cmd==="hrule"){
-          const height=/^\s+height\s+0\.75bp(?=\s|\}|$)/u.exec(source.slice(i,end));
-          if(height)i+=height[0].length;
+          const height=/^\s+height\s+([0-9]+(?:\.[0-9]+)?)bp(?=\s|\}|$)/u.exec(source.slice(i,end));
+          if(height&&Number(height[1])>=.25&&Number(height[1])<=3)i+=height[0].length;
           layoutNotice(index);continue;
         }
-        if(declaredFontSwitches.has(cmd)||/^(hline|strut|vfill|phantomsection|nopagebreak|nointerlineskip)$/.test(cmd)){
+        if(declaredFontSwitches.has(cmd)){marks.sourceFont=staticSource?.switches.get(cmd);layoutNotice(index);continue;}
+        if(/^(hline|strut|vfill|phantomsection|nopagebreak|nointerlineskip)$/.test(cmd)){
           layoutNotice(index);continue;
         }
         const dynamic = /^(?:verb\*?|if[a-zA-Z]*|else|fi|directlua|luaexec|csname|expandafter|edef|xdef|catcode|scantokens|loop|newcommand|renewcommand|providecommand|def|let)$/.test(command.name);
@@ -587,7 +683,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
     if(!conventionalDashes&&/--/.test(source.slice(offset,limit))) {
       report(offset,"unsupported","Explicit font mapping changes · dash sequences retained literally; review typography");
     }
-    parseRange(offset,limit,{},0);
+    parseRange(offset,limit,sourceMarks(),0);
     for(const unclosed of environmentStack)report(unclosed.index,"missing-content","Unclosed TeX environment: "+unclosed.name);
     flush();
     active.delete(file);
@@ -596,7 +692,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const declaredPaper=!paperAmbiguous&&supportedClassCount===1&&paperHints.size===1?[...paperHints][0]:undefined;
   const paperWarning=(!declaredPaper&&(paperHints.size>0||paperAmbiguous))
     ?"TeX paper declaration is unsupported or conflicting; keep the current paper until reviewed.":undefined;
-  return { entries, entry, nodes, issues, declaredPaper, paperWarning };
+  return { entries, entry, nodes, issues, declaredPaper, paperWarning, sourceTypography, sourceDesign:staticSource?{font:staticSource.mainFont,size:staticSource.baseSize,...(declaredPaper?staticSource.margins:{})}:undefined };
 }
 
 /** Read a bounded UTF-8 ZIP in memory. Only stored/deflated regular files. */

@@ -13,6 +13,8 @@ import { z } from "zod";
 import { portableFontCommand,portableRowFont,portableReferencedFamilies,portableRowWeight,portableLicensePath,type PortableFonts } from "./portable-fonts.ts";
 import { portableLineBox, portableFaceMetrics, portableEditorLineBox } from "./font-linebox.ts";
 import { portableJpeg, portablePortraitPath } from "./portable-portrait.ts";
+import { applicableEditableFlowPlan, resolveEditableFlowPlan } from "../domain/flow-layout.ts";
+import { portableFlowCommands } from "./portable-flow.ts";
 
 // This portable profile carries only the global design. Imported document
 // bodies, private content, and TeX instructions never enter the application.
@@ -105,8 +107,17 @@ export function latex(draft: Pick<ResumeDraft, "children" | "design">): string {
   return renderLatex(draft);
 }
 
-function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable = false, hasPortrait = false, bundledFonts?:PortableFonts): string {
-  const design = profile.parse(draft.design);
+function documentProfile(design:Partial<ResumeDesign>){
+  // The versioned global template profile contains no source membership IDs.
+  const {flowPlan:_flow,...ordinary}=design;
+  return profile.parse(ordinary);
+}
+function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<Pick<ResumeDraft,"photo">>, portable = false, hasPortrait = false, bundledFonts?:PortableFonts): string {
+  const design = documentProfile(draft.design);
+  const plan=portable&&!hasPortrait&&applicableEditableFlowPlan(draft);
+  const segments=plan?resolveEditableFlowPlan(draft.children,plan):undefined;
+  const nativeColumns=segments?.some(s=>s.mode==="columns"&&s.readingOrder==="left-first");
+  let suppressFirstGap=false, insideReviewedFlow=false;
   const fonts = new Set([design.font]);
   // Fontspec constructs a font family once per effective selection, not once
   // per rendered row. The literal declarations are editable and the bounded
@@ -157,7 +168,7 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
     const render = (runs:readonly RichTextRun[]) => renderRuns(portable&&(typography.underline||typography.strike)?
       runs.map(run=>({...run,...(typography.underline?{underline:true}:{}),...(typography.strike?{strike:true}:{})})):runs);
     if (node.text.trim()) {
-      const explicitBreak=root&&node.type==="section"&&node.pageBreakBefore&&rows.length;
+      const explicitBreak=!insideReviewedFlow&&root&&node.type==="section"&&node.pageBreakBefore&&rows.length;
       if(explicitBreak)rows.push(String.raw`\newpage`);
       else if(portable&&keepPrevious)rows.push(String.raw`\nopagebreak[4]`);
       keepPrevious=portable&&["header","section","subtitle","experience","role"].includes(node.type);
@@ -189,8 +200,9 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
         node.type==="experience" ? "\\ResumeAIEmployer{"+title+"}{"+styledDate+"}" :
         node.type==="bullet" ? markerLead+"\\ResumeAIBullet{"+markerGap+text+"}" : text
       ) : (node.type==="bullet"?"\\textbullet{} ":"")+text;
-      const before = bounded(node.typography?.spaceBefore, 0, 80) ??
+      const before = suppressFirstGap?0:bounded(node.typography?.spaceBefore, 0, 80) ??
         (portable&&node.type==="bullet"?bounded(bulletStyle.gap,0,40):undefined) ?? style.gap * spacing;
+      suppressFirstGap=false;
       const tracking = bounded(portable?typography.letterSpacing:node.typography?.letterSpacing, -2, 6) ??
         (portable&&!design.layout?(node.type==="header"?-.035*size:node.type==="section"?-.02*size:undefined):undefined);
       const trackingCommand = tracking === undefined ? "" :
@@ -238,6 +250,16 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
 {${fontCommand("fontspec",roleFont,weight)}\fontsize{${length(size)}}{${length(size * leading)}}\selectfont
 ${alignment}${trackingCommand}${bold&&!(portable&&bundledFonts?.families.some(family=>family.family===roleFont)) ? "\\bfseries" : ""}${portable&&typography.italic?"\\itshape":""}${naturalSpaces}\color[HTML]{${color.slice(1)}}${hanging?String.raw`\setlength{\hangindent}{${indentLength}}`:""}
 ${edge}${semanticText}${edge}\par}`);
+      // An authored local normal-flow divider is separate from the
+      // automatic contact rule. Keep it attached to its preceding paragraph;
+      // the rule occupies its own physical height and does not shrink text.
+      const divider=node.dividerAfter;
+      if(divider&&["paragraph","section","header","subtitle"].includes(node.type)&&!node.dates?.trim()&&!node.trailingDetail&&
+        /^#[0-9a-f]{6}$/iu.test(divider.color)&&Number.isFinite(divider.widthPt)&&divider.widthPt>=.25&&divider.widthPt<=3&&
+        Number.isFinite(divider.gapPt)&&divider.gapPt>=0&&divider.gapPt<=24){
+        rows.push(String.raw`\nopagebreak[4]
+\vspace{${length(divider.gapPt)}}{\color[HTML]{${divider.color.slice(1)}}\hrule height ${length(divider.widthPt)}}`);
+      }
       // Only the layout-free Preview has a ruled contact row. A declared
       // template uses its own unsupported decoration and must not be guessed.
       if(portable&&node.type==="contact"&&!design.layout)
@@ -247,7 +269,29 @@ ${edge}${semanticText}${edge}\par}`);
     for (const child of node.children ?? []) visit(child, portable&&!shares?inherited:style, false,
       portable&&!shares?inheritedTypography:typography,list);
   }
-  for (const node of draft.children) visit(node, design, true);
+  if(segments){
+    insideReviewedFlow=true;
+    function region(nodes:readonly ResumeNode[],keepInitialGap=false){
+      const start=rows.length;keepPrevious=false;suppressFirstGap=!keepInitialGap;
+      for(const node of nodes)visit(node,design,true);
+      return rows.splice(start).join("\n");
+    }
+    for(const segment of segments){
+      if(segment.newPage&&rows.length)rows.push(String.raw`\newpage`);
+      if(segment.mode==="single"){rows.push(region(segment.main));continue;}
+      if(segment.readingOrder==="right-first"){
+        rows.push("% Reviewed right-first region: canonical editable single-flow fallback.",region(segment.reading));
+        continue;
+      }
+      const lead=region(segment.lead),left=region(segment.left,!!lead.trim()),right=region(segment.right,!!lead.trim());
+      // The content is present once in the source. The fixed command measures
+      // its natural normal-flow minipages and emits canonical flow on overflow.
+      rows.push(String.raw`\ResumeAIFlowPage{${Number(segment.leftFraction.toFixed(6))}}{${length(segment.gutterPt)}}{${lead}}{${left}}{${right}}`);
+    }
+  }else{
+    if(draft.design.flowPlan)rows.push("% Reviewed layout unavailable in this output; canonical editable single flow.");
+    for (const node of draft.children) visit(node, design, true);
+  }
   const [top, right, bottom, left] = resolvePageMargins(design);
   const marginOptions = top === right && top === bottom && top === left
     ? "margin=" + top + "mm"
@@ -261,7 +305,7 @@ ${edge}${semanticText}${edge}\par}`);
 ${hasPortrait ? String.raw`\usepackage{graphicx}` + "\n" : ""}\usepackage[normalem]{ulem}
 ${portable?String.raw`\definecolor{ResumeAILink}{HTML}{${design.color.slice(1)}}
 \usepackage[colorlinks=true,urlcolor=ResumeAILink]{hyperref}`:String.raw`\usepackage[hidelinks]{hyperref}`}
-${portable ? portableCommands+"\n" : ""}${fontCommand("setmainfont",design.font)}${fontAliases.size?"\n"+[...fontAliases].map(([spec,name])=>spec.replace(/^\\fontspec/,"\\newfontfamily\\"+name)).join("\n"):""}
+${portable ? portableCommands+"\n" : ""}${nativeColumns?portableFlowCommands+"\n":""}${fontCommand("setmainfont",design.font)}${fontAliases.size?"\n"+[...fontAliases].map(([spec,name])=>spec.replace(/^\\fontspec/,"\\newfontfamily\\"+name)).join("\n"):""}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0pt}
@@ -332,7 +376,7 @@ function storedZip(entries: ReadonlyArray<readonly [string, string | Uint8Array]
 }
 
 export function latexZip(draft: Pick<ResumeDraft, "children" | "design" | "photo">, bundledFonts?:PortableFonts): Uint8Array<ArrayBuffer> {
-  const design = profile.parse(draft.design);
+  const design = documentProfile(draft.design);
   const portrait = draft.photo && design.layout && layouts[design.layout].photo ? portableJpeg(draft.photo) : undefined;
   const requested = portableReferencedFamilies(draft);
   const families = bundledFonts?.families.filter(f=>requested.includes(f.family)) ?? [];
@@ -369,7 +413,8 @@ export function latexZip(draft: Pick<ResumeDraft, "children" | "design" | "photo
       ...(portrait ? ["The selected portrait is included as assets/portrait.jpg (graphicx; JPEG metadata was removed). Its placement may differ from the web layout."] : []),
       "Editor pagination, unsupported glyphs and rich typography can differ from this editable project.",
       ...(families.length?["Matching pinned face metrics project base single-column line boxes. Mixed faces, synthetic styles, templates and fallback fonts keep native TeX flow."]:[]),
-      "Custom list markers, per-block weight, text decoration, emphasis fonts, tabs, multiple columns and non-portrait assets are not fully reproduced.",
+      "Custom list markers, per-block weight, text decoration, emphasis fonts, tabs and non-portrait assets are not fully reproduced.",
+      ...(draft.design.flowPlan?["Reviewed left-first columns are naturally measured during compilation; overflow or unsupported right-first order falls back to canonical single flow. Re-import requires layout review."]:["Template multi-column decoration is not reproduced."]),
       "Families without a licensed italic face use a synthetic slant; see the font mappings in fonts.json.",
       "",
     ].join("\n")],

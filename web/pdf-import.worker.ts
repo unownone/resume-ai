@@ -2,6 +2,7 @@ import { getDocument, PDFWorker, OPS } from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { appendPdfPage, emptyPdfEvidence, finishPdfEvidence, PDF_LIMITS } from "./pdf-import-evidence.ts";
 import { readPdfVisualPage, type PdfVisualPage } from "./pdf-visual-evidence.ts";
+import { verifiedBorderlessLinks } from "./pdf-link-decoration-review.ts";
 import { readExactPdfLinkSegments, type PdfTextSegment } from "./pdf-link-segments.ts";
 
 type Request={id:1|2;bytes:ArrayBuffer;readFontNames:boolean};
@@ -97,6 +98,8 @@ async function read(request:Request){
         }
         if(viewport.rotation===0){
           segments=readExactPdfLinkSegments(operators,OPS,id=>fonts.has(id)?page.commonObjs.get(id):undefined);
+          const borderless=verifiedBorderlessLinks(annotations,segments,(x,y)=>viewport.convertToViewportPoint(x,y),viewport.rotation);
+          if(borderless)visualPage.verifiedBorderlessLinks=borderless;
         }
         }catch{/* Keep text-only evidence; operator inspection is advisory. */}
       }

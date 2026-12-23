@@ -1,5 +1,6 @@
 import { IMPORT_LIMITS } from "../packages/domain/import-limits.ts";
 import type { ImportEvidence } from "../server/import-evidence.ts";
+import {classifyPdfSourceRegions} from "./pdf-region-review.ts";
 import type { PdfEvidence } from "./pdf-import-evidence.ts";
 
 type Row = ImportEvidence["rows"][number];
@@ -45,6 +46,7 @@ function merged(first: Row, next: Row): Row {
 export function proposePdfContinuations(source: PdfEvidence, review: ImportEvidence): ContinuationPair[] {
   if (review.format !== "pdf") return [];
   const originals = new Map(source.evidence.rows.map((row, i) => [row.sourceId, { row, i }]));
+  const regions=classifyPdfSourceRegions(source);
   const occupied = new Set<string>();
   const pairs: ContinuationPair[] = [];
   for (const [index, first] of review.rows.entries()) {
@@ -55,7 +57,7 @@ export function proposePdfContinuations(source: PdfEvidence, review: ImportEvide
       first.page === undefined || first.page !== next.page) continue;
     const firstText = text(first).trim(), nextText = text(next).trim();
     if (!firstText || !nextText || bullet.test(nextText) ||
-      /[.!?;:\p{Pd}\u00ad/]$/u.test(firstText) || !/^\p{Ll}/u.test(nextText) ||
+      /[.!?:\p{Pd}\u00ad/]$/u.test(firstText) || /;$/u.test(firstText)&&first.kind!=="bullet" || !/^\p{Ll}/u.test(nextText) ||
       /^(?:19|20)\d{2}/u.test(nextText)) continue;
     const page = source.pages.find(p => p.page === first.page);
     if (!page || page.rotation || source.warnings.some(w => w.page === page.page && w.code === "rotated_text_order_unverified")) continue;
@@ -64,18 +66,41 @@ export function proposePdfContinuations(source: PdfEvidence, review: ImportEvide
     const size = g?.measuredSizePt;
     if (!g || !h || size === undefined || !Number.isFinite(size) || h.measuredSizePt !== size ||
       size < 6 || size > 24 || (first.observedFont !== next.observedFont)) continue;
+    const region=regions?.find(r=>r.page===first.page);
+    const groups=region?.mode==="columns"?[region.lead,region.left,region.right]:region?.mode==="single"?[region.main]:undefined;
+    const members=groups?.find(ids=>ids.includes(first.sourceId));
+    if(groups&&(!members||!members.includes(next.sourceId)))continue;
+    const column=region?.mode==="columns"&&members!==region.lead;
+    if(!region&&source.warnings.some(w=>w.page===page.page&&w.code==="multi_column_reading_order_requires_review"))continue;
+    const groupRows=members?page.rows.filter(row=>members.includes(row.sourceId)):page.rows;
+    // Date cells in a proven single region still count as baseline conflicts.
+    const regionLeft=column?Math.min(...groupRows.map(row=>row.bbox[0])):0;
+    const regionRight=column?Math.max(...groupRows.map(row=>row.bbox[2])):page.widthPt;
+    const regionWidth=regionRight-regionLeft;
     const [left, top, right, baseline] = g.bbox;
     const [nextLeft, nextTop, nextRight, nextBaseline] = h.bbox;
     if (![left, top, right, baseline, nextLeft, nextTop, nextRight, nextBaseline].every(Number.isFinite) ||
       left < 0 || nextLeft < 0 || top < 0 || nextTop < 0 || right > page.widthPt + .75 || nextRight > page.widthPt + .75 ||
-      right - left < page.widthPt * .58 || right < page.widthPt * .75 ||
+      right - left < regionWidth * .58 || right < regionLeft+regionWidth * .75 ||
       nextRight <= nextLeft || nextRight > right + size * 1.5 ||
       nextBaseline - baseline < size * .95 || nextBaseline - baseline > size * 1.35 ||
       nextBaseline > page.heightPt || baseline <= top || nextBaseline <= nextTop ||
-      page.rows.some(row => row !== g && row !== h && (Math.abs(row.bbox[3] - baseline) <= .75 ||
+      groupRows.some(row => row !== g && row !== h && (Math.abs(row.bbox[3] - baseline) <= .75 ||
         Math.abs(row.bbox[3] - nextBaseline) <= .75))) continue;
     const indent = nextLeft - left;
     if ((first.kind==="bullet"||bullet.test(firstText)) ? indent < size * .3 || indent > size * 1.5 : Math.abs(indent) > .75) continue;
+    if(column){
+      // A source region is only eligible for a local wrap if at least one
+      // other adjacent same-font same-size line pair corroborates this pitch.
+      // Physical source bounds are used, never a column-wide guessed width.
+      const pitch=nextBaseline-baseline;
+      const corroborated=groupRows.some((row,i)=>{
+        const other=groupRows[i+1];if(!other||row===g||row===h||other===g||other===h||row.measuredSizePt!==size||other.measuredSizePt!==size)return false;
+        const a=originals.get(row.sourceId)?.row,b=originals.get(other.sourceId)?.row;
+        return !!a&&!!b&&a.observedFont===first.observedFont&&b.observedFont===first.observedFont&&Math.abs(other.bbox[3]-row.bbox[3]-pitch)<=.25&&Math.abs(other.bbox[0]-row.bbox[0])<=size*1.5;
+      });
+      if(!corroborated)continue;
+    }
     try { merged(first, next); } catch { continue; }
     pairs.push({ firstSourceId: first.sourceId, nextSourceId: next.sourceId, page: page.page });
     occupied.add(first.sourceId); occupied.add(next.sourceId);

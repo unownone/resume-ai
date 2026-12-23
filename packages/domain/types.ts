@@ -1,3 +1,4 @@
+import type { EditableFlowPlan } from "./flow-layout.ts";
 import type { ResumeLockMode } from "./resume-lock.ts";
 
 /** Durable resume document contract. Runtime schema validation still belongs at trust boundaries. */
@@ -23,6 +24,8 @@ export type ColorHex = string;
 
 export interface ResumeDesign {
   layout?: string;
+  /** Explicit reviewed normal-flow layout, separate from built-in templates. */
+  flowPlan?: EditableFlowPlan;
   font: FontFamily;
   size: number;
   gap: number;
@@ -69,6 +72,8 @@ export interface ListStyle {
 
 /** Optional independent label, optionally linked, for a paragraph or subtitle. */
 export interface TrailingDetail { text: string; href?: string }
+/** Local normal-flow divider after the current paragraph, in physical points. */
+export interface ParagraphDivider { color: ColorHex; widthPt: number; gapPt: number }
 export interface ResumeNode {
   id: string;
   type: ResumeNodeType;
@@ -79,6 +84,7 @@ export interface ResumeNode {
   trailingDetail?: TrailingDetail;
   /** Explicit boundary before a top-level section in a one-column layout. */
   pageBreakBefore?: boolean;
+  dividerAfter?: ParagraphDivider;
   richText?: RichTextRun[];
   typography?: Typography;
   listStyle?: ListStyle;

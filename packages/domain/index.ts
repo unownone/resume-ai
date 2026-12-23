@@ -1,3 +1,4 @@
+import { applicableEditableFlowPlan } from "./flow-layout.ts";
 // Pure operations shared by the editor and MCP. Callers authorize draft and
 // fact access before reading records and persist with a revision precondition.
 import { validateExperienceTree } from "./experience.ts";
@@ -63,6 +64,7 @@ export function createDraft({
     if (node.richText !== undefined) validateRichText(node.richText, node.text);
   }
   validateExperienceTree(children);
+  check(design.flowPlan===undefined||!!applicableEditableFlowPlan({children,design,photo}),"Reviewed source flow no longer matches the visible roots or is incompatible with the template or portrait.");
   return structuredClone({
     id: label(id),
     name: label(name),

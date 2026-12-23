@@ -1,3 +1,4 @@
+import {applicableEditableFlowPlan,resolveEditableFlowPlan} from "../domain/flow-layout.ts";
 import { cleanPortrait } from "./portrait.ts";
 import { plainInlineText, richTextForNode, safeHref } from "../domain/rich-text.ts";
 import { roleParts, supportsDateRow } from "../domain/role-parts.ts";
@@ -85,7 +86,8 @@ function planResumeDocx(draft: DocxDraft) {
   };
   const width=design.paper==="A4" || design.paper===undefined?11906:12240, height=design.paper==="A4" || design.paper===undefined?16838:15840;
   const left=margin(design.marginLeft), right=margin(design.marginRight);
-  const tab=Math.max(720,width-left-right);
+  const bodyWidth=Math.max(720,width-left-right);
+  let tab=bodyWidth;
   const textRun=(text:string, properties="")=>`<w:r>${properties ? "<w:rPr>"+properties+"</w:rPr>" : ""}${text.split(/(\r\n?|\n|\t)/).filter(Boolean).map(token=>token==="\t"?"<w:tab/>":/^[\r\n]/.test(token)?"<w:br/>":`<w:t xml:space="preserve">${xml(token)}</w:t>`).join("")}</w:r>`;
   type ResolvedRun = {font:string;size:number;weight:number;color?:string;italic?:boolean;underline?:boolean;strike?:boolean;tracking?:number;emphasisFont?:string;underlineLinks?:boolean;linkColor?:string};
   const styled=(runs:readonly RichTextRun[], appearance:ResolvedRun)=>{
@@ -191,9 +193,26 @@ function planResumeDocx(draft: DocxDraft) {
           listTab=`<w:tabs><w:tab w:val="left" w:pos="${left}"/></w:tabs>`;
         }else warnings.add("Custom list indentation and marker inset use Word defaults for unsupported marker, nesting, detail or geometry.");
       }
+      // Native editable paragraph border, not an image or a detached row.
+      // Word stores width in eighth points and border distance in whole
+      // points. A between border separates adjacent identical bordered
+      // paragraphs (Word otherwise groups these into one shared border).
+      let dividerXml="";
+      if(node.dividerAfter){
+        const d=node.dividerAfter,ink=validColor(d.color),width=bounded(d.widthPt,.25,3),gap=bounded(d.gapPt,0,24);
+        if(ink&&width!==undefined&&gap!==undefined&&["paragraph","section","header","subtitle"].includes(node.type)&&
+          title.some(r=>r.text.trim())&&!details.length&&!node.trailingDetail){
+          const sz=Math.round(width*8),space=Math.round(gap);
+          const attrs=`w:val="single" w:sz="${sz}" w:space="${space}" w:color="${ink}"`;
+          dividerXml=`<w:pBdr><w:bottom ${attrs}/><w:between ${attrs}/></w:pBdr>`;
+          warnings.add("Word renders source dividers as native paragraph borders; exact border positioning and pagination may differ.");
+          if(Math.abs(width-sz/8)>1e-6||Math.abs(gap-space)>1e-6)warnings.add("Word divider widths round to eighth points and border gaps round to whole points.");
+        }else warnings.add("Unsupported source divider geometry was omitted from Word.");
+      }
       const props=`<w:pStyle w:val="${style}"/>`+
         (node.pageBreakBefore?"<w:pageBreakBefore/>":"")+
         (node.type==="bullet" && currentList ? `<w:numPr><w:ilvl w:val="${currentList.level}"/><w:numId w:val="${currentList.id}"/></w:numPr>`:"")+
+        dividerXml+
         (details.length?`<w:tabs><w:tab w:val="right" w:pos="${tab}"/></w:tabs>`:listTab)+
         `<w:spacing w:before="${Math.round(before*20)}" w:after="0"${line!==undefined?` w:line="${Math.round(size*line*20)}" w:lineRule="atLeast"`:""}/>${listIndent}<w:jc w:val="${jc}"/>`;
       const visible=title.some(r=>r.text.trim())||details.length;
@@ -214,10 +233,66 @@ function planResumeDocx(draft: DocxDraft) {
   // The first visible header is its natural location; absent a header, put it before other content.
   const firstHeader=draft.children.findIndex(n=>n.type==="header"&&!n.hidden&&n.text.trim());
   hasVisibleParagraph=Boolean(picture&&firstHeader<0);
-  const body=(!picture ? renderNodes(draft.children,design,undefined,{}) : firstHeader<0
-    ? picture+renderNodes(draft.children,design,undefined,{})
-    : renderNodes(draft.children.slice(0,firstHeader+1),design,undefined,{})+picture+renderNodes(draft.children.slice(firstHeader+1),design,undefined,{})) || "<w:p/>";
-  const doc=`<w:document xmlns:w="${w}" xmlns:r="${r}"><w:body>${body}<w:sectPr><w:pgSz w:w="${width}" w:h="${height}"/><w:pgMar w:top="${margin(design.marginTop)}" w:right="${right}" w:bottom="${margin(design.marginBottom)}" w:left="${left}" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  const pageProps=`<w:pgSz w:w="${width}" w:h="${height}"/><w:pgMar w:top="${margin(design.marginTop)}" w:right="${right}" w:bottom="${margin(design.marginBottom)}" w:left="${left}" w:header="0" w:footer="0" w:gutter="0"/>`;
+  type NativeColumns={left:number;right:number;gutter:number};
+  const sectionProps=(start:"nextPage"|"continuous",columns?:NativeColumns)=>
+    `<w:sectPr><w:type w:val="${start}"/>${pageProps}${columns?
+      `<w:cols w:num="2" w:equalWidth="0" w:space="${columns.gutter}"><w:col w:w="${columns.left}" w:space="${columns.gutter}"/><w:col w:w="${columns.right}" w:space="0"/></w:cols>`:
+      '<w:cols w:num="1"/>'}</w:sectPr>`;
+  const plan=applicableEditableFlowPlan(draft),segments=plan&&resolveEditableFlowPlan(draft.children,plan);
+  // Section marks live in the last real paragraph, not an extra blank
+  // text box or a forced-height table. No manual page fitting: Word can
+  // reflow each natural column before advancing to the next reviewed page.
+  const sections:{body:string;props:string}[]=[];
+  const visibleText=(nodes:readonly ResumeNode[]):boolean=>nodes.some(n=>!n.hidden&&
+    (richTextForNode(n).some(r=>r.text.trim())||!!n.dates?.trim()||!!n.trailingDetail?.text.trim()||visibleText(n.children??[])));
+  const complete=segments?.every(segment=>segment.mode==="single"?visibleText(segment.main):
+    visibleText(segment.left)&&visibleText(segment.right)&&(!segment.lead.length||visibleText(segment.lead)));
+  const renderRange=(nodes:readonly ResumeNode[],available:number,hasPrior:boolean,suppressBreak:boolean)=>{
+    tab=available;hasVisibleParagraph=hasPrior;
+    return renderNodes(nodes.map((n,i)=>i===0&&suppressBreak&&n.pageBreakBefore?{...n,pageBreakBefore:false}:n),design,undefined,{});
+  };
+  if(segments&&complete){
+    for(const segment of segments){
+      const gutter=segment.mode==="columns"?Math.round(segment.gutterPt*20):0;
+      const leftWidth=segment.mode==="columns"?Math.round((bodyWidth-gutter)*segment.leftFraction):bodyWidth;
+      const rightWidth=bodyWidth-gutter-leftWidth;
+      // Right-first geometry would need bidirectional column flow, which
+      // changes more than layout in Word. Keep the exact canonical reading
+      // order and reviewed page boundary in a native one-column section.
+      if(segment.mode==="single"||segment.readingOrder!=="left-first"||leftWidth<720||rightWidth<720){
+        if(segment.mode==="columns")warnings.add("This reviewed column geometry or reading direction uses a single editable Word column in source reading order.");
+        sections.push({body:renderRange(segment.reading,bodyWidth,false,segment.newPage),props:sectionProps("nextPage")});
+        continue;
+      }
+      warnings.add("Reviewed source columns use editable Word sections and column breaks; native reflow may change page boundaries.");
+      const hasLead=segment.lead.length>0;
+      if(hasLead)sections.push({body:renderRange(segment.lead,bodyWidth,false,segment.newPage),props:sectionProps("nextPage")});
+      const first=renderRange(segment.left,leftWidth,hasLead,segment.newPage&&!hasLead);
+      const second=renderRange(segment.right,rightWidth,hasLead,false);
+      // The explicit column break is part of the first real right-column
+      // paragraph. It preserves the canonical order and native text edits.
+      const columnBreak='<w:r><w:br w:type="column"/></w:r>';
+      const next=second.replace("</w:pPr>","</w:pPr>"+columnBreak);
+      sections.push({body:first+next,props:sectionProps(hasLead?"continuous":"nextPage",{left:leftWidth,right:rightWidth,gutter})});
+    }
+  }else if(design.flowPlan)warnings.add("Reviewed source flow no longer matches the complete visible structure or contains an empty region; Word uses normal editable flow.");
+  let body:string,finalSection:string;
+  if(sections.length){
+    const preceding=sections.slice(0,-1).map(section=>{
+      const last=section.body.lastIndexOf("</w:pPr>");
+      return section.body.slice(0,last)+section.props+section.body.slice(last);
+    });
+    body=preceding.join("")+sections.at(-1)!.body;
+    finalSection=sections.at(-1)!.props;
+  }else{
+    tab=bodyWidth;hasVisibleParagraph=Boolean(picture&&firstHeader<0);
+    body=(!picture ? renderNodes(draft.children,design,undefined,{}) : firstHeader<0
+      ? picture+renderNodes(draft.children,design,undefined,{})
+      : renderNodes(draft.children.slice(0,firstHeader+1),design,undefined,{})+picture+renderNodes(draft.children.slice(firstHeader+1),design,undefined,{})) || "<w:p/>";
+    finalSection=`<w:sectPr>${pageProps}</w:sectPr>`;
+  }
+  const doc=`<w:document xmlns:w="${w}" xmlns:r="${r}"><w:body>${body}${finalSection}</w:body></w:document>`;
   const styles=`<w:styles xmlns:w="${w}"><w:docDefaults><w:rPrDefault><w:rPr>${fontsXml(font)}<w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style>${[1,2,3].map(i=>`<w:style w:type="paragraph" w:styleId="Heading${i}"><w:name w:val="heading ${i}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:outlineLvl w:val="${i-1}"/></w:pPr><w:rPr><w:b/></w:rPr></w:style>`).join("")}</w:styles>`;
   const activeLists=lists.filter(l=>usedListIds.has(l.id));
   const numbering=`<w:numbering xmlns:w="${w}">${activeLists.map(l=>{

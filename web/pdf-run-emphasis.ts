@@ -3,7 +3,7 @@ import type {ImportEvidence} from "../server/import-evidence.ts";
 import type {PdfEvidence} from "./pdf-import-evidence.ts";
 import {exactBundledPdfFace} from "./pdf-font-review.ts";
 type Marks={index:number;bold?:true;italic?:true};
-export type PdfRunProposal={sourceId:string;blockId:string;page:number;marks:Marks[]};
+export type PdfRunProposal={sourceId:string;blockId:string;page:number;font:string;marks:Marks[]};
 /** Only unchanged source rows with exact item spans and fully covered visible
  * runs can use editable bold/italic. No resegmentation, URL/style changes,
  * or unsupported per-run families/weights are inferred. */
@@ -18,7 +18,7 @@ export function proposePdfRunEmphasis(source:PdfEvidence,review:ImportEvidence,p
    if(p.length!==1||provenance.filter(other=>other.blockId===p[0].blockId).length!==1)return [];
    const node=byId.get(p[0].blockId);
    const runs=node?.richText;
-   if(!node||node.dates||node.trailingDetail||!runs||runs.length!==row.runs.length||runs.map(r=>r.text).join("")!==text)return [];
+   if(!node||node.hidden||node.dates||node.trailingDetail||((node.type==="section"||node.type==="header")&&node.children?.length)||!runs||runs.length!==row.runs.length||runs.map(r=>r.text).join("")!==text)return [];
    const faces=new Array<string|undefined>(text.length);let cursor=0;
    for(const span of spans){
      if(!Number.isInteger(span.start)||!Number.isInteger(span.end)||span.start<cursor||span.end<=span.start||span.end>text.length||
@@ -48,11 +48,11 @@ export function proposePdfRunEmphasis(source:PdfEvidence,review:ImportEvidence,p
    // For a mixed-family row, boolean emphasis does not establish the correct
    // width, so keep the source observations but don't guess a mapping.
    if(styles.size<2||families.size!==1||!marks.length)return [];
-   return [{sourceId:row.sourceId,blockId:node.id,page:row.page,marks}];
+   return [{sourceId:row.sourceId,blockId:node.id,page:row.page,font:[...families][0],marks}];
  });
 }
 export function applyPdfRunEmphasis(nodes:readonly ResumeNode[],proposals:readonly PdfRunProposal[]):ResumeNode[]{
- const map=new Map(proposals.map(p=>[p.blockId,new Map(p.marks.map(({index,...marks})=>[index,marks]))]));
- return nodes.map(node=>({...node,...(map.has(node.id)&&node.richText?{richText:node.richText.map((run,i)=>({...run,...map.get(node.id)!.get(i)}))}:{}),
- ...(node.children?{children:applyPdfRunEmphasis(node.children,proposals)}:{})}));
+ const map=new Map(proposals.map(p=>[p.blockId,p]));
+ return nodes.map(node=>{const proposal=map.get(node.id),marks=new Map(proposal?.marks.map(({index,...m})=>[index,m]));return {...node,...(proposal&&node.richText?{typography:{...node.typography,font:proposal.font,weight:400,italic:false},richText:node.richText.map((run,i)=>({...run,...marks.get(i)}))}:{}),
+ ...(node.children?{children:applyPdfRunEmphasis(node.children,proposals)}:{})};});
 }

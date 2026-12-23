@@ -205,3 +205,69 @@ test("Word uses each explicit inline ink ahead of link accent and an independent
  assert.match(doc,/<w:color w:val="000000".*? text/);
  assert.match(doc,/<w:color w:val="123456".*?2022–2024/);
 });
+
+test("native Word local divider is an editable paragraph border, with explicit quantization warning",()=>{
+ const draft={design:{size:10,gap:7},children:[
+  {id:"head",type:"section",text:"Heading",dividerAfter:{color:"#123456",widthPt:.53,gapPt:2.75},children:[
+   {id:"body",type:"paragraph",text:"Body"},
+  ]},
+  {id:"head2",type:"paragraph",text:"Second heading",dividerAfter:{color:"#123456",widthPt:.53,gapPt:2.75}},
+  {id:"hidden",type:"paragraph",text:"Hidden",hidden:true,dividerAfter:{color:"#000011",widthPt:1,gapPt:2}},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const output=encodeResumeDocx(draft),doc=storedEntries(output.bytes).get("word/document.xml")!;
+ const ps=[...doc.matchAll(/<w:p>.*?<\/w:p>/g)].map(m=>m[0]);
+ assert.equal(ps.length,3);
+ const native=/<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="3" w:color="123456"\/><w:between w:val="single" w:sz="4" w:space="3" w:color="123456"\/><\/w:pBdr>/;
+ assert.match(ps[0],native);assert.doesNotMatch(ps[1],/<w:pBdr>/);assert.match(ps[2],native);
+ assert.doesNotMatch(doc,/000011|Hidden/);
+ assert.match(output.warnings.join(" "),/widths round to eighth points/);
+ assert.deepEqual(inspectResumeDocx(draft),output.warnings);
+});
+
+test("reviewed source layout uses native editable unequal columns, full-width lead and next-page sections",()=>{
+ const selected={design:{size:10,paper:"Letter",margin:10,flowPlan:[
+  {mode:"columns",newPage:false,lead:["lead"],left:["left"],right:["right"],leftFraction:.3,gutterPt:24,readingOrder:"left-first"},
+  {mode:"single",newPage:true,blocks:["education"]},
+ ]},children:[
+  {id:"lead",type:"header",text:"Fictional Name"},
+  {id:"left",type:"section",text:"Skills",children:[{id:"one",type:"bullet",text:"Go"}]},
+  {id:"right",type:"section",text:"Experience",children:[{id:"role",type:"role",text:"Engineer",dates:"2021–2024"}]},
+  {id:"education",type:"section",text:"Education",pageBreakBefore:true,children:[{id:"degree",type:"paragraph",text:"Degree"}]},
+  {id:"hidden",type:"paragraph",text:"Hidden",hidden:true},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const output=encodeResumeDocx(selected),doc=storedEntries(output.bytes).get("word/document.xml")!;
+ const plain=[...doc.matchAll(/<w:t xml:space="preserve">(.*?)<\/w:t>/g)].map(m=>m[1]);
+ assert.deepEqual(plain,["Fictional Name","Skills","Go","Experience","Engineer","2021–2024","Education","Degree"]);
+ const sections=[...doc.matchAll(/<w:sectPr>.*?<\/w:sectPr>/g)].map(m=>m[0]);
+ assert.equal(sections.length,3);
+ assert.match(sections[0],/<w:type w:val="nextPage".*?<w:cols w:num="1"\/>/);
+ assert.match(sections[1],/<w:type w:val="continuous".*?<w:cols w:num="2" w:equalWidth="0" w:space="480"/);
+ const cols=[...sections[1].matchAll(/<w:col w:w="(\d+)" w:space="(\d+)"/g)].map(m=>m.slice(1).map(Number));
+ const total=12240-2*Math.round(10*1440/25.4)-480;
+ assert.deepEqual(cols,[[Math.round(total*.3),480],[total-Math.round(total*.3),0]]);
+ assert.match(doc,new RegExp('<w:tab w:val="right" w:pos="'+cols[1][0]+'"'));
+ assert.match(sections[2],/<w:type w:val="nextPage".*?<w:cols w:num="1"\/>/);
+ assert.equal((doc.match(/<w:br w:type="column"\/>/g)||[]).length,1);
+ assert.doesNotMatch(doc,/<w:pageBreakBefore\/>|Hidden|<w:tbl>|<w:drawing>/);
+ assert.match(output.warnings.join(" "),/editable Word sections and column breaks/);
+ assert.deepEqual(inspectResumeDocx(selected),output.warnings);
+});
+test("right-first flow retains exact canonical order and explicit segments with honest single-column fallback; stale flow does not force layout",()=>{
+ const selected={design:{size:10,flowPlan:[
+  {mode:"columns",newPage:false,lead:[],left:["second"],right:["first"],leftFraction:.3,gutterPt:24,readingOrder:"right-first"},
+  {mode:"single",newPage:true,blocks:["third"]},
+ ]},children:[
+  {id:"first",type:"paragraph",text:"Read first"},
+  {id:"second",type:"paragraph",text:"Read second"},
+  {id:"third",type:"section",text:"Read third"},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const output=encodeResumeDocx(selected),doc=storedEntries(output.bytes).get("word/document.xml")!;
+ assert.deepEqual([...doc.matchAll(/<w:t xml:space="preserve">(.*?)<\/w:t>/g)].map(m=>m[1]),["Read first","Read second","Read third"]);
+ assert.equal((doc.match(/<w:type w:val="nextPage"\/>/g)||[]).length,2);
+ assert.doesNotMatch(doc,/w:num="2"|w:type="column"/);
+ assert.match(output.warnings.join(" "),/single editable Word column/);
+ const stale=structuredClone(selected);stale.children.push({id:"new",type:"paragraph",text:"New root"});
+ const fallback=encodeResumeDocx(stale),xml=storedEntries(fallback.bytes).get("word/document.xml")!;
+ assert.match(xml,/New root/);assert.doesNotMatch(xml,/w:type="column"|<w:type w:val="nextPage"/);
+ assert.match(fallback.warnings.join(" "),/no longer matches/);
+});

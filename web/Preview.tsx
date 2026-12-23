@@ -11,7 +11,7 @@ import {
 import { seed } from "../server/seed.ts";
 import React, { createRef, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, ReactNode, Ref } from "react";
-import type { ListStyle, ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun, Typography } from "../packages/domain/types.ts";
+import type { ListStyle, ParagraphDivider, ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun, Typography } from "../packages/domain/types.ts";
 import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { isBundledFont, isResumeFont } from "../packages/fonts/catalog.ts";
@@ -22,6 +22,8 @@ import { resolveDateTypography } from "../packages/domain/date-typography.ts";
 import { measurePrintPage } from "./print-geometry.ts";
 import { Copy, Minus, Plus } from "lucide-react";
 import { paginate } from "./paginate.ts";
+import { applicableEditableFlowPlan, resolveEditableFlowPlan } from "../packages/domain/flow-layout.ts";
+import { fitsReviewedFlow } from "./reviewed-flow-fit.ts";
 import "./preview.css";
 import "./resume-fonts.css";
 
@@ -37,6 +39,7 @@ type LayoutRow = {
   text: string;
   runs: RichTextRun[];
   marker?: string;
+  dividerAfter?: ParagraphDivider;
   dates?: string;
   trailing?: RichTextRun[];
   dateStyle?: CSSProperties;
@@ -140,8 +143,11 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
       const dates = supportsDateRow(type) && defaults.typography?.date
         ? resolveDateTypography(defaults.typography.date, size)
         : undefined;
+      const divider=node.dividerAfter;
+      const dividerAfter=divider&&["paragraph","section","header","subtitle"].includes(type)&&!node.dates&&!node.trailingDetail&&settings.color(divider.color)&&bounded(divider.widthPt,.25,3)!==undefined&&bounded(divider.gapPt,0,24)!==undefined?divider:undefined;
       rows.push({
         id,
+        dividerAfter,
         type,
         text,
         runs,
@@ -159,7 +165,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
         localAlign: settings.align(typography.align),
         pageBreakBefore: pageBreaks && root && type === "section" && node.pageBreakBefore === true,
         explicitSpaceBefore: bounded(node.typography?.spaceBefore, 0, 80) !== undefined,
-        keep: ["header", "subtitle", "section", "experience", "role"].includes(
+        keep: !!dividerAfter || ["header", "subtitle", "section", "experience", "role"].includes(
           type,
         ),
         before:
@@ -321,6 +327,7 @@ function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; s
       <span className={dates.length ? "sheet-dated-title" : undefined}><Inline runs={title} /></span>
       {dates.length > 0 && <span className="sheet-dates" style={row.dateStyle}><Inline runs={dates} /></span>}
       {trailing.length > 0 && <span className="sheet-trailing-detail"><Inline runs={trailing} /></span>}
+      {row.dividerAfter&&<span aria-hidden="true" className="sheet-local-divider" style={{display:"block",width:"100%",height:row.dividerAfter.widthPt*pt,marginTop:row.dividerAfter.gapPt*pt,backgroundColor:row.dividerAfter.color}}/>}
     </div>
   );
 }
@@ -373,6 +380,8 @@ function splitBlock(element: HTMLElement, row: MeasuredRow, capacity: number): M
       copy.append(content);
       appendMeasuredInline(content, sliceInlineRuns(row.runs, start, end));
       if (trailing) copy.append(trailing.cloneNode(true));
+      const divider=end===row.text.length?element.querySelector(".sheet-local-divider"):null;
+      if(divider)copy.append(divider.cloneNode(true));
       return copy.getBoundingClientRect().height;
     };
     while (low + 1 < high) {
@@ -392,6 +401,7 @@ function splitBlock(element: HTMLElement, row: MeasuredRow, capacity: number): M
       runs: sliceInlineRuns(row.runs, start, end),
       fragment: true,
       continuation: row.continuation || i > 0,
+      dividerAfter:end===row.text.length?row.dividerAfter:undefined,
       height: measure(start, end, row.continuation || i > 0),
     }));
   } finally {
@@ -410,6 +420,7 @@ type SheetStyle = CSSProperties & {
   "--tone": string;
   "--emphasis-font"?: string;
   "--tracks": string;
+  "--reviewed-gutter"?: string;
 };
 export function compose(children: ResumeNode[], design: ResumeDesign, photo?: string | null) {
   const layout = design.layout ? layouts[design.layout] : undefined;
@@ -443,6 +454,7 @@ export function compose(children: ResumeNode[], design: ResumeDesign, photo?: st
   };
   return {
     groups,
+    reviewedColumns: undefined as "left-first" | "right-first" | undefined,
     verticalInsets: top + bottom,
     pageBreaksSuppressed: !!layout?.side && children.some((node) => node.type === "section" && node.pageBreakBefore && !node.hidden),
     portrait: layout?.photo && groups[0].some((row) => row.type === "header"),
@@ -515,6 +527,7 @@ function Sheet({
   return (
     <div
       {...model.attributes}
+      data-reviewed-columns={model.reviewedColumns}
       ref={measure}
       aria-hidden={measure || thumbnail ? true : undefined}
       className={"resume-sheet" + (measure ? " sheet-probe" : "")}
@@ -551,8 +564,9 @@ function Sheet({
         )}
       </div>
       <div className="sheet-columns">
+        {model.reviewedColumns === "right-first" && <div className="sheet-side">{region(2)}</div>}
         <div className="sheet-main">{region(1)}</div>
-        <div className="sheet-side">{region(2)}</div>
+        {model.reviewedColumns !== "right-first" && <div className="sheet-side">{region(2)}</div>}
       </div>
     </div>
   );
@@ -626,13 +640,13 @@ function measurePages(model: ReturnType<typeof compose>, container: HTMLElement)
   return result;
 }
 
-export type ParagraphMetric={id:string;top:number;height:number;marginBefore:number;baseline:number};
+export type ParagraphMetric={id:string;top:number;height:number;marginBefore:number;baseline:number;sizePt?:number;lineHeightPt?:number;singleLine?:boolean;inkAscentPt?:number;inkDescentPt?:number};
 /** Measure the ordinary unscaled flow before pagination, using the same Sheet
  * as the editor. Baseline markers are temporary, zero-sized and must not alter
  * any block geometry. Only verified observations are returned. */
 export async function captureParagraphMetrics(draft:PreviewProps["draft"]):Promise<ParagraphMetric[]>{
  const model=compose(draft.children,{...defaultDesign,...draft.design},draft.photo);
- if(draft.design?.layout||draft.photo||model.groups[2].length)throw Error("Source spacing needs an ordinary one-column candidate.");
+ if(draft.design?.layout||draft.design?.flowPlan||draft.photo||model.groups[2].length)throw Error("Source spacing needs an ordinary one-column candidate.");
  const host=document.createElement("div");host.inert=true;host.setAttribute("aria-hidden","true");
  Object.assign(host.style,{position:"fixed",top:"0",left:"0",visibility:"hidden",pointerEvents:"none",zIndex:"-1"});document.body.append(host);
  const root=createRoot(host),probe=createRef<HTMLDivElement>();
@@ -660,13 +674,82 @@ export async function captureParagraphMetrics(draft:PreviewProps["draft"]):Promi
    try{baseline=marker.getBoundingClientRect().bottom;during=block.getBoundingClientRect();}finally{marker.remove();}
    const after=block.getBoundingClientRect();
    if(!during||![baseline,margin,before.top,before.height].every(Number.isFinite)||Math.abs(before.height-during.height)>.02||Math.abs(before.top-during.top)>.02||Math.abs(before.height-after.height)>.02||Math.abs(before.top-after.top)>.02)continue;
-   metric.push({id,top:(before.top-sheetRect.top)*pixels,height:before.height*pixels,marginBefore:margin*pixels,baseline:(baseline-sheetRect.top)*pixels});
+   let ink:Pick<ParagraphMetric,"sizePt"|"lineHeightPt"|"singleLine"|"inkAscentPt"|"inkDescentPt">={};
+   const parent=first.parentElement,range=document.createRange();range.selectNodeContents(first);
+   if(parent&&block.textContent?.trim()===first.textContent?.trim()&&range.getClientRects().length===1){
+    const fontStyle=getComputedStyle(parent),ctx=document.createElement("canvas").getContext("2d");
+    const fs=parseFloat(fontStyle.fontSize),lh=parseFloat(fontStyle.lineHeight);
+    if(ctx&&Number.isFinite(fs)&&Number.isFinite(lh)){
+     ctx.font=`${fontStyle.fontStyle} ${fontStyle.fontWeight} ${fontStyle.fontSize} ${fontStyle.fontFamily}`;
+     const bounds=ctx.measureText(first.textContent||"");
+     if(Number.isFinite(bounds.actualBoundingBoxAscent)&&Number.isFinite(bounds.actualBoundingBoxDescent))ink={sizePt:fs*pixels,lineHeightPt:lh*pixels,singleLine:true,inkAscentPt:bounds.actualBoundingBoxAscent*pixels,inkDescentPt:bounds.actualBoundingBoxDescent*pixels};
+    }
+   }
+   metric.push({id,top:(before.top-sheetRect.top)*pixels,height:before.height*pixels,marginBefore:margin*pixels,baseline:(baseline-sheetRect.top)*pixels,...ink});
   }return metric;
  }finally{root.unmount();host.remove();}
 }
 
+type SheetModel = ReturnType<typeof compose>;
+type PlannedPage = {model: SheetModel; groups: Groups};
+type PageResult = {pages: PlannedPage[]; warning?: string};
+
+function reviewedModels(draft: PreviewProps["draft"], design: ResumeDesign, canonical: SheetModel): SheetModel[] {
+  const plan = applicableEditableFlowPlan({ ...draft, design });
+  const segments = plan && resolveEditableFlowPlan(draft.children, plan);
+  if (!segments) return [];
+  const first = (rows: LayoutRow[], retain = false) =>
+    rows.map((row, i) => i === 0 && !retain ? { ...row, before: 0 } : row);
+  return segments.map(segment => {
+    if (segment.mode === "single") return {
+      ...canonical, groups: [[], first(rowsFor(segment.main, design)), []],
+    };
+    const lead = first(rowsFor(segment.lead, design));
+    const left = first(rowsFor(segment.left, design), Boolean(lead.length));
+    const right = first(rowsFor(segment.right, design), Boolean(lead.length));
+    return {
+      ...canonical,
+      groups: [lead, left, right],
+      reviewedColumns: segment.readingOrder,
+      style: {
+        ...canonical.style,
+        "--tracks": "minmax(0," + segment.leftFraction + "fr) minmax(0," + (1 - segment.leftFraction) + "fr)",
+        "--reviewed-gutter": segment.gutterPt * pt + "px",
+      },
+    };
+  });
+}
+
+function selectPages(canonical: SheetModel, proposed: SheetModel[], container: HTMLElement, reviewed: boolean): PageResult {
+  const [base, ...probes] = Array.from(container.querySelectorAll<HTMLElement>(":scope > .resume-sheet"));
+  if (!base) throw Error("Could not measure the resume.");
+  if (proposed.length && probes.length === proposed.length && proposed.every((model, i) => {
+    const probe = probes[i], [top, columns] = Array.from(probe.children) as HTMLElement[];
+    // Natural heights only; every row must fit on its reviewed source page.
+    // The additional 2 CSS px uses the same safety allowance as paginate().
+    const regionHeight = Math.max(...Array.from(columns.children, el => el.getBoundingClientRect().height));
+    const overflow = [top, ...Array.from(columns.children) as HTMLElement[]].some(el => el.scrollWidth > el.clientWidth + 1);
+    const used = top.getBoundingClientRect().height + regionHeight;
+    return !overflow && model.groups[1].length > 0 && (!model.reviewedColumns || model.groups[2].length > 0) &&
+      fitsReviewedFlow(used, model.style.height - model.verticalInsets - 2);
+  })) return {pages: proposed.map(model => ({model, groups: model.groups}))};
+  return {
+    pages: measurePages(canonical, base).map(groups => ({model: canonical, groups})),
+    warning: reviewed ? "Reviewed source layout no longer fits · using normal flow" : undefined,
+  };
+}
+
+function PageProbes({canonical, proposed, probe}: {canonical: SheetModel; proposed: SheetModel[]; probe: Ref<HTMLDivElement>}) {
+  return <div ref={probe} aria-hidden="true" className="reviewed-flow-probes">
+    <Sheet model={canonical} groups={canonical.groups} measure={() => {}} />
+    {proposed.map((model, i) => <Sheet key={i} model={model} groups={model.groups} measure={() => {}} />)}
+  </div>;
+}
+
 export async function capturePrintPages(draft: PreviewProps["draft"]) {
-  const model = compose(draft.children, { ...defaultDesign, ...draft.design }, draft.photo);
+  const design = { ...defaultDesign, ...draft.design };
+  const model = compose(draft.children, design, draft.photo);
+  const proposed = reviewedModels(draft, design, model);
   const host = document.createElement("div");
   host.setAttribute("aria-hidden", "true");
   host.inert = true;
@@ -675,18 +758,18 @@ export async function capturePrintPages(draft: PreviewProps["draft"]) {
   const root = createRoot(host);
   const probe = createRef<HTMLDivElement>();
   try {
-    flushSync(() => root.render(<Sheet model={model} groups={model.groups} measure={probe} />));
+    flushSync(() => root.render(<PageProbes canonical={model} proposed={proposed} probe={probe} />));
     // Trigger font resolution before waiting; document.fonts.ready can otherwise
     // resolve for the previous screen before these new nodes have laid out.
-    probe.current?.getBoundingClientRect();
+    for (const sheet of probe.current?.children ?? []) sheet.getBoundingClientRect();
     await document.fonts.ready;
     const remoteNames = usedRemoteFamilies(draft.design?.font, draft.children, draft.design?.typography?.date?.font, draft.design?.typography?.emphasisFont);
     const failed = remoteNames.find((name) => [...document.fonts].some((face) =>
       face.status === "error" && face.family.replace(/^["']|["']$/gu, "") === name + " Resume"));
     if (failed) throw Error("Could not load " + failed + " for the PDF. Try again or choose a different family.");
     if (!probe.current) throw Error("Could not measure the resume.");
-    const pages = measurePages(model, probe.current);
-    flushSync(() => root.render(<>{pages.map((groups, i) => <Sheet key={i} model={model} groups={groups} />)}</>));
+    const {pages} = selectPages(model, proposed, probe.current, Boolean(design.flowPlan));
+    flushSync(() => root.render(<>{pages.map(({model, groups}, i) => <Sheet key={i} model={model} groups={groups} />)}</>));
     return Array.from(host.querySelectorAll<HTMLElement>(".resume-sheet"), measurePrintPage);
   } finally {
     root.unmount();
@@ -719,6 +802,7 @@ export default function Preview({
     () => compose(draft.children, design, draft.photo),
     [draft.children, draft.design, draft.photo],
   );
+  const proposed = useMemo(() => reviewedModels(draft, design, model), [model]);
   const { width, height } = model.style;
   const fontFamilyKey = JSON.stringify(usedRemoteFamilies(design.font, draft.children, design.typography?.date?.font, design.typography?.emphasisFont));
   const [fontStatus, setFontStatus] = useState<{ key: string; unavailable: string[] } | null>(null);
@@ -726,7 +810,7 @@ export default function Preview({
   const fontPending = fontFamilyKey !== "[]" && fontStatus?.key !== fontFamilyKey;
   const probe = useRef<HTMLDivElement>(null);
   const viewport = useRef(null);
-  const [pages, setPages] = useState<Groups[]>([[[], [], []]]);
+  const [{pages, warning}, setPageResult] = useState<PageResult>({pages: [{model, groups: [[], [], []]}]});
   const [{ width: viewWidth, height: viewHeight }, setViewport] = useState({
     width: 0,
     height: 0,
@@ -753,17 +837,17 @@ export default function Preview({
     if (!container) return;
     function refresh() {
       if (!container) return;
-      setPages(measurePages(model, container));
+      setPageResult(selectPages(model, proposed, container, Boolean(design.flowPlan)));
     }
     refresh();
     const observer = new ResizeObserver(refresh);
-    observer.observe(container);
+    for (const sheet of container.children) observer.observe(sheet);
     document.fonts.addEventListener("loadingdone", refresh);
     return () => {
       observer.disconnect();
       document.fonts.removeEventListener("loadingdone", refresh);
     };
-  }, [model, fontStatus]);
+  }, [model, proposed, fontStatus]);
 
   useLayoutEffect(() => {
     let current = true;
@@ -772,7 +856,7 @@ export default function Preview({
     void (async () => {
       const result = await Promise.allSettled(names.map(previewRemoteFont));
       if (!current) return;
-      probe.current?.getBoundingClientRect();
+      for (const sheet of probe.current?.children ?? []) sheet.getBoundingClientRect();
       await document.fonts.ready;
       if (!current) return;
       const failedFaces = [...document.fonts].filter((face) => face.status === "error");
@@ -791,10 +875,10 @@ export default function Preview({
   const scale = zoom ?? fit;
   const changeZoom = (delta: number) =>
     setZoom(Math.max(0.2, Math.min(2, +(scale + delta).toFixed(2))));
-  const paper = (page: Groups, interactive: boolean) => (
+  const paper = (page: PlannedPage, interactive: boolean) => (
     <Sheet
-      model={model}
-      groups={page}
+      model={page.model}
+      groups={page.groups}
       scale={interactive ? scale : undefined}
       selectedId={selectedId}
       headings={publicPages}
@@ -815,6 +899,7 @@ export default function Preview({
         <span className="preview-fit" aria-live="polite">
           {fontWarning ? "Selected font unavailable · preview uses a fallback"
             : fontPending ? "Loading Google Fonts…"
+            : warning ? warning
             : model.pageBreaksSuppressed ? "Section breaks require a one-column layout"
             : pages.length === 1
             ? "Fits on one page"
@@ -867,7 +952,7 @@ export default function Preview({
       {createPortal(
         <>
           <style>{`@page {size: ${letter ? "letter" : "A4"}; margin: 0;}`}</style>
-          <Sheet model={model} groups={model.groups} measure={probe} />
+          <PageProbes canonical={model} proposed={proposed} probe={probe} />
           <div className="paper-output" aria-hidden="true">
             {pages.map((page, i) => (
               <React.Fragment key={i}>{paper(page, false)}</React.Fragment>

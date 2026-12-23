@@ -60,3 +60,26 @@ test("does not offer joins across ambiguous layout or altered source rows",()=>{
   assert.deepEqual(proposePdfContinuations(source,reviewed),[]);
   assert.throws(()=>attachPdfContinuation(source,reviewed,pair));
 });
+
+test("proven same-column continuation tolerates aligned ink in other region but needs repeated pitch and exact replay",()=>{
+ const raw=[
+  ["head",40,40,350,55,"Header"],
+  ["l1",40,100,140,110,"Side one"],["l2",40,112,130,122,"Side two"],["l3",40,155,145,165,"Side three"],
+  ["r1",170,100,550,110,"• A long body line filling the proven right region;"],
+  ["r2",180,112,380,122,"continued body text"],
+  ["r3",170,142,550,152,"Another body line that fills this entire region"],
+  ["r4",170,154,420,164,"continues with a verified pitch"],
+ ];
+ const source:PdfEvidence={evidence:{format:"pdf",rows:raw.map(([sourceId,...fields])=>({sourceId:String(sourceId),page:1,kind:"paragraph",runs:[{text:String(fields[4])}],observedFont:"Inter-Regular"}))},pages:[{page:1,widthPt:595,heightPt:842,rotation:0,rows:raw.map(([sourceId,...fields])=>({sourceId:String(sourceId),bbox:fields.slice(0,4).map(Number) as [number,number,number,number],measuredSizePt:10}))}],warnings:[{page:1,code:"multi_column_reading_order_requires_review"}]};
+ const review=z.strictObject(importEvidence).parse(source.evidence);review.rows[4]={...review.rows[4],kind:"bullet",runs:[{text:review.rows[4].runs[0].text.slice(2)}]};
+ const pairs=proposePdfContinuations(source,review);assert(pairs.some(p=>p.firstSourceId==='r1'&&p.nextSourceId==='r2'));
+ const pair=pairs.find(p=>p.firstSourceId==='r1')!;
+ assert.deepEqual(detachPdfContinuation(source,attachPdfContinuation(source,review,pair),pair),review);
+ const inconsistent=structuredClone(source);inconsistent.pages[0].rows[7].bbox[3]+=3;
+ assert.equal(proposePdfContinuations(inconsistent,review).some(p=>p.firstSourceId==='r1'),false);
+ const crossed=structuredClone(source);crossed.pages[0].rows[5].bbox[0]=145;
+ assert.equal(proposePdfContinuations(crossed,review).some(p=>p.firstSourceId==='r1'),false);
+ const hyphenated=structuredClone(source);hyphenated.evidence.rows[4].runs[0].text="• A long body line filling the proven right region-";
+ const wrong=structuredClone(review);wrong.rows[4].runs[0].text=hyphenated.evidence.rows[4].runs[0].text.slice(2);
+ assert.equal(proposePdfContinuations(hyphenated,wrong).some(p=>p.firstSourceId==='r1'),false);
+});

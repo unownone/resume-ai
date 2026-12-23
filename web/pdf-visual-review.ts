@@ -5,7 +5,7 @@ import {exactSourceTextColors,exactSpanColor} from "./pdf-source-link-color.ts";
 import {attachPdfContinuation,detachPdfContinuation,groupedPdfBullet,type ContinuationPair} from "./pdf-continuation-review.ts";
 import {attachPdfRoleDate,detachPdfRoleDate,type DatePair} from "./pdf-role-date-review.ts";
 import {exactBundledPdfFace} from "./pdf-font-review.ts";
-type ColorProposal={sourceId:string;blockId:string;page:number;color:string};
+type ColorProposal={sourceId:string;blockId:string;page:number;color:string;markerColor?:string};
 const rowText=(row:ImportEvidence["rows"][number])=>row.runs.map(run=>run.text).join("");
 /** Apply a uniform color only to a uniquely mapped, unchanged source row, never to an inheriting container. */
 export function proposePdfColors(source:PdfEvidence,review:ImportEvidence,provenance:readonly {sourceId:string;blockId:string;page?:number}[],nodes:readonly ResumeNode[],continuations:readonly ContinuationPair[]=[],datePairs:readonly DatePair[]=[]):ColorProposal[]{
@@ -14,14 +14,19 @@ export function proposePdfColors(source:PdfEvidence,review:ImportEvidence,proven
  function visit(items:readonly ResumeNode[]){for(const item of items){byId.set(item.id,item);visit(item.children??[]);}}
  visit(nodes);
  const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
- function colorFor(id:string){
+ function colorFor(id:string,skip=0){
    const original=source.evidence.rows.find(r=>r.sourceId===id),colors=exactSourceTextColors(source,id);
-   return original&&colors?exactSpanColor(rowText(original),colors):undefined;
+   return original&&colors?exactSpanColor(rowText(original),colors,skip):undefined;
  }
  return review.rows.flatMap(row=>{
    const original=source.evidence.rows.find(r=>r.sourceId===row.sourceId);
    if(!original||!row.page||row.page!==original.page||review.rows.filter(r=>r.sourceId===row.sourceId).length!==1)return [];
-   const color=colorFor(row.sourceId);if(!color)return [];
+   const grouped=row.kind==="bullet"?groupedPdfBullet(original):undefined;
+   if(row.kind==="bullet"&&!grouped)return [];
+   const prefix=grouped?rowText(original).length-rowText(grouped).length:0;
+   const color=colorFor(row.sourceId,prefix);if(!color)return [];
+   const originalGlyphs=prefix?exactSourceTextColors(source,row.sourceId):undefined;
+   const markerColor=originalGlyphs?exactSpanColor(rowText(original),originalGlyphs,0,prefix):undefined;
    const mapping=provenance.filter(p=>p.sourceId===row.sourceId&&p.page===row.page);
    if(mapping.length!==1||provenance.filter(p=>p.blockId===mapping[0].blockId).length!==1)return [];
    const node=byId.get(mapping[0].blockId);
@@ -31,8 +36,7 @@ export function proposePdfColors(source:PdfEvidence,review:ImportEvidence,proven
      if(pairs.length!==1||colorFor(pair.dateSourceId)!==color||row.kind!=="role"||node.type!=="role"||pair.page!==row.page||review.rows.some(r=>r.sourceId===pair.dateSourceId)||provenance.some(p=>p.sourceId===pair.dateSourceId)||datePairs.filter(p=>p.dateSourceId===pair.dateSourceId).length!==1)return [];
      try{const isolated={...review,rows:[row]};if(!same(attachPdfRoleDate(source,detachPdfRoleDate(source,isolated,pair),pair).rows,[row]))return [];}catch{return [];}
    }
-   const grouped=row.kind==="bullet"?groupedPdfBullet(original):undefined;
-   if(row.kind==="bullet"&&(!grouped||node.type!=="bullet"))return [];
+   if(row.kind==="bullet"&&node.type!=="bullet")return [];
    if(!same(row.runs,original.runs)&&!(grouped&&same(row.runs,grouped.runs))){
      const pairs=continuations.filter(p=>p.firstSourceId===row.sourceId||p.nextSourceId===row.sourceId),pair=pairs[0];
      if(pairs.length!==1||pair.firstSourceId!==row.sourceId||pair.page!==row.page||row.date||
@@ -40,12 +44,12 @@ export function proposePdfColors(source:PdfEvidence,review:ImportEvidence,proven
        review.rows.some(r=>r.sourceId===pair.nextSourceId)||provenance.some(p=>p.sourceId===pair.nextSourceId)||colorFor(pair.nextSourceId)!==color)return [];
      try{const isolated={...review,rows:[row]};if(!same(attachPdfContinuation(source,detachPdfContinuation(source,isolated,pair),pair).rows,[row]))return [];}catch{return [];}
    }
-   return [{sourceId:row.sourceId,blockId:node.id,page:row.page,color}];
+   return [{sourceId:row.sourceId,blockId:node.id,page:row.page,color,...(markerColor&&markerColor!==color?{markerColor}:{})}];
  });
 }
 export function applyPdfColors(nodes:readonly ResumeNode[],proposals:readonly ColorProposal[]):ResumeNode[]{
- const map=new Map(proposals.map(p=>[p.blockId,p.color]));
- return nodes.map(node=>({...node,...(map.has(node.id)?{typography:{...node.typography,color:map.get(node.id)!}}:{}),
+ const map=new Map(proposals.map(p=>[p.blockId,p]));
+ return nodes.map(node=>({...node,...(map.has(node.id)?{typography:{...node.typography,color:map.get(node.id)!.color},...(map.get(node.id)!.markerColor?{listStyle:{...node.listStyle,color:map.get(node.id)!.markerColor}}:{})}:{}),
    ...(node.children?{children:applyPdfColors(node.children,proposals)}:{})}));
 }
 export function pdfFontSuggestion(name:string):{family:string;basis:string}|undefined {

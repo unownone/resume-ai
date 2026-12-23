@@ -78,3 +78,23 @@ test("native TeX has editable literal run and independent date colors, and rejec
  assert.match(tex,/\\color\[HTML\]\{123456\}2022–2024/);
  assert.deepEqual(importTemplate(tex).typography,draft.design.typography);
 });
+
+test("native TeX divider is a local non-inherited editable normal-flow rule",async()=>{
+ const {latexZip}=await import("./index.ts");
+ const {readTexZip,parseTexProject}=await import("./project-import.ts");
+ const draft=seed(true).drafts[0];
+ draft.children=[
+  {id:"head",type:"section",text:"Experience",dividerAfter:{color:"#123456",widthPt:.53,gapPt:2.75},children:[
+   {id:"body",type:"paragraph",text:"Built services."}
+  ]},
+  {id:"hidden",type:"paragraph",text:"hidden",hidden:true,dividerAfter:{color:"#000011",widthPt:1,gapPt:2}},
+  {id:"invalid",type:"role",text:"Role",dates:"2020–2022",dividerAfter:{color:"#332211",widthPt:1,gapPt:2}},
+ ];
+ const source=latex(draft);
+ assert.match(source,/Experience\\par\}\n\\nopagebreak\[4\]\n\\vspace\{2\.75bp\}\{\\color\[HTML\]\{123456\}\\hrule height 0\.53bp\}/u);
+ assert.equal((source.match(/\\hrule height 0\.53bp/g)||[]).length,1);
+ assert.doesNotMatch(source,/000011|332211|hidden/);
+ const files=await readTexZip(latexZip(draft)),imported=parseTexProject(files);
+ const flatten=nodes=>nodes.flatMap(node=>[node.text,...flatten(node.children??[])]);
+ assert.deepEqual(flatten(imported.nodes),["Experience","Built services.","Role"]);
+});

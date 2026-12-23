@@ -40,3 +40,8 @@ test("legacy Markdown link target never reaches a stripped resume or its metadat
   assert.equal(projected.draft.children[0]?.text,"Case study");
   assert.equal(projected.excluded.linkTargets,1);
 });
+
+test("editable divider survives selected export projection without resurrecting excluded nodes",()=>{
+ const changed=structuredClone(draft);changed.children[0].dividerAfter={color:"#175b83",widthPt:.548,gapPt:3};changed.children[1].dividerAfter={color:"#000000",widthPt:1,gapPt:1};
+ for(const format of ["pdf","latex","docx"] as const){const out=selectResumeExport(changed,{...opts,format});assert.deepEqual(out.draft.children[0].dividerAfter,changed.children[0].dividerAfter);assert.equal(out.draft.children.length,1);}
+});

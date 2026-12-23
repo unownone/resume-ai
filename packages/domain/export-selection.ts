@@ -38,7 +38,7 @@ export function selectResumeExport(draft: ResumeDraft, options: ResumeExportOpti
       excluded.contactBlocks += 1;
       return null;
     }
-    const { id, type, kind, dates, pageBreakBefore, typography, listStyle, style } = input;
+    const { id, type, kind, dates, pageBreakBefore, typography, listStyle, style, dividerAfter } = input;
     const children = input.children?.map(node).filter((child): child is ResumeNode => child !== null);
     // Resolve legacy Markdown before removing link destinations: otherwise a writer
     // would parse the original Markdown again, reintroducing those targets.
@@ -54,7 +54,7 @@ export function selectResumeExport(draft: ResumeDraft, options: ResumeExportOpti
       else excluded.linkTargets += 1;
     }
     if (text.trim() || dates?.trim() || trailingDetail?.text.trim() || richText?.some((run) => run.text.trim())) hasText = true;
-    return { id, type, text, kind, dates, pageBreakBefore, typography, listStyle, style, children, richText, trailingDetail };
+    return { id, type, text, kind, dates, pageBreakBefore, typography, listStyle, style, children, richText, trailingDetail, dividerAfter };
   }
   const children: ResumeNode[] = [];
   for (const input of draft.children) {

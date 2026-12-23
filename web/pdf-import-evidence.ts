@@ -1,7 +1,7 @@
 import { uniformPdfPaper } from "./import-paper.ts";
 import { edgeMarginMm } from "../packages/domain/page-design.ts";
 import { IMPORT_LIMITS } from "../packages/domain/import-limits.ts";
-import { exactPdfItemColor, exactPdfLinkSubstring, type PdfTextSegment } from "./pdf-link-segments.ts";
+import { exactPdfItemColor, exactPdfItemColorSpans, exactPdfLinkSubstring, type PdfTextSegment } from "./pdf-link-segments.ts";
 import type { PdfVisualEvidence, PdfVisualPage, PdfObservedText } from "./pdf-visual-evidence.ts";
 export const PDF_LIMITS = Object.freeze({ bytes: 12 * 1024 * 1024, pages: 12, milliseconds: 20_000, rows: IMPORT_LIMITS.rows, pageItems: 2400, totalText: IMPORT_LIMITS.totalText });
 type Box = [number, number, number, number];
@@ -102,12 +102,13 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
     if(line && (line.eol || Math.abs(baseline-line.baseline)>0.75 || gap<-0.75 || gap>Math.max(18,h*1.5))) flush();
     const color=visual&&horizontal&&Math.abs(pointScale-1)<=.001&&input.segments?exactPdfItemColor(item,input.segments):undefined;
     if(visual&&!color)codes.add("source_text_color_unverified");
-    const observation=(start:number):PdfObservedText=>({text:str,bbox:roundBox(box),start,end:start+str.length,
-      ...(measuredSizePt===undefined?{}:{sizePt:measuredSizePt}),...(font?{faceName:font}:{}),...(color?{color}:{})});
-    if(!line) { line={runs,box,baseline,font,lastFontId:fontName,measuredSizePt,eol:hasEOL,observations:visual?[observation(0)]:[]}; continue; }
+    const colorSpans=visual&&horizontal&&Math.abs(pointScale-1)<=.001&&input.segments?exactPdfItemColorSpans(item,input.segments):undefined;
+    const observations=(start:number):PdfObservedText[]=>colorSpans&&colorSpans.length>1?colorSpans.map(span=>({text:str.slice(span.start,span.end),bbox:roundBox(projectedBox(convert(span.x,y),convert(span.endX,y+h))),start:start+span.start,end:start+span.end,...(measuredSizePt===undefined?{}:{sizePt:measuredSizePt}),...(font?{faceName:font}:{}),...(span.color?{color:span.color}:{})})):[{text:str,bbox:roundBox(box),start,end:start+str.length,
+      ...(measuredSizePt===undefined?{}:{sizePt:measuredSizePt}),...(font?{faceName:font}:{}),...(color?{color}:{})}];
+    if(!line) { line={runs,box,baseline,font,lastFontId:fontName,measuredSizePt,eol:hasEOL,observations:visual?observations(0):[]}; continue; }
     const last=line.runs.at(-1)!;
     if(gap>Math.max(1,h*.12)&&!/\s$/u.test(last.text)&&!/^\s/u.test(str)) line.runs.push({text:" "});
-    if(visual)line.observations.push(observation(line.runs.reduce((n,r)=>n+r.text.length,0)));
+    if(visual)line.observations.push(...observations(line.runs.reduce((n,r)=>n+r.text.length,0)));
     const contiguous=line.runs.at(-1);
     const first=runs[0];
     if(line.lastFontId===fontName && contiguous?.link?.href===first.link?.href && contiguous && contiguous.text.length+first.text.length<=2000) {

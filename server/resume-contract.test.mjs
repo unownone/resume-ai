@@ -139,3 +139,18 @@ test("expanded trees remain bounded while existing legacy-width drafts keep comp
  assert.match(expandedTreeBudgetIssue(tooMuchText),/aggregate tree budget/);
  assert(!edit.safeParse({...input,children:tooMuchText}).success);
 });
+
+import {projectVisibleNodes} from './resume-contract.ts';
+import {assertResumeEdit} from '../packages/domain/resume-lock.ts';
+test('local paragraph divider validates exact physical bounds, projects visible and is locked presentation',()=>{
+ const updated=structuredClone(input);updated.children[0].dividerAfter={color:'#175b83',widthPt:.548,gapPt:6.125};
+ const parsed=edit.parse(updated);assert.deepEqual(parsed.children[0].dividerAfter,updated.children[0].dividerAfter);
+ assert.deepEqual(projectVisibleNodes(parsed.children)[0].dividerAfter,updated.children[0].dividerAfter);
+ const locked={...updated,lockMode:'template'};const changed=structuredClone(locked);changed.children[0].dividerAfter.widthPt=.75;
+ assert.throws(()=>assertResumeEdit(locked,changed),/Template locked/);
+ for(const bad of [{color:'red',widthPt:.548,gapPt:1},{color:'#175b83',widthPt:0,gapPt:1},{color:'#175b83',widthPt:4,gapPt:1},{color:'#175b83',widthPt:.5,gapPt:-1},{color:'#175b83',widthPt:.5,gapPt:25}]){
+  const invalid=structuredClone(input);invalid.children[0].dividerAfter=bad;assert.equal(edit.safeParse(invalid).success,false);
+ }
+ const role=structuredClone(input);role.children[0].children[0].children[0].dividerAfter=updated.children[0].dividerAfter;
+ assert.equal(edit.safeParse(role).success,false);
+});

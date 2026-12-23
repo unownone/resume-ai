@@ -1,3 +1,4 @@
+import {proposePdfRunEmphasis} from "./pdf-run-emphasis.ts";
 import {proposePdfSideInsets} from "./pdf-side-insets-review.ts";
 import type {ResumeDesign,ResumeNode} from "../packages/domain/types.ts";
 import {edgeMarginMm} from "../packages/domain/page-design.ts";
@@ -23,11 +24,15 @@ export function proposePdfSpacing(source:PdfFontEvidence,review:ImportEvidence,p
  if(!singlePage(source,review,dates,design.paper)||design.layout||!design.paper)return {gaps:[]};
  const expected=design.paper==="Letter"?[612,792]:[210*72/25.4,297*72/25.4];
  if(Math.abs(source.pages[0].widthPt-expected[0])>.25||Math.abs(source.pages[0].heightPt-expected[1])>.25)return {gaps:[]};
- const page=source.pages[0],all=flat(nodes),observed=review.rows.flatMap(row=>{
+ const page=source.pages[0],all=flat(nodes),mixedFaces=new Map(proposePdfRunEmphasis(source,review,provenance,nodes).map(p=>[p.blockId,p])),observed=review.rows.flatMap(row=>{
   if(row.page!==page.page)return [];
   const original=source.evidence.rows.find(r=>r.sourceId===row.sourceId),index=source.evidence.rows.findIndex(r=>r.sourceId===row.sourceId),geom=page.rows.find(r=>r.sourceId===row.sourceId);
   const name=source.observedFaceNames?.[row.sourceId],face=name&&exactBundledPdfFace(name),p=provenance.filter(x=>x.sourceId===row.sourceId&&x.page===row.page),node=p.length===1&&all.find(n=>n.id===p[0].blockId);
-  if(!original||!geom?.measuredSizePt||!face||!node||node.hidden||node.text!==row.runs.map(r=>r.text).join("")||node.typography?.font!==face.font||node.typography.weight!==face.weight||!!node.typography.italic!==face.italic||node.typography.size!==geom.measuredSizePt)return [];
+  if(!original||!geom?.measuredSizePt||!node||node.hidden||node.text!==row.runs.map(r=>r.text).join("")||node.typography?.size!==geom.measuredSizePt)return [];
+  const exactFace=!!face&&node.typography.font===face.font&&node.typography.weight===face.weight&&!!node.typography.italic===face.italic;
+  const mixed=mixedFaces.get(node.id),marks=new Map(mixed?.marks.map(m=>[m.index,m]));
+  const exactMixed=!!mixed&&node.typography.font===mixed.font&&node.typography.weight===400&&!node.typography.italic&&node.richText?.length===row.runs.length&&node.richText.every((r,i)=>r.text===row.runs[i].text&&r.href===row.runs[i].link?.href&&!!r.bold===!!marks.get(i)?.bold&&!!r.italic===!!marks.get(i)?.italic);
+  if(!exactFace&&!exactMixed)return [];
   const candidate=metrics.filter(m=>m.id===node.id);if(candidate.length!==1||![candidate[0].top,candidate[0].height,candidate[0].baseline,candidate[0].marginBefore].every(Number.isFinite))return [];
   let end=index;
   const joined=joins.filter(j=>j.firstSourceId===row.sourceId);const attached=dates.filter(d=>d.roleSourceId===row.sourceId);

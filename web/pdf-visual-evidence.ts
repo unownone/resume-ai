@@ -3,7 +3,7 @@
  * review findings, never inferred editable decorations. */
 export type PdfBox=[number,number,number,number];
 export type PdfVisualElement={kind:"rule"|"border"|"image"|"unsupported-path";bbox:PdfBox;color?:string;strokeWidthPt?:number;pixelWidth?:number;pixelHeight?:number};
-export type PdfVisualPage={page:number;elements:PdfVisualElement[];complete:boolean};
+export type PdfVisualPage={page:number;elements:PdfVisualElement[];complete:boolean;verifiedBorderlessLinks?:import("./pdf-link-decoration-review.ts").BorderlessLink[]};
 export type PdfObservedText={text:string;bbox:PdfBox;start:number;end:number;sizePt?:number;faceName?:string;color?:string};
 export type PdfVisualEvidence={pages:PdfVisualPage[];rows:Record<string,PdfObservedText[]>};
 type Mat=[number,number,number,number,number,number];
