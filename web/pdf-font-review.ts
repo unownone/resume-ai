@@ -1,3 +1,4 @@
+import {verifiedPdfDetailReplay,type TrailingDetailPair} from "./pdf-trailing-detail-review.ts";
 import {proposePdfRunEmphasis} from "./pdf-run-emphasis.ts";
 import ralewayLatinCoverage from "../packages/fonts/raleway-latin-coverage.json" with {type:"json"};
 import type { ResumeNode, Typography } from "../packages/domain/types.ts";
@@ -51,7 +52,7 @@ export function mergePdfFontNames(base:PdfEvidence,metadata:PdfEvidence):PdfFont
     !base.evidence.rows.filter(r=>r.page===w.page).every(r=>observedFaceNames[r.sourceId]));
   return {...base,warnings,observedFaceNames};
 }
-export function proposePdfFonts(source:PdfFontEvidence,review:ImportEvidence,provenance:readonly {sourceId:string;blockId:string;page?:number}[],children:readonly ResumeNode[],continuations:readonly ContinuationPair[]=[],datePairs:readonly DatePair[]=[],mixedEmphasisAccepted=false):Proposal[]{
+export function proposePdfFonts(source:PdfFontEvidence,review:ImportEvidence,provenance:readonly {sourceId:string;blockId:string;page?:number}[],children:readonly ResumeNode[],continuations:readonly ContinuationPair[]=[],datePairs:readonly DatePair[]=[],mixedEmphasisAccepted=false,detailPairs:readonly TrailingDetailPair[]=[]):Proposal[]{
   if(!source.observedFaceNames||review.format!=="pdf")return [];
   const nodes=new Map<string,ResumeNode>();
   function walk(list:readonly ResumeNode[]){for(const n of list){nodes.set(n.id,n);walk(n.children??[]);}}
@@ -59,6 +60,7 @@ export function proposePdfFonts(source:PdfFontEvidence,review:ImportEvidence,pro
   const proposals=review.rows.flatMap(row=>{
     const original=source.evidence.rows.find(r=>r.sourceId===row.sourceId);
     if(!original||row.page!==original.page||row.observedFont!==original.observedFont||review.rows.filter(r=>r.sourceId===row.sourceId).length!==1)return [];
+    if(row.detail&&!verifiedPdfDetailReplay(source,review,row,provenance,detailPairs))return [];
     if(row.date){
       const claims=datePairs.filter(p=>p.roleSourceId===row.sourceId);
       const pair=claims[0];
@@ -105,7 +107,8 @@ export function proposePdfFonts(source:PdfFontEvidence,review:ImportEvidence,pro
     // role/employer labels are safe; attached role dates require the independent
     // exact replay above. The date typography remains a separate reviewed token.
     if(!node||provenance.filter(p=>p.blockId===blockId).length!==1||
-       node.hidden||(row.date&&node.type!=="role")||(row.kind==="bullet"&&node.type!=="bullet")||node.dates!==row.date?.text||node.trailingDetail||
+       node.hidden||(row.date&&node.type!=="role")||(row.kind==="bullet"&&node.type!=="bullet")||node.dates!==row.date?.text||node.trailingDetail?.text!==row.detail?.text||node.trailingDetail?.href||
+       (row.detail&&node.type!=="paragraph")||
        node.richText?.some(run=>run.bold||run.italic)||node.text!==row.runs.map(r=>r.text).join(""))return [];
     return [{sourceId:row.sourceId,blockId,name,face}];
   });

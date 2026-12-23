@@ -73,7 +73,8 @@ export interface ListStyle {
 }
 
 /** Optional independent label, optionally linked, for a paragraph or subtitle. */
-export interface TrailingDetail { text: string; href?: string }
+export type TrailingDetailTypography=Pick<Typography,"font"|"size"|"weight"|"italic"|"color">;
+export interface TrailingDetail { text: string; href?: string; typography?: TrailingDetailTypography }
 /** Local normal-flow divider after the current paragraph, in physical points. */
 export interface ParagraphDivider { color: ColorHex; widthPt: number; gapPt: number }
 export interface ResumeNode {

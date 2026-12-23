@@ -6,19 +6,19 @@ import type { ResumeDesign, ResumeNode } from "./types.ts";
  * rendering may reflow but may never drop/reorder text to force it to fit. */
 /** Opaque normal-flow panel. Physical padding is independent of text
  * color and natural content height; no source absolute coordinates. */
-export type EditableFlowPanel={color:string;paddingPt:[top:number,right:number,bottom:number,left:number]};
+export type EditableFlowPanel={color:string;paddingPt:[top:number,right:number,bottom:number,left:number];startPt?:number};
 export type EditableFlowSegment =
  | {mode:"single";blocks:string[];newPage:boolean;topInsetMm?:number}
  | {mode:"columns";lead:string[];left:string[];right:string[];leftFraction:number;gutterPt:number;readingOrder:"left-first"|"right-first";newPage:boolean;leftPanel?:EditableFlowPanel;topInsetMm?:number};
 export type EditableFlowPlan=EditableFlowSegment[];
-export const flowLimits=Object.freeze({segments:12,roots:EXPANDED_TREE_LIMITS.root,minFraction:.2,maxFraction:.8,minGutterPt:4,maxGutterPt:48,maxPanelPaddingPt:24,maxPanelHorizontalPaddingPt:24,minPanelBodyWidthPt:24,minTopInsetMm:0,maxTopInsetMm:60});
+export const flowLimits=Object.freeze({segments:12,roots:EXPANDED_TREE_LIMITS.root,minFraction:.2,maxFraction:.8,minGutterPt:4,maxGutterPt:48,maxPanelPaddingPt:24,maxPanelStartPt:80,maxPanelHorizontalPaddingPt:24,minPanelBodyWidthPt:24,minTopInsetMm:0,maxTopInsetMm:60});
 const safeId=(x:unknown):x is string=>typeof x==="string"&&/^[\w-]{1,100}$/u.test(x);
 const ids=(value:unknown):value is string[]=>Array.isArray(value)&&value.length<=flowLimits.roots&&value.every(safeId);
 const finite=(value:unknown,min:number,max:number):value is number=>typeof value==="number"&&Number.isFinite(value)&&value>=min&&value<=max;
 const object=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==="object"&&!Array.isArray(value);
 const exactKeys=(value:Record<string,unknown>,keys:readonly string[])=>Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
 export function validateEditableFlowPanel(value:unknown):value is EditableFlowPanel{
- return object(value)&&exactKeys(value,["color","paddingPt"])&&typeof value.color==="string"&&/^#[0-9a-f]{6}$/iu.test(value.color)&&
+ return object(value)&&exactKeys(value,["color","paddingPt",...(Object.hasOwn(value,"startPt")?["startPt"]:[])])&&(value.startPt===undefined||finite(value.startPt,0,flowLimits.maxPanelStartPt))&&typeof value.color==="string"&&/^#[0-9a-f]{6}$/iu.test(value.color)&&
    Array.isArray(value.paddingPt)&&value.paddingPt.length===4&&value.paddingPt.every(v=>finite(v,0,flowLimits.maxPanelPaddingPt))&&
    value.paddingPt[1]+value.paddingPt[3]<=flowLimits.maxPanelHorizontalPaddingPt;
 }

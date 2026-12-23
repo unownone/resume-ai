@@ -1,3 +1,4 @@
+import {resolveTrailingDetailTypography} from "../domain/trailing-detail.ts";
 import {applicableEditableFlowPlan,resolveEditableFlowPlan} from "../domain/flow-layout.ts";
 import { cleanPortrait } from "./portrait.ts";
 import { plainInlineText, richTextForNode, safeHref } from "../domain/rich-text.ts";
@@ -167,11 +168,16 @@ function planResumeDocx(draft: DocxDraft) {
         title=role.title; details=role.dates;
       }else if(node.dates?.trim()) details=[{text:node.dates.trim()}];
       const dated=details.length>0;
-      // A legacy draft may contain both dates and an independent detail. Keep both, never silently discard text.
-      if(node.trailingDetail?.text.trim()){
-        if(details.length) details.push({text:" · "});
-        details.push({text:node.trailingDetail.text.trim(),href:node.trailingDetail.href});
-      }
+      // Legacy drafts may contain both. Render independent detail using
+      // resolved paragraph appearance, never the date token or its font.
+      const trailing:RichTextRun[]=node.trailingDetail?.text.trim()?[{text:node.trailingDetail.text.trim(),href:node.trailingDetail.href}]:[];
+      const hasDetails=details.length>0||trailing.length>0;
+      const detail=resolveTrailingDetailTypography(node.trailingDetail?.typography);
+      const detailInk=validColor(detail.color);
+      const detailAppearance:ResolvedRun={...appearance,font:detail.font??appearance.font,size:detail.size??appearance.size,
+        weight:detail.weight??appearance.weight,italic:detail.italic??appearance.italic,
+        color:detailInk??appearance.color,linkColor:detailInk??appearance.linkColor};
+      if(trailing.length&&detail.weight!==undefined&&![400,700].includes(detail.weight))warnings.add("Word maps custom numeric font weights to regular or bold; intermediate font weights may differ.");
       const date=design.typography?.date;
       const dateFont=fontName(date?.font)||roleFont;
       const dateAppearance:ResolvedRun=dated?{...appearance,font:dateFont,size:bounded(date?.size,6,60)??size*.89,italic:date?.italic??true,weight:400,color:validColor(date?.color)??localColor??(!design.layout?"455B57":appearance.color)}:appearance;
@@ -187,7 +193,7 @@ function planResumeDocx(draft: DocxDraft) {
         const indent=bounded(ls?.indent,0,8)??1.15;
         const inset=bounded(ls?.markerInset,0,30)??size*.1;
         const left=Math.round(indent*size*20),markerLeft=Math.round(inset*20);
-        if(currentList?.level===0&&currentList.marker==="bullet"&&markerOf(ls?.marker)==="bullet"&&!details.length&&
+        if(currentList?.level===0&&currentList.marker==="bullet"&&markerOf(ls?.marker)==="bullet"&&!hasDetails&&
           (ls?.indent===undefined||bounded(ls.indent,0,8)!==undefined)&&
           (ls?.markerInset===undefined||bounded(ls.markerInset,0,30)!==undefined)&&
           left>markerLeft&&left<tab){
@@ -203,7 +209,7 @@ function planResumeDocx(draft: DocxDraft) {
       if(node.dividerAfter){
         const d=node.dividerAfter,ink=validColor(d.color),width=bounded(d.widthPt,.25,3),gap=bounded(d.gapPt,0,24);
         if(ink&&width!==undefined&&gap!==undefined&&["paragraph","section","header","subtitle"].includes(node.type)&&
-          title.some(r=>r.text.trim())&&!details.length&&!node.trailingDetail){
+          title.some(r=>r.text.trim())&&!hasDetails&&!node.trailingDetail){
           const sz=Math.round(width*8),space=Math.round(gap);
           const attrs=`w:val="single" w:sz="${sz}" w:space="${space}" w:color="${ink}"`;
           dividerXml=`<w:pBdr><w:bottom ${attrs}/><w:between ${attrs}/></w:pBdr>`;
@@ -226,9 +232,9 @@ function planResumeDocx(draft: DocxDraft) {
         (node.pageBreakBefore?"<w:pageBreakBefore/>":"")+
         (node.type==="bullet" && currentList ? `<w:numPr><w:ilvl w:val="${currentList.level}"/><w:numId w:val="${currentList.id}"/></w:numPr>`:"")+
         dividerXml+
-        (details.length?`<w:tabs><w:tab w:val="right" w:pos="${tab}"/></w:tabs>`:listTab)+
+        (hasDetails?`<w:tabs><w:tab w:val="right" w:pos="${tab}"/></w:tabs>`:listTab)+
         `<w:spacing w:before="${Math.round(before*20)}" w:after="0"${line!==undefined?` w:line="${Math.round(size*line*20)}" w:lineRule="atLeast"`:""}/>${listIndent}<w:jc w:val="${jc}"/>`;
-      const visible=title.some(r=>r.text.trim())||details.length;
+      const visible=title.some(r=>r.text.trim())||hasDetails;
       if(visible)hasVisibleParagraph=true;
       if(visible && node.type==="bullet" && currentList){
         usedListIds.add(currentList.id);
@@ -238,7 +244,7 @@ function planResumeDocx(draft: DocxDraft) {
           warnings.add("Mixed list marker typography uses native paragraph mark formatting; the receiving Word application may substitute marker styling.");
         }
       }
-      const p=visible ? `<w:p><w:pPr>${props}<w:rPr>${markPr}</w:rPr></w:pPr>${styled(title,appearance)}${details.length?"<w:r><w:tab/></w:r>"+styled(details,dateAppearance):""}</w:p>`:"";
+      const p=visible ? `<w:p><w:pPr>${props}<w:rPr>${markPr}</w:rPr></w:pPr>${styled(title,appearance)}${hasDetails?"<w:r><w:tab/></w:r>"+styled(details,dateAppearance)+(dated&&trailing.length?styled([{text:" · "}],appearance):"")+styled(trailing,detailAppearance):""}</w:p>`:"";
       const sharesStyle=node.type==="section"||node.type==="header";
       return p+renderNodes(node.children??[],sharesStyle?settings:inherited,node.type,sharesStyle?typography:parentTypography,currentList);
     }).join("");
@@ -298,10 +304,20 @@ function planResumeDocx(draft: DocxDraft) {
         // positive reviewed edge padding, not a page-relative rectangle.
         // No row height, positioning, overlay or noneditable screenshot.
         const [top,right,bottom,left]=padding;
+        // Inline Word tables align the first cell's text at the column
+        // margin when unindented. Offset by that cell's authored leading
+        // padding so the *outer* shaded panel aligns to the column edge;
+        // padding itself and native column widths remain unchanged.
         const edges=(vals:number[])=>["top","left","bottom","right"].map((edge,i)=>
           `<w:${edge} w:w="${vals[i]}" w:type="dxa"/>`).join("");
         const borders=["top","left","bottom","right","insideH","insideV"].map(edge=>`<w:${edge} w:val="nil"/>`).join("");
-        first=`<w:tbl><w:tblPr><w:tblW w:w="${leftWidth}" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/><w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar>${edges([0,0,0,0])}</w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${leftWidth}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${leftWidth}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="${panel.color.slice(1).toUpperCase()}"/><w:tcMar>${edges([top,left,bottom,right])}</w:tcMar></w:tcPr>${first}</w:tc></w:tr></w:tbl>`;
+        first=`<w:tbl><w:tblPr><w:tblW w:w="${leftWidth}" w:type="dxa"/><w:tblInd w:w="${left}" w:type="dxa"/><w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar>${edges([0,0,0,0])}</w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${leftWidth}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${leftWidth}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="${panel.color.slice(1).toUpperCase()}"/><w:tcMar>${edges([top,left,bottom,right])}</w:tcMar></w:tcPr>${first}</w:tc></w:tr></w:tbl>`;
+        const externalStart=Math.round((panel.startPt??0)*20);
+        // An empty native paragraph is a normal-flow spacer *before* the
+        // shaded table. It has no runs or glyphs to clip, no visible text,
+        // no floating position, and zero before/after paragraph spacing.
+        if(Math.abs((panel.startPt??0)-externalStart/20)>1e-6)warnings.add("Word exterior panel spacing is rounded to the nearest twentieth of a point.");
+        if(externalStart>0)first=`<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${externalStart}" w:lineRule="exact"/></w:pPr></w:p>`+first;
         warnings.add("Word renders the reviewed panel as a native shaded editable cell with natural height; pagination and cell spacing may differ.");
         if(panel.paddingPt.some((n,i)=>Math.abs(n-padding[i]/20)>1e-6))warnings.add("Word panel padding is rounded to the nearest twentieth of a point.");
       }

@@ -15,7 +15,8 @@ import { experienceGroupingSuggestions, normalizeExperienceTree } from "../packa
 import { layouts } from "../packages/templates/index.ts";
 import { supportsTrailingDetail, trailingDetailMax } from "../packages/domain/trailing-detail.ts";
 import { richTextForNode, safeHref } from "../packages/domain/rich-text.ts";
-import type { ResumeDraft, ResumeNode, ResumeNodeType } from "../packages/domain/types.ts";
+import type { ResumeDraft, ResumeNode, ResumeNodeType, TrailingDetailTypography } from "../packages/domain/types.ts";
+import GoogleFontPicker from "./GoogleFontPicker.tsx";
 import { InlineField, StyleOverrides } from "./EditorFields.tsx";
 import { allowedEditorChildren, itemLabel, moveSibling, nodePath } from "./editor-tree.ts";
 import Portrait from "./Portrait.tsx";
@@ -62,6 +63,11 @@ export function WorkspaceContent({
         if (value === undefined) delete node[key];
         else node[key] = value;
       }, n.id + ":" + key);
+    }
+    function detailStyle<K extends keyof TrailingDetailTypography>(key:K,value:TrailingDetailTypography[K]|undefined){
+      if(!n.trailingDetail)return;
+      const typography={...n.trailingDetail.typography};if(value===undefined)delete typography[key];else typography[key]=value;
+      change("trailingDetail",{...n.trailingDetail,typography:Object.keys(typography).length?typography:undefined});
     }
     return (
       <div key={n.id} className={"edit-field " + (active ? "chosen" : "")} id={n.type === "list" ? props.id : undefined} tabIndex={n.type === "list" ? -1 : undefined}>
@@ -160,10 +166,17 @@ export function WorkspaceContent({
                 aria-invalid={!!n.trailingDetail.href && !safeHref(n.trailingDetail.href)}
                 placeholder="Optional URL"
                 onChange={({ target }) => change("trailingDetail", {
+                  ...n.trailingDetail!,
                   text: n.trailingDetail!.text,
-                  ...(target.value ? { href: target.value } : {}),
+                  href: target.value || undefined,
                 })} />
             </Label>}
+            {!!n.trailingDetail?.text.trim()&&<details><summary>Right-side text style</summary><div className="editor-style-grid">
+              <GoogleFontPicker inherit value={n.trailingDetail.typography?.font} onChange={font=>detailStyle("font",font)}/>
+              {([['size','Right-side size (pt)',6,60,.01],['weight','Right-side weight',100,900,100]] as const).map(([key,label,min,max,step])=><Label key={key}>{label}<Input aria-label={label} type="number" min={min} max={max} step={step} placeholder="Inherit" key={key+String(n.trailingDetail?.typography?.[key]??"")} defaultValue={n.trailingDetail?.typography?.[key]??""} onBlur={({currentTarget})=>{if(currentTarget.value==="")detailStyle(key,undefined);else if(currentTarget.validity.valid&&Number.isFinite(currentTarget.valueAsNumber))detailStyle(key,currentTarget.valueAsNumber);else currentTarget.value=String(n.trailingDetail?.typography?.[key]??"");}}/></Label>)}
+              <Label>Right-side italic<NativeSelect value={n.trailingDetail.typography?.italic===undefined?"":String(n.trailingDetail.typography.italic)} onChange={({currentTarget})=>detailStyle("italic",currentTarget.value===""?undefined:currentTarget.value==="true")}><NativeSelectOption value="">Inherit</NativeSelectOption><NativeSelectOption value="true">On</NativeSelectOption><NativeSelectOption value="false">Off</NativeSelectOption></NativeSelect></Label>
+              <Label>Right-side color <span className="row"><Input type="color" value={n.trailingDetail.typography?.color??"#000000"} onChange={({currentTarget})=>detailStyle("color",currentTarget.value)}/>{n.trailingDetail.typography?.color&&<Button variant="link" type="button" onClick={()=>detailStyle("color",undefined)}>Inherit</Button>}</span></Label>
+            </div></details>}
           </>
         )}
         {active && (

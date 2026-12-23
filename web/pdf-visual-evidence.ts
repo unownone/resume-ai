@@ -5,7 +5,7 @@ export type PdfBox=[number,number,number,number];
 export type PdfVisualElement={kind:"rule"|"border"|"image"|"filled-rect"|"unsupported-path";bbox:PdfBox;color?:string;strokeWidthPt?:number;pixelWidth?:number;pixelHeight?:number;paintIndex?:number};
 export type PdfVisualPage={page:number;elements:PdfVisualElement[];complete:boolean;verifiedBorderlessLinks?:import("./pdf-link-decoration-review.ts").BorderlessLink[]};
 export type PdfObservedText={text:string;bbox:PdfBox;start:number;end:number;sizePt?:number;faceName?:string;color?:string;wordAdvances?:import("./pdf-link-segments.ts").PdfWordAdvance[];paintIndex?:number};
-export type PdfVisualEvidence={pages:PdfVisualPage[];rows:Record<string,PdfObservedText[]>};
+export type PdfVisualEvidence={pages:PdfVisualPage[];rows:Record<string,PdfObservedText[]>;plainUnderlines?:Record<string,import("./pdf-plain-underline.ts").PdfPlainUnderline[]>};
 type Mat=[number,number,number,number,number,number];
 type Ops=Record<string,number>;
 const finite=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v);

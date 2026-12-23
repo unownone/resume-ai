@@ -54,3 +54,34 @@ test("page top only from exact first baseline on each selected paper page",()=>{
  const stale=structuredClone(input);stale.children[0].text="different";
  assert.deepEqual(proposeRegionTopInsets(stale,changed,{paper:"A4",flowPlan:plan}),[]);
 });
+
+test("only terminal natural two-line wrapping may receive an independently corroborated first-baseline gap",async()=>{
+ const {input}=fixture(),source=input.source;
+ const page=source.pages[1];
+ page.rows=[
+  {sourceId:"p",bbox:[40,40,550,50],measuredSizePt:10},
+  {sourceId:"q",bbox:[40,52,400,62],measuredSizePt:10},
+  {sourceId:"r",bbox:[40,80,530,90],measuredSizePt:10},
+  {sourceId:"s",bbox:[40,92,549,102],measuredSizePt:10},
+ ];
+ source.evidence.rows=source.evidence.rows.filter(r=>r.page!==2).concat([
+  {sourceId:"p",page:2,kind:"paragraph",runs:[{text:"Long independent source line extending across the available text width"}]},
+  {sourceId:"q",page:2,kind:"paragraph",runs:[{text:"with a verified continuation"}]},
+  {sourceId:"r",page:2,kind:"paragraph",runs:[{text:"Independent preceding sentence."}]},
+  {sourceId:"s",page:2,kind:"paragraph",runs:[{text:"Final source paragraph that naturally wraps in the candidate."}]},
+ ]);
+ source.observedFaceNames={...source.observedFaceNames,r:"Inter-Regular",s:"Inter-Regular"};
+ const {proposePdfContinuations,attachPdfContinuation}=await import("./pdf-continuation-review.ts");
+ const join=proposePdfContinuations(source,source.evidence).find(p=>p.firstSourceId==="p");assert(join);
+ const review=attachPdfContinuation(source,source.evidence,join),stage=stageImport(review);
+ const plan=proposePdfEditableFlow(source,review,stage.provenance,stage.children,{continuations:[join]});assert(plan);
+ const children=stage.children.map(n=>({...n,typography:{font:"Inter",size:10,weight:400 as const,italic:false}}));
+ const updated={source,review,provenance:stage.provenance,proofChildren:stage.children,children,plan,dates:[],joins:[join]};
+ const metrics:RegionParagraphMetric[]=stage.provenance.filter(p=>p.page===2).map((p,i)=>({
+  id:p.blockId,segment:1,region:"main",top:[20,60,80][i],height:[24,12,24][i],baseline:[30,70,90][i],marginBefore:[0,16,8][i],lineHeight:12,size:10,left:40,lines:i===1?1:2,
+ }));
+ const target=metrics[2].id;
+ assert.equal(proposeRegionGaps(updated,metrics).find(g=>g.blockId===target)?.spaceBefore,0);
+ assert(!proposeRegionGaps(updated,metrics.slice(1)).some(g=>g.blockId===target));
+ assert(!proposeRegionGaps(updated,metrics.map((m,i)=>i===2?{...m,lines:3}:m)).some(g=>g.blockId===target));
+});

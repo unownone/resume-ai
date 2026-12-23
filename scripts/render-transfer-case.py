@@ -7,6 +7,7 @@ Use an isolated, offline environment; -no-shell-escape is not a sandbox.
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -61,6 +62,39 @@ def unpack_generated_zip(path, dest):
         raise ValueError("Generated archive lacks main.tex")
 
 
+def consistent_rasters(root, case, browser):
+    b_hash=browser.get("browserExecutableSha256")
+    if not isinstance(b_hash,str) or not re.fullmatch(r"[a-f0-9]{64}",b_hash):
+        raise ValueError("Fresh editor browser executable SHA-256 is required")
+    documents={"reference":case["source_reference_pdf"]}
+    for output in case["outputs"]:
+        documents[output["format"]]=output["rendered_pdf"]
+    for descriptor in documents.values():
+        if evidence(root,descriptor["path"])!=descriptor:
+            raise ValueError("Consistent raster expected PDF bytes changed before launch")
+    request=dict(policy="chromium-pdfjs-96dpi-srgb-v1",dpi=DPI,rgb_tolerance=RGB_TOLERANCE,
+                 browser=dict(version=browser["browser"],executable_sha256=b_hash),documents=documents)
+    path=root/"consistent-raster-request.json"
+    with path.open("x") as out:
+        json.dump(request,out,indent=2)
+    script=Path(__file__).with_name("capture-consistent-raster.mjs")
+    run(["node",str(script),str(root)],root,root/"consistent-raster.log",timeout=240)
+    result_ref=evidence(root,"consistent-raster/evidence.json")
+    result=json.loads((root/result_ref["path"]).read_text())
+    if (result.get("policy"),result.get("dpi"),result.get("rgb_tolerance"),result.get("browser"))!=(
+            request["policy"],DPI,RGB_TOLERANCE,request["browser"]):
+        raise ValueError("Consistent raster policy or browser mismatch")
+    if set(result["documents"])!=set(documents):
+        raise ValueError("Consistent raster PDF inventory mismatch")
+    for key,pdf in documents.items():
+        row=result["documents"][key]
+        if row["pdf"]!=pdf or evidence(root,pdf["path"])!=pdf:
+            raise ValueError("Consistent raster PDF differs from exact input")
+        if not row["pages"] or any(evidence(root,p["raster"]["path"])!=p["raster"] for p in row["pages"]):
+            raise ValueError("Consistent raster page evidence missing or changed")
+    return result,result_ref
+
+
 def capture(root):
     spec = json.loads((root/"source.json").read_text())
     browser = json.loads((root/"browser-evidence.json").read_text())
@@ -78,7 +112,7 @@ def capture(root):
         raise ValueError("Saved fixture or raster hash mismatch")
     rev = browser["revision"]
     case = dict(id=spec["id"], source_format=spec["source_format"], source_input=src,
-                source_reference_pdf=ref, provenance=spec["provenance"], coverage=spec["coverage"],
+                source_reference_pdf=ref, browser_evidence=evidence(root,"browser-evidence.json"), provenance=spec["provenance"], coverage=spec["coverage"],
                 saved_fixture=fixture, saved_preview=dict(metadata=preview,rasters=rasters),outputs=[])
     manifest = dict(schemaVersion=1,dpi=DPI,rgb_tolerance=RGB_TOLERANCE,cases=[case],rejections=[])
     successes = []
@@ -123,6 +157,10 @@ def capture(root):
             failures.append(dict(format=kind,error=str(exc)))
     if seen != {"pdf","latex-zip","docx"}:
         failures.append(dict(error="Not all required browser downloads observed"))
+    try:
+        case["consistent_raster"],case["consistent_raster_evidence"]=consistent_rasters(root,case,browser)
+    except (OSError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as exc:
+        failures.append(dict(stage="consistent-raster",error=str(exc)))
     write_json(root/"manifest.json",manifest)
     write_json(root/"native-results.json",dict(successes=successes,failures=failures))
     return 1 if failures else 0

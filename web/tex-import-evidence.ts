@@ -7,6 +7,7 @@ type ReviewRow = {
   sourceId: string;
   kind: "header" | "heading" | "experience-heading" | "employer" | "role" | "bullet" | "paragraph";
   date?: { text: string; basis: "explicit-field" };
+  detail?: {text:string;basis:"separate-right-aligned-cell"};
   runs: Array<Omit<RichTextRun, "href"> & { link?: { href: string; evidence: "explicit-source" } }>;
 };
 type Options = { entry?: string; additionalFiles?: ReadonlyMap<string, Uint8Array>; signal?: AbortSignal };
@@ -59,9 +60,9 @@ export async function prepareTexImport(file: BrowserFile, options: Options = {})
       throw new Error("A TeX section exceeds the import review text limit");
     }
     if(node.dates&&node.dates.length>150)throw Error("A TeX date field exceeds the import review text limit");
-    const length=runs.reduce((n,r)=>n+r.text.length+(r.link?.href.length??0),node.dates?.length??0);
+    const length=runs.reduce((n,r)=>n+r.text.length+(r.link?.href.length??0),(node.dates?.length??0)+(node.trailingDetail?node.trailingDetail.text.length+1:0));
     if(length>IMPORT_LIMITS.rowText||(totalText+=length)>IMPORT_LIMITS.totalText)throw Error("The project exceeds the import review text budget");
-    rows.push({ sourceId: node.id, kind, runs, ...(node.dates?{date:{text:node.dates,basis:"explicit-field" as const}}:{}) });
+    rows.push({ sourceId: node.id, kind, runs, ...(node.dates?{date:{text:node.dates,basis:"explicit-field" as const}}:{}),...(node.trailingDetail?{detail:{text:node.trailingDetail.text,basis:"separate-right-aligned-cell" as const}}:{}) });
     for (const child of node.children ?? []) visit(child);
   }
   for (const node of project.nodes) visit(node);

@@ -1,6 +1,10 @@
+import { proveTexSourceFlow, type TexFlowEvent } from "./static-flow.ts";
 import type { ResumeNode, ResumeNodeType, RichTextRun, PaperSize } from "../domain/types.ts";
+import {portableHangingMarkerCommand,validPortableHangingMarker} from "./hanging-marker.ts";
+import {portablePlainDetailCommand,portableStyledDetailCommand} from "./trailing-detail.ts";
+import {trailingDetailMax} from "../domain/trailing-detail.ts";
 import {portableInlineSizeCommand,portableInlineSizeValue} from "./inline-size.ts";
-import {portableFlowCommands,validPortableFlowDimensions,portablePanelCommands,validPortablePanelDimensions,portableTopInsetCommand,validPortableTopInsets} from "./portable-flow.ts";
+import {portableFlowCommands,validPortableFlowDimensions,portablePanelCommands,validPortablePanelDimensions,portableOffsetPanelCommand,validPortablePanelStart,portableTopInsetCommand,validPortableTopInsets} from "./portable-flow.ts";
 
 import { defaultFontName, pdfSupportedFamily } from "../fonts/catalog.ts";
 import { safeHref } from "../domain/rich-text.ts";
@@ -140,7 +144,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       else if(/paper|landscape|layout|orientation/i.test(token))paperAmbiguous=true;
     }
   }
-  if (!entry) return { entries, nodes, issues, declaredPaper:undefined, paperWarning:undefined, sourceTypography:undefined, sourceDesign:undefined };
+  if (!entry) return { entries, nodes, issues, declaredPaper:undefined, paperWarning:undefined, sourceTypography:undefined, sourceDesign:undefined, sourceFlow:undefined };
   const active = new Set<string>();
   const declaredProseMacros=new Map<string,boolean>();
   const declaredFontSwitches=new Set<string>();
@@ -163,9 +167,17 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const portableInlineSize=preambleLines.includes(portableInlineSizeCommand)&&
     allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|def|gdef|let|edef|xdef|futurelet)\s*\{?\\ResumeAIRunSize\b/g)?.length===1&&
     !dynamicallyDefinedMacros.has("ResumeAIRunSize");
+  const recognizedHangingMarker=preamble.includes(uncomment(portableHangingMarkerCommand))&&decoder.decode(files.get(entry)!).includes(portableHangingMarkerCommand)&&
+    allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|def|gdef|let|edef|xdef|futurelet)\s*\{?\\ResumeAIHangingBullet\b/g)?.length===1;
+  const recognizedPlainDetail=preambleLines.includes(portablePlainDetailCommand)&&
+    allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|def|gdef|let|edef|xdef|futurelet)\s*\{?\\ResumeAIPlainTrailingDetail\b/g)?.length===1;
+  const recognizedStyledDetail=preambleLines.includes(portableStyledDetailCommand)&&
+    allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|def|gdef|let|edef|xdef|futurelet)\s*\{?\\ResumeAIStyledTrailingDetail\b/g)?.length===1;
   const portablePanel=portableFlow&&preamble.includes(portablePanelCommands)&&
     allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|def|let|edef)\s*\{?\\ResumeAIFlowPanelPage\b/g)?.length===1&&
     allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|def|let|edef)\s*\{?\\ResumeAIFlowSetPanelPadding\b/g)?.length===1;
+  const portableOffsetPanel=portablePanel&&preamble.includes(portableOffsetPanelCommand)&&
+    allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|def|let|edef)\s*\{?\\ResumeAIFlowOffsetPanelPage\b/g)?.length===1;
   for(const name of Object.keys(knownDialect) as DialectName[]){
     const declarations=preambleLines.filter(line=>/\\(?:newcommand|renewcommand|providecommand|def|let|edef)\b/.test(line)&&line.includes("\\"+name));
     if(declarations.length===1&&declarations[0]===knownDialect[name].decl)dialect.add(name);
@@ -173,25 +185,31 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const reachableDeclarations=new Map<string,string>();
   let staticSource:StaticTexTypography|undefined;
   const sourceTypography:Record<string,TexSourceRowTypography>=Object.create(null);
-  type SourceMarks={sourceFont?:string;sourceSize?:number;sourceLeading?:number};
+  type SourceMarks={sourceFont?:string;sourceSize?:number;sourceLeading?:number;sourceColor?:string};
   const runSource=new WeakMap<RichTextRun,SourceMarks>();
   const uniformSource=(runs:readonly RichTextRun[]):TexSourceRowTypography=>{
     const visible=runs.filter(r=>r.text.trim()),observed=visible.map(r=>runSource.get(r));
     if(!visible.length)return {};
     const all=(k:keyof SourceMarks)=>observed[0]?.[k]!==undefined&&observed.every(r=>r?.[k]===observed[0]?.[k])?observed[0]?.[k]:undefined;
     const font=all("sourceFont"),size=all("sourceSize"),lineHeight=all("sourceLeading");
+    const colors=visible.map((r,i)=>r.color??observed[i]?.sourceColor),color=colors[0]&&colors.every(c=>c===colors[0])?colors[0]:undefined;
     return {...(typeof font==="string"?{font}:{}),...(typeof size==="number"?{size}:{}),
-      ...(typeof lineHeight==="number"?{lineHeight}:{}),
+      ...(typeof lineHeight==="number"?{lineHeight}:{}),...(color?{color}:{}),
       ...(size!==undefined?{weight:visible.every(r=>r.bold)?700:400}:{}),...(visible.every(r=>r.italic)?{italic:true}:{})};
   };
   let expanded = 0;
   let section: ResumeNode | undefined;
   let expandedNodes = 0;
+  const flowEvents:TexFlowEvent[]=[];
   let tokenCount = 0;
-  const emit = (type: ResumeNodeType, richText: RichTextRun[], extra?: Pick<ResumeNode,"kind"|"dates">, proof?:TexSourceRowTypography) => {
+  const emit = (type: ResumeNodeType, richText: RichTextRun[], extra?: Pick<ResumeNode,"kind"|"dates"|"trailingDetail">, proof?:TexSourceRowTypography) => {
     const first = richText.findIndex((run) => run.text.trim() !== "");
     if (first === -1) return;
     const typography={...uniformSource(richText),...proof};
+    // Uniform source ink belongs to the independently reviewed row typography.
+    // Mixed and linked glyphs keep exact known local run ink; a missing
+    // witness is never replaced by an invented body/accent color.
+    richText=richText.map(run=>{const color=run.color??runSource.get(run)?.sourceColor;return color&&(!typography.color||run.href)?{...run,color}:run;});
     richText = richText.slice(first, richText.findLastIndex((run) => run.text.trim() !== "") + 1);
     richText[0] = { ...richText[0], text: richText[0].text.trimStart() };
     const last = richText.length - 1;
@@ -209,7 +227,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const entryDir = dirname(entry);
   const graphicDirs: string[] = [];
   type Marks = Omit<RichTextRun, "text"> & SourceMarks;
-  const sourceMarks=():SourceMarks=>{const normal=staticSource?.size("normalsize");return {sourceFont:staticSource?.mainFont,sourceSize:normal?.size,sourceLeading:normal?.lineHeight};};
+  const sourceMarks=():SourceMarks=>{const normal=staticSource?.size("normalsize");return {sourceFont:staticSource?.mainFont,sourceSize:normal?.size,sourceLeading:normal?.lineHeight,sourceColor:staticSource?.ink?.defaultColor};};
   function visit(file: string, bodyOnly: boolean, definitionsOnly = false) {
     if (active.has(file)) throw new Error("Cyclic TeX inputs");
     if (active.size > 16) throw new Error("TeX input nesting exceeds limit");
@@ -366,8 +384,13 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       [...files.keys()].some(path=>/(^|\/)article\.cls$/i.test(path)));
     let runs: RichTextRun[] = [];
     let kind: ResumeNodeType = "paragraph";
+    let previousBoundary:{id:string;end:number;kind:"regular"|"section";exitPitchPt?:number}|undefined;
+    let scopedDisplay:{end:number}|undefined;
+    const normalPitch=staticSource?.normalBaselinePt!==undefined&&staticSource.paragraphGap!==undefined?staticSource.normalBaselinePt+staticSource.paragraphGap:undefined;
+    const literalPitch=(id:string,distancePt:number,basis:NonNullable<TexSourceRowTypography["baselinePitch"]>["basis"])=>Number.isFinite(distancePt)&&distancePt>0&&distancePt<=120?{previousSourceId:id,distancePt:Math.round(distancePt*10000)/10000,basis}:undefined;
     let layoutReported=false;
     function layoutNotice(index:number){
+      previousBoundary=undefined;
       if(layoutReported)return;layoutReported=true;
       report(index,"unsupported","Explicit TeX typography and positioning not applied · review hierarchy and layout");
     }
@@ -376,7 +399,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
     let previousList:{end:number;id:string}|undefined;
     const lastId=()=>expandedNodes?"tex-"+(expandedNodes-1):undefined;
     const whitespaceOnly=(a:number,b:number)=>a<=b&&/^\s*$/.test(source.slice(a,b));
-    const flush = () => {
+    const flush = (explicitEnd?:number,parContext?:{index:number;depth:number;marks:Marks}) => {
       const list=environmentStack.at(-1);
       const previous=lastId(),style=uniformSource(runs);
       const sameBase=style.size!==undefined&&style.size===staticSource?.baseSize&&style.lineHeight!==undefined;
@@ -385,7 +408,15 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           {spaceBefore:staticSource.list.boundaryGap,gapBasis:"literal-list-boundary" as const,previousSourceId:previous}:
         (list.items??0)>1&&previous&&sourceTypography[previous]?.size===style.size?
           {spaceBefore:staticSource.list.itemGap,gapBasis:"literal-item-gap" as const,previousSourceId:previous}:undefined:undefined;
-      emit(kind,runs,undefined,proof); runs = []; kind = "paragraph";
+      // A simple display-size group which has already closed when the
+      // explicit outer \par runs uses the ordinary article paragraph
+      // baseline. The display size must never become an inferred baseline.
+      const scoped=!!(scopedDisplay&&parContext?.depth===0&&style.size!==undefined&&style.size!==staticSource?.baseSize&&style.font&&parContext.marks.sourceSize===staticSource?.baseSize&&parContext.marks.sourceLeading!==undefined&&whitespaceOnly(scopedDisplay.end,parContext.index));
+      const visible=runs.some(r=>r.text.trim()),ordinary=visible&&kind==="paragraph"&&(sameBase||scoped)&&explicitEnd!==undefined&&!environmentStack.some(scope=>/^(itemize|enumerate|description|tabular|multicols|array|math)$/.test(scope.name));
+      const pitch=ordinary&&previousBoundary&&previous===previousBoundary.id&&normalPitch!==undefined?literalPitch(previousBoundary.id,previousBoundary.kind==="section"?(previousBoundary.exitPitchPt??NaN):normalPitch,previousBoundary.kind==="section"?"literal-section-exit":"literal-paragraph"):undefined;
+      emit(kind,runs,undefined,{...proof,...(pitch?{baselinePitch:pitch}:{})});
+      if(visible)previousBoundary=ordinary&&lastId()?{id:lastId()!,end:explicitEnd!,kind:"regular"}:undefined;
+      runs = []; kind = "paragraph";scopedDisplay=undefined;
     };
     function put(text: string, marks: Marks) {
       text=text.replace(/\s+/g," ");
@@ -393,11 +424,12 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       const last=runs.at(-1);
       if(last?.text.endsWith(" ")&&text.startsWith(" ")) text=text.slice(1);
       if(!text)return;
-      const {sourceFont,sourceSize,sourceLeading,...richMarks}=marks;
-      const observed={sourceFont,sourceSize,sourceLeading};
+      const {sourceFont,sourceSize,sourceLeading,sourceColor,...richMarks}=marks;
+      if(richMarks.color===undefined)delete richMarks.color;
+      const observed={sourceFont,sourceSize,sourceLeading,sourceColor};
       const previous=runs.at(-1),old=previous&&runSource.get(previous);
       if(previous&&previous.href===richMarks.href&&previous.color===richMarks.color&&previous.sizePt===richMarks.sizePt&&["bold","italic","underline","strike"].every(k=>previous[k as keyof Omit<RichTextRun,"text">]===richMarks[k as keyof Omit<RichTextRun,"text">])&&
-        old?.sourceFont===sourceFont&&old?.sourceSize===sourceSize&&old?.sourceLeading===sourceLeading)previous.text+=text;
+        old?.sourceFont===sourceFont&&old?.sourceSize===sourceSize&&old?.sourceLeading===sourceLeading&&old?.sourceColor===sourceColor)previous.text+=text;
       else {const run={text,...richMarks};runs.push(run);runSource.set(run,observed);}
     }
     function parseRange(from:number,end:number,initial:Marks,depth:number,inline=false,literal=false){
@@ -408,14 +440,19 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         if(++tokenCount>100000)throw Error("TeX token expansion exceeds limit");
         if(source[i]==="{"){
           const span=group(source,i,end)!;
-          parseRange(span.start,span.end,marks,depth+1,inline,raw||math);i=span.next;continue;
+          const simpleDisplay=depth===0&&!inline&&!raw&&!math&&marks.sourceSize===staticSource?.baseSize&&marks.sourceLeading!==undefined&&runs.every(r=>!r.text.trim())&&/^(?:\\(?:small|large|Large|LARGE|huge|Huge))(?:(?:\s*\\(?:bfseries|mdseries|itshape|upshape)\b)|(?:\s*\\color\{[A-Za-z]+\}))*\s+[^\\{}\r\n]+\s*$/u.test(source.slice(span.start,span.end));
+          parseRange(span.start,span.end,marks,depth+1,inline,raw||math);
+          if(simpleDisplay)scopedDisplay={end:span.next};
+          i=span.next;continue;
         }
         if(source[i]==="}")throw Error("Unmatched TeX group");
         if(source[i]!=="\\"){
           let stop=i+1;
           while(stop<end&&!/[\\{}]/.test(source[stop]))stop++;
+          let tokenEnd=i;
           for(const token of source.slice(i,stop).split(/(\n[ \t\r]*\n)/)){
-            if(!inline && /^\n[ \t\r]*\n$/.test(token))flush();
+            tokenEnd+=token.length;
+            if(!inline && /^\n[ \t\r]*\n$/.test(token))flush(tokenEnd);
             else for(const part of token.split(/(\$\$|\$)/)){
               if(part==="$"||part==="$$"){math=!math;put(part,marks);}
               else {
@@ -437,6 +474,38 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           else report(index,"unsupported","Missing argument for TeX command: "+cmd);
         };
         const requireArg=()=>{const g=arg();if(!g)throw Error("Missing required argument: "+cmd);return g};
+        if(cmd==="ResumeAIHangingBullet"){
+          if(!recognizedHangingMarker||inline){
+            for(let n=0;n<5;n++)if(!arg())break;
+            report(index,"missing-content","Unverified hanging marker command cannot be safely recovered");continue;
+          }
+          flush();const indent=value(requireArg()),inset=value(requireArg()),marker=value(requireArg()),color=value(requireArg());
+          if(!validPortableHangingMarker(indent,inset,marker,color))throw Error("Invalid reviewed native marker geometry");
+          parseArg(requireArg());emit("bullet",runs);runs=[];
+          report(index,"unsupported","Native marker text recovered · review list styling and indentation");
+          continue;
+        }
+        if(cmd==="ResumeAIPlainTrailingDetail"||cmd==="ResumeAIStyledTrailingDetail"){
+          const plain=cmd==="ResumeAIPlainTrailingDetail";
+          if(!(plain?recognizedPlainDetail:recognizedStyledDetail)||inline){
+            for(let n=0;n<2;n++)if(!arg())break;
+            report(index,"missing-content","Unverified trailing-detail command cannot be safely recovered");continue;
+          }
+          flush();parseArg(requireArg());const title=runs;runs=[];
+          parseArg(requireArg());const detailRuns=runs;runs=[];
+          const text=detailRuns.map(r=>r.text).join("").trim();
+          const plainText=plain&&text.length>0&&text.length<=trailingDetailMax&&
+            !/[\u0000-\u001f\u007f-\u009f]/u.test(text)&&title.some(r=>r.text.trim())&&
+            detailRuns.every(r=>!r.href&&r.sizePt===undefined&&!r.color&&
+              !!r.bold===!!marks.bold&&!!r.italic===!!marks.italic&&!!r.underline===!!marks.underline&&!!r.strike===!!marks.strike);
+          if(plainText)emit("paragraph",title,{trailingDetail:{text}});
+          else{
+            report(index,"unsupported","Trailing detail layout or typography requires review · visible label and link retained inline");
+            const gap=title.length&&detailRuns.length&&!/\s$/u.test(title.at(-1)!.text)&&!/^\s/u.test(detailRuns[0].text)?[{text:" "}]:[];
+            emit("paragraph",[...title,...gap,...detailRuns]);
+          }
+          continue;
+        }
         if(cmd==="ResumeAIRunSize"){
           if(!portableInlineSize){
             for(let n=0;n<2;n++)if(!arg())break;
@@ -477,15 +546,17 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           const href=safeHref(value(target).replace(/\\([%#&_{}$])/g,"$1"));
           const label=cmd==="href"?requireArg():target;
           if(!href)report(index,"unsupported","Unsafe or relative link omitted");
-          if(cmd==="url")put(value(target).replace(/\\([%#&_{}$])/g,"$1"),href?{...marks,href}:marks);
-          else parseArg(label,href?{...marks,href}:marks,raw||math||value(label)===value(target));
+          const linkMarks=href?{...marks,href,sourceColor:staticSource?.ink?.linkColor}:marks;
+          if(href&&staticSource?.ink?.linkColor)delete linkMarks.color;
+          if(cmd==="url")put(value(target).replace(/\\([%#&_{}$])/g,"$1"),linkMarks);
+          else parseArg(label,linkMarks,raw||math||value(label)===value(target));
           continue;
         }
         if(Object.hasOwn(symbols,cmd)){if(/^[a-z]/i.test(cmd)){const empty=group(source,i,end);if(empty&&empty.start===empty.end)i=empty.next;}put(symbols[cmd],marks);continue;}
         if(cmd==="bfseries"||cmd==="itshape"||cmd==="em"||cmd==="normalfont"||cmd==="mdseries"||cmd==="upshape"){
           if(cmd==="bfseries")marks.bold=true;
           if(cmd==="itshape"||cmd==="em")marks.italic=true;
-          if(cmd==="normalfont"){marks={...sourceMarks(),sourceSize:marks.sourceSize,sourceLeading:marks.sourceLeading};raw=literal;}
+          if(cmd==="normalfont"){marks={...sourceMarks(),sourceSize:marks.sourceSize,sourceLeading:marks.sourceLeading,sourceColor:marks.sourceColor,...(marks.color?{color:marks.color}:{})};raw=literal;}
           if(cmd==="mdseries")delete marks.bold;
           if(cmd==="upshape")delete marks.italic;
           while(i<end&&/[ \t]/.test(source[i]))i++;continue;
@@ -514,8 +585,18 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         if(!inline&&wrapper){
           flush();
           if(wrapper.kind==="section"){
-            const size=staticSource?.size(wrapper.size);parseArg(requireArg(),{...marks,bold:true,sourceSize:size?.size,sourceLeading:size?.lineHeight});
-            emit("section",runs);runs=[];continue;
+            const size=staticSource?.size(wrapper.size);parseArg(requireArg(),{...marks,bold:true,sourceSize:size?.size,sourceLeading:size?.lineHeight,...(wrapper.colorName?{sourceColor:staticSource?.ink?.colors.get(wrapper.colorName),color:undefined}:{})});
+            const spacing=wrapper.spacing,known=spacing&&normalPitch!==undefined&&size?.size!==undefined&&staticSource?.baseSize!==undefined&&size.size<=staticSource.baseSize*1.3&&
+              runs.some(r=>r.text.trim())&&!environmentStack.some(scope=>/^(itemize|enumerate|description|tabular|multicols|array|math)$/.test(scope.name));
+            const prior=lastId(),regular=known&&previousBoundary?.kind==="regular"&&previousBoundary.id===prior&&whitespaceOnly(previousBoundary.end,index),list=known&&previousList&&previousList.id===prior&&whitespaceOnly(previousList.end,index)&&staticSource?.list;
+            const enter=regular?literalPitch(prior!,normalPitch!+spacing!.prePt,"literal-section-entry"):list?literalPitch(prior!,staticSource!.normalBaselinePt!+staticSource!.list!.boundaryGap+spacing!.prePt,"literal-list-section-entry"):undefined;
+            const color=known?staticSource?.ink?.colors.get(spacing!.ruleColorName):undefined;
+            const ruleDistance=known?normalPitch!+spacing!.ruleBeforePt-spacing!.ruleWidthPt/2:undefined;
+            const divider=color&&ruleDistance!==undefined&&ruleDistance>=0&&ruleDistance<=24?{color,widthPt:spacing!.ruleWidthPt,baselineDistancePt:Math.round(ruleDistance*10000)/10000}:undefined;
+            const exitPitch=known?2*normalPitch!+spacing!.ruleBeforePt+spacing!.ruleAfterPt:undefined;
+            emit("section",runs,undefined,{...(enter?{baselinePitch:enter}:{}),...(divider?{divider}:{})});
+            previousBoundary=known&&lastId()&&exitPitch!==undefined&&exitPitch>0&&exitPitch<=120?{id:lastId()!,end:i,kind:"section",exitPitchPt:exitPitch}:undefined;
+            runs=[];continue;
           }
           parseArg(requireArg(),{...marks,bold:true});const title=runs;runs=[];
           parseArg(requireArg(),{...marks,italic:true});const dateRuns=runs,dates=dateRuns.map(r=>r.text).join("").trim();runs=[];
@@ -529,19 +610,23 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
               !environmentStack.some(scope=>/^(itemize|enumerate|description)$/.test(scope.name));
             const boundary=base&&staticSource?.list&&previousList&&lastId()===previousList.id&&whitespaceOnly(previousList.end,index)?
               {spaceBefore:staticSource.list.boundaryGap,gapBasis:"literal-list-boundary" as const,previousSourceId:previousList.id}:{};
-            emit("role",title,{dates},{...boundary,date:{...(dateProof.font?{font:dateProof.font}:{}),...(dateProof.size?{size:dateProof.size}:{}),italic:true}});
+            const prior=lastId(),from=base&&previousBoundary&&prior===previousBoundary.id&&whitespaceOnly(previousBoundary.end,index)&&normalPitch!==undefined?literalPitch(previousBoundary.id,previousBoundary.kind==="section"?(previousBoundary.exitPitchPt??NaN):normalPitch,previousBoundary.kind==="section"?"literal-section-exit":"literal-paragraph"):undefined;
+            emit("role",title,{dates},{...boundary,...(from?{baselinePitch:from}:{}),date:{...(dateProof.font?{font:dateProof.font}:{}),...(dateProof.size?{size:dateProof.size}:{}),...(dateProof.color?{color:dateProof.color}:{}),italic:true}});
             previousRole=base&&lastId()?{end:i,id:lastId()!}:undefined;
+            previousBoundary=base&&lastId()?{end:i,id:lastId()!,kind:"regular"}:undefined;
           }else {report(index,"unsupported","Forwarded right cell is not a verified literal date; retained visibly");emit("paragraph",[...title,{text:" "},...dateRuns]);previousRole=undefined;}
           continue;
         }
-        if(cmd==="ResumeAIFlowPanelPage"){
-          if(!portablePanel||inline){
-            for(let n=0;n<7;n++)if(!arg())break;
+        if(cmd==="ResumeAIFlowPanelPage"||cmd==="ResumeAIFlowOffsetPanelPage"){
+          const offset=cmd==="ResumeAIFlowOffsetPanelPage";
+          if(!(offset?portableOffsetPanel:portablePanel)||inline){
+            for(let n=0;n<(offset?8:7);n++)if(!arg())break;
             report(index,"missing-content","Unverified reviewed-panel command cannot be safely recovered");
             continue;
           }
           flush();const fraction=value(requireArg()),gutter=value(requireArg()),color=value(requireArg()),padding=value(requireArg());
           if(!validPortableFlowDimensions(fraction,gutter)||!validPortablePanelDimensions(color,padding))throw Error("Invalid reviewed TeX panel geometry");
+          if(offset&&!validPortablePanelStart(value(requireArg())))throw Error("Invalid reviewed exterior panel offset");
           for(let part=0;part<3;part++){
             const body=requireArg();parseRange(body.start,body.end,marks,depth+1,false,raw||math);flush();
           }
@@ -603,8 +688,9 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         if(cmd==="item"||cmd==="par"||cmd==="textbullet"||cmd==="\\"||cmd==="newline"||cmd==="linebreak"||cmd==="newpage"||cmd==="clearpage"){
           if(cmd==="textbullet"){const empty=group(source,i,end);if(empty&&empty.start===empty.end)i=empty.next;}
           if(inline)put(" ",marks);
-          else {flush();if(cmd==="item"||cmd==="textbullet"){kind="bullet";const scope=environmentStack.at(-1);if(scope?.name==="itemize"){scope.items=(scope.items??0)+1;if(option)scope.listProof=false;
+          else {flush(cmd==="par"?i:undefined,cmd==="par"?{index,depth,marks}:undefined);if(cmd!=="par")previousBoundary=undefined;if(cmd==="item"||cmd==="textbullet"){kind="bullet";const scope=environmentStack.at(-1);if(scope?.name==="itemize"){scope.items=(scope.items??0)+1;if(option)scope.listProof=false;
               if(scope.items===1)scope.firstBoundary=scope.beginOffset!==undefined&&whitespaceOnly(scope.beginOffset,index);}if(option)parseArg(option);}}
+          if(cmd==="newpage"&&depth===0&&!inline&&!environmentStack.length)flowEvents.push({kind:"page",file,offset:index,row:expandedNodes});
           if(cmd==="newpage"||cmd==="clearpage")report(index,"unsupported","Explicit page break requires layout review");
           continue;
         }
@@ -621,7 +707,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           }
           const ending=cmd==="end"&&environment==="itemize"&&environmentStack.at(-1)?.name==="itemize"?environmentStack.at(-1):undefined;
           const endingBullet=ending&&kind==="bullet"&&runs.some(r=>r.text.trim())&&ending.listProof&&uniformSource(runs).size===staticSource?.baseSize;
-          if(!inline)flush();
+          if(!inline){flush();previousBoundary=undefined;}
           if(endingBullet&&lastId())previousList={end:i,id:lastId()!};
           const listOption=cmd==="begin"&&/^(itemize|enumerate|description)$/.test(environment)?group(source,i,end,"[","]"):undefined;
           if(listOption){i=listOption.next;layoutNotice(index);}
@@ -646,11 +732,17 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
                 i=placement.next;
               }
             };
-            if(environment==="minipage"){placements(3);requireArg();}
+            if(environment==="minipage"){
+              const placement=group(source,i,end,"[","]");let count=0,position="";
+              if(placement){position=value(placement).trim();i=placement.next;count++;}
+              for(let j=0;j<2;j++){const next=group(source,i,end,"[","]");if(!next)break;i=next.next;count++;}
+              const width=value(requireArg()).trim();
+              if(depth===0&&!inline&&environmentStack.length===1)flowEvents.push({kind:"begin",file,offset:index,row:expandedNodes,width,placement:count===1?position:""});
+            }
             else if(environment==="tabular"||environment==="array"){placements(1);requireArg();}
             else if(environment==="tabular*"||environment==="tabularx"){requireArg();placements(1);requireArg();}
             else if(environment==="multicols")requireArg();
-          }
+          }else if(environment==="minipage"&&depth===0&&!inline&&!environmentStack.length)flowEvents.push({kind:"end",file,offset:i,row:expandedNodes});
           continue;
         }
         if(cmd==="fontspec"||cmd==="setmainfont"||cmd==="setsansfont"||cmd==="setmonofont"){
@@ -680,8 +772,18 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         if(cmd==="textcolor"&&option&&value(option)==="HTML"){
           const ink=value(requireArg()),content=requireArg();
           if(/^[0-9a-f]{6}$/iu.test(ink)&&!declaredMacroNames.has(cmd)&&!dynamicallyDefinedMacros.has(cmd))parseArg(content,{...marks,color:"#"+ink.toLowerCase()});
-          else { layoutNotice(index);parseArg(content); }
+          else { layoutNotice(index);const local={...marks,sourceColor:undefined};delete local.color;parseArg(content,local); }
           continue;
+        }
+        if((cmd==="color"||cmd==="textcolor")&&!option){
+          const name=value(requireArg()).trim(),color=!declaredMacroNames.has(cmd)&&!dynamicallyDefinedMacros.has(cmd)?staticSource?.ink?.colors.get(name):undefined;
+          if(!color)layoutNotice(index);
+          if(cmd==="color"){marks.sourceColor=color;delete marks.color;while(i<end&&/[ \t]/u.test(source[i]))i++;}
+          else {const local={...marks,sourceColor:color};delete local.color;parseArg(requireArg(),local);}
+          continue;
+        }
+        if(cmd==="normalcolor"){
+          marks.sourceColor=staticSource?.ink?.defaultColor;delete marks.color;if(!marks.sourceColor)layoutNotice(index);continue;
         }
         if(Object.hasOwn(layoutArguments,cmd)){
           layoutNotice(index);
@@ -691,7 +793,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         }
         if(layoutWords.has(cmd)){
           const observed=staticSource?.size(cmd);
-          if(observed){marks.sourceSize=observed.size;marks.sourceLeading=observed.lineHeight;}
+          if(observed){marks.sourceSize=observed.size;marks.sourceLeading=observed.lineHeight;}else previousBoundary=undefined;
           while(i<end&&/[ \t]/.test(source[i]))i++;continue;}
         if(cmd==="rule"&&option){
           // Bounded zero-width font-metric edge of the portable writer. Its
@@ -711,6 +813,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         if(/^(hline|strut|vfill|phantomsection|nopagebreak|nointerlineskip)$/.test(cmd)){
           layoutNotice(index);continue;
         }
+        previousBoundary=undefined;
         const dynamic = /^(?:verb\*?|if[a-zA-Z]*|else|fi|directlua|luaexec|csname|expandafter|edef|xdef|catcode|scantokens|loop|newcommand|renewcommand|providecommand|def|let)$/.test(command.name);
         // Preserve visible arguments without interpreting user-defined macros.
         // A command with no literal argument can inject content inaccessible
@@ -734,7 +837,8 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const declaredPaper=!paperAmbiguous&&supportedClassCount===1&&paperHints.size===1?[...paperHints][0]:undefined;
   const paperWarning=(!declaredPaper&&(paperHints.size>0||paperAmbiguous))
     ?"TeX paper declaration is unsupported or conflicting; keep the current paper until reviewed.":undefined;
-  return { entries, entry, nodes, issues, declaredPaper, paperWarning, sourceTypography, sourceDesign:staticSource?{font:staticSource.mainFont,size:staticSource.baseSize,...(declaredPaper?staticSource.margins:{})}:undefined };
+  const sourceFlow=issues.some(issue=>issue.kind==="missing-content")?undefined:proveTexSourceFlow(flowEvents,sources,[...reachableDeclarations.values()],expandedNodes,declaredPaper,staticSource?.margins);
+  return { entries, entry, nodes, issues, declaredPaper, paperWarning, sourceTypography, sourceFlow, sourceDesign:staticSource?{font:staticSource.mainFont,size:staticSource.baseSize,...(declaredPaper?staticSource.margins:{}),...(staticSource.ink?.linkColor&&staticSource.ink.underlineLinks===false?{linkStyle:{color:staticSource.ink.linkColor,underlineLinks:false as const}}:{})}:undefined };
 }
 
 /** Read a bounded UTF-8 ZIP in memory. Only stored/deflated regular files. */

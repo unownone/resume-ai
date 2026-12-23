@@ -20,7 +20,7 @@ function templateNode(node: ResumeNode): unknown {
     const style = [!!run.bold, !!run.italic, !!run.underline, !!run.strike, run.href ?? null, run.color ?? null, run.sizePt ?? null];
     if (JSON.stringify(styles.at(-1)) !== JSON.stringify(style)) styles.push(style);
   }
-  return { ...fixed, trailingDetail: trailingDetail ? { href: trailingDetail.href ?? null } : null,
+  return { ...fixed, trailingDetail: trailingDetail ? { href: trailingDetail.href ?? null, typography: trailingDetail.typography ?? null } : null,
     marks: styles.some(s => s.some(Boolean)) ? styles : [],
     children: (children ?? []).map(templateNode) };
 }

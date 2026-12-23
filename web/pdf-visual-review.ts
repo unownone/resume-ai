@@ -1,3 +1,4 @@
+import {verifiedPdfDetailReplay,type TrailingDetailPair} from "./pdf-trailing-detail-review.ts";
 import type {ResumeNode} from "../packages/domain/types.ts";
 import type {ImportEvidence} from "../server/import-evidence.ts";
 import type {PdfEvidence} from "./pdf-import-evidence.ts";
@@ -9,7 +10,7 @@ import {exactBundledPdfFace} from "./pdf-font-review.ts";
 type ColorProposal={sourceId:string;blockId:string;page:number;color:string;markerColor?:string};
 const rowText=(row:ImportEvidence["rows"][number])=>row.runs.map(run=>run.text).join("");
 /** Apply a uniform color only to a uniquely mapped, unchanged source row, with independent exact evidence for every inheriting descendant. */
-export function proposePdfColors(source:PdfEvidence,review:ImportEvidence,provenance:readonly {sourceId:string;blockId:string;page?:number}[],nodes:readonly ResumeNode[],continuations:readonly ContinuationPair[]=[],datePairs:readonly DatePair[]=[],mixedRunColorsAccepted=false):ColorProposal[]{
+export function proposePdfColors(source:PdfEvidence,review:ImportEvidence,provenance:readonly {sourceId:string;blockId:string;page?:number}[],nodes:readonly ResumeNode[],continuations:readonly ContinuationPair[]=[],datePairs:readonly DatePair[]=[],mixedRunColorsAccepted=false,detailPairs:readonly TrailingDetailPair[]=[]):ColorProposal[]{
  if(!source.visualEvidence||review.format!=="pdf")return [];
  const byId=new Map<string,ResumeNode>();
  function visit(items:readonly ResumeNode[]){for(const item of items){byId.set(item.id,item);visit(item.children??[]);}}
@@ -31,7 +32,8 @@ export function proposePdfColors(source:PdfEvidence,review:ImportEvidence,proven
    const mapping=provenance.filter(p=>p.sourceId===row.sourceId&&p.page===row.page);
    if(mapping.length!==1||provenance.filter(p=>p.blockId===mapping[0].blockId).length!==1)return [];
    const node=byId.get(mapping[0].blockId);
-   if(!node||node.hidden||node.text!==rowText(row)||node.dates!==row.date?.text||node.trailingDetail)return [];
+   if(!node||node.hidden||node.text!==rowText(row)||node.dates!==row.date?.text||node.trailingDetail?.text!==row.detail?.text||node.trailingDetail?.href||(row.detail&&node.type!=="paragraph"))return [];
+   if(row.detail&&!verifiedPdfDetailReplay(source,review,row,provenance,detailPairs))return [];
    if(row.date){
      const pairs=datePairs.filter(p=>p.roleSourceId===row.sourceId),pair=pairs[0];
      if(pairs.length!==1||colorFor(pair.dateSourceId)!==color||row.kind!=="role"||node.type!=="role"||pair.page!==row.page||review.rows.some(r=>r.sourceId===pair.dateSourceId)||provenance.some(p=>p.sourceId===pair.dateSourceId)||datePairs.filter(p=>p.dateSourceId===pair.dateSourceId).length!==1)return [];

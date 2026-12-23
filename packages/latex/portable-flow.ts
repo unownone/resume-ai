@@ -106,3 +106,16 @@ export function validPortableTopInsets(values:readonly string[]){
  return values.length===4&&values.every(value=>/^\d{1,2}(?:\.\d{1,6})?mm$/u.test(value)&&
    Number(value.slice(0,-2))>=0&&Number(value.slice(0,-2))<=60);
 }
+
+// External panel start is normal vertical flow *outside* the painted box.
+// Keep the original zero-offset writer macro compatible and reuse its exact
+// native measurement/fallback contract for the additional literal argument.
+export const portableOffsetPanelCommand=portablePanelCommands
+ .slice(portablePanelCommands.indexOf(String.raw`\newcommand{\ResumeAIFlowPanelPage}`))
+ .replace(String.raw`\ResumeAIFlowPanelPage}[7]`,String.raw`\ResumeAIFlowOffsetPanelPage}[8]`)
+ .replace(/#([567])/g,(_token,n:string)=>"#"+(Number(n)+1))
+ .replace(String.raw`\vspace{0pt}\noindent`+"\n"+String.raw`\colorbox`,
+  String.raw`\vspace{0pt}\vspace*{#5}\noindent`+"\n"+String.raw`\colorbox`);
+export function validPortablePanelStart(value:string){
+ return /^\d{1,2}(?:\.\d{1,3})?bp$/u.test(value)&&Number(value.slice(0,-2))<=80;
+}

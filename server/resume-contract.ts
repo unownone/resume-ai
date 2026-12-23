@@ -107,6 +107,7 @@ export function childrenSchema<TStyle extends Partial<ResumeDesign>>(style: { pa
     trailingDetail: z.strictObject({
       text: z.string().trim().min(1).max(trailingDetailMax).regex(/^[^\u0000-\u001f\u007f-\u009f]+$/u),
       href: z.string().max(2048).refine((value) => !!safeHref(value), "Unsupported link URL.").optional(),
+      typography:z.strictObject({font:resumeFont,size:z.number().min(6).max(60),weight:z.number().min(100).max(900),italic:z.boolean(),color}).partial().optional(),
     }).optional(),
     pageBreakBefore: z.boolean().optional(),
     dividerAfter: z.strictObject({color,widthPt:z.number().min(.25).max(3),gapPt:z.number().min(0).max(24)}).optional(),

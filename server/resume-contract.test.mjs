@@ -163,3 +163,17 @@ test('bounded run size survives exact draft projection and source evidence impor
  const {importEvidence,stageImport}=await import('./import-evidence.ts');const source=z.strictObject(importEvidence).parse({format:'latex',rows:[{sourceId:'r',kind:'paragraph',runs:[{text:'A',sizePt:9.96},{text:'B',sizePt:11.96}]}]});
  assert.deepEqual(stageImport(source).children[0].richText,[{text:'A',sizePt:9.96},{text:'B',sizePt:11.96}]);
 });
+test('reviewed paragraph trailing detail is separate from role dates, styled and template locked',async()=>{
+ const {importEvidence,stageImport}=await import('./import-evidence.ts');
+ const schema=z.strictObject(importEvidence),row={sourceId:'r',kind:'paragraph',runs:[{text:'Fictional certification in analysis'}],detail:{text:'2022',basis:'separate-right-aligned-cell'}};
+ const st=stageImport(schema.parse({format:'pdf',rows:[row]}));
+ assert.equal(st.children[0].text,'Fictional certification in analysis');assert.deepEqual(st.children[0].trailingDetail,{text:'2022'});assert.equal(st.children[0].dates,undefined);
+ assert.equal(schema.safeParse({format:'pdf',rows:[{...row,kind:'role'}]}).success,false);assert.equal(schema.safeParse({format:'pdf',rows:[{...row,date:{text:'2020–2022',basis:'explicit-field'}}]}).success,false);assert.equal(schema.safeParse({format:'pdf',rows:[{...row,detail:{...row.detail,text:'X'.repeat(161)}}]}).success,false);
+ const detail={text:'2022',typography:{font:'Noto Sans',size:9.96,weight:400,italic:true,color:'#000000'}};
+ const updated={...input,children:[{...st.children[0],trailingDetail:detail}]};const saved=edit.parse(updated);
+ assert.deepEqual(projectVisibleNodes(saved.children)[0].trailingDetail,detail);
+ const locked={...updated,lockMode:'template'};const changed=structuredClone(locked);changed.children[0].trailingDetail.typography.size=10;assert.throws(()=>assertResumeEdit(locked,changed),/Template locked/);
+ changed.children[0].trailingDetail.typography.size=9.96;changed.children[0].trailingDetail.text='2023';assert.doesNotThrow(()=>assertResumeEdit(locked,changed));
+ for(const bad of [{...detail.typography,size:61},{...detail.typography,weight:20},{...detail.typography,color:'red'},{...detail.typography,font:'Unknown Face'}])assert.equal(edit.safeParse({...updated,children:[{...updated.children[0],trailingDetail:{...detail,typography:bad}}]}).success,false);
+ const {resolveTrailingDetailTypography}=await import('../packages/domain/trailing-detail.ts');assert.deepEqual(resolveTrailingDetailTypography(undefined),{});assert.deepEqual(resolveTrailingDetailTypography(detail.typography),detail.typography);assert.deepEqual(resolveTrailingDetailTypography({font:'Unknown',size:100,color:'bad',weight:20,italic:false}),{italic:false});
+});

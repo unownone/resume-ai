@@ -566,6 +566,7 @@
 [data-reviewed-left-panel] .sheet-main {
   background-color: var(--reviewed-left-panel-color);
   padding: var(--reviewed-left-panel-padding);
+  margin-top: var(--reviewed-left-panel-start, 0px);
   box-sizing: border-box;
   align-self: start;
 }

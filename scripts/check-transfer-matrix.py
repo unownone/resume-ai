@@ -15,6 +15,7 @@ import fitz
 
 from fidelity_gate import compare_documents, DPI, RGB_TOLERANCE, STRICT_PERCENT
 from fidelity_styles import family as canonical_face
+from consistent_raster import POLICY as VISUAL_POLICY, validate_policy, bind_rasters
 
 INPUTS = {"pdf", "tex", "zip"}
 OUTPUTS = {"pdf", "latex-zip", "docx"}
@@ -126,7 +127,14 @@ def audit_case(root, case, out):
     if preview["design"] != fixture["design"]:
         raise ValueError("Saved preview design does not match pinned revision")
     reference = pdf_pages(resolve_evidence(root, case["source_reference_pdf"]), out, "source")
+    # User-approved visual policy: the original immutable PDFs are rasterized
+    # in the same locked Chromium/PDF.js environment as the saved preview.
+    # Independent structural/style extraction and raw threshold are unchanged.
+    documents=validate_policy(root,case,resolve_evidence)
+    reference_legacy=reference
+    reference=bind_rasters(root,documents,"reference",reference_legacy,resolve_evidence)
     source_gate = compare_documents(reference, saved_pages, out / "diffs", "source-to-saved-preview",require_styles=True)
+    legacy=dict(source_to_saved_preview=compare_documents(reference_legacy,saved_pages,out/"legacy-diffs","source-to-saved-preview",require_styles=True),selected_preview_to_exports={},source_to_exports={})
     names = set()
     outputs = {}
     source_outputs = {}
@@ -157,19 +165,22 @@ def audit_case(root, case, out):
                 reference_sha256=output["approved_reflow"]["pdf"]["sha256"])
             if not approval or {k: approval.get(k) for k in approved} != approved or not approval.get("review"):
                 raise ValueError("Independent reflow baseline not approved")
-            selected_pages = pdf_pages(resolve_evidence(root, output["approved_reflow"]["pdf"]), out, f"{kind}-approved")
+            raise ValueError("No consistent-renderer approved deliberate reflow proof is supported yet")
         else:
             raise ValueError("No approved comparison reference for selection")
-        actual_pages = pdf_pages(rendered_path, out, kind)
+        actual_legacy = pdf_pages(rendered_path, out, kind)
+        actual_pages = bind_rasters(root,documents,kind,actual_legacy,resolve_evidence)
         outputs[kind] = compare_documents(selected_pages, actual_pages, out / "diffs", f"selected-preview-to-{kind}",require_styles=True)
+        legacy["selected_preview_to_exports"][kind]=compare_documents(selected_pages,actual_legacy,out/"legacy-diffs",f"selected-preview-to-{kind}",require_styles=True)
         # Report source-to-export separately. For approved deliberate selection/reflow,
         # compare against the explicitly approved reference, not the full source.
         if selection["kind"] == "same-as-saved":
             source_outputs[kind] = compare_documents(reference, actual_pages, out / "diffs", f"source-to-{kind}",require_styles=True)
+            legacy["source_to_exports"][kind]=compare_documents(reference_legacy,actual_legacy,out/"legacy-diffs",f"source-to-{kind}",require_styles=True)
     missing = sorted(OUTPUTS - names)
     return dict(passed=source_gate["passed"] and not missing and all(v["passed"] for v in outputs.values()) and all(v["passed"] for v in source_outputs.values()),
                 source_to_saved_preview=source_gate, selected_preview_to_exports=outputs,
-                source_to_exports=source_outputs, missing_outputs=missing)
+                source_to_exports=source_outputs, missing_outputs=missing, visual_policy=VISUAL_POLICY, legacy_cross_engine=legacy)
 
 
 def validate_pinned_cases(spec, pins):
@@ -249,7 +260,7 @@ def audit(manifest_path, output_dir, pins=None):
     return {"passed": bool(results) and not failures and all(r["passed"] for r in results.values())
                     and all(r["passed"] for r in rejection_results.values()),
             "schemaVersion": 1, "dpi": DPI, "rgb_tolerance": RGB_TOLERANCE,
-            "strict_percent_exclusive": STRICT_PERCENT, "failures": failures, "cases": results,
+            "strict_percent_exclusive": STRICT_PERCENT, "visual_policy":VISUAL_POLICY, "failures": failures, "cases": results,
             "rejections": rejection_results}
 
 

@@ -2,6 +2,7 @@ import { uniformPdfPaper } from "./import-paper.ts";
 import { edgeMarginMm } from "../packages/domain/page-design.ts";
 import { IMPORT_LIMITS } from "../packages/domain/import-limits.ts";
 import { exactPdfItemColor, exactPdfItemColorSpans, exactPdfLinkSubstring, type PdfTextSegment } from "./pdf-link-segments.ts";
+import {exactPdfPlainUnderlines} from "./pdf-plain-underline.ts";
 import type { PdfVisualEvidence, PdfVisualPage, PdfObservedText } from "./pdf-visual-evidence.ts";
 export const PDF_LIMITS = Object.freeze({ bytes: 12 * 1024 * 1024, pages: 12, milliseconds: 20_000, rows: IMPORT_LIMITS.rows, pageItems: 2400, totalText: IMPORT_LIMITS.totalText });
 type Box = [number, number, number, number];
@@ -85,6 +86,10 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
         }
         if(line.observations.some(o=>o.text.trim()&&!o.color))codes.add("source_text_color_unverified");
         visual.rows[sourceId]=line.observations;
+        if(input.segments&&input.visualPage&&rotation===0&&Math.abs(pointScale-1)<=.001){
+          const marks=exactPdfPlainUnderlines(rowText,line.observations,input.segments,input.visualPage,convert,[...links,...unsupportedRects.map(rect=>({rect}))]);
+          if(marks.length)(visual.plainUnderlines??=Object.create(null))[sourceId]=marks;
+        }
       }
     }
     line=undefined;

@@ -305,6 +305,11 @@ test("Word reviewed panel uses a native natural-height shaded cell inside the le
  assert.match(cell[1],/<w:tcMar><w:top w:w="25" w:type="dxa"\/><w:left w:w="60" w:type="dxa"\/><w:bottom w:w="0" w:type="dxa"\/><w:right w:w="60" w:type="dxa"\/><\/w:tcMar>/);
  assert.match(cell[2],/Left.*Editable panel body/);assert.doesNotMatch(cell[2],/Right/);
  assert.equal((doc.match(/<w:tbl>/g)||[]).length,1);
+ assert.match(doc,/<w:tblInd w:w="60" w:type="dxa"\/>/,"align outer shaded panel by exact leading cell padding");
+ const zero=structuredClone(draft),panel=zero.design.flowPlan[0].leftPanel;
+ panel.paddingPt[3]=0;
+ assert.match(storedEntries(encodeResumeDocx(zero).bytes).get("word/document.xml")!,/<w:tblInd w:w="0" w:type="dxa"\/>/);
+
  assert.doesNotMatch(doc,/w:trHeight|w:tblpPr|w:drawing|w:txbxContent/);
  assert.match(doc,/<w:br w:type="column"\/>/);
  assert.match(output.warnings.join(" "),/natural height/);
@@ -372,4 +377,34 @@ test("Word mixed physical inline sizes retain native links/marks and nearest leg
  assert.match(doc,/w:line="240" w:lineRule="atLeast"/);
  assert.doesNotMatch(doc,/w:lineRule="exact"/);
  assert.match(output.warnings.join(" "),/half-point increments/);
+});
+
+test("native Word trailing detail has independent editable typography and does not inherit semantic role date settings",()=>{
+ const draft={design:{font:"Inter",size:10,color:"#175b83",typography:{date:{font:"Noto Sans",size:7,italic:true,color:"#111111"}}},children:[
+  {id:"p",type:"paragraph",text:"Training",typography:{font:"Inter",size:10,weight:400},trailingDetail:{text:"2022",href:"https://example.test/cert",typography:{font:"Raleway",size:13.7,weight:700,italic:false,color:"#000000"}}},
+  {id:"plain",type:"paragraph",text:"Other",typography:{font:"Inter",size:10,weight:400,italic:true},trailingDetail:{text:"Plain detail"}},
+  {id:"role",type:"role",text:"Role",dates:"2020–2024"},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const result=encodeResumeDocx(draft),doc=storedEntries(result.bytes).get("word/document.xml")!;
+ assert.match(doc,/<w:hyperlink [^>]*>.*?<w:rFonts w:ascii="Raleway".*?<w:b\/>.*?<w:i w:val="0"\/>.*?<w:color w:val="000000"\/>.*?<w:sz w:val="27".*?2022<\/w:t>/);
+ assert.match(doc,/<w:rFonts w:ascii="Inter"[^>]*\/>.*?<w:i\/>.*?<w:sz w:val="20".*?Plain detail<\/w:t>/);
+ assert.match(doc,/<w:rFonts w:ascii="Noto Sans"[^>]*\/>.*?<w:i\/>.*?<w:color w:val="111111"\/>.*?<w:sz w:val="14".*?2020–2024/);
+ assert.equal((doc.match(/<w:tab w:val="right"/g)||[]).length,3);
+ assert.match(result.warnings.join(" "),/requests the Raleway font/);
+});
+
+test("reviewed panel exterior start uses a bounded empty native flow paragraph, not a painted padding or text box",()=>{
+ const draft={design:{size:10,paper:"Letter",margin:10,flowPlan:[
+  {mode:"columns",newPage:false,lead:[],left:["l"],right:["r"],leftFraction:.3,gutterPt:24,readingOrder:"left-first",leftPanel:{color:"#e7f0f5",paddingPt:[12.6,2.997,5.7,2.988],startPt:11}},
+ ]},children:[
+  {id:"l",type:"paragraph",text:"Left body"},
+  {id:"r",type:"paragraph",text:"Right body"},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const output=encodeResumeDocx(draft),doc=storedEntries(output.bytes).get("word/document.xml")!;
+ assert.match(doc,/<w:body><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="220" w:lineRule="exact"\/><\/w:pPr><\/w:p><w:tbl>/);
+ assert.match(doc,/<w:tcMar><w:top w:w="252".*?<w:bottom w:w="114"/);
+ assert.doesNotMatch(doc,/w:trHeight|w:tblpPr|w:txbxContent|w:drawing/);
+ assert.deepEqual([...doc.matchAll(/<w:t xml:space="preserve">(.*?)<\/w:t>/g)].map(m=>m[1]),["Left body","Right body"]);
+ const zero=structuredClone(draft);zero.design.flowPlan[0].leftPanel.startPt=0;
+ assert.match(storedEntries(encodeResumeDocx(zero).bytes).get("word/document.xml")!,/<w:body><w:tbl>/);
 });

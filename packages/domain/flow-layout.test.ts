@@ -67,12 +67,12 @@ test("domain rejects invalid created plans and lock compares plan presentation, 
 
 test("opaque left panel is a bounded document-level region decoration with useful remaining width",()=>{
  const panel=structuredClone(plan);assert(panel[0].mode==="columns");
- panel[0].leftPanel={color:"#e7f0f5",paddingPt:[0,2.997,0,2.988]};
+ panel[0].leftPanel={color:"#e7f0f5",paddingPt:[0,2.997,0,2.988],startPt:11.08};
  const resolved=resolveEditableFlowPlan(children,panel);
  assert(resolved?.[0].mode==="columns");assert.deepEqual(resolved[0].leftPanel,panel[0].leftPanel);
  assert.deepEqual(resolved[0].reading.map(n=>n.id),["head","s1","s2"]);
  for(const leftPanel of [{color:"rgba(1,2,3,.2)",paddingPt:[0,1,0,1]},{color:"#e7f0f5",paddingPt:[0,13,0,13]},
- {color:"#e7f0f5",paddingPt:[0,2,-1,2]},{color:"#e7f0f5",paddingPt:[0,2,0]}, {color:"#e7f0f5",paddingPt:[0,2,0,2],bbox:[0,0,100,100]}]){
+ {color:"#e7f0f5",paddingPt:[0,2,-1,2]},{color:"#e7f0f5",paddingPt:[0,2,0,2],startPt:-1},{color:"#e7f0f5",paddingPt:[0,2,0,2],startPt:80.1},{color:"#e7f0f5",paddingPt:[0,2,0]}, {color:"#e7f0f5",paddingPt:[0,2,0,2],bbox:[0,0,100,100]}]){
   const invalid=structuredClone(panel);Object.assign(invalid[0],{leftPanel});assert(!validateEditableFlowPlan(children,invalid));
  }
  const single=structuredClone(panel);Object.assign(single[1],{leftPanel:panel[0].leftPanel});assert(!validateEditableFlowPlan(children,single));

@@ -151,3 +151,31 @@ test("native TeX emits exact scoped physical inline sizes and round-trips mixed 
  const invalid=source.replace("\\ResumeAIRunSize{13.7bp}","\\ResumeAIRunSize{99bp}");
  assert.throws(()=>parseTexProject(new Map([["main.tex",new TextEncoder().encode(invalid)]])),/Invalid reviewed inline text size/);
 });
+
+test("native TeX independent detail uses actual font, physical size, color and shape; plain detail reimports semantically, styled link retains all visible evidence",async()=>{
+ const {latexZip}=await import("./index.ts"),{readTexZip,parseTexProject}=await import("./project-import.ts");
+ const {prepareTexImport}=await import("../../web/tex-import-evidence.ts");
+ const {stageImport}=await import("../../server/import-evidence.ts");
+ const {portableReferencedWeights}=await import("./portable-fonts.ts");
+ const draft=seed(true).drafts[0];
+ draft.design.typography={date:{font:"Noto Sans",size:7,color:"#111111",italic:true}};
+ draft.children=[
+  {id:"p",type:"paragraph",text:"Training",typography:{font:"Inter",size:10,weight:400},trailingDetail:{text:"2022",href:"https://example.test/cert",typography:{font:"Raleway",size:13.7,weight:700,italic:false,color:"#000000"}}},
+  {id:"plain",type:"paragraph",text:"Other record",trailingDetail:{text:"2024"}},
+ ];
+ const raw=latex(draft);
+ assert.match(raw,/\\ResumeAIStyledTrailingDetail\{Training\}\{\\fontspec\{Raleway\}\\fontseries\{b\}\\fontshape\{n\}\\selectfont \\href\{https:\/\/example.test\/cert\}\{\\ResumeAIRunSize\{13\.7bp\}\{\\textcolor\[HTML\]\{000000\}\{2022\}\}\}\}/u);
+ assert.match(raw,/\\ResumeAIPlainTrailingDetail\{Other record\}\{2024\}/u);
+ assert(portableReferencedWeights(draft).get("Raleway")?.has(700));
+ assert(!portableReferencedWeights(draft).has("Noto Sans"),"unused separate role date font must not be bundled");
+ const zip=latexZip(draft),files=await readTexZip(zip),parsed=parseTexProject(files);
+ assert.equal(parsed.nodes[0].text,"Training 2022");
+ assert(parsed.nodes[0].richText?.some(r=>r.href==="https://example.test/cert"&&r.sizePt===13.7&&r.color==="#000000"));
+ assert(parsed.issues.some(i=>i.message.includes("Trailing detail layout or typography requires review")));
+ assert.deepEqual(parsed.nodes[1].trailingDetail,{text:"2024"});
+ const review=await prepareTexImport(new File([zip],"editable.zip"));assert(review.evidence);
+ assert.equal(review.evidence.rows[1].detail?.text,"2024");
+ assert.equal(stageImport(review.evidence).children[1].trailingDetail?.text,"2024");
+ const tampered=new TextDecoder().decode(files.get("main.tex")).replace("\\newcommand{\\ResumeAIPlainTrailingDetail}[2]{#1\\hfill {#2}}","\\newcommand{\\ResumeAIPlainTrailingDetail}[2]{#1}");
+ assert(parseTexProject(new Map([["main.tex",new TextEncoder().encode(tampered)]])).issues.some(i=>i.kind==="missing-content"&&i.message.includes("Unverified trailing-detail")));
+});

@@ -45,10 +45,10 @@ test("invalid historical/public flow cannot reveal hidden membership or partiall
 test("reviewed panel survives exact owner revision and falls back with stale public membership",async()=>{
  const db=database(),owner=operations(db,"panel-owner","http://localhost",true,true),initial=await owner("workspace",{});
  const input={folderId:initial.folders[0].id,name:"Fictional shaded region",children,design:structuredClone(design)};
- input.design.flowPlan[0].leftPanel={color:"#e7f0f5",paddingPt:[0,2.997,0,2.988]};
+ input.design.flowPlan[0].leftPanel={color:"#e7f0f5",paddingPt:[0,2.997,0,2.988],startPt:11.08};
  const schema=catalog.draft_save.inputSchema;
  assert(schema.safeParse(input).success);
- for(const value of [{color:"#abc",paddingPt:[0,1,0,1]},{color:"#112233",paddingPt:[0,13,0,12]},{color:"#112233",paddingPt:[0,1,0,1],height:300}]){
+ for(const value of [{color:"#abc",paddingPt:[0,1,0,1]},{color:"#112233",paddingPt:[0,13,0,12]},{color:"#112233",paddingPt:[0,1,0,1],height:300},{color:"#112233",paddingPt:[0,1,0,1],startPt:81}]){
   const bad=structuredClone(input);bad.design.flowPlan[0].leftPanel=value;assert(!schema.safeParse(bad).success);
  }
  const ws=await owner("draft_save",input),saved=ws.drafts.find(r=>r.name===input.name);

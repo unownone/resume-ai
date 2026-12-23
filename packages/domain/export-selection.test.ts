@@ -55,3 +55,14 @@ test("selected exports preserve inline physical size and marks while removing li
   assert.doesNotMatch(JSON.stringify(projected),/private|secret/);
  }
 });
+
+test("trailing detail keeps validated independent typography while excluded link destinations stay private",()=>{
+ const changed=structuredClone(draft),row=changed.children[0].children![2];
+ row.trailingDetail={text:"2022",href:"https://private.test",typography:{font:"Raleway",size:12.34,weight:700,italic:false,color:"#175b83"}};
+ for(const format of ["pdf","latex","docx"] as const){
+  const result=selectResumeExport(changed,{...opts,format});
+  const detail=result.draft.children[0].children?.find(n=>n.id==="row")?.trailingDetail;
+  assert.deepEqual(detail,{text:"2022",typography:row.trailingDetail.typography});
+  assert.doesNotMatch(JSON.stringify(result),/private|secret/);
+ }
+});

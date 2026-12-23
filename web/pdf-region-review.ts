@@ -2,6 +2,8 @@ import { stageImport, type ImportEvidence } from "../server/import-evidence.ts";
 import { validateEditableFlowPlan, type EditableFlowPlan } from "../packages/domain/flow-layout.ts";
 import type { ResumeNode } from "../packages/domain/types.ts";
 import type { PdfEvidence } from "./pdf-import-evidence.ts";
+import {proveRepeatedPdfRightCells} from "./pdf-right-cell-evidence.ts";
+import {attachPdfTrailingDetail,detachPdfTrailingDetail,type TrailingDetailPair} from "./pdf-trailing-detail-review.ts";
 import { applyPdfGroup, proposePdfGroups } from "./pdf-group-review.ts";
 import { attachPdfRoleDate, detachPdfRoleDate, type DatePair } from "./pdf-role-date-review.ts";
 import { attachPdfContinuation, detachPdfContinuation, type ContinuationPair } from "./pdf-continuation-review.ts";
@@ -44,6 +46,7 @@ function alignedDate(source:PdfEvidence,page:Page,rows:Geometry[],idx:number){
 export function classifyPdfSourceRegions(source:PdfEvidence):PdfSourceRegion[]|undefined{
  if(!source.pages.length||source.pages.length>12||source.evidence.rows.length>180)return;
  const all:string[]=[];const out:PdfSourceRegion[]=[];
+ const independentCells=new Set(proveRepeatedPdfRightCells(source).map(p=>p.detailSourceId));
  for(const [index,page] of source.pages.entries()){
   if(page.page!==index+1||page.rotation||!Number.isFinite(page.widthPt)||!Number.isFinite(page.heightPt)||
     source.warnings.some(w=>w.page===page.page&&w.code==="rotated_text_order_unverified"))return;
@@ -75,7 +78,7 @@ export function classifyPdfSourceRegions(source:PdfEvidence):PdfSourceRegion[]|u
   }
   if(candidates.length===1){out.push(candidates[0]);continue;}
   if(candidates.length>1)return;
-  const body=rows.filter((_,i)=>!alignedDate(source,page,rows,i));
+  const body=rows.filter((r,i)=>!independentCells.has(r.sourceId)&&!alignedDate(source,page,rows,i));
   const x=body.map(r=>r.bbox[0]);
   if(!body.length||Math.max(...x)-Math.min(...x)>page.widthPt*.1)return;
   out.push({mode:"single",page:page.page,main:ids(rows)});
@@ -84,8 +87,8 @@ export function classifyPdfSourceRegions(source:PdfEvidence):PdfSourceRegion[]|u
  return out;
 }
 type Provenance={sourceId:string;blockId:string;page?:number};
-type ReviewTransforms={dates?:readonly DatePair[];continuations?:readonly ContinuationPair[]};
-const shape=(nodes:readonly ResumeNode[]):unknown=>nodes.map(n=>({id:n.id,type:n.type,text:n.text,richText:n.richText,dates:n.dates,kind:n.kind,hidden:!!n.hidden,children:shape(n.children??[])}));
+type ReviewTransforms={dates?:readonly DatePair[];continuations?:readonly ContinuationPair[];details?:readonly TrailingDetailPair[]};
+const shape=(nodes:readonly ResumeNode[]):unknown=>nodes.map(n=>({id:n.id,type:n.type,text:n.text,richText:n.richText,dates:n.dates,trailingDetail:n.trailingDetail,kind:n.kind,hidden:!!n.hidden,children:shape(n.children??[])}));
 
 /** Propose root-group assignments only against the exact staged review. No
  * source IDs are discarded except independently replayed joins/date cells. */
@@ -105,8 +108,8 @@ export function proposePdfEditableFlow(source:PdfEvidence,review:ImportEvidence,
  const supplied=new Set<string>();
  for(const row of review.rows){
   const original=byId.get(row.sourceId),where=location.get(row.sourceId);if(!original||!where||original.page!==row.page)return;
-  const date=transforms.dates?.filter(p=>p.roleSourceId===row.sourceId)??[],join=transforms.continuations?.filter(p=>p.firstSourceId===row.sourceId)??[];
-  if(date.length+join.length>1)return;
+  const date=transforms.dates?.filter(p=>p.roleSourceId===row.sourceId)??[],join=transforms.continuations?.filter(p=>p.firstSourceId===row.sourceId)??[],detail=transforms.details?.filter(p=>p.labelSourceId===row.sourceId)??[];
+  if(date.length+join.length+detail.length>1)return;
   let restored=row;
   const keys=[row.sourceId];
   try{
@@ -114,6 +117,11 @@ export function proposePdfEditableFlow(source:PdfEvidence,review:ImportEvidence,
     const pair=date[0],isolated={...review,rows:[row]},detached=detachPdfRoleDate(source,isolated,pair);
     if(!same(attachPdfRoleDate(source,detached,pair).rows,isolated.rows))return;
     restored=detached.rows[0];keys.push(pair.dateSourceId);supplied.add("d:"+pair.roleSourceId);
+   }
+   if(detail.length){
+    const pair=detail[0],isolated={...review,rows:[row]},detached=detachPdfTrailingDetail(source,isolated,pair);
+    if(!same(attachPdfTrailingDetail(source,detached,pair).rows,isolated.rows))return;
+    restored=detached.rows[0];keys.push(pair.detailSourceId);supplied.add("t:"+pair.labelSourceId);
    }
    if(join.length){
     const pair=join[0],isolated={...review,rows:[row]},detached=detachPdfContinuation(source,isolated,pair);
@@ -128,13 +136,13 @@ export function proposePdfEditableFlow(source:PdfEvidence,review:ImportEvidence,
     const proposal=proposePdfGroups(source,source.evidence).find(p=>p.sourceId===row.sourceId&&p.kind==="bullet"&&p.marker);
     if(!proposal||restored.kind!=="bullet"||!same(restored.runs,applyPdfGroup(source,source.evidence,proposal).rows.find(r=>r.sourceId===row.sourceId)?.runs))return;
   }
-  if(restored.date||restored.observedFont!==original.observedFont)return;
+  if(restored.date||"detail" in restored&&restored.detail||restored.observedFont!==original.observedFont)return;
   expanded.push(...keys);
   const ref=provenance.find(p=>p.sourceId===row.sourceId);
   if(!ref||groupByBlock.has(ref.blockId))return;
   groupByBlock.set(ref.blockId,where);
  }
- if(supplied.size!==(transforms.dates?.length??0)+(transforms.continuations?.length??0)||!same(expanded,source.evidence.rows.map(r=>r.sourceId)))return;
+ if(supplied.size!==(transforms.dates?.length??0)+(transforms.continuations?.length??0)+(transforms.details?.length??0)||!same(expanded,source.evidence.rows.map(r=>r.sourceId)))return;
  const byRegion=new Map<string,string[]>();
  for(const root of children){
   const refs:string[]=[];function visit(node:ResumeNode){const key=groupByBlock.get(node.id);if(key)refs.push(key);for(const c of node.children??[])visit(c);}visit(root);

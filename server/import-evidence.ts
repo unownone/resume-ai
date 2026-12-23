@@ -2,6 +2,7 @@ import { z } from "zod";
 import { IMPORT_LIMITS } from "../packages/domain/import-limits.ts";
 import { safeHref } from "../packages/domain/rich-text.ts";
 import { id, resumeFont, safeLink } from "./resume-contract.ts";
+import {trailingDetailMax} from "../packages/domain/trailing-detail.ts";
 import { validateExperienceTree } from "../packages/domain/experience.ts";
 import type { ResumeNode, RichTextRun } from "../packages/domain/types.ts";
 
@@ -22,13 +23,17 @@ const dateEvidence = z.strictObject({
   text: z.string().min(1).max(150),
   basis: z.enum(["explicit-field", "separate-right-aligned-cell", "ambiguous"]),
 });
+const detailEvidence=z.strictObject({text:z.string().trim().min(1).max(trailingDetailMax).regex(/^[^\u0000-\u001f\u007f-\u009f]+$/u),basis:z.literal("separate-right-aligned-cell")});
 const row = z.strictObject({
   sourceId: id,
   page: z.number().int().min(1).max(1000).optional(),
   kind: z.enum(["header", "heading", "experience-heading", "employer", "role", "bullet", "paragraph"]),
   runs: z.array(evidenceRun).min(1).max(IMPORT_LIMITS.runsPerRow),
   date: dateEvidence.optional(),
+  detail:detailEvidence.optional(),
   observedFont: z.string().trim().min(1).max(150).optional(),
+}).superRefine((value,ctx)=>{
+  if(value.detail&&(value.kind!=="paragraph"||value.date||!value.runs.some(r=>r.text.trim())))ctx.addIssue({code:"custom",path:["detail"],message:"A reviewed right-side detail belongs to an undated nonempty paragraph."});
 });
 export const importEvidence = {
   format: z.enum(["pdf", "docx", "latex", "other"]),
@@ -37,7 +42,7 @@ export const importEvidence = {
     let total = 0;
     for (const [index, value] of rows.entries()) {
       const length = value.runs.reduce((sum, run) => sum + run.text.length + (run.link?.href.length ?? 0),
-        value.date ? value.date.text.length + 1 : 0);
+        (value.date ? value.date.text.length + 1 : 0)+(value.detail?value.detail.text.length+1:0));
       total += length;
       if (seen.has(value.sourceId))
         ctx.addIssue({ code: "custom", path: [index, "sourceId"], message: "Evidence IDs must be unique." });
@@ -65,7 +70,7 @@ export function stageImport({ format, rows }: ImportEvidence) {
   let section: ResumeNode | undefined, employer: ResumeNode | undefined, role: ResumeNode | undefined;
   let list: ResumeNode | undefined, listOwner: ResumeNode | undefined;
   for (const [index, entry] of rows.entries()) {
-    const { sourceId, page, kind, date, observedFont } = entry;
+    const { sourceId, page, kind, date, detail, observedFont } = entry;
     const blockId = `import-row-${index + 1}`;
     const location = { sourceId, blockId, ...(page === undefined ? {} : { page }) };
     const warn = (code: EvidenceWarning, runIndex?: number) =>
@@ -82,6 +87,10 @@ export function stageImport({ format, rows }: ImportEvidence) {
         kind === "employer" ? "experience" : kind,
       text: runs.map((run) => run.text).join(""), richText: runs,
     };
+    if(detail){
+      if(kind!=="paragraph"||date||!node.text.trim()||!detailEvidence.safeParse(detail).success)throw Error("Invalid reviewed right-aligned detail.");
+      node.trailingDetail={text:detail.text};
+    }
     if (observedFont)
       warn(resumeFont.safeParse(observedFont).success ? "observed_font_not_verified" : "observed_font_not_in_catalog");
     if (date) {

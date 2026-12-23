@@ -42,3 +42,29 @@ test("shared physical insets require repeated edges on every matching paper page
  s.pages[1].rows[0].bbox[0]=41;
  assert.equal(proposePdfPanelInsets(s,[proof],"A4"),undefined);
 });
+
+import {proposePdfPanelVerticalGeometry,applyPdfPanelVerticalGeometry} from "./pdf-region-panel-review.ts";
+import type {RegionParagraphMetric} from "./Preview.tsx";
+import type {EditableFlowPlan} from "../packages/domain/flow-layout.ts";
+function verticalFixture(){
+ const s=source(),stage=stageImport(s.evidence),plan=proposePdfEditableFlow(s,s.evidence,stage.provenance,stage.children)!;
+ const p=provePdfSourcePanels(s)[0];assert(plan&&plan[0].mode==="columns");
+ const actualPlan:EditableFlowPlan=[{...plan[0],leftFraction:p.outerFraction,gutterPt:p.outerGutterPt,leftPanel:{color:p.color,paddingPt:[0,3,0,3]}}];
+ const ids=stage.provenance.filter(r=>p.sourceIds.includes(r.sourceId)).map(r=>r.blockId);
+ const metrics:RegionParagraphMetric[]=ids.map((id,k)=>({id,segment:0,region:"left",lines:1,lineHeight:10,size:10,left:43,top:114+40*k,height:10,marginBefore:k?30:24,baseline:120+40*k,lastBaseline:120+40*k,panelTop:90,panelBottom:204}));
+ const input={source:s,review:s.evidence,provenance:stage.provenance,proofChildren:stage.children,children:stage.children,plan,actualPlan,dates:[],joins:[]};
+ return {input,metrics,ids};
+}
+test("external panel start and internal vertical padding replace first gap without moving any candidate baseline",()=>{
+ const {input,metrics,ids}=verticalFixture(),out=proposePdfPanelVerticalGeometry(input,metrics);
+ assert.deepEqual(out,[{segment:0,firstBlockId:ids[0],startPt:10,paddingTopPt:14,paddingBottomPt:6,desiredTop:100,desiredBottom:210}]);
+ const updated=applyPdfPanelVerticalGeometry(input.children,input.actualPlan,out);
+ assert(updated.flowPlan[0].mode==="columns");assert.deepEqual(updated.flowPlan[0].leftPanel,{color:"#e7f0f5",paddingPt:[14,3,6,3],startPt:10});
+ assert.equal(updated.children.find(n=>n.id===ids[0])?.typography?.spaceBefore,0);
+ assert.deepEqual(updated.children.map(n=>n.text),input.children.map(n=>n.text));
+});
+test("panel vertical geometry rejects changed membership, uncertain linebox, negative padding and mismatched source proof",()=>{
+ for(const mutate of ([(f:ReturnType<typeof verticalFixture>)=>{f.metrics[0].panelTop=92},f=>{f.metrics[0].lines=2},f=>{f.metrics.pop()},f=>{f.metrics[2].height=18},f=>{f.metrics[0].baseline=150},f=>{f.input.review={...f.input.review,rows:f.input.review.rows.slice(1)}},f=>{if(f.input.actualPlan[0].mode==="columns")f.input.actualPlan[0].leftPanel!.color="#ff0000"}] as ((f:ReturnType<typeof verticalFixture>)=>void)[])){
+ const f=verticalFixture();mutate(f);assert.deepEqual(proposePdfPanelVerticalGeometry(f.input,f.metrics),[]);
+ }
+});

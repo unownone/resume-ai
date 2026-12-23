@@ -2,21 +2,24 @@ import { stageImport, type ImportEvidence } from "../server/import-evidence.ts";
 import type { ResumeNode, ResumeDesign, Typography, DateTypography, PaperSize } from "../packages/domain/types.ts";
 import { pdfSupportedFamily } from "../packages/fonts/catalog.ts";
 import type { TexSourceRowTypography } from "../packages/latex/static-typography.ts";
+import type {TexSourceFlow} from "../packages/latex/static-flow.ts";
 import { edgeMarginMm } from "../packages/domain/page-design.ts";
 
 type RowProof=Readonly<Record<string,TexSourceRowTypography>>;
-type SourceDesign=Partial<Pick<ResumeDesign,"font"|"size"|"marginTop"|"marginRight"|"marginBottom"|"marginLeft">>;
-export type TexTypographySource={evidence:ImportEvidence;sourceTypography:RowProof;sourceDesign?:SourceDesign;declaredPaper?:PaperSize};
+type SourceDesign=Partial<Pick<ResumeDesign,"font"|"size"|"marginTop"|"marginRight"|"marginBottom"|"marginLeft">> & {linkStyle?:{color:string;underlineLinks:false}};
+export type TexTypographySource={evidence:ImportEvidence;sourceTypography:RowProof;sourceDesign?:SourceDesign;declaredPaper?:PaperSize;sourceFlow?:TexSourceFlow};
 type Ref={sourceId:string;blockId:string;page?:number};
 type RowProposal={sourceId:string;blockId:string;typography:Typography};
 type GapProposal={sourceId:string;blockId:string;previousSourceId:string;spaceBefore:number};
-export type TexTypographyProposal={rows:RowProposal[];gaps:GapProposal[];design:SourceDesign;margins?:SourceDesign;date?:DateTypography};
+export type TexPitchProposal={sourceId:string;blockId:string;previousSourceId:string;previousBlockId:string;distancePt:number;basis:NonNullable<TexSourceRowTypography["baselinePitch"]>["basis"]};
+export type TexDividerProposal={sourceId:string;blockId:string;color:string;widthPt:number;baselineDistancePt:number};
+export type TexTypographyProposal={rows:RowProposal[];gaps:GapProposal[];pitches:TexPitchProposal[];dividers:TexDividerProposal[];design:SourceDesign;margins?:SourceDesign;date?:DateTypography;linkStyle?:{color:string;underlineLinks:false}};
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const bounded=(x:unknown,min:number,max:number):x is number=>typeof x==="number"&&Number.isFinite(x)&&x>=min&&x<=max;
 const font=(x:unknown):x is string=>typeof x==="string"&&pdfSupportedFamily(x);
 const shape=(nodes:readonly ResumeNode[]):unknown=>nodes.map(n=>({id:n.id,type:n.type,kind:n.kind,text:n.text,richText:n.richText,dates:n.dates,hidden:!!n.hidden,children:shape(n.children??[])}));
-const empty=():TexTypographyProposal=>({rows:[],gaps:[],design:{}});
-const fields=["font","size","weight","lineHeight","italic"] as const;
+const empty=():TexTypographyProposal=>({rows:[],gaps:[],pitches:[],dividers:[],design:{}});
+const fields=["font","size","weight","lineHeight","italic","color"] as const;
 
 /** This is a local, revision-bound proposal only. No source metadata is part
  * of the imported transport or saved canonical tree until explicitly accepted.
@@ -49,11 +52,15 @@ export function proposeTexTypography(source:TexTypographySource,review:ImportEvi
     // An authored row has rich inline italic flags. Explicit false keeps
     // a verified nonitalic body separate from its parent.
     if(t.size!==undefined)t.italic=p.italic===true;
+    if(p.color&&/^#[0-9a-f]{6}$/iu.test(p.color))t.color=p.color.toLowerCase();
    }
    const inherits=node.type==="section"||node.type==="header";
    for(const field of fields){
     if(inherits&&!nested.has(field))delete t[field];
-    if((node.text.trim()&&t[field]===undefined)||!nested.has(field))coverage.delete(field);
+    // Mixed explicit run ink independently isolates a child from parent ink;
+    // no unknown visible run or unverified marker may silently inherit.
+    const independentlyColored=field==="color"&&node.type!=="bullet"&&!node.dates&&!node.trailingDetail&&node.richText?.every(r=>!r.text.trim()||!!r.color&&/^#[0-9a-f]{6}$/iu.test(r.color));
+    if((node.text.trim()&&t[field]===undefined&&!independentlyColored)||!nested.has(field))coverage.delete(field);
    }
    if(id&&Object.keys(t).length){const proposal={sourceId:id,blockId:node.id,typography:t};result.rows.push(proposal);byBlock.set(node.id,proposal);}
   }
@@ -63,6 +70,7 @@ export function proposeTexTypography(source:TexTypographySource,review:ImportEvi
  const declared=source.sourceDesign;
  if(font(declared?.font))result.design.font=declared.font;
  if(bounded(declared?.size,6,60))result.design.size=declared.size;
+ if(declared?.linkStyle?.underlineLinks===false&&/^#[0-9a-f]{6}$/iu.test(declared.linkStyle.color)&&review.rows.some(r=>r.runs.some(run=>run.link?.evidence==="explicit-source")))result.linkStyle={color:declared.linkStyle.color.toLowerCase(),underlineLinks:false};
  const edges=["marginTop","marginRight","marginBottom","marginLeft"] as const;
  if(paper&&paper===source.declaredPaper&&declared&&edges.every(e=>bounded(declared[e],edgeMarginMm.min,edgeMarginMm.max)))
   result.margins=Object.fromEntries(edges.map(e=>[e,declared[e]]));
@@ -74,7 +82,7 @@ export function proposeTexTypography(source:TexTypographySource,review:ImportEvi
   const node=block&&occurrences.get(block)?.node;
   if(!p||!font(p.font)||!bounded(p.size,6,60)||typeof p.italic!=="boolean"||
       !node||node.type!=="role"||node.dates!==row.date?.text||row.date?.basis!=="explicit-field")break;
-  dateTokens.push({font:p.font,size:p.size,italic:p.italic});
+  dateTokens.push({font:p.font,size:p.size,italic:p.italic,...(p.color&&/^#[0-9a-f]{6}$/iu.test(p.color)?{color:p.color.toLowerCase()}:{})});
  }
  if(dateTokens.length&&dateTokens.length===dated.length&&dateTokens.every(p=>same(p,dateTokens[0])))result.date=dateTokens[0];
  for(const [i,row] of review.rows.entries()){
@@ -95,6 +103,17 @@ export function proposeTexTypography(source:TexTypographySource,review:ImportEvi
     first.parent.children?.indexOf(second.node)===first.parent.children!.indexOf(first.node)+1;
   if(!(p.gapBasis==="literal-item-gap"?sameList:enter||exit))continue;
   result.gaps.push({sourceId:row.sourceId,blockId:second.node.id,previousSourceId:prev.sourceId,spaceBefore:p.spaceBefore});
+ }
+ // Source baseline and divider evidence remains advisory. The caller must
+ // measure the exact candidate lineboxes before applying normal-flow spacing.
+ if(paper&&paper===source.declaredPaper)for(const [i,row] of review.rows.entries()){
+  const proof=source.sourceTypography[row.sourceId],ref=refs.find(r=>r.sourceId===row.sourceId),node=ref&&occurrences.get(ref.blockId)?.node;
+  if(!proof||!ref||!node||!byBlock.get(ref.blockId)?.typography.size||!byBlock.get(ref.blockId)?.typography.font)continue;
+  const d=proof.divider;
+  if(d&&node.type==="section"&&/^#[0-9a-f]{6}$/iu.test(d.color)&&bounded(d.widthPt,.25,3)&&bounded(d.baselineDistancePt,0,24))result.dividers.push({sourceId:row.sourceId,blockId:ref.blockId,...d});
+  const pitch=proof.baselinePitch,previous=review.rows[i-1],previousRef=previous&&refs.find(r=>r.sourceId===previous.sourceId);
+  if(pitch&&previous&&previousRef&&pitch.previousSourceId===previous.sourceId&&bounded(pitch.distancePt,.1,120)&&["literal-paragraph","literal-section-entry","literal-section-exit","literal-list-section-entry"].includes(pitch.basis)&&byBlock.get(previousRef.blockId)?.typography.size&&byBlock.get(previousRef.blockId)?.typography.font)
+   result.pitches.push({sourceId:row.sourceId,blockId:ref.blockId,previousSourceId:previous.sourceId,previousBlockId:previousRef.blockId,distancePt:pitch.distancePt,basis:pitch.basis});
  }
  return result;
 }

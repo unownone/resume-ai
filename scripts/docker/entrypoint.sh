@@ -32,6 +32,7 @@ case "$mode" in
    (( fail == 0 )) || exit "$fail"
    check refresh-fonts fc-cache -f
    check strict-gate-controls python -m unittest discover -s scripts -p 'test_fidelity*.py'
+   check consistent-raster-controls python -m unittest discover -s scripts -p 'test_consistent_raster*.py'
    check strict-transfer-matrix python scripts/run-transfer-corpus.py test/fixtures/fictional-transfer-corpus/input-manifest.json /results/strict-transfer --trusted-fictional-downloads
    ;;
  browser)
@@ -44,6 +45,8 @@ case "$mode" in
    if [[ -f packages/latex/portable.test.ts ]]; then check native-tex node --test packages/latex/portable.test.ts; fi
    if [[ -f test/docx-export.test.ts ]]; then check native-docx-unit node --test test/docx-export.test.ts; check native-docx /usr/local/bin/docx-native.sh; fi
    check python-link-fidelity python -m unittest discover -s scripts -p 'test_fidelity_link_findings.py'
+   check python-docx-structure python -m unittest discover -s scripts -p 'test_validate_docx_structure.py'
+   check python-consistent-raster python -m unittest discover -s scripts -p 'test_consistent_raster*.py'
    for suite in import-review-checks pdf-editor-import-checks import-warning-review-checks source-section-break-checks source-continuation-browser-checks source-continuation-raw-pdf-checks pdf-role-suggestion-checks pdf-measured-import-checks portable-role-source-checks portable-section-source-checks portable-zip-reimport-checks portable-zip-canonical-checks pdf-positioned-scene-checks pdf-known-style-dense-checks pdf-body-rhythm-dense-checks pdf-size-dense-checks; do
      [[ ! -f "scripts/$suite.mjs" ]] || browser "$suite"
    done

@@ -63,3 +63,83 @@ test("fixed list boundary glue requires adjacent role and item; never crosses ex
  const local=parseTexProject(map(source.replace("\\item Second native item.", "\\vspace{2pt}\n\\item Second native item.")));
  assert.equal(local.sourceTypography![flat(local.nodes).find(n=>n.text==="Second native item.")!.id].gapBasis,undefined);
 });
+
+test('literal named HTML colors and static hyperref recover independent default black, scoped ink, link accent and date ink',()=>{
+ const source=String.raw`\documentclass[letterpaper,10pt]{article}
+\usepackage{fontspec}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\setmainfont{Inter}
+\definecolor{ink}{HTML}{192B3B}
+\definecolor{accent}{HTML}{175B83}
+\hypersetup{urlcolor=accent,pdfborder={0 0 0},linkcolor=accent,colorlinks=true}
+\newcommand{\labelrow}[1]{{\large\bfseries\color{ink}#1}\par}
+\newcommand{\rolecell}[2]{\textbf{#1}\hfill\textit{#2}\par}
+\begin{document}
+{\Huge\bfseries\color{ink} Fictional Person}\par
+\labelrow{Experience}
+Body \href{https://example.test}{Portfolio} text.\par
+\rolecell{Fictional Role}{2020--2024}
+{\color{accent}Scoped blue}\par
+Default black.\par
+{\color{unknown}Unknown ink}\par
+\end{document}`;
+ const p=parseTexProject(map(source)),nodes=flat(p.nodes),proof=p.sourceTypography!;
+ assert.deepEqual(p.sourceDesign?.linkStyle,{color:'#175b83',underlineLinks:false});
+ assert.equal(proof[nodes[0].id].color,'#192b3b');assert.equal(proof[nodes[1].id].color,'#192b3b');
+ assert.deepEqual(nodes[2].richText,[{text:'Body ',color:'#000000'},{text:'Portfolio',href:'https://example.test',color:'#175b83'},{text:' text.',color:'#000000'}]);
+ assert.equal(proof[nodes[3].id].date?.color,'#000000');assert.equal(proof[nodes[4].id].color,'#175b83');assert.equal(proof[nodes[5].id].color,'#000000');assert.equal(proof[nodes[6].id].color,undefined);
+ const dynamic=parseTexProject(map(source.replace('\\definecolor{ink}{HTML}{192B3B}','\\definecolor{ink}{HTML}{\\mystery}')));assert.equal(dynamic.sourceDesign?.linkStyle,undefined);
+ const redefined=parseTexProject(map(source.replace('\\definecolor{accent}', '\\newcommand{\\color}[1]{}\n\\definecolor{accent}')));assert.equal(redefined.sourceDesign?.linkStyle,undefined);
+ const unsafe=parseTexProject(map(source.replace('pdfborder={0 0 0}','pdfborder={0 0 1}')));assert.equal(unsafe.sourceDesign?.linkStyle,undefined);
+});
+
+test('literal complete section wrapper yields bounded authored relative baseline and divider proof; unsupported local spacing invalidates paragraph pitch',()=>{
+ const source=String.raw`\documentclass[letterpaper,10pt]{article}
+\usepackage{fontspec}
+\usepackage{xcolor}
+\setmainfont{Inter}
+\definecolor{ink}{HTML}{192B3B}
+\definecolor{accent}{HTML}{175B83}
+\setlength{\parskip}{2pt}
+\newcommand{\labelrow}[1]{\vspace{5pt}{\large\bfseries\color{ink}#1}\par\vspace{-2pt}{\color{accent}\rule{\linewidth}{0.55pt}}\vspace{1pt}\par}
+\begin{document}
+Body paragraph.\par
+\labelrow{Heading}
+First paragraph.\par
+Second paragraph.\par
+\vspace{8pt}Third paragraph.\par
+\end{document}`;
+ const p=parseTexProject(map(source)),n=flat(p.nodes),r=p.sourceTypography!;
+ assert.equal(r[n[1].id].baselinePitch?.basis,'literal-section-entry');assert.equal(r[n[1].id].baselinePitch?.distancePt,18.929);
+ assert.deepEqual(r[n[1].id].divider,{color:'#175b83',widthPt:.5479,baselineDistancePt:11.6813});
+ assert.equal(r[n[2].id].baselinePitch?.distancePt,26.8992);assert.equal(r[n[2].id].baselinePitch?.basis,'literal-section-exit');
+ assert.equal(r[n[3].id].baselinePitch?.distancePt,13.9477);assert.equal(r[n[4].id].baselinePitch,undefined);
+ const bad=parseTexProject(map(source.replace('\\rule{\\linewidth}{0.55pt}','\\rule{\\linewidth}{8pt}')));assert.equal(flat(bad.nodes).some(x=>bad.sourceTypography?.[x.id]?.divider),false);
+});
+
+test("closed literal display groups followed by outer explicit par use ordinary baseline, unscoped display does not",()=>{
+ const pre=String.raw`\documentclass[letterpaper,10pt]{article}
+\usepackage{fontspec}
+\usepackage{xcolor}
+\setmainfont{Inter}
+\setlength{\parskip}{2pt}
+\definecolor{ink}{HTML}{192B3B}
+\begin{document}
+`;
+ const read=(body:string)=>{const result=parseTexProject(new Map([["main.tex",new TextEncoder().encode(pre+body+String.raw`\end{document}`)]]),"main.tex").sourceTypography;assert(result);return result;};
+ const source=read(String.raw`{\Huge\bfseries\color{ink} Exact display}\par
+{\large Smaller label}\par
+Body\par
+`);
+ assert.equal(source["tex-1"].baselinePitch?.distancePt,13.9477);
+ assert.equal(source["tex-2"].baselinePitch?.previousSourceId,"tex-1");
+ const unscoped=read(String.raw`\Huge Unscoped display\par
+\normalsize Body\par
+`);
+ assert.equal(unscoped["tex-1"].baselinePitch,undefined);
+ const inside=read(String.raw`{\Huge Inner break\par}
+Body\par
+`);
+ assert.equal(inside["tex-1"]?.baselinePitch,undefined);
+});

@@ -5,7 +5,7 @@ import {resumeRowMetrics} from "../domain/row-metrics.ts";
 import {isResumeFont} from "../fonts/catalog.ts";
 import {plainInlineText,richTextForNode} from "../domain/rich-text.ts";
 import {roleParts,supportsDateRow} from "../domain/role-parts.ts";
-import {supportsTrailingDetail,trailingDetailRuns} from "../domain/trailing-detail.ts";
+import {supportsTrailingDetail,trailingDetailRuns,resolveTrailingDetailTypography} from "../domain/trailing-detail.ts";
 export type PortableFont = { family:string; regular:string; bold:string; italic?:string; boldItalic?:string; weights?:ReadonlyArray<{weight:number;regular:string;italic?:string}> };
 export type PortableFonts = { families:PortableFont[]; files:ReadonlyArray<readonly [string,Uint8Array<ArrayBuffer>]> };
 const maxSize=2_000_000;
@@ -97,6 +97,7 @@ export function portableReferencedWeights(draft:Pick<ResumeDraft,"design"|"child
      add(font,portableRowWeight(n.type,weight));
      const runs=richTextForNode(n);
      const trailing=supportsTrailingDetail(n.type)&&trailingDetailRuns(n.trailingDetail).length;
+     if(trailing){const detail=resolveTrailingDetailTypography(n.trailingDetail?.typography);add(detail.font??font,detail.weight??portableRowWeight(n.type,weight));}
      if(!trailing&&supportsDateRow(n.type)&&roleParts(plainInlineText(runs),runs,n.dates).dates.length)add(draft.design.typography?.date?.font??font,400);
    }
    const shares=n.type==="section"||n.type==="header";

@@ -1,5 +1,5 @@
 import { resumeRowMetrics, resumeRowLeading } from "../domain/row-metrics.ts";
-import { supportsTrailingDetail, trailingDetailRuns } from "../domain/trailing-detail.ts";
+import { supportsTrailingDetail, trailingDetailRuns, resolveTrailingDetailTypography } from "../domain/trailing-detail.ts";
 import { resolveDateTypography } from "../domain/date-typography.ts";
 import { plainInlineText, richTextForNode, safeHref, safeInlineColor } from "../domain/rich-text.ts";
 import { roleParts, supportsDateRow } from "../domain/role-parts.ts";
@@ -14,8 +14,10 @@ import { portableFontCommand,portableRowFont,portableReferencedFamilies,portable
 import { portableLineBox, portableFaceMetrics, portableEditorLineBox } from "./font-linebox.ts";
 import { portableJpeg, portablePortraitPath } from "./portable-portrait.ts";
 import { applicableEditableFlowPlan, resolveEditableFlowPlan } from "../domain/flow-layout.ts";
+import {portableHangingMarkerCommand} from "./hanging-marker.ts";
+import {portablePlainDetailCommand,portableStyledDetailCommand} from "./trailing-detail.ts";
 import {portableInlineSizeCommand} from "./inline-size.ts";
-import { portableFlowCommands,portablePanelCommands,portableTopInsetCommand } from "./portable-flow.ts";
+import { portableFlowCommands,portablePanelCommands,portableOffsetPanelCommand,portableTopInsetCommand } from "./portable-flow.ts";
 
 // This portable profile carries only the global design. Imported document
 // bodies, private content, and TeX instructions never enter the application.
@@ -131,6 +133,7 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
   const segments=plan?resolveEditableFlowPlan(draft.children,plan):undefined;
   const nativeColumns=segments?.some(s=>s.mode==="columns"&&s.readingOrder==="left-first");
   const nativePanels=segments?.some(s=>s.mode==="columns"&&s.readingOrder==="left-first"&&s.leftPanel);
+  const nativePanelOffsets=segments?.some(s=>s.mode==="columns"&&s.readingOrder==="left-first"&&(s.leftPanel?.startPt??0)>0);
   const [top,right,bottom,left]=resolvePageMargins(design);
   const nativeTop=segments?.some(s=>s.topInsetMm!==undefined&&s.topInsetMm!==top);
   let suppressFirstGap=false, insideReviewedFlow=false;
@@ -149,13 +152,14 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
   };
   const rows: string[] = [];
   let keepPrevious=false;
-  function visit(node: ResumeNode, inherited: ResumeDesign, root = false, inheritedTypography:Typography={}, inheritedList?:ListStyle) {
+  function visit(node: ResumeNode, inherited: ResumeDesign, root = false, inheritedTypography:Typography={}, inheritedList?:ListStyle,inheritedCounter?:{value:number}) {
     if (node.hidden) return;
     const style = profile.parse({ ...inherited, ...node.style });
     const typography=portable?{...inheritedTypography,...node.typography}:node.typography??{};
     const typographyFont=typography.font;
     const list = node.type==="list"?{...inheritedList,...node.listStyle}:inheritedList;
     const bulletStyle={...list,...node.listStyle};
+    const counter=node.type==="list"?{value:0}:inheritedCounter;
     const bounded = (value: unknown, min: number, max: number) =>
       typeof value === "number" && Number.isFinite(value) && value >= min && value <= max ? value : undefined;
     const legacy = metrics.get(node.type) ?? [1, 0.48, 1.36, false];
@@ -169,15 +173,15 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
     // Match ordinary CSS bullet padding and an independently reviewed marker
     // inset. Physical marker inset is distinct from relative body indent;
     // preserve native reflow rather than positioning text at source coordinates.
-    const bulletIndent=bounded(bulletStyle.indent,0,8)??1.15;
-    const markerInset=bounded(bulletStyle.markerInset,0,30)??size*.1;
-    const hanging=portable&&node.type==="bullet"&&(bulletStyle.marker===undefined||bulletStyle.marker==="bullet")&&
+    const markerKinds={bullet:"•",circle:"◦",square:"▪",dash:"–",none:""} as const;
+    const markerKind=bulletStyle.marker??"bullet";
+    const validMarker=markerKind==="decimal"||Object.hasOwn(markerKinds,markerKind);
+    const bulletIndent=bounded(bulletStyle.indent,0,8)??(markerKind==="none"?0:markerKind==="decimal"?1.9:1.15);
+    const markerInset=markerKind==="none"?0:bounded(bulletStyle.markerInset,0,30)??size*.1;
+    const hanging=portable&&node.type==="bullet"&&validMarker&&
       (bulletStyle.indent===undefined||bounded(bulletStyle.indent,0,8)!==undefined)&&
-      (bulletStyle.markerInset===undefined||bounded(bulletStyle.markerInset,0,30)!==undefined)&&
-      bulletIndent*size-markerInset>=size*1.05-.001;
+      (bulletStyle.markerInset===undefined||bounded(bulletStyle.markerInset,0,30)!==undefined);
     const indentLength=Number(bulletIndent.toFixed(6))+"em",markerLength=length(markerInset);
-    const markerLead=hanging&&markerInset>0?String.raw`\hspace*{${markerLength}}`:"";
-    const markerGap=hanging?String.raw`\hspace{\dimexpr${indentLength}-${markerLength}-\fontcharwd\font"2022-\fontdimen2\font\relax}`:"";
     const accent = node.type === "section" || node.type === "subtitle" || (portable&&node.type==="experience");
     const localColor = portable&&typeof typography.color==="string"&&/^#[0-9a-f]{6}$/iu.test(typography.color)?typography.color:node.style?.color;
     const color = localColor ?? (accent ? style.color : node.type === "contact" ? "#455b57" : "#172c29");
@@ -191,7 +195,10 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
       fonts.add(style.font);
       const align=portable?typography.align??style.align:style.align;
       const alignment=align==="center"?"\\centering":align==="right"?"\\raggedleft":align==="justify"?"":"\\raggedright";
-      const trailing = supportsTrailingDetail(node.type) ? render(trailingDetailRuns(node.trailingDetail)) : "";
+      const detailToken=resolveTrailingDetailTypography(node.trailingDetail?.typography);
+      const detailRuns=supportsTrailingDetail(node.type)?trailingDetailRuns(node.trailingDetail).map(run=>({...run,
+        ...(detailToken.size!==undefined?{sizePt:detailToken.size}:{}),...(detailToken.color?{color:detailToken.color}:{})})):[];
+      const trailing = render(detailRuns);
       const parts = !trailing && supportsDateRow(node.type) ? (() => {
         const runs = richTextForNode(node);
         const split = roleParts(plainInlineText(runs), runs, node.dates);
@@ -205,16 +212,33 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
       const roleFont = portable ? (portableRowFont(style.font,typographyFont) ?? style.font) :
         parts && isResumeFont(node.typography?.font) ? node.typography.font : style.font;
       fonts.add(roleFont);
+      const detailFont=detailToken.font??roleFont,detailWeight=detailToken.weight??weight;
+      let styledTrailing=trailing;
+      if(trailing&&(detailToken.font!==undefined||detailToken.weight!==undefined||detailToken.italic!==undefined)){
+        const independentFace=detailToken.font!==undefined||detailToken.weight!==undefined;
+        const bundledFace=portable&&bundledFonts?.families.some(f=>f.family===detailFont);
+        const face=independentFace?fontCommand("fontspec",detailFont,detailWeight):"";
+        const series=independentFace?(bundledFace?"\\fontseries{m}":detailWeight>=600?"\\fontseries{b}":"\\fontseries{m}"):"";
+        const shape=detailToken.italic!==undefined||independentFace?
+          String.raw`\fontshape{${(detailToken.italic??typography.italic)?"it":"n"}}`:"";
+        if(independentFace)fonts.add(detailFont);
+        styledTrailing=String.raw`${face}${series}${shape}\selectfont ${trailing}`;
+      }
       const styledDate = date
         ? String.raw`${portable?fontCommand("fontspec",dateFont||roleFont,400):dateFont?fontCommand("fontspec",dateFont):""}\fontseries{m}\fontshape{${dateType.italic ? "it" : "n"}}\fontsize{${length(dateType.size)}}{${length(dateType.size * 1.4)}}\selectfont ${dateType.color||portable?String.raw`\color[HTML]{${(dateType.color??localColor??"#455b57").slice(1)}}`:""}${date}`
         : "";
-      const text = title + (styledDate ? "\\hfill {" + styledDate + "}" : trailing ? String.raw`\hfill {${trailing}}` : "");
+      const detailCommand=node.type==="paragraph"&&!node.trailingDetail?.href&&!Object.keys(detailToken).length?"ResumeAIPlainTrailingDetail":"ResumeAIStyledTrailingDetail";
+      const text = styledDate?title+"\\hfill {"+styledDate+"}":trailing?
+        "\\"+detailCommand+"{"+title+"}{"+styledTrailing+"}":title;
+      if(node.type==="bullet"&&counter)counter.value++;
+      const marker=markerKind==="decimal"?String(counter?.value??1)+".":validMarker?markerKinds[markerKind as keyof typeof markerKinds]:"•";
+      const markerInk=safeInlineColor(bulletStyle.color)??style.color;
       const semanticText=portable ? (
         node.type==="header" ? "\\ResumeAIHeader{"+text+"}" :
         node.type==="section" ? "\\ResumeAI"+(node.kind==="experience"?"ExperienceSection":"Section")+"{"+text+"}" :
         node.type==="role" ? "\\ResumeAIRole{"+title+"}{"+styledDate+"}" :
         node.type==="experience" ? "\\ResumeAIEmployer{"+title+"}{"+styledDate+"}" :
-        node.type==="bullet" ? markerLead+"\\ResumeAIBullet{"+markerGap+text+"}" : text
+        node.type==="bullet" ? hanging?String.raw`\ResumeAIHangingBullet{${indentLength}}{${markerLength}}{${marker}}{${markerInk.slice(1)}}{${text}}`:"\\ResumeAIBullet{"+text+"}" : text
       ) : (node.type==="bullet"?"\\textbullet{} ":"")+text;
       const before = suppressFirstGap?0:bounded(node.typography?.spaceBefore, 0, 80) ??
         (portable&&node.type==="bullet"?bounded(bulletStyle.gap,0,40):undefined) ?? style.gap * spacing;
@@ -239,8 +263,18 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
         const m=portableFaceMetrics(face);
         return !!m&&!!baseMetrics&&Math.abs(m.ascent-baseMetrics.ascent)<1e-7&&Math.abs(m.descent-baseMetrics.descent)<1e-7;
       };
-      const usedRuns=[...(parts?parts.title:richTextForNode(node)),...(supportsTrailingDetail(node.type)?trailingDetailRuns(node.trailingDetail):[])];
-      const rowFacesCompatible=!!baseMetrics&&usedRuns.every(run=>(run.sizePt===undefined||run.sizePt===size)&&compatible(getFace(spec,!!run.bold,!!(typography.italic||run.italic))));
+      const usedRuns=parts?parts.title:richTextForNode(node);
+      // A separate right detail may have an independently verified italic
+      // face without changing the paragraph's physical line box. Prove its
+      // actual packaged face and same physical size, not the style token's
+      // spelling. Mixed sizes, unrelated families and fallback faces retain
+      // natural TeX flow; neither glyph extents nor line height are clipped.
+      const detailSpec=trailing&&detailFont===roleFont&&spec?
+        portableFontCommand("fontspec",detailFont,bundledFonts,detailWeight):"";
+      const detailFace=getFace(detailSpec,false,!!(detailToken.italic??typography.italic));
+      const detailMetricsCompatible=!trailing||
+        (detailFont===roleFont&&(detailToken.size===undefined||detailToken.size===size)&&compatible(detailFace));
+      const rowFacesCompatible=detailMetricsCompatible&&!!baseMetrics&&usedRuns.every(run=>(run.sizePt===undefined||run.sizePt===size)&&compatible(getFace(spec,!!run.bold,!!(typography.italic||run.italic))));
       // The measured pinned editor families reproduce the browser's
       // canonical 96-dpi font box. Other faces retain native metrics.
       const editorMetrics=["Inter","Noto Sans","Raleway"].includes(roleFont);
@@ -264,7 +298,7 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
       const naturalSpaces=portable&&align!=="justify"?String.raw`\setlength{\spaceskip}{\fontdimen2\font}`:"";
       rows.push(String.raw`\vspace{${length(before)}}${box?"\n\\nointerlineskip":""}
 {${fontCommand("fontspec",roleFont,weight)}\fontsize{${length(size)}}{${length(size * leading)}}\selectfont
-${alignment}${trackingCommand}${bold&&!(portable&&bundledFonts?.families.some(family=>family.family===roleFont)) ? "\\bfseries" : ""}${portable&&typography.italic?"\\itshape":""}${naturalSpaces}\color[HTML]{${color.slice(1)}}${hanging?String.raw`\setlength{\hangindent}{${indentLength}}`:""}
+${alignment}${trackingCommand}${bold&&!(portable&&bundledFonts?.families.some(family=>family.family===roleFont)) ? "\\bfseries" : ""}${portable&&typography.italic?"\\itshape":""}${naturalSpaces}\color[HTML]{${color.slice(1)}}
 ${edge}${semanticText}${edge}\par}`);
       // An authored local normal-flow divider is separate from the
       // automatic contact rule. Keep it attached to its preceding paragraph;
@@ -283,7 +317,7 @@ ${edge}${semanticText}${edge}\par}`);
     }
     const shares=node.type==="section"||node.type==="header";
     for (const child of node.children ?? []) visit(child, portable&&!shares?inherited:style, false,
-      portable&&!shares?inheritedTypography:typography,list);
+      portable&&!shares?inheritedTypography:typography,list,counter);
   }
   if(segments){
     insideReviewedFlow=true;
@@ -313,7 +347,10 @@ ${edge}${semanticText}${edge}\par}`);
       // its natural normal-flow minipages and emits canonical flow on overflow.
       if(segment.leftPanel){
         const pad=segment.leftPanel.paddingPt.map(n=>"{"+length(Math.floor(n*1000+1e-7)/1000)+"}").join("");
-        rows.push(String.raw`\ResumeAIFlowPanelPage{${Number(segment.leftFraction.toFixed(6))}}{${length(segment.gutterPt)}}{${segment.leftPanel.color.slice(1)}}{${pad}}{${lead}}{${leftRows}}{${rightRows}}`);
+        const start=segment.leftPanel.startPt??0;
+        rows.push(start>0?
+          String.raw`\ResumeAIFlowOffsetPanelPage{${Number(segment.leftFraction.toFixed(6))}}{${length(segment.gutterPt)}}{${segment.leftPanel.color.slice(1)}}{${pad}}{${length(start)}}{${lead}}{${leftRows}}{${rightRows}}`:
+          String.raw`\ResumeAIFlowPanelPage{${Number(segment.leftFraction.toFixed(6))}}{${length(segment.gutterPt)}}{${segment.leftPanel.color.slice(1)}}{${pad}}{${lead}}{${leftRows}}{${rightRows}}`);
       }else rows.push(String.raw`\ResumeAIFlowPage{${Number(segment.leftFraction.toFixed(6))}}{${length(segment.gutterPt)}}{${lead}}{${leftRows}}{${rightRows}}`);
     }
   }else{
@@ -332,7 +369,7 @@ ${edge}${semanticText}${edge}\par}`);
 ${hasPortrait ? String.raw`\usepackage{graphicx}` + "\n" : ""}\usepackage[normalem]{ulem}
 ${portable?String.raw`\definecolor{ResumeAILink}{HTML}{${design.color.slice(1)}}
 \usepackage[colorlinks=true,urlcolor=ResumeAILink]{hyperref}`:String.raw`\usepackage[hidelinks]{hyperref}`}
-${portable ? portableCommands+"\n" : ""}${rows.some(row=>row.includes("\\ResumeAIRunSize{"))?portableInlineSizeCommand+"\n":""}${nativeColumns?portableFlowCommands+"\n":""}${nativePanels?portablePanelCommands+"\n":""}${nativeTop?portableTopInsetCommand+"\n":""}${fontCommand("setmainfont",design.font)}${fontAliases.size?"\n"+[...fontAliases].map(([spec,name])=>spec.replace(/^\\fontspec/,"\\newfontfamily\\"+name)).join("\n"):""}
+${portable ? portableCommands+"\n" : ""}${rows.some(row=>row.includes("\\ResumeAIHangingBullet{"))?portableHangingMarkerCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIPlainTrailingDetail{"))?portablePlainDetailCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIStyledTrailingDetail{"))?portableStyledDetailCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIRunSize{"))?portableInlineSizeCommand+"\n":""}${nativeColumns?portableFlowCommands+"\n":""}${nativePanels?portablePanelCommands+"\n":""}${nativePanelOffsets?portableOffsetPanelCommand+"\n":""}${nativeTop?portableTopInsetCommand+"\n":""}${fontCommand("setmainfont",design.font)}${fontAliases.size?"\n"+[...fontAliases].map(([spec,name])=>spec.replace(/^\\fontspec/,"\\newfontfamily\\"+name)).join("\n"):""}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0pt}

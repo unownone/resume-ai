@@ -3,21 +3,24 @@ import type { ResumeDesign, Typography, DateTypography } from "../domain/types.t
 
 export type StaticTexTypography={
  baseSize?:number;
+ normalBaselinePt?:number;
  mainFont?:string;
  switches:ReadonlyMap<string,string>;
  size:(name:string)=>{size:number;lineHeight?:number}|undefined;
  margins?:Pick<ResumeDesign,"marginTop"|"marginRight"|"marginBottom"|"marginLeft">;
  paragraphGap?:number;
  list?:{itemGap:number;boundaryGap:number;indentPt:number};
- wrappers:ReadonlyMap<string,{kind:"section";size:string;bold:true}|{kind:"role";bold:true;italicDate:true}>;
+ ink?:{defaultColor?:string;colors:ReadonlyMap<string,string>;linkColor?:string;underlineLinks?:false};
+ wrappers:ReadonlyMap<string,{kind:"section";size:string;bold:true;colorName?:string;spacing?:{prePt:number;ruleBeforePt:number;ruleAfterPt:number;ruleWidthPt:number;ruleColorName:string}}|{kind:"role";bold:true;italicDate:true}>;
 };
-export type TexSourceRowTypography=Pick<Typography,"font"|"size"|"weight"|"lineHeight"|"spaceBefore"|"italic"> & {date?:DateTypography;gapBasis?:"literal-item-gap"|"literal-list-boundary";previousSourceId?:string};
+export type TexSourceRowTypography=Pick<Typography,"font"|"size"|"weight"|"lineHeight"|"spaceBefore"|"italic"|"color"> & {date?:DateTypography;gapBasis?:"literal-item-gap"|"literal-list-boundary";previousSourceId?:string;baselinePitch?:{previousSourceId:string;distancePt:number;basis:"literal-paragraph"|"literal-section-entry"|"literal-section-exit"|"literal-list-section-entry"};divider?:{color:string;widthPt:number;baselineDistancePt:number}};
 const bp=(texPt:number)=>Math.round(texPt*72/72.27*10000)/10000;
 const physicalPt=(raw:string)=>{
  const match=/^([0-9]{1,3}(?:\.[0-9]{1,5})?)\s*(pt|bp|mm|cm|in)$/.exec(raw.trim());if(!match)return;
  const n=Number(match[1]),scale={pt:72/72.27,bp:1,mm:72/25.4,cm:720/25.4,in:72}[match[2] as "pt"|"bp"|"mm"|"cm"|"in"];
  const value=n*scale;return Number.isFinite(value)&&value>=0&&value<=180?Math.round(value*10000)/10000:undefined;
 };
+const signedPhysicalPt=(raw:string)=>{const negative=raw.startsWith("-");const n=physicalPt(negative?raw.slice(1):raw);return n===undefined?undefined:negative?-n:n;};
 const found=(text:string,regex:RegExp)=>[...text.matchAll(regex)];
 const count=(text:string,command:string)=>found(text,new RegExp("\\\\"+command+"\\b","g")).length;
 const fontName=(name:string)=>/^[A-Za-z0-9 -]{1,100}$/.test(name)&&pdfSupportedFamily(name)?name:undefined;
@@ -71,8 +74,46 @@ export function staticTexTypography(root:string,declarations:readonly string[],a
   if(article&&arity==="2"&&/^\\textbf\s*\{#1\}\s*\\hfill\s*\\textit\s*\{#2\}\s*\\par$/.test(body)){
     wrappers.set(name,{kind:"role",bold:true,italicDate:true});continue;
   }
-  const heading=/^(?:\\vspace\{[0-9.]+(?:pt|bp|mm)\})?\{\\(small|normalsize|large|Large|LARGE|huge|Huge)\s*\\bfseries\s*(?:\\color\{[A-Za-z]+\}\s*)?#1\}\s*\\par(?:\\vspace\{-?[0-9.]+(?:pt|bp|mm)\}\s*\{\\color\{[A-Za-z]+\}\\rule\{\\linewidth\}\{[0-9.]+(?:pt|bp|mm)\}\}\s*\\vspace\{[0-9.]+(?:pt|bp|mm)\}\s*\\par)?$/.exec(body);
-  if(arity==="1"&&heading&&size(heading[1]))wrappers.set(name,{kind:"section",size:heading[1],bold:true});
+  const heading=/^(?:\\vspace\{([0-9.]+(?:pt|bp|mm))\})?\{\\(small|normalsize|large|Large|LARGE|huge|Huge)\s*\\bfseries\s*(?:\\color\{([A-Za-z][A-Za-z0-9]{0,63})\}\s*)?#1\}\s*\\par(?:\\vspace\{(-?[0-9.]+(?:pt|bp|mm))\}\s*\{\\color\{([A-Za-z][A-Za-z0-9]{0,63})\}\\rule\{\\linewidth\}\{([0-9.]+(?:pt|bp|mm))\}\}\s*\\vspace\{([0-9.]+(?:pt|bp|mm))\}\s*\\par)?$/.exec(body);
+  if(arity==="1"&&heading&&size(heading[2])){
+    const prePt=heading[1]?physicalPt(heading[1]):0,before=heading[4]?signedPhysicalPt(heading[4]):undefined,after=heading[7]?physicalPt(heading[7]):undefined,width=heading[6]?physicalPt(heading[6]):undefined;
+    const spacing=prePt!==undefined&&prePt<=24&&before!==undefined&&Math.abs(before)<=12&&after!==undefined&&after<=24&&width!==undefined&&width>=.25&&width<=3?{prePt,ruleBeforePt:before,ruleAfterPt:after,ruleWidthPt:width,ruleColorName:heading[5]}:undefined;
+    wrappers.set(name,{kind:"section",size:heading[2],bold:true,...(heading[3]?{colorName:heading[3]}:{}),...(spacing?{spacing}:{})});
+  }
+ }
+ let ink:StaticTexTypography["ink"];
+ // Literal xcolor declarations from ordinary article sources. Unknown
+ // packages/options, dynamic color mutation, name redefinitions or unparsed
+ // declarations cannot establish source default ink or hyperlink decoration.
+ const packageMatches=found(pre,/\\(?:usepackage|RequirePackage)\s*\{([a-zA-Z0-9,-]+)\}/g);
+ const supportedPackages=new Set(["fontspec","geometry","enumitem","xcolor","hyperref","graphicx","parskip","array","tabularx","multicol"]);
+ const packages=packageMatches.flatMap(m=>m[1].split(","));
+ const simplePackages=packageMatches.length===count(pre,"usepackage")+count(pre,"RequirePackage")&&packages.every(p=>supportedPackages.has(p));
+ if(article&&simplePackages&&packages.includes("xcolor")&&!/\\(?:newcommand|providecommand|newfontfamily)\s*\{?\s*\\(?:color|textcolor|definecolor|hypersetup|href|url|normalcolor)\b/u.test(all)&&!/\\(?:colorlet|definecolors|providecolor|pagecolor|nopagecolor|selectcolormodel|colorseries|resetcolorseries)\b/.test(all)){
+  const colors=new Map<string,string>([["black","#000000"]]);
+  const declarations=found(pre,/^\s*\\definecolor\s*\{([A-Za-z][A-Za-z0-9]{0,63})\}\s*\{HTML\}\s*\{([0-9A-Fa-f]{6})\}\s*$/gm);
+  let valid=declarations.length===count(all,"definecolor");
+  for(const m of declarations){if(colors.has(m[1]))valid=false;colors.set(m[1],"#"+m[2].toLowerCase());}
+  // Color commands in recognized literal forwarding wrappers are scoped;
+  // any other preamble color command could alter the document default.
+  const clean=pre.split("\n").filter(line=>{const match=/^\s*\\newcommand\s*\{\\([A-Za-z]+)\}/.exec(line);return !match||!wrappers.has(match[1]);}).join("\n");
+  if(valid&&!/\\(?:color|textcolor|normalcolor)\b/.test(clean)){
+    ink={defaultColor:"#000000",colors};
+    const configs=found(pre,/^\s*\\hypersetup\s*\{((?:[^{}]|\{[^{}]*\})*)\}\s*$/gm);
+    if(packages.includes("hyperref")&&configs.length===count(all,"hypersetup")){
+      let linkColor:string|undefined,validLinks=true;
+      for(const m of configs){
+        const parts=m[1].split(",").map(x=>x.trim());
+        if(parts.every(x=>/^(?:pdftitle|pdfauthor|pdfsubject|pdfkeywords)\s*=\s*\{[^{}\\]*\}$/u.test(x)))continue;
+        const settings=new Map<string,string>();
+        for(const part of parts){const match=/^([a-zA-Z]+)\s*=\s*([a-zA-Z0-9]+|\{0\s+0\s+0\})$/u.exec(part);if(!match||settings.has(match[1])){validLinks=false;break;}settings.set(match[1],match[2]);}
+        const url=colors.get(settings.get("urlcolor")??""),internal=colors.get(settings.get("linkcolor")??"");
+        if(!validLinks||settings.size!==4||settings.get("colorlinks")!=="true"||!/^\{0\s+0\s+0\}$/u.test(settings.get("pdfborder")??"")||linkColor||!url||url!==internal){validLinks=false;break;}
+        linkColor=url;
+      }
+      if(validLinks&&linkColor){ink.linkColor=linkColor;ink.underlineLinks=false;}
+    }
+  }
  }
  let margins:StaticTexTypography["margins"];
  const geometry=found(pre,/^\s*\\geometry\s*\{([^{}]+)\}\s*$/gm);
@@ -94,5 +135,5 @@ export function staticTexTypography(root:string,declarations:readonly string[],a
   if(kv?.size===5&&itemGap!==undefined&&top!==undefined&&indent!==undefined&&physicalPt(kv.get("parsep")??"")===0&&physicalPt(kv.get("partopsep")??"")===0&&itemGap<=40&&top+paragraphGap<=80)
    list={itemGap,boundaryGap:Math.round((top+paragraphGap)*10000)/10000,indentPt:indent};
  }
- return {baseSize:size("normalsize")?.size,mainFont,switches,size,margins,paragraphGap,list,wrappers};
+ return {baseSize:size("normalsize")?.size,normalBaselinePt:safeLeading?bp(sizes[num].normalsize[1]):undefined,mainFont,switches,size,margins,paragraphGap,list,wrappers,ink};
 }

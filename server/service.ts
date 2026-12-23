@@ -39,7 +39,7 @@ const name = z.string().trim().min(1).max(150),
 const flowRoots=z.array(id).max(flowLimits.roots);
 const flowPad=z.number().min(0).max(flowLimits.maxPanelPaddingPt);
 const editableFlowPanelSchema=z.strictObject({color:z.string().regex(/^#[0-9a-f]{6}$/i),
-  paddingPt:z.tuple([flowPad,flowPad,flowPad,flowPad]).refine(p=>p[1]+p[3]<=flowLimits.maxPanelHorizontalPaddingPt)});
+  startPt:z.number().min(0).max(flowLimits.maxPanelStartPt).optional(),paddingPt:z.tuple([flowPad,flowPad,flowPad,flowPad]).refine(p=>p[1]+p[3]<=flowLimits.maxPanelHorizontalPaddingPt)});
 const flowTopInset=z.number().min(flowLimits.minTopInsetMm).max(flowLimits.maxTopInsetMm).optional();
 const editableFlowPlanSchema=z.array(z.discriminatedUnion("mode",[
   z.strictObject({mode:z.literal("single"),blocks:flowRoots.min(1),newPage:z.boolean(),topInsetMm:flowTopInset}),

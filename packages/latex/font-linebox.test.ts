@@ -92,3 +92,19 @@ test("verified static editor metrics quantize glyph extents and leading, then un
   const stage=await prepareTexImport(new File([bytes],"review.zip"));
   assert(stage.evidence);assert.equal(stage.evidence.rows[1].date?.text,"2020–2024");
 });
+
+test("same-size exact independent italic detail shares ordinary baseline edges; mixed size/fallback stays native",async()=>{
+ const shared={design:draft.design,children:[
+  {id:"verified",type:"paragraph",text:"Certificate",typography:{font:"Noto Sans",size:9.96,weight:400,lineHeight:1.2},trailingDetail:{text:"2022",typography:{font:"Noto Sans",size:9.96,weight:400,italic:true}}},
+  {id:"mixed",type:"paragraph",text:"Mixed size",typography:{font:"Noto Sans",size:9.96,weight:400,lineHeight:1.2},trailingDetail:{text:"2023",typography:{font:"Noto Sans",size:13,italic:true}}},
+  {id:"unverified",type:"paragraph",text:"Fallback face",typography:{font:"Noto Sans",size:9.96,weight:400,lineHeight:1.2},trailingDetail:{text:"2024",typography:{font:"Space Grotesk",size:9.96,italic:true}}},
+ ]} satisfies Pick<ResumeDraft,"children"|"design">;
+ const fonts=await loadPortableFonts(shared,fetcher);
+ const source=new TextDecoder().decode((await readTexZip(latexZip(shared,fonts))).get("main.tex"));
+ assert.match(source,/\\nointerlineskip\n\{[^\n]+\n[^\n]+\n\\rule\[-2\.952bp\]\{0bp\}\{11\.952bp\}\\ResumeAIStyledTrailingDetail\{Certificate\}\{[^\n]*\\fontshape\{it\}/u);
+ assert.equal((source.match(/\\nointerlineskip/g)||[]).length,1);
+ assert.match(source,/\\ResumeAIStyledTrailingDetail\{Mixed size\}/u);
+ assert.match(source,/\\ResumeAIStyledTrailingDetail\{Fallback face\}/u);
+ const fallback=new TextDecoder().decode((await readTexZip(latexZip(shared))).get("main.tex"));
+ assert.doesNotMatch(fallback,/\\nointerlineskip|\\rule\[-[0-9.]+bp\]\{0bp\}/u);
+});

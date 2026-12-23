@@ -19,7 +19,7 @@ import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { isBundledFont, isResumeFont } from "../packages/fonts/catalog.ts";
 import { previewRemoteFont, resumeCssFont, usedRemoteFamilies } from "./remote-resume-fonts.ts";
-import { supportsTrailingDetail, trailingDetailRuns } from "../packages/domain/trailing-detail.ts";
+import { supportsTrailingDetail, trailingDetailRuns, resolveTrailingDetailTypography } from "../packages/domain/trailing-detail.ts";
 import { roleParts, supportsDateRow } from "../packages/domain/role-parts.ts";
 import { resolveDateTypography } from "../packages/domain/date-typography.ts";
 import { measurePrintPage } from "./print-geometry.ts";
@@ -46,6 +46,7 @@ type LayoutRow = {
   dates?: string;
   trailing?: RichTextRun[];
   dateStyle?: CSSProperties;
+  trailingStyle?: CSSProperties;
   localColor: boolean;
   localWeight: boolean;
   localAlign: boolean;
@@ -146,6 +147,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
       const dates = supportsDateRow(type) && defaults.typography?.date
         ? resolveDateTypography(defaults.typography.date, size)
         : undefined;
+      const detail=resolveTrailingDetailTypography(node.trailingDetail?.typography);
       const divider=node.dividerAfter;
       const dividerAfter=divider&&["paragraph","section","header","subtitle"].includes(type)&&!node.dates&&!node.trailingDetail&&settings.color(divider.color)&&bounded(divider.widthPt,.25,3)!==undefined&&bounded(divider.gapPt,0,24)!==undefined?divider:undefined;
       rows.push({
@@ -157,6 +159,11 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
         marker,
         dates: node.dates,
         trailing: supportsTrailingDetail(type) ? trailingDetailRuns(node.trailingDetail) : [],
+        trailingStyle:node.trailingDetail?.typography?{
+          ...(detail.font?{fontFamily:resumeCssFont(detail.font),fontSynthesis:"none"}:{}),
+          ...(detail.size!==undefined?{fontSize:detail.size*pt}:{}),...(detail.weight!==undefined?{fontWeight:detail.weight}:{}),
+          ...(detail.italic!==undefined?{fontStyle:detail.italic?"italic":"normal"}:{}),...(detail.color?{color:detail.color}:{}),
+        }:undefined,
         dateStyle: dates && {
           fontSize: dates.size * pt,
           fontStyle: dates.italic ? "italic" : "normal",
@@ -329,7 +336,7 @@ function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; s
     >
       <span className={dates.length ? "sheet-dated-title" : undefined}><Inline runs={title} /></span>
       {dates.length > 0 && <span className="sheet-dates" style={row.dateStyle}><Inline runs={dates} /></span>}
-      {trailing.length > 0 && <span className="sheet-trailing-detail"><Inline runs={trailing} /></span>}
+      {trailing.length > 0 && <span className="sheet-trailing-detail" style={row.trailingStyle}><Inline runs={trailing} /></span>}
       {row.dividerAfter&&<span aria-hidden="true" className="sheet-local-divider" style={{display:"block",width:"100%",height:row.dividerAfter.widthPt*pt,marginTop:row.dividerAfter.gapPt*pt,backgroundColor:row.dividerAfter.color}}/>}
     </div>
   );
@@ -426,6 +433,7 @@ type SheetStyle = CSSProperties & {
   "--reviewed-gutter"?: string;
   "--reviewed-left-panel-color"?: string;
   "--reviewed-left-panel-padding"?: string;
+  "--reviewed-left-panel-start"?: string;
 };
 export function compose(children: ResumeNode[], design: ResumeDesign, photo?: string | null) {
   const layout = design.layout ? layouts[design.layout] : undefined;
@@ -647,8 +655,8 @@ function measurePages(model: ReturnType<typeof compose>, container: HTMLElement)
   return result;
 }
 
-export type RegionParagraphMetric=ParagraphMetric & {segment:number;region:"lead"|"left"|"right"|"main";lines:number;lineHeight:number;size:number;left:number};
-export type ParagraphMetric={id:string;top:number;height:number;marginBefore:number;baseline:number;sizePt?:number;lineHeightPt?:number;singleLine?:boolean;inkAscentPt?:number;inkDescentPt?:number;tracking?:SourceTrackingMetric};
+export type RegionParagraphMetric=ParagraphMetric & {segment:number;region:"lead"|"left"|"right"|"main";lines:number;lineHeight:number;size:number;left:number;panelTop?:number;panelBottom?:number};
+export type ParagraphMetric={id:string;top:number;height:number;marginBefore:number;baseline:number;lastBaseline?:number;lineCount?:number;sizePt?:number;lineHeightPt?:number;singleLine?:boolean;inkAscentPt?:number;inkDescentPt?:number;tracking?:SourceTrackingMetric};
 /** Measure the ordinary unscaled flow before pagination, using the same Sheet
  * as the editor. Baseline markers are temporary, zero-sized and must not alter
  * any block geometry. Only verified observations are returned. */
@@ -687,6 +695,24 @@ function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMet
    try{baseline=marker.getBoundingClientRect().bottom;during=block.getBoundingClientRect();}finally{marker.remove();}
    const after=block.getBoundingClientRect();
    if(!during||![baseline,margin,before.top,before.height].every(Number.isFinite)||Math.abs(before.height-during.height)>.02||Math.abs(before.top-during.top)>.02||Math.abs(before.height-after.height)>.02||Math.abs(before.top-after.top)>.02)continue;
+   // Independently measure the last body baseline on the same ephemeral
+   // probe. Exclude separately positioned dates/details, and reject a marker
+   // that would change wrapping or linebox height.
+   const tailWalker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT),lineCenters:number[]=[];let last:Text|undefined;
+   while(tailWalker.nextNode()){const n=tailWalker.currentNode as Text;
+     if(!n.textContent?.trim()||n.parentElement?.closest(".sheet-dates,.sheet-trailing-detail,.sheet-marker"))continue;
+     last=n;const r=document.createRange();r.selectNodeContents(n);for(const rect of r.getClientRects()){
+       if(rect.width<=0||rect.height<=0)continue;const center=(rect.top+rect.bottom)/2;if(!lineCenters.some(c=>Math.abs(c-center)<2))lineCenters.push(center);
+     }
+   }
+   let lastBaseline:number|undefined;
+   if(last?.parentNode&&lineCenters.length){
+     last.parentNode.insertBefore(marker,last.nextSibling);
+     let measured=NaN,withMarker:DOMRect|undefined;
+     try{measured=marker.getBoundingClientRect().bottom;withMarker=block.getBoundingClientRect();}finally{marker.remove();}
+     const restored=block.getBoundingClientRect();
+     if(withMarker&&Number.isFinite(measured)&&measured>=baseline-.02&&Math.abs(withMarker.height-before.height)<.02&&Math.abs(withMarker.top-before.top)<.02&&Math.abs(restored.height-before.height)<.02&&Math.abs(restored.top-before.top)<.02)lastBaseline=(measured-sheetRect.top)*pixels;
+   }
    let ink:Pick<ParagraphMetric,"sizePt"|"lineHeightPt"|"singleLine"|"inkAscentPt"|"inkDescentPt">={};
    const parent=first.parentElement,range=document.createRange();range.selectNodeContents(first);
    if(parent&&block.textContent?.trim()===first.textContent?.trim()&&range.getClientRects().length===1){
@@ -703,14 +729,16 @@ function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMet
     const parent=first.parentElement,style=parent&&getComputedStyle(parent);
     const fs=style&&parseFloat(style.fontSize),lh=style&&parseFloat(style.lineHeight);
     const textWalker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT),centers:number[]=[];
-    while(textWalker.nextNode()){const n=textWalker.currentNode as Text;if(!n.textContent?.trim()||n.parentElement?.closest(".sheet-dates,.sheet-marker"))continue;
+    while(textWalker.nextNode()){const n=textWalker.currentNode as Text;if(!n.textContent?.trim()||n.parentElement?.closest(".sheet-dates,.sheet-marker,.sheet-trailing-detail"))continue;
      const r=document.createRange();r.selectNodeContents(n);for(const rect of r.getClientRects()){if(rect.width<=0||rect.height<=0)continue;const center=(rect.top+rect.bottom)/2;if(!centers.some(c=>Math.abs(c-center)<2))centers.push(center);}
     }
     const region=block.closest(".sheet-top")?"lead":block.closest(".sheet-side")?"right":sheet.dataset.reviewedColumns?"left":"main";
     if(typeof fs!=="number"||typeof lh!=="number"||!Number.isFinite(fs)||!Number.isFinite(lh)||!centers.length)continue;
-    regional={segment,region,lines:centers.length,lineHeight:lh*pixels,size:fs*pixels,left:(before.left-sheetRect.left)*pixels};
+    const panel=region==="left"&&sheet.dataset.reviewedLeftPanel?block.closest<HTMLElement>(".sheet-main"):undefined;
+    const panelRect=panel?.getBoundingClientRect();
+    regional={segment,region,lines:centers.length,lineHeight:lh*pixels,size:fs*pixels,left:(before.left-sheetRect.left)*pixels,...(panelRect?{panelTop:(panelRect.top-sheetRect.top)*pixels,panelBottom:(panelRect.bottom-sheetRect.top)*pixels}:{})};
    }
-   metric.push({id,top:(before.top-sheetRect.top)*pixels,height:before.height*pixels,marginBefore:margin*pixels,baseline:(baseline-sheetRect.top)*pixels,...ink,...regional,tracking:measureSourceTrackingOfBlock(block)});
+   metric.push({id,top:(before.top-sheetRect.top)*pixels,height:before.height*pixels,marginBefore:margin*pixels,baseline:(baseline-sheetRect.top)*pixels,lastBaseline,lineCount:lineCenters.length||undefined,...ink,...regional,tracking:measureSourceTrackingOfBlock(block)});
   }return metric;
 }
 
@@ -750,6 +778,7 @@ function reviewedModels(draft: PreviewProps["draft"], design: ResumeDesign, cano
         "--reviewed-gutter": segment.gutterPt * pt + "px",
         ...(segment.leftPanel?{
           "--reviewed-left-panel-color":segment.leftPanel.color,
+          "--reviewed-left-panel-start":(segment.leftPanel.startPt??0)*pt+"px",
           "--reviewed-left-panel-padding":segment.leftPanel.paddingPt.map(value=>value*pt+"px").join(" "),
         }:{}),
       },
@@ -764,7 +793,8 @@ function selectPages(canonical: SheetModel, proposed: SheetModel[], container: H
     const probe = probes[i], [top, columns] = Array.from(probe.children) as HTMLElement[];
     // Natural heights only; every row must fit on its reviewed source page.
     // The additional 2 CSS px uses the same safety allowance as paginate().
-    const regionHeight = Math.max(...Array.from(columns.children, el => el.getBoundingClientRect().height));
+    const columnsTop=columns.getBoundingClientRect().top;
+    const regionHeight = Math.max(...Array.from(columns.children, el => el.getBoundingClientRect().bottom-columnsTop));
     const overflow = [top, ...Array.from(columns.children) as HTMLElement[]].some(el => el.scrollWidth > el.clientWidth + 1);
     const used = top.getBoundingClientRect().height + regionHeight;
     return !overflow && model.groups[1].length > 0 && (!model.reviewedColumns || model.groups[2].length > 0) &&

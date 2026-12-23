@@ -4,6 +4,7 @@ import type { ImportEvidence } from "../server/import-evidence.ts";
 import { classifyPdfSourceRegions, proposePdfEditableFlow } from "./pdf-region-review.ts";
 import type { ContinuationPair } from "./pdf-continuation-review.ts";
 import type { DatePair } from "./pdf-role-date-review.ts";
+import type { TrailingDetailPair } from "./pdf-trailing-detail-review.ts";
 import type { PdfEvidence } from "./pdf-import-evidence.ts";
 import type { PdfBox } from "./pdf-visual-evidence.ts";
 
@@ -79,7 +80,7 @@ export function provePdfSourcePanels(source:PdfEvidence):SourcePanelProof[]{
 /** Bind a panel to the same exact reviewed region plan and source tree; it is
  * an optional presentation proposal, never an imported absolute coordinate. */
 export function proposePdfRegionPanels(source:PdfEvidence,review:ImportEvidence,refs:readonly {sourceId:string;blockId:string;page?:number}[],children:readonly ResumeNode[],
- acceptedFlow:EditableFlowPlan|undefined,transforms:{dates?:readonly DatePair[];continuations?:readonly ContinuationPair[]}={}):SourcePanelProof[]{
+ acceptedFlow:EditableFlowPlan|undefined,transforms:{dates?:readonly DatePair[];continuations?:readonly ContinuationPair[];details?:readonly TrailingDetailPair[]}={}):SourcePanelProof[]{
  const plan=proposePdfEditableFlow(source,review,refs,children,transforms);
  if(!acceptedFlow||!plan||!same(plan,acceptedFlow))return [];
  return provePdfSourcePanels(source).filter(p=>acceptedFlow[p.page-1]?.mode==="columns");
@@ -97,4 +98,71 @@ export function proposePdfPanelInsets(source:PdfEvidence,panels:readonly SourceP
    p.rows.every(r=>r.bbox[0]>=left-.75&&r.bbox[2]<=right+.75)&&
    p.rows.filter(r=>Math.abs(r.bbox[0]-left)<.75).length>=2&&p.rows.filter(r=>Math.abs(r.bbox[2]-right)<.75).length>=2))return;
  return {marginLeft:round(left*25.4/72),marginRight:round((w-right)*25.4/72)};
+}
+
+import {flowLimits,resolveEditableFlowPlan,type EditableFlowPanel} from "../packages/domain/flow-layout.ts";
+import {richTextForNode} from "../packages/domain/rich-text.ts";
+import type {RegionParagraphMetric} from "./Preview.tsx";
+type PanelInput={source:PdfEvidence;review:ImportEvidence;provenance:readonly {sourceId:string;blockId:string;page?:number}[];proofChildren:readonly ResumeNode[];children:readonly ResumeNode[];plan:EditableFlowPlan;actualPlan:EditableFlowPlan;dates:readonly DatePair[];joins:readonly ContinuationPair[];details?:readonly TrailingDetailPair[]};
+export type PanelVerticalGeometry={segment:number;firstBlockId:string;startPt:number;paddingTopPt:number;paddingBottomPt:number;desiredTop:number;desiredBottom:number};
+const flatten=(nodes:readonly ResumeNode[]):ResumeNode[]=>nodes.flatMap(n=>n.hidden?[]:[n,...flatten(n.children??[])]);
+function semanticRuns(n:ResumeNode){const out:{text:string;href:string|null}[]=[];for(const r of richTextForNode(n)){const href=r.href??null,last=out.at(-1);if(last&&last.href===href)last.text+=r.text;else out.push({text:r.text,href});}return out;}
+const structure=(ns:readonly ResumeNode[]):unknown=>ns.map(n=>({id:n.id,type:n.type,text:n.text,dates:n.dates,hidden:!!n.hidden,trailingDetail:n.trailingDetail?{text:n.trailingDetail.text,href:n.trailingDetail.href}:undefined,runs:semanticRuns(n),children:structure(n.children??[])}));
+const close=(a:number|undefined,b:number|undefined,t=.25)=>typeof a==="number"&&typeof b==="number"&&Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=t;
+const bounded=(n:number,max:number)=>Number.isFinite(n)&&n>=-.025&&n<=max;
+const regionShape=(s:EditableFlowPlan[number])=>s.mode==="columns"?{mode:s.mode,lead:s.lead,left:s.left,right:s.right,readingOrder:s.readingOrder,newPage:s.newPage}:{mode:s.mode,blocks:s.blocks,newPage:s.newPage};
+
+/** An accepted opaque region may recover its vertical edges from independently
+ * witnessed first/last source baselines and actual candidate line boxes. This
+ * moves only the background edges: the first row's old ordinary gap becomes
+ * external start + internal top padding. No source absolute position is saved.
+ * Callers must independently remeasure every line and all baseline positions,
+ * page memberships and actual panel extents before accepting this proposal. */
+export function proposePdfPanelVerticalGeometry(i:PanelInput,metrics:readonly RegionParagraphMetric[]):PanelVerticalGeometry[]{
+ const {source,review,provenance,proofChildren,children,plan,actualPlan,dates,joins,details}=i;
+ const proved=proposePdfRegionPanels(source,review,provenance,proofChildren,plan,{dates,continuations:joins,details});
+ if(!same(structure(proofChildren),structure(children))||!same(plan.map(regionShape),actualPlan.map(regionShape)))return [];
+ const resolved=resolveEditableFlowPlan(children,actualPlan);if(!resolved)return [];
+ const result:PanelVerticalGeometry[]=[];
+ for(const p of proved){
+  const segment=p.page-1,actual=actualPlan[segment],flow=resolved[segment],page=source.pages.find(q=>q.page===p.page);
+  if(p.side!=="left"||actual?.mode!=="columns"||flow?.mode!=="columns"||!page)continue;
+  const panel=actual.leftPanel;if(!panel||panel.color.toLowerCase()!==p.color||!close(actual.leftFraction,p.outerFraction,.0001)||!close(actual.gutterPt,p.outerGutterPt,.025)||!close(panel.paddingPt[3],p.horizontalPaddingPt[0],.025)||!close(panel.paddingPt[1],p.horizontalPaddingPt[1],.025))continue;
+  const rows=metrics.filter(m=>m.segment===segment&&m.region==="left"),first=rows[0],last=rows.at(-1);
+  const left=flatten(flow.left).filter(n=>n.text.trim());
+  if(!first||!last||rows.length!==left.length||rows.some((m,k)=>m.id!==left[k].id||!close(m.panelTop,first.panelTop,.025)||!close(m.panelBottom,first.panelBottom,.025)))continue;
+  const anchors=[p.sourceIds[0],p.sourceIds.at(-1)!],firstSource=page.rows.find(r=>r.sourceId===anchors[0]),lastSource=page.rows.find(r=>r.sourceId===anchors[1]);
+  if(!firstSource||!lastSource)continue;
+  const boundId=(sourceId:string)=>{
+   const join=joins.find(j=>j.nextSourceId===sourceId);
+   const original=join?.firstSourceId??sourceId;
+   const ref=provenance.filter(r=>r.sourceId===original&&r.page===p.page);
+   return ref.length===1?ref[0].blockId:undefined;
+  };
+  if(boundId(anchors[0])!==first.id||boundId(anchors[1])!==last.id)continue;
+  // A trailing attached detail/date is not a body baseline witness. Unknown
+  // or ambiguous anchors, mixed source sizes and changed wrapped line counts
+  // are not used to infer the panel edges.
+  const bodyFirst=review.rows.find(r=>r.sourceId===anchors[0]),lastJoin=joins.find(j=>j.nextSourceId===anchors[1]);
+  const bodyLast=review.rows.find(r=>r.sourceId===(lastJoin?.firstSourceId??anchors[1]));
+  if(!bodyFirst||!bodyLast||bodyFirst.date||bodyFirst.detail||bodyLast.date||bodyLast.detail||first.lines!==(joins.some(j=>j.firstSourceId===anchors[0])?2:1)||last.lines!==(lastJoin?2:1)||!close(first.size,firstSource.measuredSizePt,.1)||!close(last.size,lastSource.measuredSizePt,.1))continue;
+  const panelTop=first.panelTop!,panelBottom=first.panelBottom!,lastBaseline=last.lastBaseline??(last.lines===1?last.baseline:NaN);
+  if(![panelTop,panelBottom,first.top,first.baseline,last.top,last.height,lastBaseline,first.marginBefore].every(Number.isFinite)||first.marginBefore<0||!close(first.top-panelTop,panel.paddingPt[0]+first.marginBefore)||!close(panelBottom-(last.top+last.height),panel.paddingPt[2]))continue;
+  const desiredTop=p.bbox[1]+first.baseline-firstSource.bbox[3],desiredBottom=p.bbox[3]+lastBaseline-lastSource.bbox[3];
+  const start=(panel.startPt??0)+desiredTop-panelTop,top=first.top-desiredTop,bottom=desiredBottom-last.top-last.height;
+  if(!bounded(start,flowLimits.maxPanelStartPt)||!bounded(top,flowLimits.maxPanelPaddingPt)||!bounded(bottom,flowLimits.maxPanelPaddingPt)||desiredBottom<=desiredTop||
+     !close(start+top,(panel.startPt??0)+panel.paddingPt[0]+first.marginBefore,.025))continue;
+  result.push({segment,firstBlockId:first.id,startPt:round(Math.max(0,start)),paddingTopPt:round(Math.max(0,top)),paddingBottomPt:round(Math.max(0,bottom)),desiredTop,desiredBottom});
+ }
+ return result;
+}
+
+export function applyPdfPanelVerticalGeometry(children:readonly ResumeNode[],plan:EditableFlowPlan,proposals:readonly PanelVerticalGeometry[]):{children:ResumeNode[];flowPlan:EditableFlowPlan}{
+ const ids=new Set(proposals.map(p=>p.firstBlockId)),bySegment=new Map(proposals.map(p=>[p.segment,p]));
+ const update=(ns:readonly ResumeNode[]):ResumeNode[]=>ns.map(n=>({...n,...(ids.has(n.id)?{typography:{...n.typography,spaceBefore:0}}:{}),...(n.children?{children:update(n.children)}:{})}));
+ return {children:update(children),flowPlan:plan.map((s,k)=>{
+  const p=bySegment.get(k);if(!p||s.mode!=="columns"||!s.leftPanel)return s;
+  const leftPanel:EditableFlowPanel={...s.leftPanel,startPt:p.startPt,paddingPt:[p.paddingTopPt,s.leftPanel.paddingPt[1],p.paddingBottomPt,s.leftPanel.paddingPt[3]]};
+  return {...s,leftPanel};
+ })};
 }

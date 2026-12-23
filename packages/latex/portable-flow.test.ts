@@ -113,3 +113,17 @@ test("reviewed top inset updates native physical page geometry, resets to global
  const forged=source.replace("\\newgeometry{top=#1","\\geometry{top=#1");
  assert(parseTexProject(new Map([["main.tex",new TextEncoder().encode(forged)]])).issues.some(x=>x.kind==="missing-content"&&x.message.includes("Unverified reviewed-page margin")));
 });
+
+test("exterior panel start remains ordinary unpainted vertical flow and is included in native overflow measurement",async()=>{
+ const draft=fixture(),segment=draft.design.flowPlan?.[0];assert(segment?.mode==="columns");
+ segment.leftPanel={color:"#e7f0f5",paddingPt:[12.6,2.997,5.7,2.988],startPt:11};
+ const archive=await readTexZip(latexZip(draft)),source=decode(archive.get("main.tex")!);
+ assert.match(source,/\\ResumeAIFlowOffsetPanelPage\{0\.28\}\{26bp\}\{e7f0f5\}\{\{12\.6bp\}\{2\.997bp\}\{5\.7bp\}\{2\.988bp\}\}\{11bp\}/);
+ assert.match(source,/\\begin\{minipage\}\[t\]\{\\ResumeAIFlowLeftWidth\}\\vspace\{0pt\}\\vspace\*\{#5\}\\noindent\n\\colorbox/);
+ assert.match(source,/\\ifdim\\ResumeAIFlowRequired>\\dimexpr\\textheight-\\topskip\\relax/);
+ const parsed=parseTexProject(archive);
+ assert(!parsed.issues.some(i=>i.kind==="missing-content"));
+ assert.equal(source.match(/LEFTREGION/g)?.length,1);
+ const forged=source.replace("{5.7bp}{2.988bp}}{11bp}","{5.7bp}{2.988bp}}{81bp}");
+ assert.throws(()=>parseTexProject(new Map([["main.tex",new TextEncoder().encode(forged)]])),/Invalid reviewed exterior panel offset/);
+});

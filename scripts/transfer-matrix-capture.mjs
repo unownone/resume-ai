@@ -4,6 +4,7 @@ import { chromium } from "playwright-core";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
+import {rasterBrowserIdentity,rasterChromiumArgs,sha256File} from "./raster-browser-pin.mjs";
 import {captureSavedPreview} from "./capture-saved-preview.mjs";
 
 const dir=resolve(process.env.TRANSFER_CASE_DIR);
@@ -18,7 +19,8 @@ assert.equal(spec.source_input,"source."+spec.source_format);
 const hash=p=>createHash("sha256").update(readFileSync(join(dir,p))).digest("hex");
 assert.equal(hash(spec.source_input),spec.source_sha256);
 assert.equal(hash("reference.pdf"),spec.reference_sha256);
-const browser=await chromium.launch({executablePath:process.env.CHROME||"/usr/bin/chromium",args:["--no-sandbox"]});
+const browserIdentity=await rasterBrowserIdentity();
+const browser=await chromium.launch({executablePath:browserIdentity.path,args:rasterChromiumArgs});
 const api=async(key,body)=>{
  const res=await fetch(new URL("/api/"+key,origin),{method:"POST",headers:{Authorization:"Bearer dev",Origin:origin.origin,"Content-Type":"application/json"},body:JSON.stringify(body)});
  const data=await res.json();assert(res.ok,JSON.stringify(data));return data;
@@ -52,6 +54,7 @@ try{
   const groups=dialog.getByRole("button",{name:/Review suggested PDF grouping/});if(await groups.count())await groups.click();
   for(const kind of ["heading","bullet","role"])for(let i=0;i<180;i++){const option=dialog.getByRole("button",{name:"Use suggested "+kind,exact:true}).first();if(!await option.count()||!await option.isVisible())break;await option.click();}
   for(let i=0;i<180;i++){const date=dialog.getByRole("button",{name:/^Attach date .* to role$/}).first();if(!await date.count()||!await date.isVisible())break;await date.click();}
+  for(let i=0;i<180;i++){const detail=dialog.getByRole("button",{name:/^Attach right-aligned source detail /}).first();if(!await detail.count()||!await detail.isVisible())break;await detail.click();}
   console.log("Source grouping and dates done; joining lines");
   const wraps=dialog.getByRole("button",{name:/Review source line wraps/});if(await wraps.count())await wraps.click();
   for(let i=0;i<180;i++){const join=dialog.getByRole("button",{name:"Join source lines",exact:true}).first();if(!await join.count()||!await join.isVisible())break;await join.click();}
@@ -60,8 +63,16 @@ try{
  console.log("Source joins done; reviewing presentation");
  const paper=dialog.getByLabel(/Use (detected source|declared TeX) paper:/);
  if(await paper.count()&&await paper.isEnabled())await paper.check();
- for(const label of [/Use declared TeX typography/,/Use declared TeX margins:/,/Use verified TeX date typography:/,/Use declared TeX list spacing/,/Use verified mixed source run sizes/,/Use measured source text sizes/,/Use exact-name bundled source faces/,/Use measured uniform source text colors/,/Use verified mixed source run colors/,/Use verified source link accent:/,/Use verified source links without underlines/,/Use observed left text inset:/,/Use verified mixed source emphasis/,/Use verified source date typography:/,/Use verified source side insets:/,/Use reviewed editable page regions/,/Use verified source region background/,/Use verified source bullet marker geometry/,/Use verified source justification/,/Use reviewed source line pitch/]) {
+ for(const label of [/Use declared TeX typography/,/Use declared TeX margins:/,/Preserve authored TeX columns and page breaks/,/Use verified TeX date typography:/,/Use verified TeX link styling:/,/Use declared TeX list spacing/,/Use verified mixed source run sizes/,/Use measured source text sizes/,/Use exact-name bundled source faces/,/Use measured uniform source text colors/,/Use verified mixed source run colors/,/Use verified source link accent:/,/Use verified source links without underlines/,/Use observed left text inset:/,/Use verified mixed source emphasis/,/Use verified source date typography:/,/Use verified source right-side typography/,/Use verified source underlines/,/Use verified source side insets:/,/Use reviewed editable page regions/,/Use verified source region background/,/Use verified source bullet marker geometry/,/Use verified source justification/,/Use reviewed source line pitch/]) {
   const option=dialog.getByLabel(label);if(await option.count()&&await option.isEnabled()){console.log("Accepting",String(label));await option.check();}
+ }
+ if(spec.source_format!=="pdf"){
+  const measure=dialog.getByRole("button",{name:"Review measured authored TeX layout",exact:true});
+  if(await measure.count()&&await measure.isEnabled()){
+   console.log("Measuring authored TeX layout");await measure.click();const option=dialog.getByLabel(/Use reviewed authored TeX layout/),none=dialog.getByText("No authored layout rows met the measured safeguards.",{exact:true});
+   try{await option.or(none).first().waitFor({timeout:30000});}catch(e){writeFileSync(join(dir,"tex-layout-review-failure.txt"),await dialog.innerText());throw e;}
+   if(await option.count()&&await option.isEnabled())await option.check();
+  }
  }
  if(spec.source_format==="pdf"){
   const tracking=dialog.getByRole("button",{name:"Review measured source letter spacing",exact:true});
@@ -127,6 +138,7 @@ try{
   assert.deepEqual(latest,pinned);
   assert.equal((await api("workspace",{})).drafts.find(d=>d.id===draft.id).revision,draft.revision);
  }
- writeFileSync(join(dir,"browser-evidence.json"),JSON.stringify({pages,revision:draft.revision,downloads,previewSha256:hash("preview.json"),fixtureSha256:hash("fixture.json"),previewRasterSha256:Array.from({length:pages},(_,i)=>hash("preview-"+(i+1)+".png")),browser:browser.version()},null,2));
+ assert.equal(await sha256File(browserIdentity.path),browserIdentity.sha256,"Chromium changed during editor capture");
+ writeFileSync(join(dir,"browser-evidence.json"),JSON.stringify({browserExecutableSha256:browserIdentity.sha256,pages,revision:draft.revision,downloads,previewSha256:hash("preview.json"),fixtureSha256:hash("fixture.json"),previewRasterSha256:Array.from({length:pages},(_,i)=>hash("preview-"+(i+1)+".png")),browser:browser.version()},null,2));
  console.log("Captured exact reviewed revision",draft.revision,"with",pages,"pages and",downloads.length,"downloaded outputs");
 }finally{await browser.close()}

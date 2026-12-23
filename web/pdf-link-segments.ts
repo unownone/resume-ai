@@ -7,6 +7,10 @@ import { pdfColor } from "./pdf-visual-evidence.ts";
 export type PdfWordAdvance={offset:number;em:number};
 export type PdfTextSegment = {text:string; fontId:string; size:number; x:number; y:number; endX:number;color?:string;wordAdvances?:PdfWordAdvance[];paintIndex?:number};
 
+export type PdfLexicalWord={start:number;end:number;x:number;endX:number};
+const lexicalWords=new WeakMap<PdfTextSegment,readonly PdfLexicalWord[]>();
+/** Ephemeral operator evidence only, not a transport or saved model field. */
+export const exactPdfSegmentWords=(segment:PdfTextSegment)=>lexicalWords.get(segment)??[];
 type Glyph = {unicode?:unknown;width?:unknown;isInFont?:unknown;isRotated?:unknown;accent?:unknown};
 type FontGeometry = {fontMatrix?:readonly number[];vertical?:boolean;isType3Font?:boolean};
 type NumericOps = Record<string,number>;
@@ -86,11 +90,14 @@ export function readExactPdfLinkSegments(list:OperatorList,ops:NumericOps,font:(
         if(!f||!fm||f.vertical||f.isType3Font||!fm.every((v,j)=>approx(v,[.001,0,0,.001,0,0][j],.0000001)))return [];
         const items=args[0];
         if(!Array.isArray(items)||!items.length)return [];
-        let text="",advance=0,startAdvance=0,parts=0,wordAdvances:PdfWordAdvance[]=[];
+        let text="",advance=0,startAdvance=0,parts=0,wordAdvances:PdfWordAdvance[]=[], words:PdfLexicalWord[]=[],word:PdfLexicalWord|undefined;
+        const finishWord=()=>{if(word){words.push(word);word=undefined;}};
         const emit=()=>{
           const x=tm![4]+startAdvance*size*.001,y=tm![5],endX=tm![4]+advance*size*.001;
           if(!text||text.length>2000||!Number.isFinite(x)||!Number.isFinite(endX)||endX<=x||++parts>64)return false;
-          result.push({text,fontId,size,x,y,endX,paintIndex:i,...(color?{color}:{}),...(wordAdvances.length?{wordAdvances}: {})});return true;
+          finishWord();
+          const segment={text,fontId,size,x,y,endX,paintIndex:i,...(color?{color}:{}),...(wordAdvances.length?{wordAdvances}: {})};
+          result.push(segment);lexicalWords.set(segment,words);return true;
         };
         for(const [index,raw] of items.entries()){
           if(++glyphs>20_000)return [];
@@ -104,7 +111,7 @@ export function readExactPdfLinkSegments(list:OperatorList,ops:NumericOps,font:(
               const previous=items[index-1] as Glyph|undefined,next=items[index+1] as Glyph|undefined;
               if(!text||/\s$/u.test(text)||!previous||typeof previous.unicode!=="string"||/\s$/u.test(previous.unicode)||
                 !next||typeof next.unicode!=="string"||/^\s/u.test(next.unicode)||!next.unicode||!emit())return [];
-              advance-=raw;startAdvance=advance;text="";wordAdvances=[];continue;
+              advance-=raw;startAdvance=advance;text="";wordAdvances=[];words=[];continue;
             }
             advance-=raw;
             // A synthesis of ordinary whitespace is only accepted when the
@@ -114,7 +121,7 @@ export function readExactPdfLinkSegments(list:OperatorList,ops:NumericOps,font:(
               if(text&&!/\s$/u.test(text)&&previous&&typeof previous.unicode==="string"&&!/\s$/u.test(previous.unicode)&&
                 next&&typeof next.unicode==="string"&&next.unicode&&!/^\s/u.test(next.unicode))
                 wordAdvances.push({offset:text.length,em:-raw*.001});
-              text+=" ";
+              finishWord();text+=" ";
             }
           } else {
             const g=raw as Glyph|undefined;
@@ -125,6 +132,11 @@ export function readExactPdfLinkSegments(list:OperatorList,ops:NumericOps,font:(
               const next=items[index+1] as Glyph|undefined;
               if(next&&typeof next.unicode==="string"&&next.unicode&&!/^\s/u.test(next.unicode))wordAdvances.push({offset:text.length,em:g.width*.001});
             }
+            if(/^\S+$/u.test(g.unicode)&&g.width>0){
+              const left=tm![4]+advance*size*.001,right=left+g.width*size*.001;
+              if(!word)word={start:text.length,end:text.length+g.unicode.length,x:left,endX:right};
+              else {word.end=text.length+g.unicode.length;word.endX=right;}
+            }else finishWord();
             text+=g.unicode;advance+=g.width;
           }
         }

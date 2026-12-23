@@ -1,4 +1,5 @@
 import type { PaperSize, ResumeDraft, ResumeNode } from "./types.ts";
+import {resolveTrailingDetailTypography} from "./trailing-detail.ts";
 import { plainInlineText, richTextForNode } from "./rich-text.ts";
 
 export type ResumeExportFormat = "pdf" | "docx" | "latex";
@@ -48,7 +49,8 @@ export function selectResumeExport(draft: ResumeDraft, options: ResumeExportOpti
       return href && options.includeLinks ? { ...run, href } : run;
     });
     const text = options.includeLinks ? input.text : plainInlineText(richText ?? []);
-    const trailingDetail = input.trailingDetail ? { text: input.trailingDetail.text } as NonNullable<ResumeNode["trailingDetail"]> : undefined;
+    const detailTypography=resolveTrailingDetailTypography(input.trailingDetail?.typography);
+    const trailingDetail = input.trailingDetail ? { text: input.trailingDetail.text,...(Object.keys(detailTypography).length?{typography:detailTypography}:{}) } as NonNullable<ResumeNode["trailingDetail"]> : undefined;
     if (input.trailingDetail?.href && trailingDetail) {
       if (options.includeLinks) trailingDetail.href = input.trailingDetail.href;
       else excluded.linkTargets += 1;
