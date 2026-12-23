@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import {proposePdfDateTypography} from "./pdf-date-typography-review.ts";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Field, FieldLabel, Input, Checkbox, FieldDescription, Spinner, NativeSelect,NativeSelectOption, Collapsible,CollapsibleTrigger,CollapsibleContent } from "@unownone/destiny";
 
 import { TransferDialog, TransferFileTile, TransferFinding, TransferPaper,TransferSteps,TransferSummary } from "./TransferUI.tsx";
@@ -61,9 +62,10 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [pdfSource,setPdfSource]=useState<PdfFontEvidence|null>(null);
   const [preserveSizes,setPreserveSizes]=useState(false),[preserveFonts,setPreserveFonts]=useState(false),[preserveColors,setPreserveColors]=useState(false),[preserveEmphasis,setPreserveEmphasis]=useState(false);
   const [datePairs,setDatePairs]=useState<DatePair[]>([]);
+  const [acceptedDateFace,setAcceptedDateFace]=useState("");
   const [continuations,setContinuations]=useState<ContinuationPair[]>([]);
   const [preserveInset,setPreserveInset]=useState(false),[adjustInset,setAdjustInset]=useState<string|null>(null);
-  const clearPdfReview=()=>{setDatePairs([]);setContinuations([]);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);};
+  const clearPdfReview=()=>{setAcceptedDateFace("");setDatePairs([]);setContinuations([]);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);};
   const [restaged,setRestaged]=useState(false);
   const [paperWarning,setPaperWarning]=useState<string|undefined>(undefined);
   useEffect(()=>()=>active.current?.abort(),[]);
@@ -210,17 +212,22 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     ...node,...(sizes.has(node.id)?{typography:{...node.typography,size:sizes.get(node.id)!}}:{}),
     ...(node.children?{children:applySizes(node.children)}:{}),
   }));
-  const fontProposals=pdfSource&&reviewEvidence&&candidate?proposePdfFonts(pdfSource,reviewEvidence,match(reviewEvidence).provenance,candidate.children,continuations):[];
+  const reviewProvenance=useMemo(()=>reviewEvidence?match(reviewEvidence).provenance:[],[reviewEvidence]);
+  const fontProposals=pdfSource&&reviewEvidence&&candidate?proposePdfFonts(pdfSource,reviewEvidence,reviewProvenance,candidate.children,continuations):[];
   const sized=candidate&&(preserveSizes?applySizes(candidate.children):candidate.children);
   const styledChildren=sized&&(preserveFonts?applyPdfFonts(sized,fontProposals):sized);
   const observedInset=pdfSource ? proposePdfLeftInset(pdfSource) : undefined;
   const chosenInset=adjustInset===null ? observedInset : adjustInset.trim()==="" ? undefined : Number(adjustInset);
   const insetValid=chosenInset!==undefined&&Number.isFinite(chosenInset)&&chosenInset>=edgeMarginMm.min&&chosenInset<=edgeMarginMm.max;
+  const dateFace=pdfSource&&reviewEvidence&&candidate?proposePdfDateTypography(pdfSource,reviewEvidence,datePairs,reviewProvenance,candidate.children):undefined;
+  const dateFaceKey=dateFace?JSON.stringify([reviewEvidence,datePairs,dateFace]):"";
+  useEffect(()=>setAcceptedDateFace(""),[dateFaceKey]);
   const reviewedDesign=candidate&&{...candidate.design,font:reviewFont,paper:preservePaper?candidate.design.paper:design.paper,
+    ...(dateFace&&dateFaceKey===acceptedDateFace?{typography:{...candidate.design.typography,date:dateFace}}:{}),
     ...(preserveInset&&insetValid?{marginLeft:chosenInset}:{}),
   };
-  const colorProposals=pdfSource&&reviewEvidence&&candidate?proposePdfColors(pdfSource,reviewEvidence,match(reviewEvidence).provenance,candidate.children):[];
-  const emphasisProposals=pdfSource&&reviewEvidence&&candidate?proposePdfRunEmphasis(pdfSource,reviewEvidence,match(reviewEvidence).provenance,candidate.children):[];
+  const colorProposals=pdfSource&&reviewEvidence&&candidate?proposePdfColors(pdfSource,reviewEvidence,reviewProvenance,candidate.children):[];
+  const emphasisProposals=pdfSource&&reviewEvidence&&candidate?proposePdfRunEmphasis(pdfSource,reviewEvidence,reviewProvenance,candidate.children):[];
   const coloredChildren=styledChildren&&(preserveColors?applyPdfColors(styledChildren,colorProposals):styledChildren);
   const reviewedChildren=coloredChildren&&(preserveEmphasis?applyPdfRunEmphasis(coloredChildren,emphasisProposals):coloredChildren);
   const observedFonts=pdfSource?[...new Set([
@@ -310,6 +317,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
         <TransferSummary items={[{label:"Source",value:"Page "+pair.page+" · "+pair.roleSourceId+" + "+pair.dateSourceId},{label:"Date",value:pair.text},{label:"Impact",value:"The independently extracted date is now rendered with its role. Restore its source row before editing the role grouping."}]}/>
         <Button variant="outline" onClick={()=>reviewDatePair(pair,true)}>Restore separate date {pair.text}</Button>
       </TransferFinding>)}
+      {dateFace&&<Field><div className="row"><Checkbox id="review-date-face" checked={acceptedDateFace===dateFaceKey} onCheckedChange={v=>{setAcceptedDateFace(v===true?dateFaceKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-date-face">Use verified source date typography: {dateFace.font} · {dateFace.size} pt{dateFace.italic?" · italic":""}</FieldLabel></div><FieldDescription>Every attached date independently matches the same bundled regular face and source size. Mixed or edited dates keep the existing date style.</FieldDescription></Field>}
       {observedFonts.length>0&&<Collapsible><CollapsibleTrigger asChild><Button variant="ghost">Review observed font mappings ({observedFonts.length})</Button></CollapsibleTrigger><CollapsibleContent>
         {observedFonts.map(name=>{const suggestion=pdfFontSuggestion(name);return <TransferFinding severity="warning" title="Source font" key={name}>
           <TransferSummary items={[{label:"Observed face",value:name},{label:"Closest local option",value:suggestion?.family??reviewFont},{label:"Basis",value:suggestion?.basis??"Unknown font; use the selected fallback, not a verified match."}]}/>

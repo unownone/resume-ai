@@ -44,10 +44,18 @@ try{
   throw Error("Source import blocked: see capture-failure.json");
  }
  await dialog.getByLabel("Resume name").fill("Matrix fixture "+spec.id);
+ // Apply only independently verified, user-visible source review proposals.
+ if(spec.source_format==="pdf"){
+  const groups=dialog.getByRole("button",{name:/Review suggested PDF grouping/});if(await groups.count())await groups.click();
+  for(const kind of ["heading","bullet","role"])for(let i=0;i<180;i++){const option=dialog.getByRole("button",{name:"Use suggested "+kind,exact:true}).first();if(!await option.count()||!await option.isVisible())break;await option.click();}
+  for(let i=0;i<180;i++){const date=dialog.getByRole("button",{name:/^Attach date .* to role$/}).first();if(!await date.count()||!await date.isVisible())break;await date.click();}
+  const wraps=dialog.getByRole("button",{name:/Review source line wraps/});if(await wraps.count())await wraps.click();
+  for(let i=0;i<180;i++){const join=dialog.getByRole("button",{name:"Join source lines",exact:true}).first();if(!await join.count()||!await join.isVisible())break;await join.click();}
+ }
  // Preserve independently detected paper, if the product offers the reviewed choice.
  const paper=dialog.getByLabel(/Use (detected source|declared TeX) paper:/);
  if(await paper.count()&&await paper.isEnabled())await paper.check();
- for(const label of [/Use measured source text sizes/,/Use exact-name bundled source faces/,/Use measured uniform source text colors/,/Use observed left text inset:/,/Use verified mixed source emphasis/]) {
+ for(const label of [/Use measured source text sizes/,/Use exact-name bundled source faces/,/Use measured uniform source text colors/,/Use observed left text inset:/,/Use verified mixed source emphasis/,/Use verified source date typography:/]) {
   const option=dialog.getByLabel(label);if(await option.count()&&await option.isEnabled())await option.check();
  }
  const acknowledgement=dialog.getByLabel("I reviewed the original values, proposed changes and remaining limitations");
