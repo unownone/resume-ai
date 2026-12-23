@@ -10,13 +10,13 @@ const port = Number(process.env.RESUME_TEST_PORT || 5253);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Invalid local browser test port");
 const checks = process.argv.slice(2);
 const suites = checks.length ? checks : [
-  "ui-checks", "scheme-checks", "redux-workspace-checks", "editor-tree-checks", "workspace-state-checks", "fidelity-checks", "import-stage-checks", "import-review-checks", "import-review-phone-checks", "import-recovery-checks", "pdf-import-review-checks", "import-review-verification-guest-checks", "rich-text-check", "public-reader-checks", "real-pdf-check", "latex-assets-checks", "guest-route-checks", "guest-signin-checks", "explicit-save-checks", "published-pdf-ui-checks", "trailing-detail-checks", "resume-lock-checks", "google-font-check", "page-design-checks", "date-typography-checks", "block-spacing-checks", "pinned-font-check", "page-break-checks",
+  "ui-checks", "scheme-checks", "redux-workspace-checks", "editor-tree-checks", "workspace-state-checks", "fidelity-checks", "import-stage-checks", "import-review-checks", "import-review-phone-checks", "import-recovery-checks", "pdf-import-review-checks", "import-review-verification-guest-checks", "rich-text-check", "public-reader-checks", "real-pdf-check", "latex-assets-checks", "word-export-checks", "guest-route-checks", "guest-signin-checks", "explicit-save-checks", "published-pdf-ui-checks", "trailing-detail-checks", "resume-lock-checks", "google-font-check", "page-design-checks", "date-typography-checks", "block-spacing-checks", "pinned-font-check", "page-break-checks",
 ];
 const built=process.env.RESUME_BUILT_UI==="1";
 if(built){
   if(!existsSync("dist/index.html"))throw Error("RESUME_BUILT_UI=1 requires npm run build first (from the same checkout).");
-  if(suites.some(check=>["guest-signin-checks","redux-workspace-checks"].includes(check)))
-    throw Error("Built UI mode cannot inject suite-specific VITE_FIREBASE_CONFIG at runtime; run those two suites in development mode.");
+  if(suites.some(check=>["guest-signin-checks","redux-workspace-checks","word-export-checks"].includes(check)))
+    throw Error("Built UI mode cannot inject suite-specific VITE_FIREBASE_CONFIG at runtime; run auth-dependent owner suites in development mode.");
 }
 for (const check of suites) {
   if (!/^[a-z-]+$/.test(check)) throw new Error("Invalid check name");

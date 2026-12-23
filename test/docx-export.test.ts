@@ -1,0 +1,155 @@
+import { cleanPortrait } from "../packages/word/portrait.ts";
+import { selectResumeExport } from "../packages/domain/export-selection.ts";
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {encodeResumeDocx, inspectResumeDocx} from "../packages/word/export.ts";
+import type { ResumeDraft } from "../packages/domain/types.ts";
+
+function storedEntries(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const decoder = new TextDecoder();
+  const result = new Map<string,string>();
+  let at=0;
+  while (view.getUint32(at,true)===0x04034b50) {
+    const size=view.getUint32(at+18,true);
+    const end=at+30+view.getUint16(at+26,true);
+    const name=decoder.decode(bytes.subarray(at+30,end));
+    result.set(name,decoder.decode(bytes.subarray(end,end+size)));
+    at=end+size;
+  }
+  return result;
+}
+test("editable DOCX preserves order, native numbering and links but excludes hidden descendants",()=>{
+  const draft: ResumeDraft={id:"fixture",folderId:"synthetic",name:"Word fixture",revision:7,design:{paper:"A4"},children:[
+    {id:"work",type:"section",text:"Work",children:[
+      {id:"role",type:"role",text:"Engineer",dates:"2024–2026"},
+      {id:"list",type:"list",text:"",listStyle:{marker:"decimal"},children:[
+        {id:"read",type:"bullet",text:"Read",richText:[{text:"Read",bold:true,href:"https://example.org/?a=1&b=2"}]}
+      ]},
+      {id:"hidden",type:"section",text:"Hidden",hidden:true,children:[
+        {id:"never",type:"paragraph",text:"NEVER_EXPORT",richText:[{text:"NEVER_EXPORT",href:"https://example.invalid/private"}]}
+      ]}
+    ]},
+    {id:"next",type:"section",text:"Education",pageBreakBefore:true}
+  ]};
+  const {bytes}=encodeResumeDocx(draft);
+  const entries=storedEntries(bytes);
+  const doc=entries.get("word/document.xml")!;
+  const rels=entries.get("word/_rels/document.xml.rels")!;
+  assert.ok(doc.indexOf("Engineer")<doc.indexOf("2024–2026"));
+  assert.match(doc,/w:numPr/);
+  assert.match(doc,/w:tab w:val="right"/);
+  assert.match(doc,/w:pageBreakBefore/);
+  assert.match(doc,/w:pgSz w:w="11906" w:h="16838"/);
+  assert.match(doc,/w:hyperlink/);
+  assert.match(rels,/a=1&amp;b=2/);
+  assert.doesNotMatch(doc,/NEVER_EXPORT/);
+  assert.doesNotMatch(rels,/example.invalid/);
+  assert.match(entries.get("word/numbering.xml")!,/w:numFmt w:val="decimal"/);
+  assert.deepEqual(bytes,encodeResumeDocx(draft).bytes);
+});
+
+test("Word writer recognizes legacy inline typography and keeps relationships editable", () => {
+  const { bytes } = encodeResumeDocx({ design: {paper: "Letter"}, children: [
+    {id:"body",type:"paragraph",text:"Read **Bold** and [documentation](https://example.org/docs)."}
+  ]});
+  const entries = storedEntries(bytes);
+  assert.match(entries.get("word/document.xml")!, /<w:b\/>/);
+  assert.match(entries.get("word/document.xml")!, /<w:pgSz w:w="12240" w:h="15840"/);
+  assert.match(entries.get("word/_rels/document.xml.rels")!, /https:\/\/example.org\/docs/);
+});
+
+test("Word portrait is internally related, metadata-free, and removed when excluded", () => {
+  const photo = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4QAXRXhpZgAAUFJJVkFURS1GSVhUVVJF/9sAQwAIBgYHBgUIBwcHCQkICgwUDQwLCwwZEhMPFB0aHx4dGhwcICQuJyAiLCMcHCg3KSwwMTQ0NB8nOT04MjwuMzQy/9sAQwEJCQkMCwwYDQ0YMiEcITIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIy/8AAEQgAIAAYAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/aAAwDAQACEQMRAD8A46iiitD50KKKKACiiigAooooA//Z";
+  const draft: ResumeDraft = {id:"fixture",folderId:"fixture",revision:1,name:"Example",design:{paper:"A4"},photo,
+    children:[{id:"n",type:"header",text:"Fictional"}]};
+  const options = {format:"docx",includeContact:false,includeLinks:false,includeImages:true} as const;
+  const image = cleanPortrait(photo)!;
+  assert.deepEqual([image.width,image.height],[24,32]);
+  const { bytes } = encodeResumeDocx(selectResumeExport(draft,options).draft);
+  const parts = storedEntries(bytes);
+  assert.ok(parts.has("word/media/portrait.jpg"));
+  assert.match(parts.get("word/document.xml")!, /r:embed="rIdPortrait"/);
+  assert.match(parts.get("word/_rels/document.xml.rels")!, /Target="media\/portrait.jpg"\/>/);
+  assert.doesNotMatch(new TextDecoder().decode(bytes), /PRIVATE-FIXTURE|Exif/);
+  for (const unsafe of ["https://example.invalid/avatar.jpg",photo.slice(0,-8),photo+"AAAA"]) {
+    const output=encodeResumeDocx({...draft,photo:unsafe});
+    assert.match(output.warnings.join(" "), /Portrait omitted/);
+    assert.equal(storedEntries(output.bytes).has("word/media/portrait.jpg"),false);
+  }
+  const excluded = encodeResumeDocx(selectResumeExport(draft,{...options,includeImages:false}).draft);
+  assert.doesNotMatch(new TextDecoder().decode(excluded.bytes), /portrait\.jpg|rIdPortrait/);
+});
+
+test("Word reports local font and unsupported design styles and rejects unsafe link targets", () => {
+  const output = encodeResumeDocx({
+    design: {font:"Inter", size:10, gap:7, margin:6, color:"#bb0000", align:"center", paper:"A4", layout:"twoColumn", typography:{date:{font:"Georgia"}}},
+    children: [
+      {id:"role",type:"role",text:"Engineer",typography:{color:"#aa0000"},trailingDetail:{text:"Date detail",href:"https://user:pass@example.org/"}},
+      {id:"list",type:"list",text:"",listStyle:{marker:"dash",indent:8},children:[{id:"item",type:"bullet",text:"Fictional"}]}
+    ],
+  });
+  const warnings=output.warnings.join(" ");
+  for (const phrase of ["requests the Inter font","Fonts are not embedded","may substitute","Template positioning","native text flow","Custom list indentation","unsupported link target"]) {
+    assert.ok(warnings.includes(phrase),phrase);
+  }
+  const entries=storedEntries(output.bytes);
+  assert.match(entries.get("word/document.xml")!,/Date detail/);
+  assert.doesNotMatch(entries.get("word/_rels/document.xml.rels")!,/user:pass|example.org/);
+  assert.match(entries.get("word/styles.xml")!,/w:ascii="Inter"/);
+  assert.match(entries.get("word/document.xml")!,/w:tab w:val="right"/);
+});
+
+
+test("native typography, hierarchical role dates and links retain editable semantics; preflight matches output",()=>{
+  const selected={design:{paper:"A4",font:"Arial",size:10,gap:7,margin:6,color:"#aa2244",align:"left",typography:{date:{font:"Georgia",size:9,italic:true},emphasisFont:"DejaVu Sans",underlineLinks:false}},children:[
+    {id:"work",type:"section",text:"Work",children:[
+      {id:"employer",type:"experience",text:"Fictional Systems",children:[
+        {id:"role1",type:"role",text:"Engineer | Jan 2024 – Present",dates:"Jan 2024 – Present",children:[
+          {id:"list1",type:"list",text:"",listStyle:{marker:"decimal"},children:[
+            {id:"bullet1",type:"bullet",text:"A marked link",richText:[{text:"A marked",bold:true,href:"https://example.org/a?x=1&y=2"},{text:" link",italic:true,href:"https://example.org/a?x=1&y=2"}]},
+            {id:"bullet2",type:"bullet",text:"Second item"}
+          ]}
+        ]},
+        {id:"role2",type:"role",text:"Associate",dates:"2022–2024",children:[
+          {id:"list2",type:"list",text:"",listStyle:{marker:"decimal"},children:[{id:"bullet3",type:"bullet",text:"Separate list"}]}
+        ]}
+      ]},
+      {id:"para",type:"paragraph",text:"Tab\ttext\nNew line",typography:{font:"DejaVu Serif",size:12,weight:700,color:"#114455",align:"justify",lineHeight:1.25,letterSpacing:.2,spaceBefore:3,italic:true,underline:true,strike:true}},
+      {id:"list3",type:"list",text:"",listStyle:{marker:"circle",color:"#123456"},children:[{id:"bullet4",type:"bullet",text:"Circle item"}]}
+    ]}
+  ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+  const output=encodeResumeDocx(selected), parts=storedEntries(output.bytes);
+  assert.deepEqual(inspectResumeDocx(selected),output.warnings);
+  for (const family of ["Arial","Georgia","DejaVu Sans","DejaVu Serif"]) assert.match(output.warnings.join(" "),new RegExp(`requests the ${family} font`));
+  const doc=parts.get("word/document.xml")!, num=parts.get("word/numbering.xml")!, rels=parts.get("word/_rels/document.xml.rels")!;
+  assert.equal(doc.match(/Jan 2024 – Present/g)?.length,1,"legacy date and typed date must not be duplicated");
+  assert.match(doc,/<w:pStyle w:val="Heading3"\/>/);
+  assert.match(doc,/<w:tab\/>.*w:ascii="Georgia".*<w:i\/>.*w:sz w:val="18".*Jan 2024 – Present/);
+  assert.match(doc,/<w:spacing w:before="60" w:after="0" w:line="300" w:lineRule="auto"\/><w:jc w:val="both"\/>/);
+  assert.match(doc,/<w:color w:val="114455"\/><w:spacing w:val="4"\/><w:sz w:val="24"/);
+  assert.match(doc,/<w:t xml:space="preserve">Tab<\/w:t><w:tab\/><w:t xml:space="preserve">text<\/w:t><w:br\/>/);
+  assert.equal(doc.match(/<w:hyperlink /g)?.length,1,"contiguous marked label one accessible hyperlink");
+  assert.equal(rels.match(/Target="https:/g)?.length,1);
+  const label=doc.match(/<w:hyperlink[^>]*>(.*?)<\/w:hyperlink>/)?.[1]??"";
+  assert.doesNotMatch(label,/<w:u /,"underlineLinks setting false honored");
+  assert.match(label,/<w:b\/>/);assert.match(label,/<w:i\/>/);assert.match(label,/<w:color w:val="AA2244"\/>/);
+  assert.deepEqual([...doc.matchAll(/<w:numId w:val="(\d+)"/g)].map(m=>m[1]),["1","1","2","3"]);
+  assert.match(num,/<w:lvlText w:val="◦"\/>/);assert.match(num,/<w:rPr><w:color w:val="123456"\/>/);
+});
+
+test("empty and hidden list groups do not add unused numbering relationships",()=>{
+  const output=encodeResumeDocx({design:{paper:"A4"},children:[{id:"name",type:"header",text:"Example"},{id:"empty",type:"list",text:"",children:[{id:"hidden",type:"bullet",text:"Hidden",hidden:true}]},{id:"empty2",type:"list",text:"",children:[{id:"blank",type:"bullet",text:""}]}]});
+  const entries=storedEntries(output.bytes);
+  assert.equal(entries.has("word/numbering.xml"),false);
+  assert.doesNotMatch(entries.get("word/_rels/document.xml.rels")!,/numbering.xml/);
+  assert.doesNotMatch(entries.get("word/document.xml")!,/Hidden|w:numPr/);
+});
+
+test("nested list uses a real Word list level and preserves the outer numbering sequence",()=>{
+  const output=encodeResumeDocx({design:{paper:"A4"},children:[{id:"parent",type:"list",text:"",listStyle:{marker:"decimal"},children:[{id:"first",type:"bullet",text:"Outer first",children:[{id:"nested",type:"list",text:"",children:[{id:"inner1",type:"bullet",text:"Nested first"},{id:"inner2",type:"bullet",text:"Nested second"}]}]},{id:"second",type:"bullet",text:"Outer second"}]}]});
+  const parts=storedEntries(output.bytes),doc=parts.get("word/document.xml")!,numbering=parts.get("word/numbering.xml")!;
+  assert.deepEqual([...doc.matchAll(/<w:ilvl w:val="(\d+)"\/><w:numId w:val="(\d+)"\/>/g)].map(m=>m.slice(1)),[["0","1"],["1","2"],["1","2"],["0","1"]]);
+  assert.match(numbering,/<w:abstractNum w:abstractNumId="2"><w:multiLevelType w:val="multilevel"\/>/);
+  assert.match(numbering,/<w:lvl w:ilvl="1">.*?<w:numFmt w:val="decimal"\/>.*?<w:lvlText w:val="%2\."\/>.*?<w:ind w:left="840"/);
+});
