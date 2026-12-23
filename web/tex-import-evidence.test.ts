@@ -102,7 +102,47 @@ test("exact writer dialect retains semantic grouping and separately observed dat
   assert.ok(untrusted.issues.some(i=>i.message.includes("Unsupported TeX command: ResumeAIRole")));
 });
 
-test("existing generated ZIP stages all visible content and links; legacy format requires explicit hierarchy review",async()=>{
+test("legacy generated source stages all visible content and links; legacy format requires explicit hierarchy review",async()=>{
+  const {latex}=await import("../packages/latex/index.ts");
+  const {stageImport,importEvidence}=await import("../server/import-evidence.ts");
+  const {z}=await import("zod");
+  const draft={
+    design:{font:"Inter",size:10,gap:7,margin:10,color:"#982020",align:"left",paper:"A4"} as const,
+    children:[
+      {id:"header",type:"header",text:"Carmen Rivera"},
+      {id:"experience",type:"section",kind:"experience",text:"Experience",children:[
+        {id:"company",type:"experience",text:"Fictional Studio",children:[
+          {id:"role",type:"role",text:"Platform engineer",dates:"2020–2024",children:[
+            {id:"list",type:"list",text:"",children:[
+              {id:"bullet",type:"bullet",text:"Built 35% & more; see website and notes.",richText:[
+                {text:"Built 35% & more",bold:true,italic:true},{text:"; see "},
+                {text:"website",href:"https://example.test/?q=x%20y&z=2"},{text:" and "},
+                {text:"notes",href:"https://example.test/?a=1&b=2#details",underline:true},{text:"."},
+              ]},
+            ]},
+          ]},
+        ]},
+      ]},
+    ] as import("../packages/domain/types.ts").ResumeNode[],
+  };
+  const bytes=new TextEncoder().encode(latex(draft));
+  const staged=await prepareTexImport({name:"generated.tex",size:bytes.length,arrayBuffer:async()=>bytes.buffer});
+  const evidence=z.strictObject(importEvidence).parse(staged.evidence);
+  // Legacy export_latex source has no semantic section/role macros; do not guess.
+  assert.deepEqual(evidence.rows.map(row=>row.kind),["paragraph","paragraph","paragraph","paragraph","bullet"]);
+  const tree=stageImport(evidence).children;
+  assert.deepEqual(tree.slice(0,4).map(node=>node.text),["Carmen Rivera","Experience","Fictional Studio","Platform engineer 2020–2024"]);
+  assert.equal(tree[3].dates,undefined);
+  assert.equal(tree[4].type,"list");
+  const bullet=tree[4].children![0];
+  assert.equal(bullet.text,"Built 35% & more; see website and notes.");
+  assert.ok(bullet.richText?.some(run=>run.bold&&run.italic&&run.text==="Built 35% & more"));
+  assert.deepEqual(bullet.richText?.filter(run=>run.href).map(run=>run.href),
+    ["https://example.test/?q=x%20y&z=2","https://example.test/?a=1&b=2#details"]);
+  assert.ok(staged.issues.some(issue=>issue.message.includes("review hierarchy and layout")));
+});
+
+test("generated portable ZIP stages a connected experience tree with explicit dates and complete links",async()=>{
   const {latexZip}=await import("../packages/latex/index.ts");
   const {stageImport,importEvidence}=await import("../server/import-evidence.ts");
   const {z}=await import("zod");
@@ -128,15 +168,12 @@ test("existing generated ZIP stages all visible content and links; legacy format
   const bytes=latexZip(draft);
   const staged=await prepareTexImport({name:"generated.zip",size:bytes.length,arrayBuffer:async()=>bytes.buffer});
   const evidence=z.strictObject(importEvidence).parse(staged.evidence);
-  // The current production writer has no semantic section/role macros. Do not
-  // guess a role or separate date from its formatted output. The #25 writer
-  // migration is independent; the supported typed dialect is covered above.
-  assert.deepEqual(evidence.rows.map(row=>row.kind),["paragraph","paragraph","paragraph","paragraph","bullet"]);
+  assert.deepEqual(evidence.rows.map(row=>row.kind),["header","experience-heading","employer","role","bullet"]);
+  assert.deepEqual(evidence.rows[3].date,{text:"2020–2024",basis:"explicit-field"});
   const tree=stageImport(evidence).children;
-  assert.deepEqual(tree.slice(0,4).map(node=>node.text),["Carmen Rivera","Experience","Fictional Studio","Platform engineer 2020–2024"]);
-  assert.equal(tree[3].dates,undefined);
-  assert.equal(tree[4].type,"list");
-  const bullet=tree[4].children![0];
+  const section=tree[1], employer=section.children![0], role=employer.children![0], list=role.children![0], bullet=list.children![0];
+  assert.deepEqual([section.kind,employer.type,role.type,list.type,bullet.type],["experience","experience","role","list","bullet"]);
+  assert.equal(role.text,"Platform engineer");assert.equal(role.dates,"2020–2024");
   assert.equal(bullet.text,"Built 35% & more; see website and notes.");
   assert.ok(bullet.richText?.some(run=>run.bold&&run.italic&&run.text==="Built 35% & more"));
   assert.deepEqual(bullet.richText?.filter(run=>run.href).map(run=>run.href),

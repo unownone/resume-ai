@@ -5,6 +5,7 @@ import stagingFirebase from "../web/firebase-staging.json" with { type: "json" }
 import { oauth, authenticate, challenge } from "./oauth.ts";
 import { currentPublication, maxPublishedPdfBase64, publicPdf, warmPublishedPdf } from "./published-pdf.ts";
 import type { PdfEdge } from "./published-pdf.ts";
+import { isPortableFontAsset, type PortableFontFetcher } from "../packages/latex/portable-fonts.ts";
 import { operations, catalog, project, parseStoredDraft } from "./service.ts";
 import { serveGoogleFont } from "./google-fonts.ts";
 import { jobosTransferOrigins, jobosTransferReceipt } from "./jobos-transfer.ts";
@@ -44,7 +45,7 @@ function queuePdfWarm(edge: PdfEdge | undefined, db: ResumeDatabase, origin: str
   edge.waitUntil(warmPublishedPdf(db, origin, input.slug, edge).catch(() => {}));
 }
 
-async function mcp(req: Request, db: ResumeDatabase, origin: string, local: boolean, edge?: PdfEdge): Promise<Response> {
+async function mcp(req: Request, db: ResumeDatabase, origin: string, local: boolean, edge?: PdfEdge,fontAssets?:PortableFontFetcher): Promise<Response> {
   if (req.headers.has("origin") && req.headers.get("origin") !== origin)
     return json({ error: "Invalid origin" }, 403);
   const auth = await authenticate(req, db);
@@ -52,7 +53,7 @@ async function mcp(req: Request, db: ResumeDatabase, origin: string, local: bool
   if (req.method !== "POST")
     return new Response(null, { status: 405, headers: { Allow: "POST" } });
   const server = new McpServer({ name: "resume-ai", version: "0.1.0" });
-  const call = operations(db, auth.uid, origin, local);
+  const call = operations(db, auth.uid, origin, local,false,fontAssets);
   for (const [key, { scope, ...config }] of Object.entries(catalog)) {
     const selection =
       key.startsWith("selection_") && auth.scopes.includes("selection");
@@ -123,7 +124,12 @@ export async function handle(
     if (req.method !== "GET") return json({ error: "GET required" }, 405);
     return json(stagingFirebase);
   }
-  if (path === "/mcp") return mcp(req, db, origin, local, edge);
+  // Static asset binding only; never proxy a user-supplied or remote URL.
+  const fontAssets:PortableFontFetcher|undefined=env.ASSETS?(path,init)=>{
+    if(!isPortableFontAsset(path))throw Error("Unknown licensed font asset");
+    return env.ASSETS!.fetch(new Request(new URL(path,origin),{method:"GET",signal:init?.signal}));
+  }:undefined;
+  if (path === "/mcp") return mcp(req, db, origin, local, edge,fontAssets);
   if (path.startsWith("/api/__resume-pdf-edge/")) return json({ error: "Not found" }, 404);
   if (path.startsWith("/api/public/")) {
     if (req.method !== "GET" && req.method !== "HEAD")
@@ -164,7 +170,7 @@ export async function handle(
     const input: unknown = await req.json();
     if (key === "draft_lock" && req.headers.get("Origin") !== origin)
       return json({ error: "Change the lock from the signed-in editor" }, 403);
-    const result = await operations(db, uid, origin, local, true)(key, input);
+    const result = await operations(db, uid, origin, local, true,fontAssets)(key, input);
     queuePdfWarm(edge, db, origin, key, input);
     return json(result);
   } catch (e) {

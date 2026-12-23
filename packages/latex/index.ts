@@ -1,3 +1,4 @@
+import { resumeRowMetrics, resumeRowLeading } from "../domain/row-metrics.ts";
 import { supportsTrailingDetail, trailingDetailRuns } from "../domain/trailing-detail.ts";
 import { resolveDateTypography } from "../domain/date-typography.ts";
 import { plainInlineText, richTextForNode, safeHref } from "../domain/rich-text.ts";
@@ -6,14 +7,24 @@ import { semanticTypographySchema } from "../domain/date-typography-schema.ts";
 import { edgeMarginMm, nameSizePt, resolvePageMargins } from "../domain/page-design.ts";
 import { isResumeFont } from "../fonts/catalog.ts";
 import { layoutIds, layouts } from "../templates/index.ts";
-import type { ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun } from "../domain/types.ts";
+import type { ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun, ListStyle, Typography } from "../domain/types.ts";
 import { z } from "zod";
 
+import { portableFontCommand,portableRowFont,portableReferencedFamilies,portableRowWeight,type PortableFonts } from "./portable-fonts.ts";
+import { portableLineBox, portableFaceMetrics } from "./font-linebox.ts";
 import { portableJpeg, portablePortraitPath } from "./portable-portrait.ts";
 
 // This portable profile carries only the global design. Imported document
 // bodies, private content, and TeX instructions never enter the application.
 const marker = "% resume-ai/design-v1 ";
+// Fixed, executable semantic commands in the portable source (not a hidden data
+// payload). The importer may recognize this exact vocabulary without evaluating TeX.
+const portableCommands=String.raw`\newcommand{\ResumeAIHeader}[1]{#1}
+\newcommand{\ResumeAISection}[1]{#1}
+\newcommand{\ResumeAIExperienceSection}[1]{#1}
+\newcommand{\ResumeAIEmployer}[2]{#1\hfill {#2}}
+\newcommand{\ResumeAIRole}[2]{#1\hfill {#2}}
+\newcommand{\ResumeAIBullet}[1]{\textbullet{} #1}`;
 const profile = z.strictObject({
   layout: z.enum(layoutIds).optional(),
   font: z.string().max(101).refine(isResumeFont),
@@ -92,54 +103,130 @@ export function latex(draft: Pick<ResumeDraft, "children" | "design">): string {
   return renderLatex(draft);
 }
 
-function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable = false, hasPortrait = false): string {
+function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable = false, hasPortrait = false, bundledFonts?:PortableFonts): string {
   const design = profile.parse(draft.design);
   const fonts = new Set([design.font]);
-  const selectedFont = (font: string) => portable ? "Latin Modern Roman" : font;
+  // Fontspec constructs a font family once per effective selection, not once
+  // per rendered row. The literal declarations are editable and the bounded
+  // reimport parser recognizes them as static font switches, never executes.
+  const fontAliases=new Map<string,string>();
+  const letters=(index:number):string=>index<26?String.fromCharCode(65+index):letters(Math.floor(index/26)-1)+String.fromCharCode(65+index%26);
+  const fontCommand = (command:"fontspec"|"setmainfont", font:string,weight=400) => {
+    if(!portable)return "\\"+command+"{"+font+"}";
+    const selection=portableFontCommand(command,font,bundledFonts,weight);
+    if(command==="setmainfont")return selection;
+    if(!fontAliases.has(selection))fontAliases.set(selection,"ResumeAIFace"+letters(fontAliases.size));
+    return "\\"+fontAliases.get(selection)!;
+  };
   const rows: string[] = [];
-  function visit(node: ResumeNode, inherited: ResumeDesign, root = false) {
+  let keepPrevious=false;
+  function visit(node: ResumeNode, inherited: ResumeDesign, root = false, inheritedTypography:Typography={}, inheritedList?:ListStyle) {
     if (node.hidden) return;
     const style = profile.parse({ ...inherited, ...node.style });
-    const [scale, spacing, leading, bold] =
-      metrics.get(node.type) ?? [1, 0.48, 1.36, false];
-    const size = node.typography?.size ?? (node.type === "header" ? style.nameSize : undefined) ?? style.size * scale;
-    const accent = node.type === "section" || node.type === "subtitle";
-    const color =
-      node.style?.color ??
-      (accent ? style.color : node.type === "contact" ? "#455b57" : "#172c29");
+    const typography=portable?{...inheritedTypography,...node.typography}:node.typography??{};
+    const typographyFont=typography.font;
+    const list = node.type==="list"?{...inheritedList,...node.listStyle}:inheritedList;
+    const bulletStyle={...list,...node.listStyle};
+    // The default editor marker occupies 1.15em. Keep the first word and
+    // continuation text on the same physical anchor in portable TeX. Do not
+    // replace unsupported authored marker settings with a guessed width.
+    const hanging=portable&&node.type==="bullet"&&
+      (bulletStyle.marker===undefined||bulletStyle.marker==="bullet")&&
+      bulletStyle.indent===undefined&&bulletStyle.markerInset===undefined;
     const bounded = (value: unknown, min: number, max: number) =>
       typeof value === "number" && Number.isFinite(value) && value >= min && value <= max ? value : undefined;
+    const legacy = metrics.get(node.type) ?? [1, 0.48, 1.36, false];
+    const shared = resumeRowMetrics[node.type] ?? resumeRowMetrics.paragraph;
+    const [scale, spacing] = portable ? shared : legacy;
+    const leading = portable ? bounded(typography.lineHeight,1,3) ?? resumeRowLeading(node.type) : legacy[2];
+    const weight = portable ? portableRowWeight(node.type,typography.weight) : 400;
+    const bold = portable ? weight>=600 : legacy[3];
+    const size = (portable?bounded(typography.size,6,60):node.typography?.size) ??
+      (node.type === "header" ? style.nameSize : undefined) ?? style.size * scale;
+    const accent = node.type === "section" || node.type === "subtitle" || (portable&&node.type==="experience");
+    const localColor = portable&&typeof typography.color==="string"&&/^#[0-9a-f]{6}$/iu.test(typography.color)?typography.color:node.style?.color;
+    const color = localColor ?? (accent ? style.color : node.type === "contact" ? "#455b57" : "#172c29");
+    const render = (runs:readonly RichTextRun[]) => renderRuns(portable&&(typography.underline||typography.strike)?
+      runs.map(run=>({...run,...(typography.underline?{underline:true}:{}),...(typography.strike?{strike:true}:{})})):runs);
     if (node.text.trim()) {
-      if (root && node.type === "section" && node.pageBreakBefore && rows.length) rows.push(String.raw`\newpage`);
+      const explicitBreak=root&&node.type==="section"&&node.pageBreakBefore&&rows.length;
+      if(explicitBreak)rows.push(String.raw`\newpage`);
+      else if(portable&&keepPrevious)rows.push(String.raw`\nopagebreak[4]`);
+      keepPrevious=portable&&["header","section","subtitle","experience","role"].includes(node.type);
       fonts.add(style.font);
-      const alignment =
-        style.align === "center" ? "\\centering" : "\\raggedright";
-      const trailing = supportsTrailingDetail(node.type) ? renderRuns(trailingDetailRuns(node.trailingDetail)) : "";
+      const align=portable?typography.align??style.align:style.align;
+      const alignment=align==="center"?"\\centering":align==="right"?"\\raggedleft":align==="justify"?"":"\\raggedright";
+      const trailing = supportsTrailingDetail(node.type) ? render(trailingDetailRuns(node.trailingDetail)) : "";
       const parts = !trailing && supportsDateRow(node.type) ? (() => {
         const runs = richTextForNode(node);
         const split = roleParts(plainInlineText(runs), runs, node.dates);
         return node.type === "role" || split.dates.length ? split : null;
       })() : null;
-      const title = renderRuns(parts ? parts.title : richTextForNode(node));
+      const title = render(parts ? parts.title : richTextForNode(node));
       const date = parts && renderRuns(parts.dates);
       const dateType = resolveDateTypography(design.typography?.date, size);
       const dateFont = date && dateType.font;
       if (dateFont) fonts.add(dateFont);
-      const roleFont = parts && isResumeFont(node.typography?.font) ? node.typography.font : style.font;
+      const roleFont = portable ? (portableRowFont(style.font,typographyFont) ?? style.font) :
+        parts && isResumeFont(node.typography?.font) ? node.typography.font : style.font;
       fonts.add(roleFont);
-      const text = title + (date
-        ? String.raw`\hfill {${dateFont ? String.raw`\fontspec{${selectedFont(dateFont)}}` : ""}\fontseries{m}\fontshape{${dateType.italic ? "it" : "n"}}\fontsize{${length(dateType.size)}}{${length(dateType.size * 1.4)}}\selectfont ${date}}`
-        : trailing ? String.raw`\hfill {${trailing}}` : "");
-      const before = bounded(node.typography?.spaceBefore, 0, 80) ?? style.gap * spacing;
-      const tracking = bounded(node.typography?.letterSpacing, -2, 6);
+      const styledDate = date
+        ? String.raw`${portable?fontCommand("fontspec",dateFont||roleFont,400):dateFont?fontCommand("fontspec",dateFont):""}\fontseries{m}\fontshape{${dateType.italic ? "it" : "n"}}\fontsize{${length(dateType.size)}}{${length(dateType.size * 1.4)}}\selectfont ${portable?String.raw`\color[HTML]{${(localColor??"#455b57").slice(1)}}`:""}${date}`
+        : "";
+      const text = title + (styledDate ? "\\hfill {" + styledDate + "}" : trailing ? String.raw`\hfill {${trailing}}` : "");
+      const semanticText=portable ? (
+        node.type==="header" ? "\\ResumeAIHeader{"+text+"}" :
+        node.type==="section" ? "\\ResumeAI"+(node.kind==="experience"?"ExperienceSection":"Section")+"{"+text+"}" :
+        node.type==="role" ? "\\ResumeAIRole{"+title+"}{"+styledDate+"}" :
+        node.type==="experience" ? "\\ResumeAIEmployer{"+title+"}{"+styledDate+"}" :
+        node.type==="bullet" ? "\\ResumeAIBullet{"+(hanging?String.raw`\hspace{\dimexpr1.15em-\fontcharwd\font"2022-\fontdimen2\font\relax}`:"")+text+"}" : text
+      ) : (node.type==="bullet"?"\\textbullet{} ":"")+text;
+      const before = bounded(node.typography?.spaceBefore, 0, 80) ??
+        (portable&&node.type==="bullet"?bounded(bulletStyle.gap,0,40):undefined) ?? style.gap * spacing;
+      const tracking = bounded(portable?typography.letterSpacing:node.typography?.letterSpacing, -2, 6) ??
+        (portable&&!design.layout?(node.type==="header"?-.035*size:node.type==="section"?-.02*size:undefined):undefined);
       const trackingCommand = tracking === undefined ? "" :
         String.raw`\addfontfeatures{LetterSpace=${Number((100 * tracking / size).toFixed(4))}}`;
-      rows.push(String.raw`\vspace{${length(before)}}
-{\fontspec{${selectedFont(roleFont)}}\fontsize{${length(size)}}{${length(size * leading)}}\selectfont
-${alignment}${trackingCommand}${bold ? "\\bfseries" : ""}\color[HTML]{${color.slice(1)}}
-${node.type === "bullet" ? "\\textbullet{} " : ""}${text}\par}`);
+      // Project CSS line boxes only in the layout-free single-column base
+      // when every actually used pinned face shares the same hhea metrics.
+      // Unknown/mixed/synthetic or template geometry keeps normal TeX flow.
+      const getFace=(spec:string,bold=false,italic=false)=>{
+        const key=bold&&italic?"BoldItalicFont":bold?"BoldFont":italic?"ItalicFont":"";
+        const match=key?new RegExp("(?:\\[|,)"+key+"=\\{([a-z0-9-]+\\.ttf)\\}","u").exec(spec):
+          /\{([a-z0-9-]+\.ttf)\}$/u.exec(spec);
+        return match?bundledFonts?.files.find(([path])=>path==="fonts/"+match[1])?.[1]:undefined;
+      };
+      const spec=portable&&bundledFonts?.families.some(f=>f.family===roleFont)?
+        portableFontCommand("fontspec",roleFont,bundledFonts,weight):"";
+      const bytes=getFace(spec),baseMetrics=portableFaceMetrics(bytes);
+      const compatible=(face:Uint8Array|undefined)=>{
+        const m=portableFaceMetrics(face);
+        return !!m&&!!baseMetrics&&Math.abs(m.ascent-baseMetrics.ascent)<1e-7&&Math.abs(m.descent-baseMetrics.descent)<1e-7;
+      };
+      const usedRuns=[...(parts?parts.title:richTextForNode(node)),...(supportsTrailingDetail(node.type)?trailingDetailRuns(node.trailingDetail):[])];
+      const rowFacesCompatible=!!baseMetrics&&usedRuns.every(run=>compatible(getFace(spec,!!run.bold,!!(typography.italic||run.italic))));
+      let box=portable&&!design.layout&&rowFacesCompatible?portableLineBox(bytes,size,size*leading):undefined;
+      if(box&&date){
+        const dateFamily=dateFont||roleFont;
+        const dateSpec=portableFontCommand("fontspec",dateFamily,bundledFonts,400);
+        const dateBytes=getFace(dateSpec,false,dateType.italic);
+        const db=portableLineBox(dateBytes,dateType.size,dateType.size*1.4);
+        if(dateFamily!==roleFont||!db||!compatible(dateBytes)||db.height>box.height||db.depth>box.depth||
+          !parts?.dates.every(run=>compatible(getFace(dateSpec,!!run.bold,!!(dateType.italic||run.italic)))))box=undefined;
+      }
+      const edge=box?String.raw`\rule[-${length(box.depth)}]{0bp}{${length(size*leading)}}`:"";
+      rows.push(String.raw`\vspace{${length(before)}}${box?"\n\\nointerlineskip":""}
+{${fontCommand("fontspec",roleFont,weight)}\fontsize{${length(size)}}{${length(size * leading)}}\selectfont
+${alignment}${trackingCommand}${bold&&!(portable&&bundledFonts?.families.some(family=>family.family===roleFont)) ? "\\bfseries" : ""}${portable&&typography.italic?"\\itshape":""}\color[HTML]{${color.slice(1)}}${hanging?String.raw`\setlength{\hangindent}{1.15em}`:""}
+${edge}${semanticText}${edge}\par}`);
+      // Only the layout-free Preview has a ruled contact row. A declared
+      // template uses its own unsupported decoration and must not be guessed.
+      if(portable&&node.type==="contact"&&!design.layout)
+        rows.push(String.raw`\vspace{${length(size*.95)}}{\color[HTML]{445450}\hrule${box?" height 0.75bp":""}}`);
     }
-    for (const child of node.children ?? []) visit(child, style);
+    const shares=node.type==="section"||node.type==="header";
+    for (const child of node.children ?? []) visit(child, portable&&!shares?inherited:style, false,
+      portable&&!shares?inheritedTypography:typography,list);
   }
   for (const node of draft.children) visit(node, design, true);
   const [top, right, bottom, left] = resolvePageMargins(design);
@@ -147,14 +234,15 @@ ${node.type === "bullet" ? "\\textbullet{} " : ""}${text}\par}`);
     ? "margin=" + top + "mm"
     : "top=" + top + "mm,right=" + right + "mm,bottom=" + bottom + "mm,left=" + left + "mm";
   return String.raw`${marker}${JSON.stringify(design)}
-% Compile with LuaLaTeX. ${portable ? "This archive uses the standard Latin Modern fallback." : `Install these Google Fonts locally first: ${[...fonts].join(", ")}.`}
+% Compile with LuaLaTeX. ${portable ? (bundledFonts?.families.length ? "Bundled pinned fonts and Latin Modern fallback." : "This archive uses the standard Latin Modern fallback.") : `Install these Google Fonts locally first: ${[...fonts].join(", ")}.`}
 % The import profile reads only the first line. TeX pagination can differ from the web preview.
 \documentclass{article}
 \usepackage[${design.paper === "A4" ? "a4paper" : "letterpaper"},${marginOptions}]{geometry}
 \usepackage{fontspec,xcolor}
 ${hasPortrait ? String.raw`\usepackage{graphicx}` + "\n" : ""}\usepackage[normalem]{ulem}
-\usepackage[hidelinks]{hyperref}
-\setmainfont{${selectedFont(design.font)}}
+${portable?String.raw`\definecolor{ResumeAILink}{HTML}{${design.color.slice(1)}}
+\usepackage[colorlinks=true,urlcolor=ResumeAILink]{hyperref}`:String.raw`\usepackage[hidelinks]{hyperref}`}
+${portable ? portableCommands+"\n" : ""}${fontCommand("setmainfont",design.font)}${fontAliases.size?"\n"+[...fontAliases].map(([spec,name])=>spec.replace(/^\\fontspec/,"\\newfontfamily\\"+name)).join("\n"):""}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0pt}
@@ -224,30 +312,33 @@ function storedZip(entries: ReadonlyArray<readonly [string, string | Uint8Array]
   return archive;
 }
 
-export function latexZip(draft: Pick<ResumeDraft, "children" | "design" | "photo">): Uint8Array<ArrayBuffer> {
-  const requested = new Set<string>();
+export function latexZip(draft: Pick<ResumeDraft, "children" | "design" | "photo">, bundledFonts?:PortableFonts): Uint8Array<ArrayBuffer> {
   const design = profile.parse(draft.design);
   const portrait = draft.photo && design.layout && layouts[design.layout].photo ? portableJpeg(draft.photo) : undefined;
-  requested.add(design.font);
-  if (design.typography?.date?.font) requested.add(design.typography.date.font);
-  function collect(nodes: readonly ResumeNode[]) {
-    for (const node of nodes) {
-      if (node.hidden) continue;
-      if (node.style?.font) requested.add(node.style.font);
-      if (isResumeFont(node.typography?.font)) requested.add(node.typography.font);
-      if (node.children) collect(node.children);
-    }
-  }
-  collect(draft.children);
+  const requested = portableReferencedFamilies(draft);
+  const families = bundledFonts?.families.filter(f=>requested.includes(f.family)) ?? [];
+  const referencePaths=new Set(families.flatMap(f=>[
+    ...[f.regular,f.bold,f.italic,f.boldItalic,...(f.weights??[]).flatMap(w=>[w.regular,w.italic])].filter(Boolean).map(path=>"fonts/"+path),
+    "fonts/"+(f.family==="Noto Sans"?"notosans":"spacegrotesk")+"-OFL.txt",
+  ]));
+  const files=(bundledFonts?.files??[]).filter(([path])=>referencePaths.has(path));
+  if(new Set(files.map(([path])=>path)).size!==referencePaths.size || files.length!==referencePaths.size)throw Error("Incomplete or duplicate portable font assets");
+  const included={families,files};
   const manifest = {
     version: 1,
-    requested: [...requested].sort(),
-    resolved: "Latin Modern Roman",
-    bundledAssets: [],
-    substitution: "No custom font assets are redistributed. LuaLaTeX uses Latin Modern from the local TeX distribution.",
+    requested,
+    resolved: families.length ? [...families.map(f=>f.family), "Latin Modern Roman (fallback)"] : "Latin Modern Roman",
+    mappings: requested.map(family=>{
+      const selected=families.find(f=>f.family===family);
+      return {family,resolved:selected?family:"Latin Modern Roman",...(selected?{weights:[400,700,...(selected.weights??[]).map(w=>w.weight)].sort((a,b)=>a-b)}:{}),
+        ...(selected&&!selected.italic?{italic:"Synthetic slant (the pinned family has no italic face)"}:{})};
+    }),
+    bundledAssets: files.map(([path])=>path),
+    substitution: families.length ? "Only pinned SIL OFL families are bundled. Other faces use Latin Modern." : "No custom font assets are redistributed. LuaLaTeX uses Latin Modern from the local TeX distribution.",
   };
   return storedZip([
-    ["main.tex", renderLatex(draft, true, Boolean(portrait))],
+    ["main.tex", renderLatex(draft, true, Boolean(portrait),included)],
+    ...files,
     ...(portrait ? [[portablePortraitPath, portrait] as const] : []),
     ["fonts.json", JSON.stringify(manifest, null, 2) + "\n"],
     ["README.txt", [
@@ -255,9 +346,12 @@ export function latexZip(draft: Pick<ResumeDraft, "children" | "design" | "photo
       "Extract to an empty directory. Run offline: lualatex --no-shell-escape main.tex",
       "Install LuaLaTeX, Latin Modern, fontspec, geometry, xcolor, ulem, and hyperref with your TeX distribution before going offline.",
       "Build only source you trust. The Resume AI import profile does not execute TeX.",
-      "See fonts.json for font substitutions. This ZIP does not bundle font files.",
+      families.length ? "See fonts.json and fonts/ for bundled pinned fonts, licenses and fallback families." : "See fonts.json for font substitutions. This ZIP does not bundle font files.",
       ...(portrait ? ["The selected portrait is included as assets/portrait.jpg (graphicx; JPEG metadata was removed). Its placement may differ from the web layout."] : []),
       "Editor pagination, unsupported glyphs and rich typography can differ from this editable project.",
+      ...(families.length?["Matching pinned face metrics project base single-column line boxes. Mixed faces, synthetic styles, templates and fallback fonts keep native TeX flow."]:[]),
+      "Custom list markers, per-block weight, text decoration, emphasis fonts, tabs, multiple columns and non-portrait assets are not fully reproduced.",
+      "Families without a licensed italic face use a synthetic slant; see the font mappings in fonts.json.",
       "",
     ].join("\n")],
   ]);

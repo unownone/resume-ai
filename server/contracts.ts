@@ -20,6 +20,7 @@ export interface WorkerDatabase extends ResumeDatabase {
 }
 export interface WorkerEnvironment<Database extends ResumeDatabase = ResumeDatabase> {
   DB: Database;
+  ASSETS?: { fetch(request: Request): Promise<Response> };
   FIREBASE_PROJECT?: string;
   JOBOS_RESUME_TRANSFER_ORIGINS?: string;
   JOBOS_RESUME_TRANSFER_SECRET?: string;

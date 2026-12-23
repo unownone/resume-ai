@@ -548,7 +548,21 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           continue;
         }
         if(layoutWords.has(cmd)){while(i<end&&/[ \t]/.test(source[i]))i++;continue;}
-        if(declaredFontSwitches.has(cmd)||/^(hrule|hline|strut|vfill|phantomsection)$/.test(cmd)){
+        if(cmd==="rule"&&option){
+          // Bounded zero-width font-metric edge of the portable writer. Its
+          // dimensions are pure layout, not imported content or executed TeX.
+          const width=group(source,i,end),height=width&&group(source,width.next,end);
+          if(/^-(?:[0-9]+(?:\.[0-9]+)?)bp$/u.test(value(option))&&width&&value(width)==="0bp"&&
+            height&&/^[0-9]+(?:\.[0-9]+)?bp$/u.test(value(height))){
+            i=height.next;layoutNotice(index);continue;
+          }
+        }
+        if(cmd==="hrule"){
+          const height=/^\s+height\s+0\.75bp(?=\s|\}|$)/u.exec(source.slice(i,end));
+          if(height)i+=height[0].length;
+          layoutNotice(index);continue;
+        }
+        if(declaredFontSwitches.has(cmd)||/^(hline|strut|vfill|phantomsection|nopagebreak|nointerlineskip)$/.test(cmd)){
           layoutNotice(index);continue;
         }
         const dynamic = /^(?:verb\*?|if[a-zA-Z]*|else|fi|directlua|luaexec|csname|expandafter|edef|xdef|catcode|scantokens|loop|newcommand|renewcommand|providecommand|def|let)$/.test(command.name);

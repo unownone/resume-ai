@@ -4,6 +4,7 @@ import { layouts } from "../packages/templates/index.ts";
 import type { ResumeDraft, PaperSize } from "../packages/domain/types.ts";
 import type { ResumeExportFormat } from "../packages/domain/export-selection.ts";
 import { ResumeLatexExport } from "./ResumeLatexExport.tsx";
+import { requestedPortableFamilies, portableReferencedFamilies } from "../packages/latex/portable-fonts.ts";
 import { selectResumeExport } from "../packages/domain/export-selection.ts";
 import Preview, { capturePrintPages } from "./Preview.tsx";
 import ResumePdfExport from "./ResumePdfExport.tsx";
@@ -17,6 +18,7 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
   const [links, setLinks] = useState(true);
   const [images, setImages] = useState(true);
   const [latexImages, setLatexImages] = useState(false);
+  const [latexFonts, setLatexFonts] = useState(false);
   const canIncludeLatexPortrait = Boolean(draft.photo && draft.design.layout && layouts[draft.design.layout]?.photo);
   const [filename, setFilename] = useState("");
   const [paper, setPaper] = useState<PaperSize | undefined>();
@@ -27,6 +29,8 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
     format, sectionIds: sections.length ? sections.filter(({id}) => !excluded.has(id)).map(({id}) => id) : undefined,
     includeContact: contact, includeLinks: links, includeImages: format === "pdf" ? images : canIncludeLatexPortrait && latexImages, filename: filename || undefined, paper,
   }), [draft, format, sections, excluded, contact, links, images, canIncludeLatexPortrait, latexImages, filename, paper]);
+  const licensedFamilies=requestedPortableFamilies(snapshot.draft);
+  const fallbackFamilies=portableReferencedFamilies(snapshot.draft).filter(font=>!latexFonts||!licensedFamilies.includes(font));
   const pages = open && measurement?.snapshot === snapshot && measurement.attempt === attempt ? measurement.pages : null;
   useEffect(() => {
     if (!open || snapshot.empty) return;
@@ -42,7 +46,7 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
   }, [open, snapshot, attempt]);
   return <>
     <Button type="button" variant="outline" onClick={() => { ref.current?.showModal(); setOpen(true); }}>Export options</Button>
-    <NativeDialog className="appearance-dialog" ref={ref} aria-label="Export options" onClose={() => { setOpen(false); setLatexImages(false); setMeasurement(undefined); }}>
+    <NativeDialog className="appearance-dialog" ref={ref} aria-label="Export options" onClose={() => { setOpen(false); setLatexImages(false); setLatexFonts(false); setMeasurement(undefined); }}>
       {open && <div>
         <h2>Export options</h2>
         <p>{dirty ? `Includes unsaved edits to revision ${snapshot.revision}` : `Saved revision ${snapshot.revision}`}. Export does not save or publish.</p>
@@ -58,7 +62,14 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
           <Label style={{display:"block"}}><Checkbox checked={format === "pdf" ? images : canIncludeLatexPortrait && latexImages}
             disabled={format === "latex" && !canIncludeLatexPortrait}
             onClick={() => format === "latex" ? setLatexImages((value) => !value) : setImages((value) => !value)}/>Portrait</Label>
-          {format === "latex" && <p>LaTeX uses Latin Modern and does not include custom font files. Portraits are optional and must use a supported JPEG. Pagination may differ from the web preview.</p>}
+          {format === "latex" && <p>Portraits are optional and must use a supported JPEG. Pagination may differ from the web preview.</p>}
+          {format === "latex" && <>
+            <Label style={{display:"block"}}><Checkbox checked={latexFonts&&licensedFamilies.length>0} disabled={!licensedFamilies.length}
+              onClick={()=>setLatexFonts(v=>!v)}/>Include licensed fonts</Label>
+            <p>{licensedFamilies.length?licensedFamilies.join(", ")+" · integrity-verified SIL OFL TrueType faces (regular, bold, referenced static weights and available italics).":"No verified redistributable font families in selected content."}</p>
+            {fallbackFamilies.length>0&&<p>Latin Modern fallback: {fallbackFamilies.join(", ")}. Unverified custom fonts are never bundled.</p>}
+            {latexFonts&&licensedFamilies.includes("Space Grotesk")&&<p>Space Grotesk has no pinned italic; synthetic slant is used.</p>}
+          </>}
         </fieldset>
         <Label>Page size <NativeSelect value={paper ?? ""} onChange={(event) => setPaper(event.target.value === "Letter" ? "Letter" : event.target.value === "A4" ? "A4" : undefined)}>
           <NativeSelectOption value="">Use resume setting</NativeSelectOption><NativeSelectOption value="A4">A4</NativeSelectOption><NativeSelectOption value="Letter">Letter</NativeSelectOption>
@@ -69,7 +80,7 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
         {!snapshot.empty && <>
           <details><summary>Preview selected content</summary><Preview draft={snapshot.draft} readonly /></details>
           {format === "pdf" ? <ResumePdfExport draft={snapshot.draft} filename={snapshot.filename}/> :
-            <ResumeLatexExport snapshot={snapshot}/> }
+            <ResumeLatexExport snapshot={snapshot} includeFonts={latexFonts&&licensedFamilies.length>0}/> }
         </>}
         <form method="dialog"><Button type="submit" variant="outline">Close</Button></form>
       </div>}
