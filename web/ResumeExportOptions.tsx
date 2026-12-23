@@ -3,6 +3,7 @@ import { Button, Checkbox, Input, Label, NativeDialog, NativeSelect, NativeSelec
 import { layouts } from "../packages/templates/index.ts";
 import type { ResumeDraft, PaperSize } from "../packages/domain/types.ts";
 import type { ResumeExportFormat } from "../packages/domain/export-selection.ts";
+import { ResumeWordExport } from "./ResumeWordExport.tsx";
 import { ResumeLatexExport } from "./ResumeLatexExport.tsx";
 import { requestedPortableFamilies, portableReferencedFamilies } from "../packages/latex/portable-fonts.ts";
 import { selectResumeExport } from "../packages/domain/export-selection.ts";
@@ -18,6 +19,7 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
   const [links, setLinks] = useState(true);
   const [images, setImages] = useState(true);
   const [latexImages, setLatexImages] = useState(false);
+  const [wordImages, setWordImages] = useState(false);
   const [latexFonts, setLatexFonts] = useState(false);
   const canIncludeLatexPortrait = Boolean(draft.photo && draft.design.layout && layouts[draft.design.layout]?.photo);
   const [filename, setFilename] = useState("");
@@ -27,8 +29,8 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
   const sections = useMemo(() => draft.children.filter(({type, hidden}) => type === "section" && !hidden), [draft.children]);
   const snapshot = useMemo(() => selectResumeExport(draft, {
     format, sectionIds: sections.length ? sections.filter(({id}) => !excluded.has(id)).map(({id}) => id) : undefined,
-    includeContact: contact, includeLinks: links, includeImages: format === "pdf" ? images : canIncludeLatexPortrait && latexImages, filename: filename || undefined, paper,
-  }), [draft, format, sections, excluded, contact, links, images, canIncludeLatexPortrait, latexImages, filename, paper]);
+    includeContact: contact, includeLinks: links, includeImages: format === "pdf" ? images : format==="docx" ? Boolean(draft.photo)&&wordImages : canIncludeLatexPortrait && latexImages, filename: filename || undefined, paper,
+  }), [draft, format, sections, excluded, contact, links, images, canIncludeLatexPortrait, latexImages, wordImages, filename, paper]);
   const licensedFamilies=requestedPortableFamilies(snapshot.draft);
   const fallbackFamilies=portableReferencedFamilies(snapshot.draft).filter(font=>!latexFonts||!licensedFamilies.includes(font));
   const pages = open && measurement?.snapshot === snapshot && measurement.attempt === attempt ? measurement.pages : null;
@@ -46,11 +48,11 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
   }, [open, snapshot, attempt]);
   return <>
     <Button type="button" variant="outline" onClick={() => { ref.current?.showModal(); setOpen(true); }}>Export options</Button>
-    <NativeDialog className="appearance-dialog" ref={ref} aria-label="Export options" onClose={() => { setOpen(false); setLatexImages(false); setLatexFonts(false); setMeasurement(undefined); }}>
+    <NativeDialog className="appearance-dialog" ref={ref} aria-label="Export options" onClose={() => { setOpen(false); setLatexImages(false); setLatexFonts(false); setWordImages(false); setMeasurement(undefined); }}>
       {open && <div>
         <h2>Export options</h2>
         <p>{dirty ? `Includes unsaved edits to revision ${snapshot.revision}` : `Saved revision ${snapshot.revision}`}. Export does not save or publish.</p>
-        <Label>Format <NativeSelect value={format} onChange={(event) => setFormat(event.target.value === "latex" ? event.target.value : "pdf")}><NativeSelectOption value="pdf">PDF (.pdf)</NativeSelectOption><NativeSelectOption value="latex">Editable LaTeX (.zip)</NativeSelectOption></NativeSelect></Label>
+        <Label>Format <NativeSelect value={format} onChange={(event) => setFormat(event.target.value === "latex" || event.target.value==="docx" ? event.target.value : "pdf")}><NativeSelectOption value="pdf">PDF (.pdf)</NativeSelectOption><NativeSelectOption value="docx">Editable Word (.docx)</NativeSelectOption><NativeSelectOption value="latex">Editable LaTeX (.zip)</NativeSelectOption></NativeSelect></Label>
         {!!sections.length && <fieldset><legend>Include sections</legend>{sections.map(({id, text}) =>
           <Label key={id} style={{display:"block"}}><Checkbox checked={!excluded.has(id)} onClick={() => {
             setExcluded((prior) => {const next = new Set(prior); if (prior.has(id)) next.delete(id); else next.add(id); return next; });
@@ -59,9 +61,10 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
         <fieldset><legend>Content</legend>
           <Label style={{display:"block"}}><Checkbox checked={contact} onClick={() => setContact((value) => !value)}/>Contact blocks</Label>
           <Label style={{display:"block"}}><Checkbox checked={links} onClick={() => setLinks((value) => !value)}/>Clickable link targets</Label>
-          <Label style={{display:"block"}}><Checkbox checked={format === "pdf" ? images : canIncludeLatexPortrait && latexImages}
-            disabled={format === "latex" && !canIncludeLatexPortrait}
-            onClick={() => format === "latex" ? setLatexImages((value) => !value) : setImages((value) => !value)}/>Portrait</Label>
+          <Label style={{display:"block"}}><Checkbox checked={format === "pdf" ? images : format==="docx" ? Boolean(draft.photo)&&wordImages : canIncludeLatexPortrait && latexImages}
+            disabled={(format === "latex" && !canIncludeLatexPortrait)||(format==="docx"&&!draft.photo)}
+            onClick={() => format === "latex" ? setLatexImages((value) => !value) : format==="docx" ? setWordImages((value)=>!value) : setImages((value) => !value)}/>Portrait</Label>
+          {format==="docx"&&<p>Portraits are optional; unsupported image data is omitted with a compatibility warning. Word fonts are not embedded.</p>}
           {format === "latex" && <p>Portraits are optional and must use a supported JPEG. Pagination may differ from the web preview.</p>}
           {format === "latex" && <>
             <Label style={{display:"block"}}><Checkbox checked={latexFonts&&licensedFamilies.length>0} disabled={!licensedFamilies.length}
@@ -80,7 +83,7 @@ export function ResumeExportOptions({ draft, dirty }: { draft: ResumeDraft; dirt
         {!snapshot.empty && <>
           <details><summary>Preview selected content</summary><Preview draft={snapshot.draft} readonly /></details>
           {format === "pdf" ? <ResumePdfExport draft={snapshot.draft} filename={snapshot.filename}/> :
-            <ResumeLatexExport snapshot={snapshot} includeFonts={latexFonts&&licensedFamilies.length>0}/> }
+            format==="docx"?<ResumeWordExport snapshot={snapshot}/>:<ResumeLatexExport snapshot={snapshot} includeFonts={latexFonts&&licensedFamilies.length>0}/> }
         </>}
         <form method="dialog"><Button type="submit" variant="outline">Close</Button></form>
       </div>}

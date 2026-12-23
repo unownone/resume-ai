@@ -18,7 +18,7 @@ const entries: SkillEntry[] = [
     title: "Review, tailor and share Resume AI drafts",
     scopes: ["read"],
     optionalScopes: ["write", "publish"],
-    tools: ["account_identity", "block_get", "block_propose", "draft_fork", "draft_compare", "resume_preview", "export_latex_zip"],
+    tools: ["account_identity", "block_get", "block_propose", "draft_fork", "draft_compare", "resume_preview", "export_latex_zip", "export_docx"],
   },
   {
     name: "resume-ai-import",

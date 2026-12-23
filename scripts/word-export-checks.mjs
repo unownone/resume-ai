@@ -1,0 +1,76 @@
+// Local fictional owner snapshot: actual browser download and exact read-only REST equivalence.
+import assert from "node:assert/strict";
+import {chromium,devices} from "playwright-core";
+import {readFileSync,mkdirSync,writeFileSync} from "node:fs";
+import {join} from "node:path";
+import {wordNativeFixture} from "../test/fixtures/word-resume.mjs";
+const proof=process.env.WORD_PROOF_DIR;
+if(proof)mkdirSync(proof,{recursive:true});
+const origin=new URL(process.env.BASE_URL||"http://127.0.0.1:5286");
+assert(["127.0.0.1","localhost","[::1]"].includes(origin.hostname));
+const api=async(key,body)=>{
+ const res=await fetch(new URL("/api/"+key,origin),{method:"POST",headers:{Authorization:"Bearer dev",Origin:origin.origin,"Content-Type":"application/json"},body:JSON.stringify(body)});
+ const data=await res.json();assert(res.ok,JSON.stringify(data));return data;
+};
+const browser=await chromium.launch({executablePath:process.env.CHROME||"/usr/bin/chromium",args:["--no-sandbox"]});
+try{
+ const workspace=await api("workspace",{});
+ // Native writer fixture intentionally covers a legacy shape; the owner
+ // editor uses a canonical experience subtree. Preserve the visible order by
+ // placing its reflow marker immediately after the experience section.
+ const children=structuredClone(wordNativeFixture.children);
+ const work=children.find(n=>n.id==="work");
+ work.kind="experience";
+ const markerIndex=work.children.findIndex(n=>n.id==="marker");
+ const [marker]=work.children.splice(markerIndex,1);
+ children.splice(children.indexOf(work)+1,0,marker);
+ work.children[0].children[0].text="Platform Engineer";
+ const source={name:"Fictional Word export",folderId:workspace.folders[0].id,design:{...wordNativeFixture.design,font:"Inter",typography:{date:{font:"Source Serif 4",size:9,italic:true}}},children,photo:wordNativeFixture.photo};
+ const saved=await api("draft_save",source),draft=saved.drafts.find(d=>d.name===source.name);assert(draft);
+ const page=await browser.newPage({...devices["iPhone 13"],defaultBrowserType:undefined,acceptDownloads:true});
+ const writes=[];
+ page.on("request",req=>{if(req.method()==="POST"&&/\/api\/(?:draft_save|publish|save|private_pdf)/.test(new URL(req.url()).pathname))writes.push(req.url())});
+ await page.goto(new URL("/resumes/"+draft.id,origin).href);
+ await page.getByRole("button",{name:"Export options",exact:true}).click();
+ const dialog=page.getByRole("dialog",{name:"Export options"});
+ await dialog.getByLabel("Format").selectOption("docx");
+ await dialog.getByRole("checkbox",{name:"EXCLUDED SECTION"}).uncheck();
+ await dialog.getByRole("checkbox",{name:"Contact blocks"}).uncheck();
+ const portrait=dialog.getByRole("checkbox",{name:"Portrait"});
+ assert.equal(await portrait.isChecked(),false);
+ await dialog.getByLabel("Page size").selectOption("Letter");
+ await dialog.getByLabel("Filename").fill("fictional-word");
+ await dialog.getByText("Word compatibility",{exact:true}).waitFor();
+ await dialog.getByText(/Word requests the Inter font/).waitFor();
+ await dialog.getByText(/Fonts are not embedded/).first().waitFor();
+ const selection={id:draft.id,revision:draft.revision,sectionIds:["work","education","skills"],includeContact:false,includeLinks:true,includeImages:false,paper:"Letter",filename:"fictional-word"};
+ const preflight=await api("export_docx",{...selection,preflightOnly:true});
+ assert.equal("base64" in preflight,false);
+ for(const warning of preflight.warnings)await dialog.getByText(warning,{exact:true}).waitFor();
+ const download=async()=>{
+   const pending=page.waitForEvent("download");await dialog.getByRole("button",{name:"Download Word DOCX"}).click({noWaitAfter:true});
+   const file=await pending;assert.equal(file.suggestedFilename(),"fictional-word.docx");return readFileSync(await file.path());
+ };
+ if(proof)await page.screenshot({path:join(proof,"word-compatibility-mobile.png")});
+ const omitted=await download();if(proof)writeFileSync(join(proof,"word-default.docx"),omitted);
+ assert.equal(omitted.subarray(0,4).toString("hex"),"504b0304");
+ assert.doesNotMatch(omitted.toString("utf8"),/EXCLUDED SECTION|NEVER EXPORT HIDDEN|alex@example.invalid|example.invalid\/excluded|rIdPortrait/);
+ assert.deepEqual(Buffer.from((await api("export_docx",selection)).base64,"base64"),omitted);
+ const retry=dialog.getByRole("link",{name:"Download Word again"});await retry.waitFor();
+ await portrait.check();await retry.waitFor({state:"detached"});
+ const included=await download();if(proof)writeFileSync(join(proof,"word-portrait.docx"),included);
+ assert.match(included.toString("utf8"),/rIdPortrait/);assert.doesNotMatch(included.toString("utf8"),/PRIVATE-FIXTURE/);
+ assert.deepEqual(Buffer.from((await api("export_docx",{...selection,includeImages:true})).base64,"base64"),included);
+ const links=dialog.getByRole("checkbox",{name:"Clickable link targets"});
+ await links.uncheck();await retry.waitFor({state:"detached"});
+ const stripped=await download();if(proof)writeFileSync(join(proof,"word-redacted.docx"),stripped);
+ assert.doesNotMatch(stripped.toString("utf8"),/https:\/\/example.org\/docs|TargetMode="External"/);
+ assert.deepEqual(Buffer.from((await api("export_docx",{...selection,includeImages:true,includeLinks:false})).base64,"base64"),stripped);
+ await page.keyboard.press("Escape");await dialog.waitFor({state:"hidden"});
+ await page.getByRole("button",{name:"Export options",exact:true}).click();
+ await dialog.getByLabel("Format").selectOption("docx");
+ assert.equal(await portrait.isChecked(),false);
+ assert.deepEqual(writes,[]);
+ const current=(await api("workspace",{})).drafts.find(d=>d.id===draft.id);assert.equal(current.revision,draft.revision);assert.equal(current.publishedRevision,draft.publishedRevision);
+ console.log("Mobile Word DOCX preflight before download, same exact owned server bytes, portrait opt-in/reset, link and section exclusion, stale URL invalidation, no save/publish.");
+}finally{await browser.close();}

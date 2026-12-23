@@ -1,7 +1,7 @@
 import type { PaperSize, ResumeDraft, ResumeNode } from "./types.ts";
 import { plainInlineText, richTextForNode } from "./rich-text.ts";
 
-export type ResumeExportFormat = "pdf" | "latex";
+export type ResumeExportFormat = "pdf" | "docx" | "latex";
 export interface ResumeExportOptions {
   format: ResumeExportFormat;
   /** undefined selects all visible sections; [] selects no sections. */
@@ -14,6 +14,7 @@ export interface ResumeExportOptions {
 }
 export const resumeExportFormats = {
   pdf: { extension: "pdf", mime: "application/pdf" },
+  docx: { extension: "docx", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
   latex: { extension: "zip", mime: "application/zip" },
 } as const;
 
