@@ -87,3 +87,15 @@ test("mixed linked bullet isolates inherited heading ink only with exact marker 
  const next=stageImport(missing),uncertain={...source,evidence:missing};
  assert.equal(proposeTexTypography(uncertain,missing,next.provenance,next.children,"A4").rows.find(r=>r.sourceId==="h")?.typography.color,undefined);
 });
+
+test('verified authored minipage justification is explicitly reviewed on ordinary visible leaves only',()=>{
+ const review={format:'latex' as const,rows:[{sourceId:'h',kind:'heading' as const,runs:[{text:'Heading'}]},{sourceId:'p',kind:'paragraph' as const,runs:[{text:'Ordinary prose'}]},{sourceId:'b',kind:'bullet' as const,runs:[{text:'Ordinary item'}]}]};
+ const s=stageImport(review),proof={font:'Inter',size:10,align:'justify' as const};
+ const source:TexTypographySource={evidence:review,sourceTypography:{h:proof,p:proof,b:proof}};
+ const p=proposeTexTypography(source,review,s.provenance,s.children,'A4');
+ assert.equal(p.rows.find(r=>r.sourceId==='h')?.typography.align,undefined);
+ assert.equal(p.rows.find(r=>r.sourceId==='p')?.typography.align,'justify');
+ assert.equal(p.rows.find(r=>r.sourceId==='b')?.typography.align,'justify');
+ const changed=structuredClone(review);changed.rows[1].runs[0].text='Changed prose';
+ assert.equal(proposeTexTypography(source,changed,s.provenance,s.children,'A4').rows.length,0);
+});

@@ -20,7 +20,7 @@ const bounded=(x:unknown,min:number,max:number):x is number=>typeof x==="number"
 const font=(x:unknown):x is string=>typeof x==="string"&&pdfSupportedFamily(x);
 const shape=(nodes:readonly ResumeNode[]):unknown=>nodes.map(n=>({id:n.id,type:n.type,kind:n.kind,text:n.text,richText:n.richText,dates:n.dates,hidden:!!n.hidden,children:shape(n.children??[])}));
 const empty=():TexTypographyProposal=>({rows:[],gaps:[],pitches:[],dividers:[],design:{}});
-const fields=["font","size","weight","lineHeight","italic","color","letterSpacing"] as const;
+const fields=["font","size","weight","lineHeight","italic","color","letterSpacing","align"] as const;
 
 /** This is a local, revision-bound proposal only. No source metadata is part
  * of the imported transport or saved canonical tree until explicitly accepted.
@@ -62,6 +62,7 @@ export function proposeTexTypography(source:TexTypographySource,review:ImportEvi
       p.itemize?.color&&/^#[0-9a-f]{6}$/iu.test(p.itemize.color)&&node.richText?.length&&
       node.richText.every(r=>!r.text.trim()||!!r.color&&/^#[0-9a-f]{6}$/iu.test(r.color)))t.color=p.itemize.color.toLowerCase();
     if(p.letterSpacing===0&&t.font&&t.size!==undefined)t.letterSpacing=0;
+    if(p.align==="justify"&&t.font&&t.size!==undefined&&(node.type==="paragraph"||node.type==="bullet")&&!node.dates&&!node.trailingDetail&&!node.children?.length&&node.text.trim().split(/\s+/u).length>1)t.align="justify";
    }
    const inherits=node.type==="section"||node.type==="header";
    for(const field of fields){

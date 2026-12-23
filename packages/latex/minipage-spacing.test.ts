@@ -108,3 +108,41 @@ Final body ending as a complete line.
   const r=parse(source,files);assert.equal(proof(r,'Second heading')?.baselinePitch,undefined,source);
  }
 });
+
+test('known kernel list/section completes ordinary prose after explicit title, without inventing a paragraph boundary',()=>{
+ const src=pre+String.raw`\textbf{An explicit title}\par
+Body prose ending in a standard list.
+\begin{itemize}
+\item One item
+\end{itemize}
+\textbf{Another explicit title}\par
+Body prose ending in a standard section.
+\section{Next}
+\end{document}`;
+ const p=parse(src);
+ assert.equal(proof(p,'Body prose ending in a standard list.')?.baselinePitch?.distancePt,13.9477);
+ assert.equal(proof(p,'Body prose ending in a standard section.')?.baselinePitch?.distancePt,13.9477);
+ for(const bad of [src.replace('Body prose ending in a standard list.','\\vspace{2pt}\nBody prose ending in a standard list.'),src.replace('\\begin{itemize}','\\begin{itemize}[itemsep=7pt]'),src.replace('Body prose ending in a standard list.','\\unknown{Something}\nBody prose ending in a standard list.'),src.replace('\\textbf{An explicit title}\\par\n','')]){
+   assert.equal(proof(parse(bad),'Body prose ending in a standard list.')?.baselinePitch,undefined,bad);
+ }
+ const scoped=parse(pre+String.raw`\begin{minipage}[t]{0.45\linewidth}
+\textbf{An explicit title}\par
+Body prose ending in a standard list.
+\begin{itemize}
+\item One item
+\end{itemize}
+\end{minipage}
+\end{document}`);
+ assert.equal(proof(scoped,'Body prose ending in a standard list.')?.baselinePitch?.distancePt,11.9552);
+});
+
+test('ordinary standard minipage text and items have justified intent only without body alignment overrides',()=>{
+ const p=parse();
+ for(const text of ['Inner first','Inner second','Inner body','Inner bullet one','Inner bullet two'])assert.equal(proof(p,text)?.align,'justify',text);
+ for(const text of ['Outer first','Outer final','Inner heading','Inner role'])assert.equal(proof(p,text)?.align,undefined,text);
+ for(const bad of [pre+body.replace('Inner first\\par','\\raggedright\nInner first\\par'),pre+body.replace('[t]{0.45\\linewidth}','[t][3in][c]{0.45\\linewidth}'),pre+body.replace('Inner first\\par','\\begin{flushleft}Inner first\\par\\end{flushleft}'),pre+body.replace('Inner first\\par','\\unknown{Inner first}\\par')]){
+  const p=parse(bad);assert.equal(proof(p,'Inner second')?.align,undefined,bad);assert.equal(proof(p,'Inner bullet one')?.align,undefined,bad);
+ }
+ const localList=parse(pre+body.replace('\\begin{itemize}','\\begin{itemize}[itemsep=7pt]'));
+ assert.equal(proof(localList,'Inner bullet one')?.align,undefined);
+});

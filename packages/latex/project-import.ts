@@ -189,7 +189,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   }
   const reachableDeclarations=new Map<string,string>();
   let staticSource:StaticTexTypography|undefined;
-  let standardMinipageZero=false;
+  let standardMinipageZero=false,standardMinipageJustified=false;
   type RowBoundary={id:string;end:number};
   type ParagraphBoundary=RowBoundary&{kind:"regular"|"section";exitPitchPt?:number};
   type LiteralInputCarry={paragraph?:ParagraphBoundary;role?:RowBoundary;list?:RowBoundary};
@@ -428,11 +428,20 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         declarations.length===commandCount("newcommand")&&declarations.every(m=>staticSource?.wrappers.has(m[1]))&&
         lengths.length===commandCount("setlength")&&commandCount("parskip")===1&&
         [...allFlowSources.matchAll(/\\([A-Za-z]+)/g)].every(m=>commands.has(m[1]));
+      // Standard kernel @arrayparboxrestore (called by @iiiminipage) also
+      // restores left/rightskip to zero and parfillskip to @flushglue.
+      // @trivlist uses the same rightskip/parfillskip for ordinary items.
+      // Any body ragged-right command or unrecognized environment defeats
+      // the alignment claim, even if its text was otherwise recoverable.
+      const authoredRagged=(Array.from(reachableDeclarations.values()).join("\n").match(/\\raggedright(?![A-Za-z])/g)??[]).length;
+      standardMinipageJustified=standardMinipageZero&&commandCount("raggedright")===authoredRagged&&
+        [...allFlowSources.matchAll(/\\(?:begin|end)\s*\{([^{}]+)\}/g)].every(m=>["document","minipage","itemize"].includes(m[1]));
     }
     let runs: RichTextRun[] = [];
     let kind: ResumeNodeType = "paragraph";
     let previousBoundary:ParagraphBoundary|undefined=incoming?.paragraph?{...incoming.paragraph,end:offset}:undefined;
     let scopedDisplay:{start:number;end:number;font:string}|undefined;
+    let plainParagraphStart:number|undefined;
     const literalPitch=(id:string,distancePt:number,basis:NonNullable<TexSourceRowTypography["baselinePitch"]>["basis"])=>Number.isFinite(distancePt)&&distancePt>0&&distancePt<=120?{previousSourceId:id,distancePt:Math.round(distancePt*10000)/10000,basis}:undefined;
     let layoutReported=false;
     function layoutNotice(index:number){
@@ -457,6 +466,10 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       const last=lastId(),valid=(b:RowBoundary|undefined)=>b!==undefined&&b.id===last&&literalWhitespaceOnly(b.end,position);
       return {...(valid(previousBoundary)?{paragraph:previousBoundary}:{}),...(valid(previousRole)?{role:previousRole}:{}),...(valid(previousList)?{list:previousList}:{})};
     };
+    const implicitOrdinaryEnd=(index:number,depth:number,inline:boolean,raw:boolean,math:boolean)=>
+      standardMinipageZero&&depth===0&&!inline&&!raw&&!math&&kind==="paragraph"&&!!previousBoundary&&previousBoundary.id===lastId()&&
+      plainParagraphStart!==undefined&&literalWhitespaceOnly(previousBoundary.end,plainParagraphStart)&&
+      environmentStack.every(s=>s.name==="minipage")&&minipageScope()!==false&&runs.some(r=>r.text.trim())?index:undefined;
     const flush = (explicitEnd?:number,parContext?:{index:number;depth:number;marks:Marks}) => {
       const list=environmentStack.at(-1),normalPitch=normalPitchForScope(),listBoundaryGap=listBoundaryGapForScope();
       const previous=lastId(),style=uniformSource(runs);
@@ -484,9 +497,12 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         staticSource?.topSkipPt!==undefined&&style.font===scopedDisplay.font&&style.weight===700&&!style.italic&&
         runs.filter(r=>r.text.trim()).every(r=>r.bold&&!r.href&&!r.italic&&r.sizePt===undefined&&r.spacePt===undefined)?
         {distancePt:staticSource.topSkipPt,basis:"literal-article-first-display" as const}:undefined;
-      emit(kind,runs,undefined,{...proof,...(topSkip?{topSkip}:{}),...(roleListPitch||pitch?{baselinePitch:roleListPitch??pitch}:{}),...(itemize?{itemize}:{})});
+      const justified=standardMinipageJustified&&minipageScope()===true&&sameBase&&!!style.font&&
+        (kind==="paragraph"&&environmentStack.every(s=>s.name==="minipage")||kind==="bullet"&&list?.name==="itemize"&&list.listProof&&!!staticSource?.list&&environmentStack.filter(s=>s.name==="itemize").length===1)&&
+        runs.map(r=>r.text).join("").trim().split(/\s+/u).length>1&&runs.every(r=>r.spacePt===undefined&&r.sizePt===undefined)?{align:"justify" as const}:undefined;
+      emit(kind,runs,undefined,{...proof,...justified,...(topSkip?{topSkip}:{}),...(roleListPitch||pitch?{baselinePitch:roleListPitch??pitch}:{}),...(itemize?{itemize}:{})});
       if(visible)previousBoundary=ordinary&&lastId()?{id:lastId()!,end:explicitEnd!,kind:"regular"}:undefined;
-      runs = []; kind = "paragraph";scopedDisplay=undefined;
+      runs = []; kind = "paragraph";scopedDisplay=undefined;plainParagraphStart=undefined;
     };
     function put(text: string, marks: Marks) {
       text=text.replace(/\s+/g," ");
@@ -528,7 +544,11 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           for(const token of source.slice(i,stop).split(/(\n[ \t\r]*\n)/)){
             tokenEnd+=token.length;
             if(!inline && /^\n[ \t\r]*\n$/.test(token))flush(tokenEnd);
-            else for(const part of token.split(/(\$\$|\$)/)){
+            else {
+             if(depth===0&&!inline&&!raw&&!math&&kind==="paragraph"&&plainParagraphStart===undefined&&runs.every(r=>!r.text.trim())&&token.trim()&&!/^\s*\$/u.test(token)){
+               plainParagraphStart=tokenEnd-token.length+token.search(/\S/u);
+             }
+             for(const part of token.split(/(\$\$|\$)/)){
               if(part==="$"||part==="$$"){math=!math;put(part,marks);}
               else {
                 const visible=part.replaceAll("~"," ");
@@ -536,6 +556,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
                   report(i,"unsupported","Ambiguous dash run retained literally; review source typography");
                 put(conventionalDashes&&!raw&&!math?proseDashes(visible):visible,marks);
               }
+             }
             }
           }
           i=stop;continue;
@@ -790,7 +811,10 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           continue;
         }
         if(/^(section|subsection|paragraph)$/.test(cmd)&&!inline){
-          flush();
+          // Kernel @startsection starts with \\par. Only the prior
+          // independently closed row and unchanged plain paragraph earn a
+          // measured pitch; a custom heading macro is not this proof.
+          flush(command.name===cmd&&!option?implicitOrdinaryEnd(index,depth,inline,raw,math):undefined);
           const g=requireArg();
           parseArg(g);
           emit(cmd==="subsection"?"subtitle":"section",runs);runs=[];continue;
@@ -819,7 +843,14 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           }
           const ending=cmd==="end"&&environment==="itemize"&&environmentStack.at(-1)?.name==="itemize"?environmentStack.at(-1):undefined;
           const endingBullet=ending&&kind==="bullet"&&runs.some(r=>r.text.trim())&&ending.listProof&&uniformSource(runs).size===staticSource?.baseSize;
-          if(!inline){flush();previousBoundary=undefined;}
+          if(!inline){
+            // Kernel @trivlist ends an ordinary horizontal paragraph with
+            // unskip/par. Exclude local list options, nonstandard scopes and
+            // unsupported source before making this independently bounded
+            // implicit paragraph-end proof.
+            const ordinaryList=command.name==="begin"&&environment==="itemize"&&!option&&!group(source,i,end,"[","]")&&!!staticSource?.list;
+            flush(ordinaryList?implicitOrdinaryEnd(index,depth,inline,raw,math):undefined);previousBoundary=undefined;
+          }
           if(endingBullet&&lastId())previousList={end:i,id:lastId()!};
           const listOption=cmd==="begin"&&/^(itemize|enumerate|description)$/.test(environment)?group(source,i,end,"[","]"):undefined;
           if(listOption){i=listOption.next;layoutNotice(index);}
