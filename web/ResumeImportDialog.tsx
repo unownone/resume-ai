@@ -5,7 +5,7 @@ import {proposePdfExplicitSpaces,applyPdfExplicitSpaces,type PdfExplicitSpacePro
 import {validateEditableFlowPlan,type EditableFlowPlan} from "../packages/domain/flow-layout.ts";
 import {proposePdfPlainUnderlines,applyPdfPlainUnderlines} from "./pdf-plain-underline-review.ts";
 import {proposeTexCompactLeading,proposeTexMeasuredDividers,proposeTexMeasuredGaps,applyTexMeasuredGeometry,type TexMeasuredPitch,type TexMeasuredGap,type TexMeasuredDivider} from "./tex-measured-spacing.ts";
-import {proposeTexEditableFlow} from "./tex-flow-review.ts";
+import {proposeTexEditableFlow,texFlowConsentKey} from "./tex-flow-review.ts";
 import {proposePdfTrailingDetails,attachPdfTrailingDetail,detachPdfTrailingDetail,proposePdfTrailingDetailTypography,applyPdfTrailingDetailTypography,type TrailingDetailPair} from "./pdf-trailing-detail-review.ts";
 import {proposePdfSourceTracking,applyPdfSourceTracking,type SourceTrackingProposal} from "./pdf-source-tracking-review.ts";
 import {proposePdfRunSizes,applyPdfRunSizes} from "./pdf-run-size-review.ts";
@@ -22,7 +22,7 @@ import {proposePdfSideInsets} from "./pdf-side-insets-review.ts";
 import {proposePdfSpacing,applyPdfSpacing,type GapProposal,type TopProposal} from "./pdf-spacing-review.ts";
 import {applyPdfLinePitch,proposePdfLinePitch} from "./pdf-line-pitch-review.ts";
 import {proposePdfDateTypography} from "./pdf-date-typography-review.ts";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Field, FieldLabel, Input, Checkbox, FieldDescription, Spinner, NativeSelect,NativeSelectOption, Collapsible,CollapsibleTrigger,CollapsibleContent } from "@unownone/destiny";
 
 import { TransferDialog, TransferFileTile, TransferFinding, TransferPaper,TransferSteps,TransferSummary } from "./TransferUI.tsx";
@@ -49,12 +49,13 @@ import { correctImport,importCounts,reviewFinding,importWarningKey,ImportOutcome
 import type { ReviewCorrection } from "./import-review.ts";
 import Preview,{captureParagraphMetrics,captureRegionParagraphMetrics} from "./Preview.tsx";
 
-type Candidate = { children:ResumeNode[]; design:Partial<ResumeDesign>; warnings:ImportWarning[]; detail:string; paperBasis?:"tex-declared"|"pdf-measured" };
+type Candidate = { evidence:Evidence;provenance:ReturnType<typeof match>["provenance"];children:ResumeNode[]; design:Partial<ResumeDesign>; warnings:ImportWarning[]; detail:string; paperBasis?:"tex-declared"|"pdf-measured" };
 type Evidence=ImportEvidence;
 type ImportInput=Pick<ResumeDraft,"name"|"children"|"design"|"folderId">;
 const schema=z.strictObject(importEvidence);
 const stagedChildren=childrenSchema(z.strictObject({}));
 const stages=["Choose file","Read","Match","Review"] as const;
+const ReviewPreview=memo(Preview);
 const kinds=["header","heading","experience-heading","employer","role","paragraph","bullet"] as const;
 function sourceLabel(issue:TexProjectIssue){return issue.file+":"+issue.line+": "+issue.message;}
 function match(input:Evidence) {
@@ -169,14 +170,14 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       // are still valid (e.g. a newly supplied cosmetic asset changes no rows).
       const unchanged=originalEvidence&&JSON.stringify(originalEvidence)===JSON.stringify(parsed);
       const reviewed=unchanged&&reviewEvidence&&!/\.pdf$/iu.test(file.name)?reviewEvidence:parsed;
-      const reviewedResult=match(reviewed);
+      const reviewedResult=reviewed===parsed?result:match(reviewed);
       setReviewEvidence(reviewed);setOriginalEvidence(parsed);setOriginalWarnings(result.warnings);
       if(!unchanged)setLinkInputs({});
       if(unchanged)setRestaged(false);
       const paper=paperBasis?nextDesign.paper:undefined;
       if(paper!==paperProposal.current)setPreservePaper(false);
       paperProposal.current=paper;
-      setCandidate({children:reviewedResult.children,design:nextDesign,warnings:reviewedResult.warnings,detail,paperBasis});setStage(3);
+      setCandidate({evidence:reviewed,provenance:reviewedResult.provenance,children:reviewedResult.children,design:nextDesign,warnings:reviewedResult.warnings,detail,paperBasis});setStage(3);
     }catch(e){if(!signal.aborted)setError(e instanceof Error?e.message:"Unable to read this file.");}
     finally{if(!signal.aborted)setBusy(false);}
   }
@@ -186,14 +187,14 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     try{
       const next=correctImport(reviewEvidence,correction);
       const result=match(next);
-      clearTexReview();setReviewEvidence(next);setCandidate({...candidate,children:result.children,warnings:result.warnings});
+      clearTexReview();setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});
       setAccept(false);setConfirmReplace(false);setError("");
     }catch(e){setError(e instanceof Error?e.message:"Could not correct this row.");}
   }
   function revert(){
     if(!originalEvidence||!candidate||outcomeUnknown)return;
     const result=match(originalEvidence);
-    clearTexReview();clearPdfReview();setReviewEvidence(originalEvidence);setCandidate({...candidate,children:result.children,warnings:result.warnings});
+    clearTexReview();clearPdfReview();setReviewEvidence(originalEvidence);setCandidate({...candidate,evidence:originalEvidence,provenance:result.provenance,children:result.children,warnings:result.warnings});
     setAccept(false);setConfirmReplace(false);setLinkInputs({});setError("");
   }
   function reviewDatePair(pair:DatePair,restore=false){
@@ -201,7 +202,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     try{
       const next=restore?detachPdfRoleDate(pdfSource,reviewEvidence,pair):attachPdfRoleDate(pdfSource,reviewEvidence,pair);
       const result=match(next);
-      setReviewEvidence(next);setCandidate({...candidate,children:result.children,warnings:result.warnings});
+      setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});
       setDatePairs(previous=>restore?previous.filter(p=>p.roleSourceId!==pair.roleSourceId):[...previous,pair]);
       setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);setError("");
     }catch(e){setError(e instanceof Error?e.message:"Could not review source date.");}
@@ -211,7 +212,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     try{
       const next=restore?detachPdfTrailingDetail(pdfSource,reviewEvidence,pair):attachPdfTrailingDetail(pdfSource,reviewEvidence,pair);
       const result=match(next);
-      setReviewEvidence(next);setCandidate({...candidate,children:result.children,warnings:result.warnings});
+      setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});
       setDetailPairs(previous=>restore?previous.filter(p=>p.labelSourceId!==pair.labelSourceId):[...previous,pair]);
       setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);setError("");
     }catch(e){setError(e instanceof Error?e.message:"Could not review the source right-side detail.");}
@@ -221,7 +222,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     try{
       const next=restore?detachPdfContinuation(pdfSource,reviewEvidence,pair):attachPdfContinuation(pdfSource,reviewEvidence,pair);
       const result=match(next);
-      setReviewEvidence(next);setCandidate({...candidate,children:result.children,warnings:result.warnings});
+      setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});
       setContinuations(previous=>restore?previous.filter(p=>p.firstSourceId!==pair.firstSourceId):[...previous,pair]);
       setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);setError("");
     }catch(e){setError(e instanceof Error?e.message:"Could not review source continuation.");}
@@ -230,63 +231,69 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     if(!pdfSource||!reviewEvidence||!candidate||busy||outcomeUnknown)return;
     try{
       const next=applyPdfGroup(pdfSource,reviewEvidence,proposal),result=match(next);
-      setReviewEvidence(next);setCandidate({...candidate,children:result.children,warnings:result.warnings});
+      setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});
       setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);
     }catch(e){setError(e instanceof Error?e.message:"Could not review source grouping.");}
   }
   function reviewRegionGroup(proposal:PdfRegionGroup){
     if(!pdfSource||!reviewEvidence||!candidate||busy||outcomeUnknown)return;
     try{const next=applyPdfRegionGroup(pdfSource,reviewEvidence,proposal),result=match(next);
-      setReviewEvidence(next);setCandidate({...candidate,children:result.children,warnings:result.warnings});setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);
+      setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);
     }catch(e){setError(e instanceof Error?e.message:"Source region grouping could not be reviewed.");}
   }
-  const groupingProposals=pdfSource&&reviewEvidence?proposePdfGroups(pdfSource,reviewEvidence):[];
-  const regionGrouping=pdfSource&&reviewEvidence?proposePdfRegionGroups(pdfSource,reviewEvidence):[];
+  const groupingProposals=useMemo(()=>pdfSource&&reviewEvidence?proposePdfGroups(pdfSource,reviewEvidence):[],[pdfSource,reviewEvidence]);
+  const regionGrouping=useMemo(()=>pdfSource&&reviewEvidence?proposePdfRegionGroups(pdfSource,reviewEvidence):[],[pdfSource,reviewEvidence]);
   const rowLocked=(id:string)=>datePairs.some(p=>p.roleSourceId===id)||detailPairs.some(p=>p.labelSourceId===id)||continuations.some(p=>p.firstSourceId===id);
-  const continuationProposals=pdfSource&&reviewEvidence?proposePdfContinuations(pdfSource,reviewEvidence):[];
+  const continuationProposals=useMemo(()=>pdfSource&&reviewEvidence?proposePdfContinuations(pdfSource,reviewEvidence):[],[pdfSource,reviewEvidence]);
   const sourceRowText=(id:string)=>originalEvidence?.rows.find(row=>row.sourceId===id)?.runs.map(run=>run.text).join("")??"";
-  const detailProposals=pdfSource&&reviewEvidence?proposePdfTrailingDetails(pdfSource,reviewEvidence):[];
-  const dateProposals=pdfSource&&reviewEvidence?proposePdfRoleDates(pdfSource,reviewEvidence):[];
+  const detailProposals=useMemo(()=>pdfSource&&reviewEvidence?proposePdfTrailingDetails(pdfSource,reviewEvidence):[],[pdfSource,reviewEvidence]);
+  const dateProposals=useMemo(()=>pdfSource&&reviewEvidence?proposePdfRoleDates(pdfSource,reviewEvidence):[],[pdfSource,reviewEvidence]);
   // Recompute provenance after every correction: block IDs can change when rows move.
-  const reviewProvenance=useMemo(()=>reviewEvidence?match(reviewEvidence).provenance:[],[reviewEvidence]);
-  const runSizeProposals=pdfSource&&reviewEvidence&&candidate?proposePdfRunSizes(pdfSource,reviewEvidence,reviewProvenance,candidate.children):[];
-  const runSizeKey=runSizeProposals.length?JSON.stringify([reviewEvidence,reviewProvenance,runSizeProposals]):"";
+  // Reuse the exact staged evidence/provenance pair; only restage if a
+  // transient state update exposes a different evidence object.
+  const reviewProvenance=useMemo(()=>candidate&&candidate.evidence===reviewEvidence?candidate.provenance:reviewEvidence?match(reviewEvidence).provenance:[],[candidate,reviewEvidence]);
+  const runSizeProposals=useMemo(()=>pdfSource&&reviewEvidence&&candidate?proposePdfRunSizes(pdfSource,reviewEvidence,reviewProvenance,candidate.children):[],[pdfSource,reviewEvidence,reviewProvenance,candidate]);
+  const runSizeKey=useMemo(()=>runSizeProposals.length?JSON.stringify([reviewEvidence,reviewProvenance,runSizeProposals]):"",[reviewEvidence,reviewProvenance,runSizeProposals]);
   const [acceptedRunSize,setAcceptedRunSize]=useState("");
   useEffect(()=>setAcceptedRunSize(""),[runSizeKey,pdfSource]);
-  const acceptedRunSizes=runSizeKey&&acceptedRunSize===runSizeKey?runSizeProposals:[];
-  const independentRunSizeIds=new Set(acceptedRunSizes.map(p=>p.blockId));
-  const rawMeasured=pdfSource&&reviewEvidence ? proposePdfGeometry(pdfSource,reviewProvenance).typography : [];
-  const measuredMap=new Map(rawMeasured.map(item=>[item.blockId,item]));
-  const safeSizeIds=new Set<string>();
-  function collectSafeSizes(nodes:ResumeNode[]):boolean {
-    return nodes.reduce((all,node)=>{
-      const covered=collectSafeSizes(node.children??[]);
-      const inherits=node.type==="section"||node.type==="header";
-      const own=!node.text.trim()||measuredMap.has(node.id)||independentRunSizeIds.has(node.id);
-      if(own&&(!inherits||covered))safeSizeIds.add(node.id);
-      return all&&own&&covered;
-    },true);
-  }
-  if(candidate)collectSafeSizes(candidate.children);
-  const measured=rawMeasured.filter(item=>safeSizeIds.has(item.blockId));
-  const sizes=new Map(measured.map(item=>[item.blockId,item.sizePt]));
-  const applySizes=(nodes:ResumeNode[]):ResumeNode[]=>nodes.map(node=>({
-    ...node,...(sizes.has(node.id)?{typography:{...node.typography,size:sizes.get(node.id)!}}:{}),
-    ...(node.children?{children:applySizes(node.children)}:{}),
-  }));
-  const fontProposals=pdfSource&&reviewEvidence&&candidate?proposePdfFonts(pdfSource,reviewEvidence,reviewProvenance,candidate.children,continuations,datePairs,preserveEmphasis,detailPairs):[];
-  const uniformSized=candidate&&(preserveSizes?applySizes(candidate.children):candidate.children);
-  const sized=uniformSized&&(acceptedRunSizes.length?applyPdfRunSizes(uniformSized,acceptedRunSizes):uniformSized);
-  const styledChildren=sized&&(preserveFonts?applyPdfFonts(sized,fontProposals):sized);
-  const observedInset=pdfSource ? proposePdfLeftInset(pdfSource) : undefined;
+  const acceptedRunSizes=useMemo(()=>runSizeKey&&acceptedRunSize===runSizeKey?runSizeProposals:[],[runSizeKey,acceptedRunSize,runSizeProposals]);
+  const independentRunSizeIds=useMemo(()=>new Set(acceptedRunSizes.map(p=>p.blockId)),[acceptedRunSizes]);
+  const rawMeasured=useMemo(()=>pdfSource&&reviewEvidence ? proposePdfGeometry(pdfSource,reviewProvenance).typography : [],[pdfSource,reviewEvidence,reviewProvenance]);
+  const measuredMap=useMemo(()=>new Map(rawMeasured.map(item=>[item.blockId,item])),[rawMeasured]);
+  const measured=useMemo(()=>{
+    const safeSizeIds=new Set<string>();
+    function collectSafeSizes(nodes:ResumeNode[]):boolean {
+      return nodes.reduce((all,node)=>{
+        const covered=collectSafeSizes(node.children??[]);
+        const inherits=node.type==="section"||node.type==="header";
+        const own=!node.text.trim()||measuredMap.has(node.id)||independentRunSizeIds.has(node.id);
+        if(own&&(!inherits||covered))safeSizeIds.add(node.id);
+        return all&&own&&covered;
+      },true);
+    }
+    if(candidate)collectSafeSizes(candidate.children);
+    return rawMeasured.filter(item=>safeSizeIds.has(item.blockId));
+  },[candidate,rawMeasured,measuredMap,independentRunSizeIds]);
+  const sizes=useMemo(()=>new Map(measured.map(item=>[item.blockId,item.sizePt])),[measured]);
+  const fontProposals=useMemo(()=>pdfSource&&reviewEvidence&&candidate?proposePdfFonts(pdfSource,reviewEvidence,reviewProvenance,candidate.children,continuations,datePairs,preserveEmphasis,detailPairs):[],[pdfSource,reviewEvidence,reviewProvenance,candidate,continuations,datePairs,preserveEmphasis,detailPairs]);
+  const uniformSized=useMemo(()=>{
+    const applySizes=(nodes:ResumeNode[]):ResumeNode[]=>nodes.map(node=>({
+      ...node,...(sizes.has(node.id)?{typography:{...node.typography,size:sizes.get(node.id)!}}:{}),
+      ...(node.children?{children:applySizes(node.children)}:{}),
+    }));
+    return candidate&&(preserveSizes?applySizes(candidate.children):candidate.children);
+  },[candidate,preserveSizes,sizes]);
+  const sized=useMemo(()=>uniformSized&&(acceptedRunSizes.length?applyPdfRunSizes(uniformSized,acceptedRunSizes):uniformSized),[uniformSized,acceptedRunSizes]);
+  const styledChildren=useMemo(()=>sized&&(preserveFonts?applyPdfFonts(sized,fontProposals):sized),[sized,preserveFonts,fontProposals]);
+  const observedInset=useMemo(()=>pdfSource ? proposePdfLeftInset(pdfSource) : undefined,[pdfSource]);
   const chosenInset=adjustInset===null ? observedInset : adjustInset.trim()==="" ? undefined : Number(adjustInset);
   const insetValid=chosenInset!==undefined&&Number.isFinite(chosenInset)&&chosenInset>=edgeMarginMm.min&&chosenInset<=edgeMarginMm.max;
-  const dateFace=pdfSource&&reviewEvidence&&candidate?proposePdfDateTypography(pdfSource,reviewEvidence,datePairs,reviewProvenance,candidate.children):undefined;
-  const dateFaceKey=dateFace?JSON.stringify([reviewEvidence,datePairs,dateFace]):"";
+  const dateFace=useMemo(()=>pdfSource&&reviewEvidence&&candidate?proposePdfDateTypography(pdfSource,reviewEvidence,datePairs,reviewProvenance,candidate.children):undefined,[pdfSource,reviewEvidence,candidate,datePairs,reviewProvenance]);
+  const dateFaceKey=useMemo(()=>dateFace?JSON.stringify([reviewEvidence,datePairs,dateFace]):"",[reviewEvidence,datePairs,dateFace]);
   useEffect(()=>setAcceptedDateFace(""),[dateFaceKey]);
   const selectedPaper=candidate&&(preservePaper?candidate.design.paper:design.paper);
-  const texProposal=texSource&&reviewEvidence&&candidate?proposeTexTypography(texSource,reviewEvidence,reviewProvenance,candidate.children,selectedPaper||undefined):undefined;
-  const texKey=texProposal?JSON.stringify([reviewEvidence,texProposal,selectedPaper,reviewFont]):"";
+  const texProposal=useMemo(()=>texSource&&reviewEvidence&&candidate?proposeTexTypography(texSource,reviewEvidence,reviewProvenance,candidate.children,selectedPaper||undefined):undefined,[texSource,reviewEvidence,reviewProvenance,candidate,selectedPaper]);
+  const texKey=useMemo(()=>texProposal?JSON.stringify([reviewEvidence,texProposal,selectedPaper,reviewFont]):"",[reviewEvidence,texProposal,selectedPaper,reviewFont]);
   const useTexType=!!texKey&&acceptedTexType===texKey;
   const useTexMargins=!!texKey&&acceptedTexMargins===texKey;
   const useTexDate=!!texKey&&acceptedTexDate===texKey;
@@ -294,28 +301,28 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   useEffect(()=>setAcceptedTexLinks(""),[texKey]);
   const useTexLinks=!!texKey&&acceptedTexLinks===texKey;
   const useTexGaps=useTexType&&acceptedTexGaps===texKey;
-  const sides=pdfSource&&reviewEvidence?proposePdfSideInsets(pdfSource,reviewEvidence,datePairs,selectedPaper||undefined):undefined;
-  const sidesKey=sides?JSON.stringify([reviewEvidence,datePairs,selectedPaper,sides]):"";
+  const sides=useMemo(()=>pdfSource&&reviewEvidence?proposePdfSideInsets(pdfSource,reviewEvidence,datePairs,selectedPaper||undefined):undefined,[pdfSource,reviewEvidence,datePairs,selectedPaper]);
+  const sidesKey=useMemo(()=>sides?JSON.stringify([reviewEvidence,datePairs,selectedPaper,sides]):"",[reviewEvidence,datePairs,selectedPaper,sides]);
   useEffect(()=>setAcceptedSides(""),[sidesKey]);
-  const linkAccent=pdfSource&&reviewEvidence&&candidate?proposePdfLinkAccent(pdfSource,reviewEvidence,candidate.children):undefined;
-  const linkAccentKey=linkAccent?JSON.stringify([reviewEvidence,linkAccent]):"";
+  const linkAccent=useMemo(()=>pdfSource&&reviewEvidence&&candidate?proposePdfLinkAccent(pdfSource,reviewEvidence,candidate.children):undefined,[pdfSource,reviewEvidence,candidate]);
+  const linkAccentKey=useMemo(()=>linkAccent?JSON.stringify([reviewEvidence,linkAccent]):"",[reviewEvidence,linkAccent]);
   const [acceptedLinkAccent,setAcceptedLinkAccent]=useState("");
   useEffect(()=>setAcceptedLinkAccent(""),[linkAccentKey]);
   const regionPlan=useMemo(()=>pdfSource&&reviewEvidence&&candidate?proposePdfEditableFlow(pdfSource,reviewEvidence,reviewProvenance,candidate.children,{dates:datePairs,continuations,details:detailPairs}):undefined,[pdfSource,reviewEvidence,reviewProvenance,candidate,datePairs,continuations,detailPairs]);
-  const regionKey=regionPlan?JSON.stringify([reviewEvidence,regionPlan,selectedPaper]):"";
+  const regionKey=useMemo(()=>regionPlan?JSON.stringify([reviewEvidence,regionPlan,selectedPaper]):"",[reviewEvidence,regionPlan,selectedPaper]);
   const [acceptedRegion,setAcceptedRegion]=useState("");
   useEffect(()=>setAcceptedRegion(""),[regionKey]);
   const sourcePanels=useMemo(()=>pdfSource&&reviewEvidence&&candidate&&regionPlan&&acceptedRegion===regionKey?proposePdfRegionPanels(pdfSource,reviewEvidence,reviewProvenance,candidate.children,regionPlan,{dates:datePairs,continuations,details:detailPairs}).filter(p=>p.side==="left"):[],[pdfSource,reviewEvidence,candidate,reviewProvenance,regionPlan,acceptedRegion,regionKey,datePairs,continuations,detailPairs]);
-  const panelInsets=pdfSource&&proposePdfPanelInsets(pdfSource,sourcePanels,selectedPaper||undefined);
-  const panelKey=sourcePanels.length&&panelInsets?JSON.stringify([regionKey,sourcePanels,panelInsets]):"";
+  const panelInsets=useMemo(()=>pdfSource&&proposePdfPanelInsets(pdfSource,sourcePanels,selectedPaper||undefined),[pdfSource,sourcePanels,selectedPaper]);
+  const panelKey=useMemo(()=>sourcePanels.length&&panelInsets?JSON.stringify([regionKey,sourcePanels,panelInsets]):"",[regionKey,sourcePanels,panelInsets]);
   const [acceptedPanel,setAcceptedPanel]=useState("");
   useEffect(()=>setAcceptedPanel(""),[panelKey]);
-  const panelFlow=regionPlan?.map((segment,i)=>{const p=sourcePanels.find(p=>p.page===i+1);return segment.mode==="columns"&&p&&panelKey&&acceptedPanel===panelKey?{...segment,leftFraction:p.outerFraction,gutterPt:p.outerGutterPt,leftPanel:{color:p.color,paddingPt:[0,p.horizontalPaddingPt[1],0,p.horizontalPaddingPt[0]] as [number,number,number,number]}}:segment;});
-  const noUnderline=pdfSource&&reviewEvidence&&candidate?proposePdfNoLinkUnderline(pdfSource,reviewEvidence,candidate.children):undefined;
-  const noUnderlineKey=noUnderline?JSON.stringify([reviewEvidence,noUnderline]):"";
+  const panelFlow=useMemo(()=>regionPlan?.map((segment,i)=>{const p=sourcePanels.find(p=>p.page===i+1);return segment.mode==="columns"&&p&&panelKey&&acceptedPanel===panelKey?{...segment,leftFraction:p.outerFraction,gutterPt:p.outerGutterPt,leftPanel:{color:p.color,paddingPt:[0,p.horizontalPaddingPt[1],0,p.horizontalPaddingPt[0]] as [number,number,number,number]}}:segment;}),[regionPlan,sourcePanels,panelKey,acceptedPanel]);
+  const noUnderline=useMemo(()=>pdfSource&&reviewEvidence&&candidate?proposePdfNoLinkUnderline(pdfSource,reviewEvidence,candidate.children):undefined,[pdfSource,reviewEvidence,candidate]);
+  const noUnderlineKey=useMemo(()=>noUnderline?JSON.stringify([reviewEvidence,noUnderline]):"",[reviewEvidence,noUnderline]);
   const [acceptedNoUnderline,setAcceptedNoUnderline]=useState("");
   useEffect(()=>setAcceptedNoUnderline(""),[noUnderlineKey]);
-  const baseReviewedDesign=candidate&&{...candidate.design,font:reviewFont,paper:selectedPaper||undefined,
+  const baseReviewedDesign=useMemo(()=>candidate&&{...candidate.design,font:reviewFont,paper:selectedPaper||undefined,
     ...(useTexType?texProposal?.design:{}),
     ...(useTexMargins?texProposal?.margins:{}),
     ...(useTexLinks&&texProposal?.linkStyle?{color:texProposal.linkStyle.color}:{}),
@@ -327,47 +334,47 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     ...(preserveInset&&insetValid?{marginLeft:chosenInset}:{}),
     ...(sides&&sidesKey===acceptedSides?{marginLeft:sides.leftMm,marginRight:sides.rightMm}:{}),
     ...(panelKey&&acceptedPanel===panelKey?panelInsets:{}),
-  };
-  const texFlow=texSource&&reviewEvidence&&candidate&&baseReviewedDesign&&useTexType&&useTexMargins?proposeTexEditableFlow(texSource,reviewEvidence,reviewProvenance,candidate.children,baseReviewedDesign):undefined;
-  const texFlowKey=texFlow?JSON.stringify([reviewEvidence,reviewProvenance,texFlow,baseReviewedDesign]):"";
+  },[candidate,reviewFont,selectedPaper,useTexType,texProposal,useTexMargins,useTexLinks,useTexDate,linkAccent,linkAccentKey,acceptedLinkAccent,regionPlan,regionKey,acceptedRegion,panelFlow,dateFace,dateFaceKey,acceptedDateFace,noUnderline,noUnderlineKey,acceptedNoUnderline,preserveInset,insetValid,chosenInset,sides,sidesKey,acceptedSides,panelKey,acceptedPanel,panelInsets]);
+  const texFlow=useMemo(()=>texSource&&reviewEvidence&&candidate&&baseReviewedDesign&&useTexType&&useTexMargins?proposeTexEditableFlow(texSource,reviewEvidence,reviewProvenance,candidate.children,baseReviewedDesign):undefined,[texSource,reviewEvidence,reviewProvenance,candidate,baseReviewedDesign,useTexType,useTexMargins]);
+  const texFlowKey=useMemo(()=>texFlowConsentKey(reviewEvidence,reviewProvenance,texFlow,baseReviewedDesign),[reviewEvidence,reviewProvenance,texFlow,baseReviewedDesign]);
   const [acceptedTexFlow,setAcceptedTexFlow]=useState("");
   useEffect(()=>setAcceptedTexFlow(""),[texFlowKey]);
-  const reviewedDesign=baseReviewedDesign&&{...baseReviewedDesign,...(texFlow&&acceptedTexFlow===texFlowKey?{flowPlan:texFlow,layout:undefined}:{})};
-  const emphasisProposals=pdfSource&&reviewEvidence&&candidate?proposePdfRunEmphasis(pdfSource,reviewEvidence,reviewProvenance,candidate.children):[];
-  const runColorProposals=pdfSource&&reviewEvidence&&candidate?proposePdfRunColors(pdfSource,reviewEvidence,reviewProvenance,candidate.children,continuations,datePairs):[];
-  const runColorKey=runColorProposals.length?JSON.stringify([reviewEvidence,runColorProposals]):"";
+  const reviewedDesign=useMemo(()=>baseReviewedDesign&&{...baseReviewedDesign,...(texFlow&&acceptedTexFlow===texFlowKey?{flowPlan:texFlow,layout:undefined}:{})},[baseReviewedDesign,texFlow,acceptedTexFlow,texFlowKey]);
+  const emphasisProposals=useMemo(()=>pdfSource&&reviewEvidence&&candidate?proposePdfRunEmphasis(pdfSource,reviewEvidence,reviewProvenance,candidate.children):[],[pdfSource,reviewEvidence,reviewProvenance,candidate]);
+  const runColorProposals=useMemo(()=>pdfSource&&reviewEvidence&&candidate?proposePdfRunColors(pdfSource,reviewEvidence,reviewProvenance,candidate.children,continuations,datePairs):[],[pdfSource,reviewEvidence,reviewProvenance,candidate,continuations,datePairs]);
+  const runColorKey=useMemo(()=>runColorProposals.length?JSON.stringify([reviewEvidence,runColorProposals]):"",[reviewEvidence,runColorProposals]);
   const [acceptedRunColor,setAcceptedRunColor]=useState("");
   useEffect(()=>setAcceptedRunColor(""),[runColorKey]);
-  const colorProposals=pdfSource&&reviewEvidence&&candidate?proposePdfColors(pdfSource,reviewEvidence,reviewProvenance,candidate.children,continuations,datePairs,!!runColorKey&&acceptedRunColor===runColorKey,detailPairs):[];
-  const uniformColoredChildren=styledChildren&&(preserveColors?applyPdfColors(styledChildren,colorProposals):styledChildren);
-  const coloredChildren=uniformColoredChildren&&(runColorKey&&acceptedRunColor===runColorKey?applyPdfRunColors(uniformColoredChildren,runColorProposals):uniformColoredChildren);
-  const emphasizedChildren=coloredChildren&&(preserveEmphasis?applyPdfRunEmphasis(coloredChildren,emphasisProposals):coloredChildren);
-  const detailStyleProposals=pdfSource&&reviewEvidence&&candidate?proposePdfTrailingDetailTypography(pdfSource,reviewEvidence,reviewProvenance,candidate.children,detailPairs):[];
-  const detailStyleKey=detailStyleProposals.length?JSON.stringify([reviewEvidence,reviewProvenance,detailStyleProposals]):"";
+  const colorProposals=useMemo(()=>pdfSource&&reviewEvidence&&candidate?proposePdfColors(pdfSource,reviewEvidence,reviewProvenance,candidate.children,continuations,datePairs,!!runColorKey&&acceptedRunColor===runColorKey,detailPairs):[],[pdfSource,reviewEvidence,reviewProvenance,candidate,continuations,datePairs,runColorKey,acceptedRunColor,detailPairs]);
+  const uniformColoredChildren=useMemo(()=>styledChildren&&(preserveColors?applyPdfColors(styledChildren,colorProposals):styledChildren),[styledChildren,preserveColors,colorProposals]);
+  const coloredChildren=useMemo(()=>uniformColoredChildren&&(runColorKey&&acceptedRunColor===runColorKey?applyPdfRunColors(uniformColoredChildren,runColorProposals):uniformColoredChildren),[uniformColoredChildren,runColorKey,acceptedRunColor,runColorProposals]);
+  const emphasizedChildren=useMemo(()=>coloredChildren&&(preserveEmphasis?applyPdfRunEmphasis(coloredChildren,emphasisProposals):coloredChildren),[coloredChildren,preserveEmphasis,emphasisProposals]);
+  const detailStyleProposals=useMemo(()=>pdfSource&&reviewEvidence&&candidate?proposePdfTrailingDetailTypography(pdfSource,reviewEvidence,reviewProvenance,candidate.children,detailPairs):[],[pdfSource,reviewEvidence,reviewProvenance,candidate,detailPairs]);
+  const detailStyleKey=useMemo(()=>detailStyleProposals.length?JSON.stringify([reviewEvidence,reviewProvenance,detailStyleProposals]):"",[reviewEvidence,reviewProvenance,detailStyleProposals]);
   const [acceptedDetailStyle,setAcceptedDetailStyle]=useState("");
   useEffect(()=>setAcceptedDetailStyle(""),[detailStyleKey]);
-  const detailedChildren=emphasizedChildren&&(detailStyleKey&&acceptedDetailStyle===detailStyleKey?applyPdfTrailingDetailTypography(emphasizedChildren,detailStyleProposals):emphasizedChildren);
-  const underlineProposals=pdfSource&&reviewEvidence&&detailedChildren?proposePdfPlainUnderlines(pdfSource,reviewEvidence,reviewProvenance,detailedChildren):[];
-  const underlineKey=underlineProposals.length?JSON.stringify([reviewEvidence,underlineProposals,detailedChildren]):"";
+  const detailedChildren=useMemo(()=>emphasizedChildren&&(detailStyleKey&&acceptedDetailStyle===detailStyleKey?applyPdfTrailingDetailTypography(emphasizedChildren,detailStyleProposals):emphasizedChildren),[emphasizedChildren,detailStyleKey,acceptedDetailStyle,detailStyleProposals]);
+  const underlineProposals=useMemo(()=>pdfSource&&reviewEvidence&&detailedChildren?proposePdfPlainUnderlines(pdfSource,reviewEvidence,reviewProvenance,detailedChildren):[],[pdfSource,reviewEvidence,reviewProvenance,detailedChildren]);
+  const underlineKey=useMemo(()=>underlineProposals.length?JSON.stringify([reviewEvidence,underlineProposals,detailedChildren]):"",[reviewEvidence,underlineProposals,detailedChildren]);
   const [acceptedUnderline,setAcceptedUnderline]=useState("");
   useEffect(()=>setAcceptedUnderline(""),[underlineKey]);
-  const underlinedChildren=detailedChildren&&(underlineKey&&acceptedUnderline===underlineKey?applyPdfPlainUnderlines(detailedChildren,underlineProposals):detailedChildren);
-  const markerRegions=pdfSource?classifyPdfSourceRegions(pdfSource):undefined;
-  const markerProposals=pdfSource&&reviewEvidence&&underlinedChildren&&preserveSizes&&preserveFonts&&reviewedDesign?.paper&&!reviewedDesign.layout&&markerRegions&&(!markerRegions.some(r=>r.mode==="columns")||reviewedDesign.flowPlan)?proposePdfMarkerGeometry(pdfSource,reviewEvidence,reviewProvenance,underlinedChildren,continuations):[];
-  const markerKey=markerProposals.length?JSON.stringify([reviewEvidence,reviewProvenance,reviewedDesign,markerRegions,underlinedChildren,markerProposals]):"";
+  const underlinedChildren=useMemo(()=>detailedChildren&&(underlineKey&&acceptedUnderline===underlineKey?applyPdfPlainUnderlines(detailedChildren,underlineProposals):detailedChildren),[detailedChildren,underlineKey,acceptedUnderline,underlineProposals]);
+  const markerRegions=useMemo(()=>pdfSource?classifyPdfSourceRegions(pdfSource):undefined,[pdfSource]);
+  const markerProposals=useMemo(()=>pdfSource&&reviewEvidence&&underlinedChildren&&preserveSizes&&preserveFonts&&reviewedDesign?.paper&&!reviewedDesign.layout&&markerRegions&&(!markerRegions.some(r=>r.mode==="columns")||reviewedDesign.flowPlan)?proposePdfMarkerGeometry(pdfSource,reviewEvidence,reviewProvenance,underlinedChildren,continuations):[],[pdfSource,reviewEvidence,reviewProvenance,underlinedChildren,preserveSizes,preserveFonts,reviewedDesign,markerRegions]);
+  const markerKey=useMemo(()=>markerProposals.length?JSON.stringify([reviewEvidence,reviewProvenance,reviewedDesign,markerRegions,underlinedChildren,markerProposals]):"",[reviewEvidence,reviewProvenance,reviewedDesign,markerRegions,underlinedChildren,markerProposals]);
   const [acceptedMarker,setAcceptedMarker]=useState("");
   useEffect(()=>setAcceptedMarker(""),[markerKey,pdfSource]);
-  const markerChildren=underlinedChildren&&(markerKey&&acceptedMarker===markerKey?applyPdfMarkerGeometry(underlinedChildren,markerProposals):underlinedChildren);
-  const justificationProposals=pdfSource&&reviewEvidence&&markerChildren&&preserveSizes&&preserveFonts&&reviewedDesign?.flowPlan?proposePdfJustification(pdfSource,reviewEvidence,reviewProvenance,markerChildren,continuations):[];
-  const justificationKey=justificationProposals.length?JSON.stringify([reviewEvidence,reviewedDesign,markerChildren,justificationProposals]):"";
+  const markerChildren=useMemo(()=>underlinedChildren&&(markerKey&&acceptedMarker===markerKey?applyPdfMarkerGeometry(underlinedChildren,markerProposals):underlinedChildren),[underlinedChildren,markerKey,acceptedMarker,markerProposals]);
+  const justificationProposals=useMemo(()=>pdfSource&&reviewEvidence&&markerChildren&&preserveSizes&&preserveFonts&&reviewedDesign?.flowPlan?proposePdfJustification(pdfSource,reviewEvidence,reviewProvenance,markerChildren,continuations):[],[pdfSource,reviewEvidence,reviewProvenance,markerChildren,preserveSizes,preserveFonts,reviewedDesign,continuations]);
+  const justificationKey=useMemo(()=>justificationProposals.length?JSON.stringify([reviewEvidence,reviewedDesign,markerChildren,justificationProposals]):"",[reviewEvidence,reviewedDesign,markerChildren,justificationProposals]);
   const [acceptedJustification,setAcceptedJustification]=useState("");
   useEffect(()=>setAcceptedJustification(""),[justificationKey]);
-  const justifiedChildren=markerChildren&&(justificationKey&&acceptedJustification===justificationKey?applyPdfJustification(markerChildren,justificationProposals):markerChildren);
-  const pitchProposals=pdfSource&&reviewEvidence&&justifiedChildren&&preserveSizes&&preserveFonts?proposePdfLinePitch(pdfSource,reviewEvidence,reviewProvenance,justifiedChildren,continuations,datePairs,reviewedDesign?.paper):[];
-  const pitchKey=pitchProposals.length?JSON.stringify([reviewEvidence,justifiedChildren,pitchProposals]):"";
+  const justifiedChildren=useMemo(()=>markerChildren&&(justificationKey&&acceptedJustification===justificationKey?applyPdfJustification(markerChildren,justificationProposals):markerChildren),[markerChildren,justificationKey,acceptedJustification,justificationProposals]);
+  const pitchProposals=useMemo(()=>pdfSource&&reviewEvidence&&justifiedChildren&&preserveSizes&&preserveFonts?proposePdfLinePitch(pdfSource,reviewEvidence,reviewProvenance,justifiedChildren,continuations,datePairs,reviewedDesign?.paper):[],[pdfSource,reviewEvidence,reviewProvenance,justifiedChildren,preserveSizes,preserveFonts,continuations,datePairs,reviewedDesign?.paper]);
+  const pitchKey=useMemo(()=>pitchProposals.length?JSON.stringify([reviewEvidence,justifiedChildren,pitchProposals]):"",[reviewEvidence,justifiedChildren,pitchProposals]);
   useEffect(()=>setAcceptedPitch(""),[pitchKey]);
-  const pitchReviewedChildren=justifiedChildren&&(useTexType&&texProposal?applyTexTypography(justifiedChildren,texProposal,useTexGaps):pitchKey&&acceptedPitch===pitchKey?applyPdfLinePitch(justifiedChildren,pitchProposals):justifiedChildren);
-  const trackingKey=pdfSource&&reviewEvidence&&pitchReviewedChildren&&reviewedDesign&&preserveFonts&&preserveSizes?JSON.stringify([reviewEvidence,pitchReviewedChildren,reviewedDesign]):"";
+  const pitchReviewedChildren=useMemo(()=>justifiedChildren&&(useTexType&&texProposal?applyTexTypography(justifiedChildren,texProposal,useTexGaps):pitchKey&&acceptedPitch===pitchKey?applyPdfLinePitch(justifiedChildren,pitchProposals):justifiedChildren),[justifiedChildren,useTexType,texProposal,useTexGaps,pitchKey,acceptedPitch,pitchProposals]);
+  const trackingKey=useMemo(()=>pdfSource&&reviewEvidence&&pitchReviewedChildren&&reviewedDesign&&preserveFonts&&preserveSizes?JSON.stringify([reviewEvidence,pitchReviewedChildren,reviewedDesign]):"",[pdfSource,reviewEvidence,pitchReviewedChildren,reviewedDesign,preserveFonts,preserveSizes]);
   const [trackingReview,setTrackingReview]=useState<{key:string;proposals:SourceTrackingProposal[];accepted:boolean}|null>(null),[trackingPending,setTrackingPending]=useState(false);
   const trackingLatest=useRef("");trackingLatest.current=trackingKey;
   const tracking=trackingKey&&trackingReview?.key===trackingKey?trackingReview:null;
@@ -387,8 +394,8 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     }catch(e){if(trackingLatest.current===key)setError(e instanceof Error?e.message:"Could not measure source tracking.");}
     finally{if(trackingLatest.current===key)setTrackingPending(false);}
   }
-  const trackedChildren=pitchReviewedChildren&&(tracking?.accepted?applyPdfSourceTracking(pitchReviewedChildren,tracking.proposals):pitchReviewedChildren);
-  const wordSpaceKey=pdfSource&&reviewEvidence&&trackedChildren&&reviewedDesign&&preserveFonts&&preserveSizes?JSON.stringify([reviewEvidence,reviewProvenance,trackedChildren,reviewedDesign]):"";
+  const trackedChildren=useMemo(()=>pitchReviewedChildren&&(tracking?.accepted?applyPdfSourceTracking(pitchReviewedChildren,tracking.proposals):pitchReviewedChildren),[pitchReviewedChildren,tracking]);
+  const wordSpaceKey=useMemo(()=>pdfSource&&reviewEvidence&&trackedChildren&&reviewedDesign&&preserveFonts&&preserveSizes?JSON.stringify([reviewEvidence,reviewProvenance,trackedChildren,reviewedDesign]):"",[pdfSource,reviewEvidence,reviewProvenance,trackedChildren,reviewedDesign,preserveFonts,preserveSizes]);
   const [wordSpaceReview,setWordSpaceReview]=useState<{key:string;proposals:PdfExplicitSpaceProposal[];accepted:boolean}|null>(null),[wordSpacePending,setWordSpacePending]=useState(false);
   const wordSpaceLatest=useRef("");wordSpaceLatest.current=wordSpaceKey;
   const wordSpaces=wordSpaceKey&&wordSpaceReview?.key===wordSpaceKey?wordSpaceReview:null;
@@ -412,9 +419,9 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     }catch(e){if(wordSpaceLatest.current===key)setError(e instanceof Error?e.message:"Could not measure source word spacing.");}
     finally{if(wordSpaceLatest.current===key)setWordSpacePending(false);}
   }
-  const baseReviewedChildren=trackedChildren&&(wordSpaces?.accepted?applyPdfExplicitSpaces(trackedChildren,wordSpaces.proposals):trackedChildren);
-  const dividerProofs=pdfSource&&reviewEvidence&&baseReviewedChildren&&reviewedDesign&&preserveSizes&&preserveFonts?proposePdfDividers(pdfSource,reviewEvidence,reviewProvenance,baseReviewedChildren,reviewedDesign):[];
-  const dividerKey=dividerProofs.length?JSON.stringify([reviewEvidence,baseReviewedChildren,reviewedDesign,dividerProofs]):"";
+  const baseReviewedChildren=useMemo(()=>trackedChildren&&(wordSpaces?.accepted?applyPdfExplicitSpaces(trackedChildren,wordSpaces.proposals):trackedChildren),[trackedChildren,wordSpaces]);
+  const dividerProofs=useMemo(()=>pdfSource&&reviewEvidence&&baseReviewedChildren&&reviewedDesign&&preserveSizes&&preserveFonts?proposePdfDividers(pdfSource,reviewEvidence,reviewProvenance,baseReviewedChildren,reviewedDesign):[],[pdfSource,reviewEvidence,reviewProvenance,baseReviewedChildren,reviewedDesign,preserveSizes,preserveFonts]);
+  const dividerKey=useMemo(()=>dividerProofs.length?JSON.stringify([reviewEvidence,baseReviewedChildren,reviewedDesign,dividerProofs]):"",[reviewEvidence,baseReviewedChildren,reviewedDesign,dividerProofs]);
   const [dividerReview,setDividerReview]=useState<{key:string;proposals:MeasuredDivider[];accepted:boolean}|null>(null),[dividerPending,setDividerPending]=useState(false);
   const dividerLatest=useRef("");dividerLatest.current=dividerKey;
   const divider=dividerKey&&dividerReview?.key===dividerKey?dividerReview:null;
@@ -433,11 +440,11 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     }catch(e){if(dividerLatest.current===key)setError(e instanceof Error?e.message:"Could not measure source dividers.");}
     finally{if(dividerLatest.current===key)setDividerPending(false);}
   }
-  const reviewedChildren=baseReviewedChildren&&(divider?.accepted?applyPdfDividers(baseReviewedChildren,divider.proposals):baseReviewedChildren);
+  const reviewedChildren=useMemo(()=>baseReviewedChildren&&(divider?.accepted?applyPdfDividers(baseReviewedChildren,divider.proposals):baseReviewedChildren),[baseReviewedChildren,divider]);
   const [spacingReview,setSpacingReview]=useState<{key:string;gaps:GapProposal[];top?:TopProposal;compact?:CompactLeading;accepted:boolean;topAccepted:boolean}|null>(null);
   const [spacingPending,setSpacingPending]=useState(false);
   const spacingGeneration=useRef(0),spacingLatest=useRef("");
-  const spacingKey=pdfSource&&reviewEvidence&&reviewedChildren&&reviewedDesign&&preserveFonts&&preserveSizes&&!reviewedDesign.layout&&!reviewedDesign.flowPlan?JSON.stringify([reviewEvidence,reviewedChildren,reviewedDesign]):"";
+  const spacingKey=useMemo(()=>pdfSource&&reviewEvidence&&reviewedChildren&&reviewedDesign&&preserveFonts&&preserveSizes&&!reviewedDesign.layout&&!reviewedDesign.flowPlan?JSON.stringify([reviewEvidence,reviewedChildren,reviewedDesign]):"",[pdfSource,reviewEvidence,reviewedChildren,reviewedDesign,preserveFonts,preserveSizes]);
   spacingLatest.current=spacingKey;
   const spacing=spacingKey&&spacingReview?.key===spacingKey?spacingReview:null;
   useEffect(()=>{spacingGeneration.current++;setSpacingReview(null);setSpacingPending(false);return()=>{spacingGeneration.current++;};},[spacingKey]);
@@ -456,7 +463,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     }catch(e){if(spacingLatest.current===key&&spacingGeneration.current===generation)setError(e instanceof Error?e.message:"Could not measure source spacing.");}
     finally{if(spacingLatest.current===key&&spacingGeneration.current===generation)setSpacingPending(false);}
   }
-  const regionalKey=pdfSource&&reviewEvidence&&candidate&&reviewedChildren&&reviewedDesign?.flowPlan&&preserveFonts&&preserveSizes?JSON.stringify([reviewEvidence,reviewProvenance,reviewedChildren,reviewedDesign]):"";
+  const regionalKey=useMemo(()=>pdfSource&&reviewEvidence&&candidate&&reviewedChildren&&reviewedDesign?.flowPlan&&preserveFonts&&preserveSizes?JSON.stringify([reviewEvidence,reviewProvenance,reviewedChildren,reviewedDesign]):"",[pdfSource,reviewEvidence,candidate,reviewProvenance,reviewedChildren,reviewedDesign,preserveFonts,preserveSizes]);
   const [regionalReview,setRegionalReview]=useState<{key:string;pitch:RegionPitch[];gaps:RegionGap[];top:RegionTop[];panel:PanelVerticalGeometry[];accepted:boolean}|null>(null),[regionalPending,setRegionalPending]=useState(false);
   const regionalLatest=useRef("");regionalLatest.current=regionalKey;
   const regional=regionalKey&&regionalReview?.key===regionalKey?regionalReview:null;
@@ -498,7 +505,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     }catch(e){if(regionalLatest.current===key)setError(e instanceof Error?e.message:"Could not measure regional spacing.");}
     finally{if(regionalLatest.current===key)setRegionalPending(false);}
   }
-  const texGeometryKey=texSource&&reviewEvidence&&candidate&&reviewedChildren&&reviewedDesign&&useTexType&&useTexMargins&&texProposal&&(texProposal.pitches.length||texProposal.dividers.length||texProposal.topSkip)?JSON.stringify([reviewEvidence,reviewProvenance,reviewedChildren,reviewedDesign,texProposal.pitches,texProposal.dividers,texProposal.topSkip]):"";
+  const texGeometryKey=useMemo(()=>texSource&&reviewEvidence&&candidate&&reviewedChildren&&reviewedDesign&&useTexType&&useTexMargins&&texProposal&&(texProposal.pitches.length||texProposal.dividers.length||texProposal.topSkip)?JSON.stringify([reviewEvidence,reviewProvenance,reviewedChildren,reviewedDesign,texProposal.pitches,texProposal.dividers,texProposal.topSkip]):"",[texSource,reviewEvidence,candidate,reviewProvenance,reviewedChildren,reviewedDesign,useTexType,useTexMargins,texProposal]);
   const [texGeometryReview,setTexGeometryReview]=useState<{key:string;pitch:TexMeasuredPitch[];gaps:TexMeasuredGap[];dividers:TexMeasuredDivider[];itemize?:TexItemizeMeasuredProposal[];plan?:EditableFlowPlan;accepted:boolean}|null>(null),[texGeometryPending,setTexGeometryPending]=useState(false);
   const texGeometryLatest=useRef("");texGeometryLatest.current=texGeometryKey;
   const texGeometry=texGeometryKey&&texGeometryReview?.key===texGeometryKey?texGeometryReview:null;
@@ -561,25 +568,25 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     }catch(e){if(texGeometryLatest.current===key)setError(e instanceof Error?e.message:"Could not measure authored TeX geometry.");}
     finally{if(texGeometryLatest.current===key)setTexGeometryPending(false);}
   }
-  const spacingChildrenBase=reviewedChildren&&(texGeometry?.accepted?applyTexMeasuredGeometry(applyTexMeasuredItemize(reviewedChildren,texGeometry.itemize??[]),texGeometry.pitch,texGeometry.gaps,texGeometry.dividers):regional?.accepted?applyRegionSpacing(reviewedChildren,regional.pitch,regional.gaps):spacing?.accepted?applyPdfSpacing(spacing.compact?applyCompactSourceLeading(reviewedChildren,spacing.compact):reviewedChildren,spacing.gaps):reviewedChildren);
-  const spacingDesignBase=reviewedDesign&&{...reviewedDesign,...(texGeometry?.accepted&&texGeometry.plan?{flowPlan:texGeometry.plan}:{}),...(regional?.accepted&&reviewedDesign.flowPlan?{flowPlan:applyRegionTopInsets(reviewedDesign.flowPlan,regional.top)}:{}),...(spacing?.topAccepted&&spacing.top&&(!spacing.compact||spacing.accepted)?{marginTop:spacing.top.marginTopMm}:{})};
-  const panelResult=regional?.accepted&&regional.panel.length&&spacingChildrenBase&&spacingDesignBase?.flowPlan?applyPdfPanelVerticalGeometry(spacingChildrenBase,spacingDesignBase.flowPlan,regional.panel):undefined;
+  const spacingChildrenBase=useMemo(()=>reviewedChildren&&(texGeometry?.accepted?applyTexMeasuredGeometry(applyTexMeasuredItemize(reviewedChildren,texGeometry.itemize??[]),texGeometry.pitch,texGeometry.gaps,texGeometry.dividers):regional?.accepted?applyRegionSpacing(reviewedChildren,regional.pitch,regional.gaps):spacing?.accepted?applyPdfSpacing(spacing.compact?applyCompactSourceLeading(reviewedChildren,spacing.compact):reviewedChildren,spacing.gaps):reviewedChildren),[reviewedChildren,texGeometry,regional,spacing]);
+  const spacingDesignBase=useMemo(()=>reviewedDesign&&{...reviewedDesign,...(texGeometry?.accepted&&texGeometry.plan?{flowPlan:texGeometry.plan}:{}),...(regional?.accepted&&reviewedDesign.flowPlan?{flowPlan:applyRegionTopInsets(reviewedDesign.flowPlan,regional.top)}:{}),...(spacing?.topAccepted&&spacing.top&&(!spacing.compact||spacing.accepted)?{marginTop:spacing.top.marginTopMm}:{})},[reviewedDesign,texGeometry,regional,spacing]);
+  const panelResult=useMemo(()=>regional?.accepted&&regional.panel.length&&spacingChildrenBase&&spacingDesignBase?.flowPlan?applyPdfPanelVerticalGeometry(spacingChildrenBase,spacingDesignBase.flowPlan,regional.panel):undefined,[regional,spacingChildrenBase,spacingDesignBase]);
   const spacingChildren=panelResult?.children??spacingChildrenBase;
-  const spacingDesign=spacingDesignBase&&{...spacingDesignBase,...(panelResult?{flowPlan:panelResult.flowPlan}:{})};
-  const observedFonts=pdfSource?[...new Set([
+  const spacingDesign=useMemo(()=>spacingDesignBase&&{...spacingDesignBase,...(panelResult?{flowPlan:panelResult.flowPlan}:{})},[spacingDesignBase,panelResult]);
+  const observedFonts=useMemo(()=>pdfSource?[...new Set([
     ...Object.values(pdfSource.observedFaceNames??{}),
     ...pdfSource.evidence.rows.flatMap(row=>row.observedFont?[row.observedFont]:[]),
     ...Object.values(pdfSource.visualEvidence?.rows??{}).flatMap(items=>items.flatMap(item=>item.faceName?[item.faceName]:[])),
-  ])].sort():[];
-  const findings=[...new Map([...originalWarnings,...(candidate?.warnings??[])].map(w=>[importWarningKey(w),w])).values()];
-  const corrections=originalEvidence&&reviewEvidence?originalEvidence.rows.flatMap((row,index)=>{
+  ])].sort():[],[pdfSource]);
+  const findings=useMemo(()=>[...new Map([...originalWarnings,...(candidate?.warnings??[])].map(w=>[importWarningKey(w),w])).values()],[originalWarnings,candidate]);
+  const corrections=useMemo(()=>originalEvidence&&reviewEvidence?originalEvidence.rows.flatMap((row,index)=>{
     const next=reviewEvidence.rows.find(r=>r.sourceId===row.sourceId);
     const location=(row.page?"Page "+row.page+" · ":"")+row.sourceId;
     if(!next){const date=datePairs.find(p=>p.dateSourceId===row.sourceId),detail=detailPairs.find(p=>p.detailSourceId===row.sourceId),join=continuations.find(p=>continuationSourceIds(p).slice(1).includes(row.sourceId));return [{location,original:row.runs.map(r=>r.text).join(""),proposed:date?"Attached to role "+date.roleSourceId:detail?"Attached as right-side detail to "+detail.labelSourceId:join?"Joined with "+join.firstSourceId:"Omitted source row"}];}
     const nextIndex=reviewEvidence.rows.indexOf(next);
     if(row.kind!==next.kind||index!==nextIndex||JSON.stringify(row.runs)!==JSON.stringify(next.runs))return [{location,original:row.kind+" · source position "+(index+1)+" · "+row.runs.map(run=>run.text).join(""),proposed:next.kind+" · reviewed position "+(nextIndex+1)+" · "+next.runs.map(run=>run.text).join("")}];
     return [];
-  }):[];
+  }):[],[originalEvidence,reviewEvidence,datePairs,detailPairs,continuations]);
   const requiresReview=!!candidate;
   const applyBlocked=busy||outcomeUnknown||(preserveInset&&!insetValid)||(!(replace?replacement?.name:name.trim()))||(requiresReview&&!accept)||(replace&&(!replacement||replacementUnavailable||!confirmReplace));
   async function create(){
@@ -590,12 +597,13 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     finally{committing.current=false;}
   }
   const state=busy?"loading":outcomeUnknown?"blocked":error?"retry":candidate?(!accept?"warning":"success"):"empty";
-  const counts=candidate?importCounts(candidate.children):null;
-  const missingPaths=[...new Set(issues.filter(issue=>issue.kind!=="unsupported"&&issue.path&&!additional.has(issue.path)).map(issue=>issue.path!))];
+  const counts=useMemo(()=>candidate?importCounts(candidate.children):null,[candidate]);
+  const missingPaths=useMemo(()=>[...new Set(issues.filter(issue=>issue.kind!=="unsupported"&&issue.path&&!additional.has(issue.path)).map(issue=>issue.path!))],[issues,additional]);
+  const previewDraft=useMemo(()=>spacingChildren&&spacingDesign?{children:spacingChildren,design:spacingDesign}:null,[spacingChildren,spacingDesign]);
   return <TransferDialog open onClose={()=>{if(!committing.current){active.current?.abort();close()}}} title="Import resume" stage={stages[stage]} state={state}
       appearance={{dark,scheme}} preview={candidate?<Collapsible open={previewVisible} onOpenChange={setPreviewVisible}>
         <CollapsibleTrigger asChild><Button variant="ghost" type="button">{previewVisible?"Hide candidate preview":"Show candidate preview"}</Button></CollapsibleTrigger>
-        <CollapsibleContent><p className="muted">Editable candidate preview · not source fidelity</p><Preview readonly draft={{children:spacingChildren!,design:spacingDesign!}}/></CollapsibleContent>
+        <CollapsibleContent><p className="muted">Editable candidate preview · not source fidelity</p>{previewDraft&&<ReviewPreview readonly draft={previewDraft}/>}</CollapsibleContent>
       </Collapsible>:<TransferPaper working={busy}>Choose a resume to review</TransferPaper>}
       actions={<><Button variant="ghost" type="button" disabled={committing.current} onClick={()=>{active.current?.abort();close()}}>{outcomeUnknown?"Close and inspect workspace":"Cancel"}</Button>{candidate?<Button disabled={applyBlocked} onClick={()=>void create()}>{replace?"Replace saved resume":"Create imported resume"}</Button>:<Button disabled={!file||busy} onClick={()=>void read()}>{busy?<><Spinner/>Reading…</>:stage===0?"Read and review":"Retry read"}</Button>}</>}>
     <TransferSteps labels={stages} current={stage}/>

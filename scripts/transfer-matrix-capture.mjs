@@ -63,9 +63,11 @@ try{
  console.log("Source joins done; reviewing presentation");
  const paper=dialog.getByLabel(/Use (detected source|declared TeX) paper:/);
  if(await paper.count()&&await paper.isEnabled())await paper.check();
+ const authoredFlow=dialog.getByLabel(/Preserve authored TeX columns and page breaks/);let authoredFlowAccepted=false;
  for(const label of [/Use declared TeX typography/,/Use declared TeX margins:/,/Preserve authored TeX columns and page breaks/,/Use verified TeX date typography:/,/Use verified TeX link styling:/,/Use declared TeX list spacing/,/Use verified mixed source run sizes/,/Use measured source text sizes/,/Use exact-name bundled source faces/,/Use measured uniform source text colors/,/Use verified mixed source run colors/,/Use verified source link accent:/,/Use verified source links without underlines/,/Use observed left text inset:/,/Use verified mixed source emphasis/,/Use verified source date typography:/,/Use verified source right-side typography/,/Use verified source underlines/,/Use verified source side insets:/,/Use reviewed editable page regions/,/Use verified source region background/,/Use verified source bullet marker geometry/,/Use verified source justification/,/Use reviewed source line pitch/]) {
-  const option=dialog.getByLabel(label);if(await option.count()&&await option.isEnabled()){console.log("Accepting",String(label));await option.check();}
+  const option=dialog.getByLabel(label);if(await option.count()&&await option.isEnabled()){console.log("Accepting",String(label));await option.check();if(String(label).includes("Preserve authored TeX columns and page breaks"))authoredFlowAccepted=true;}
  }
+ if(authoredFlowAccepted)assert(await authoredFlow.count()===1&&await authoredFlow.isChecked(),"Previously accepted authored TeX flow was reset by independent presentation choices");
  if(spec.source_format!=="pdf"){
   const measure=dialog.getByRole("button",{name:"Review measured authored TeX layout",exact:true});
   if(await measure.count()&&await measure.isEnabled()){
@@ -103,6 +105,7 @@ try{
    for(const choice of [gaps,top])if(await choice.count()&&await choice.isEnabled())await choice.check();
   }
  }
+ if(authoredFlowAccepted)assert(await authoredFlow.count()===1&&await authoredFlow.isChecked(),"Authored TeX flow consent was lost before final save");
  const acknowledgement=dialog.getByLabel("I reviewed the original values, proposed changes and remaining limitations");
  const review=await dialog.innerText();
  writeFileSync(join(dir,"review.txt"),review);

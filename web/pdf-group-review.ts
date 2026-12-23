@@ -9,14 +9,18 @@ const exact=(a:ImportEvidence["rows"][number],b:ImportEvidence["rows"][number])=
 export function proposePdfGroups(source:PdfEvidence,review:ImportEvidence):Proposal[]{
  if(review.format!=="pdf")return [];
  const out:Proposal[]=[];
+ const originals=new Map(source.evidence.rows.map(r=>[r.sourceId,r])),currentRows=new Map(review.rows.map(r=>[r.sourceId,r]));
+ // Preserve preexisting first-match semantics if an invalid duplicate ID
+ // arrives outside normal validated import evidence.
+ if(originals.size!==source.evidence.rows.length||currentRows.size!==review.rows.length)return [];
  for(const page of source.pages){
    if(page.rotation||source.warnings.some(w=>w.page===page.page&&w.code==="rotated_text_order_unverified"))continue;
    const crowded=source.warnings.some(w=>w.page===page.page&&w.code==="multi_column_reading_order_requires_review");
    const sizes=page.rows.map(r=>r.measuredSizePt).filter((s):s is number=>s!==undefined&&s>=6&&s<=60).sort((a,b)=>a-b);
    const median=sizes[Math.floor(sizes.length/2)];
    for(const geometry of page.rows){
-     const original=source.evidence.rows.find(r=>r.sourceId===geometry.sourceId);
-     const current=review.rows.find(r=>r.sourceId===geometry.sourceId);
+     const original=originals.get(geometry.sourceId);
+     const current=currentRows.get(geometry.sourceId);
      if(!original||!current||!exact(current,original)||current.kind!=="paragraph")continue;
      const value=text(current).trim();
      // A literal standard marker may be replaced by the editable list marker, never silently removed.
@@ -37,9 +41,13 @@ export function proposePdfGroups(source:PdfEvidence,review:ImportEvidence):Propo
  // A date pair must meet the same independent exact adjacent geometry contract.
  for(const [index,row] of review.rows.entries()){
    if(row.kind!=="paragraph"||!row.page||out.some(p=>p.sourceId===row.sourceId))continue;
-   const original=source.evidence.rows.find(r=>r.sourceId===row.sourceId);
+   const original=originals.get(row.sourceId);
    if(!original||!exact(row,original)||text(row).length>120)continue;
-   const roleReview={...review,rows:review.rows.map((r,i)=>i===index?{...r,kind:"role" as const}:r)};
+   const next=review.rows[index+1];if(!next)continue;
+   // Date proof examines only the candidate and its immediate following
+   // reviewed date, and independently checks original order and all page
+   // geometry. Avoid rescanning a complete review for every hypothetical role.
+   const roleReview={...review,rows:[{...row,kind:"role" as const},next]};
    if(proposePdfRoleDates(source,roleReview).some(pair=>pair.roleSourceId===row.sourceId))out.push({sourceId:row.sourceId,page:row.page,kind:"role",reason:"Aligned independent date on the same baseline. Review employer assignment and date separately."});
  }
  return out;

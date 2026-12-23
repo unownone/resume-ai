@@ -55,3 +55,34 @@ test("dynamic widths, altered adjacency, multiple colors and cross-region root a
  const {input,stage,design}=await load(pre+columns.replace("\\section{Right}",""));
  assert.equal(proposeTexEditableFlow(input,input.evidence!,stage.provenance,stage.children,design),undefined);
 });
+
+test("authored flow consent stays checked through independent color/date style, invalidates paper/margins/structure",async()=>{
+ const {texFlowConsentKey}=await import("./tex-flow-review.ts");
+ const {input,stage,design}=await load(pre+columns);
+ const proof=proposeTexEditableFlow(input,input.evidence!,stage.provenance,stage.children,design);assert(proof);
+ const key=texFlowConsentKey(input.evidence,stage.provenance,proof,design);assert(key);
+ const changedStyle={...design,color:"#882211",typography:{date:{color:"#000000",italic:true,size:10},underlineLinks:false}};
+ const same=proposeTexEditableFlow(input,input.evidence!,stage.provenance,stage.children,changedStyle);
+ assert.deepEqual(same,proof);assert.equal(texFlowConsentKey(input.evidence,stage.provenance,same,changedStyle),key);
+ for(const changed of [{...design,paper:"Letter" as const},{...design,marginLeft:17},{...design,layout:"sidebar"}]){
+ const next=proposeTexEditableFlow(input,input.evidence!,stage.provenance,stage.children,changed);
+ assert.equal(next,undefined);assert.equal(texFlowConsentKey(input.evidence,stage.provenance,next,changed),"");
+ }
+ const evidence=structuredClone(input.evidence!);evidence.rows[0].runs[0].text="Changed source";
+ assert.notEqual(texFlowConsentKey(evidence,stage.provenance,proof,design),key);
+ const stale=structuredClone(stage.provenance);stale[0].blockId="changed";
+ assert.notEqual(texFlowConsentKey(input.evidence,stale,proof,design),key);
+ const altered=structuredClone(proof);altered[1].newPage=false;
+ assert.notEqual(texFlowConsentKey(input.evidence,stage.provenance,altered,design),key);
+});
+
+test('literal standalone inner minipage edge skips become only physical top and bottom panel padding',async()=>{
+ const source=pre+columns.replace('0.91\\linewidth}\n','0.91\\linewidth}\n\\vspace{5pt}\n').replace('Skill\\par\n','Skill\\par\n\\vspace{7bp}\n');
+ const {input,stage,design}=await load(source),plan=proposeTexEditableFlow(input,input.evidence!,stage.provenance,stage.children,design);
+ assert.deepEqual(plan?.[0].mode==='columns'?plan[0].leftPanel:undefined,{color:'#e7f0f5',paddingPt:[7.9701,2.9888,9.9888,2.9888]});
+ assert.equal(plan?.[0].mode==='columns'?plan[0].leftFraction:undefined,.2717);
+ assert.equal(plan?.[0].mode==='columns'?plan[0].gutterPt:undefined,26.8306);
+ for(const bad of [source.replace('5pt','-5pt'),source.replace('5pt','5pt plus 1pt'),source.replace('5pt','\\edgeGap'),source.replace('\\vspace{5pt}','\\vspace*{5pt}'),source.replace('\\vspace{5pt}','\\vspace{5pt}\n\\vspace{2pt}'),source.replace('\\vspace{7bp}','\\vspace{2pt}\n\\vspace{7bp}'),source.replace('Skill\\par\n','Skill\n'),source.replace('7bp','30bp'),source.replace('Skill\\par\n\\vspace','Skill\\par\\vspace')]){
+  const x=await load(bad);assert.equal(x.input.sourceFlow,undefined,bad);
+ }
+});

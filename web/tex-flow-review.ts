@@ -38,3 +38,15 @@ export function proposeTexEditableFlow(source:Source,review:ImportEvidence,refs:
  }
  return validateEditableFlowPlan(children,result)?result:undefined;
 }
+
+
+/** Consent binds exact reviewed source and current physically validated flow.
+ * Independent ink/date/typography controls may change line metrics, but they
+ * do not change this authored region membership. Actual render fit remains
+ * independently verified by Preview; changed paper, margins, layout, source
+ * rows, provenance or plan invalidate this consent. */
+export function texFlowConsentKey(review:ImportEvidence|null,refs:readonly Ref[],plan:EditableFlowPlan|undefined,design:Partial<ResumeDesign>|null):string{
+ if(!review||!plan||!design)return "";
+ const {paper,layout,margin,marginTop,marginRight,marginBottom,marginLeft}=design;
+ return JSON.stringify([review,refs,plan,{paper,layout,margin,marginTop,marginRight,marginBottom,marginLeft}]);
+}

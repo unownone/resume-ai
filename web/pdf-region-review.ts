@@ -5,7 +5,7 @@ import type { ResumeNode } from "../packages/domain/types.ts";
 import type { PdfEvidence } from "./pdf-import-evidence.ts";
 import {proveRepeatedPdfRightCells} from "./pdf-right-cell-evidence.ts";
 import {attachPdfTrailingDetail,detachPdfTrailingDetail,type TrailingDetailPair} from "./pdf-trailing-detail-review.ts";
-import { applyPdfGroup, proposePdfGroups } from "./pdf-group-review.ts";
+import { proposePdfGroups } from "./pdf-group-review.ts";
 import { attachPdfRoleDate, detachPdfRoleDate, type DatePair } from "./pdf-role-date-review.ts";
 import { attachPdfContinuation, detachPdfContinuation, type ContinuationPair } from "./pdf-continuation-review.ts";
 
@@ -107,6 +107,10 @@ export function proposePdfEditableFlow(source:PdfEvidence,review:ImportEvidence,
  const expanded:string[]=[];
  const groupByBlock=new Map<string,string>();
  const supplied=new Set<string>();
+ // The original literal marker proof is invariant throughout replay.
+ // Once validated, apply the exact same first-run slice as applyPdfGroup.
+ // Do not recalculate every hypothetical role for every reviewed bullet.
+ let originalBulletMarkers:Map<string,string>|undefined;
  for(const row of review.rows){
   const original=byId.get(row.sourceId),where=location.get(row.sourceId);if(!original||!where||original.page!==row.page)return;
   const date=transforms.dates?.filter(p=>p.roleSourceId===row.sourceId)??[],join=transforms.continuations?.filter(p=>p.firstSourceId===row.sourceId)??[],detail=transforms.details?.filter(p=>p.labelSourceId===row.sourceId)??[];
@@ -134,8 +138,9 @@ export function proposePdfEditableFlow(source:PdfEvidence,review:ImportEvidence,
   // Semantic grouping is user-reviewed, but cannot silently remove/change text.
   // A literal bullet marker is the sole reversible marker substitution.
   if(!same(restored.runs,original.runs)){
-    const proposal=proposePdfGroups(source,source.evidence).find(p=>p.sourceId===row.sourceId&&p.kind==="bullet"&&p.marker);
-    if(!proposal||restored.kind!=="bullet"||!same(restored.runs,applyPdfGroup(source,source.evidence,proposal).rows.find(r=>r.sourceId===row.sourceId)?.runs))return;
+    originalBulletMarkers??=new Map(proposePdfGroups(source,source.evidence).flatMap(p=>p.kind==="bullet"&&p.marker?[[p.sourceId,p.marker] as const]:[]));
+    const marker=originalBulletMarkers.get(row.sourceId);
+    if(!marker||restored.kind!=="bullet"||!original.runs[0]||!same(restored.runs,[{...original.runs[0],text:original.runs[0].text.slice(marker.length)},...original.runs.slice(1)]))return;
   }
   if(restored.date||"detail" in restored&&restored.detail||restored.observedFont!==original.observedFont)return;
   expanded.push(...keys);

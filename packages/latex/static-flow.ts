@@ -8,6 +8,27 @@ export type TexSourceFlow={segments:EditableFlowPlan;rowIds:string[];paper:Paper
 const fraction=(x:string)=>/^0?\.\d{1,5}\s*\\linewidth$/.test(x)?Number(x.replace(/\s*\\linewidth$/,"")):undefined;
 const round=(x:number)=>Math.round(x*10000)/10000;
 
+// The inner minipage starts in vertical mode; a single stand-alone
+// non-stretching vspace there is physical padding. At the other edge, require
+// an explicit paragraph end before its single stand-alone vertical skip.
+// Do not estimate the effect of arbitrary commands, starred skips, glue,
+// repeated skips, or spacing inside a heading/paragraph.
+function literalPanelEdgePadding(body:string):{top:number;bottom:number}|undefined{
+ const edge=/^\\vspace\s*\{([0-9]{1,3}(?:\.[0-9]{1,5})?)\s*(pt|bp|mm)\}[ \t]*$/;
+ const physical=(line:string)=>{const m=edge.exec(line.trim());if(!m)return;const n=Number(m[1])*({pt:72/72.27,bp:1,mm:72/25.4}[m[2] as "pt"|"bp"|"mm"]);return Number.isFinite(n)&&n>=0?n:undefined;};
+ const lines=body.trim().split(/\r?\n/);let top=0,bottom=0;
+ const beginsSkip=(line:string|undefined)=>/^\\vspace(?![A-Za-z])/.test(line?.trim()??"");
+ if(beginsSkip(lines[0])){const n=physical(lines.shift()!);if(n===undefined||!lines.length||beginsSkip(lines.find(l=>l.trim())))return;top=n;}
+ // Any trailing vspace on the last nonblank line must be a single
+ // stand-alone command; an inline skip or an ambiguous group is not padding.
+ if(/\\vspace(?![A-Za-z])/.test(lines.at(-1)??"")){
+  const n=physical(lines.pop()!);if(n===undefined||!lines.length)return;
+  const preceding=lines.join("\n").trimEnd();
+  if(!/\\par$/.test(preceding)||beginsSkip(preceding.split(/\r?\n/).at(-1)))return;bottom=n;
+ }
+ return lines.some(l=>l.trim())?{top,bottom}:undefined;
+}
+
 /** Exact literal top-level pair only, observed at actual parser traversal
  * boundaries, not a second TeX interpreter. Unsupported page constructs are
  * deliberately left to the existing natural-flow warning. */
@@ -42,7 +63,11 @@ export function proveTexSourceFlow(events:readonly TexFlowEvent[],sources:Readon
   if((all.match(new RegExp("\\\\definecolor\\s*\\{"+name+"\\}","g"))??[]).length!==1||starts!==3||inner===undefined||inner<=0||inner>=1||color?.length!==1||!declaration||/\\(?:colorlet|providecolor|definecolorset)\b/.test(all))return;
   const padding=round(3*72/72.27);left=inner*lw+2*padding/width;
   if(left>lw||left*width-2*padding<flowLimits.minPanelBodyWidthPt)return;
-  panel={color:"#"+declaration[1].toLowerCase(),paddingPt:[padding,padding,padding,padding]};
+  const edge=literalPanelEdgePadding(bounds[3]);
+  if(!edge||/\\(?:newcommand|providecommand|newfontfamily)\s*\{?\s*\\(?:vspace|par|colorbox|fboxsep|minipage)\b/.test(all))return;
+  const upper=round(3*72/72.27+edge.top),lower=round(3*72/72.27+edge.bottom);
+  if(upper>flowLimits.maxPanelPaddingPt||lower>flowLimits.maxPanelPaddingPt)return;
+  panel={color:"#"+declaration[1].toLowerCase(),paddingPt:[upper,padding,lower,padding]};
  }else if(starts!==2)return;
  const gap=round((1-rw-left)*width),ratio=round(left/(left+rw));
  if(gap<flowLimits.minGutterPt||gap>flowLimits.maxGutterPt||ratio<flowLimits.minFraction||ratio>flowLimits.maxFraction)return;
