@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { safeHref } from "../packages/domain/rich-text.ts";
 import { id, resumeFont, safeLink } from "./resume-contract.ts";
 import { validateExperienceTree } from "../packages/domain/experience.ts";
 import type { ResumeNode, RichTextRun } from "../packages/domain/types.ts";
@@ -45,17 +46,17 @@ export const importEvidence = {
       ctx.addIssue({ code: "custom", message: "Evidence exceeds its size budget." });
   }),
 };
-type Evidence = z.infer<z.ZodObject<typeof importEvidence>>;
+export type ImportEvidence = z.infer<z.ZodObject<typeof importEvidence>>;
 type EvidenceWarning = "link_unconfirmed" | "link_unsupported" | "date_unconfirmed" |
   "date_without_role" | "observed_font_not_in_catalog" | "observed_font_not_verified" |
   "employer_group_unconfirmed" | "role_group_unconfirmed" | "experience_hierarchy_unconfirmed";
 
 const dateRange = /(?:19|20)\d{2}\s*(?:[-–—]|\bto\b)\s*(?:(?:[\p{L}]{3,12}\.?\s+)?(?:19|20)\d{2}|present|current|now)\s*\)?$/iu;
-type Warning = { sourceId: string; blockId: string; page?: number; code: EvidenceWarning; runIndex?: number };
+export type ImportWarning = { sourceId: string; blockId: string; page?: number; code: EvidenceWarning; runIndex?: number };
 
-export function stageImport({ format, rows }: Evidence) {
+export function stageImport({ format, rows }: ImportEvidence) {
   const children: ResumeNode[] = [];
-  const warnings: Warning[] = [];
+  const warnings: ImportWarning[] = [];
   const provenance: { sourceId: string; blockId: string; page?: number; observedFont?: string }[] = [];
   let section: ResumeNode | undefined, employer: ResumeNode | undefined, role: ResumeNode | undefined;
   let list: ResumeNode | undefined, listOwner: ResumeNode | undefined;
@@ -68,7 +69,7 @@ export function stageImport({ format, rows }: Evidence) {
     provenance.push({ ...location, ...(observedFont === undefined ? {} : { observedFont }) });
     const runs: RichTextRun[] = entry.runs.map(({ link, ...run }, runIndex) => {
       if (link?.evidence === "ambiguous") warn("link_unconfirmed", runIndex);
-      else if (link && !safeLink(link.href)) warn("link_unsupported", runIndex);
+      else if (link && (!safeLink(link.href) || safeHref(link.href) !== link.href)) warn("link_unsupported", runIndex);
       else if (link) return { ...run, href: link.href };
       return run;
     });

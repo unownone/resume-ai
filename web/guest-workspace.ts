@@ -1,3 +1,4 @@
+import { verifyTree } from "../server/resume-contract.ts";
 import { createDraft } from "../packages/domain/index.ts";
 import { layoutPresets } from "../packages/templates/index.ts";
 import type { Workspace } from "./api-contract.ts";
@@ -62,6 +63,18 @@ export function guestWorkspace(initial?: ResumeDraft) {
         if (collection === "facts") next.facts = next.facts.filter((f) => f.id !== id);
         if (collection === "templates") next.templates = next.templates.filter((t) => t.id !== id);
         break;
+      }
+      case "draft_verify": {
+        const { id,revision,expected }=input<"draft_verify">();
+        const draft=next.drafts.find(d=>d.id===id&&d.revision===revision);
+        if(!draft)throw Error("This draft is no longer current.");
+        return workspaceResult(key,{id,revision,...verifyTree(expected,draft.children)});
+      }
+      case "resume_preview": {
+        const { id,revision }=input<"resume_preview">();
+        const draft=next.drafts.find(d=>d.id===id&&d.revision===revision);
+        if(!draft)throw Error("This draft is no longer current.");
+        return workspaceResult(key,{draft});
       }
       case "history":
       case "draft_compare":

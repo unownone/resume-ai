@@ -1,3 +1,5 @@
+import { verifyTree } from "../server/resume-contract.ts";
+import { replacementAllowed, clearImportRejection, ImportOutcomeUnknown } from "./import-review.ts";
 import { assertResumeEdit, resumeLockModes } from "../packages/domain/resume-lock.ts";
 import { LockedTextEditor } from "./LockedTextEditor.tsx";
 import {
@@ -63,6 +65,7 @@ import {
   Clipboard,
   Ellipsis,
   FileDown,
+  Upload,
   FileText,
   Folder,
   GitFork,
@@ -90,6 +93,7 @@ import Preview from "./Preview.tsx";
 import WorkspaceDesignPane from "./WorkspaceDesignPane.tsx";
 import ResumePdfExport from "./ResumePdfExport.tsx";
 import { ResumeExportOptions } from "./ResumeExportOptions.tsx";
+import { ResumeImportDialog } from "./ResumeImportDialog.tsx";
 import "./app.css";
 import {
   afterWorkspaceSave, readPreference, readWorkspaceSession, restoreWorkspaceSession, writePreference,
@@ -185,6 +189,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     });
   }
   const [drawer, setDrawer] = useState(false);
+  const [importOpen,setImportOpen]=useState(false);
+  const [importTarget,setImportTarget]=useState<ResumeDraft|null>(null);
+  const [importFolder,setImportFolder]=useState<{id:string;name:string}|null>(null);
   const settings = useRef<HTMLDialogElement>(null);
   const [appearance, setAppearance] = useState<Appearance>(() => {
     const mode = readPreference("resume-theme");
@@ -1361,6 +1368,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           </div>
           {resumes && (
             <>
+              {folder && <Button variant="outline" disabled={dirty||busy||saving} onClick={()=>{setImportFolder({id:folder.id,name:folder.name});setImportTarget(null);setImportOpen(true);}}><Upload size={16}/>Import resume</Button>}
               {folder && (
                 <Button
                   variant="outline"
@@ -1612,6 +1620,44 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         <AppearancePanel value={appearance} dark={dark} onChange={changeAppearance}
           defaults={{ scheme: "grove", mode: "system", density: "comfortable" }} />
       </NativeDialog>
+      {importOpen && importFolder && <DestinyPortalProvider value={shell ?? undefined}><ResumeImportDialog folderId={importFolder.id} folderName={importFolder.name} design={base}
+        dark={dark} scheme={appearance.scheme} close={()=>setImportOpen(false)} guest={Boolean(guest)}
+        replacement={importTarget} replacementUnavailable={!replacementAllowed(importTarget,current,dirty)}
+        apply={async (input,replace)=>{
+          if(dirty||saveLock.current)throw Error("Save or discard unsaved edits before importing.");
+          if(!importFolder||input.folderId!==importFolder.id||!folders.some(item=>item.id===importFolder.id))throw Error("The reviewed destination folder is no longer available. Reopen the review.");
+          if(replace&&(replace.folderId!==importFolder.id||!replacementAllowed(replace,current,dirty)))throw Error("The selected revision changed or is locked. Review the latest saved resume before replacing it.");
+          let result:WorkspaceResult<"draft_save">;
+          try {
+            result=await call("draft_save",{...input,...(replace?{id:replace.id,revision:replace.revision,photo:null}:{})});
+          } catch (error) {
+            // The server may have committed before a connection error or malformed/5xx response.
+            // A local guest call or explicit 4xx rejection remains safely retryable.
+            if(guest||clearImportRejection(error))throw error;
+            throw new ImportOutcomeUnknown();
+          }
+          // The write response is the exact workspace after this mutation. New drafts are appended.
+          // Never identify a result by display name alone or retry a successful write on failed verification.
+          const saved=replace?result.drafts.find(item=>item.id===replace.id):result.drafts.at(-1);
+          if(!saved||saved.revision!==(replace?replace.revision+1:1)||saved.name!==input.name||saved.folderId!==input.folderId||
+              (!replace&&drafts.some(item=>item.id===saved.id))){
+            throw new ImportOutcomeUnknown();
+          }
+          let verified=false;
+          try{
+            const verifiedTree=await call("draft_verify",{id:saved.id,revision:saved.revision,expected:input.children});
+            const preview=await call("resume_preview",{id:saved.id,revision:saved.revision});
+            verified=verifiedTree.id===saved.id&&verifiedTree.revision===saved.revision&&verifiedTree.matches&&verifiedTree.differenceCount===0&&
+              preview.draft.id===saved.id&&preview.draft.revision===saved.revision&&verifyTree(input.children,preview.draft.children).matches&&
+              sameEditableDraft({...saved,design:input.design,photo:null},saved)&&
+              sameEditableDraft({...saved,design:preview.draft.design,photo:preview.draft.photo},saved);
+          }catch{/* Saving succeeded; preserve it, but never claim verification. */}
+          setImportOpen(false);open(saved);
+          if(replace)setUndo([replace]);
+          if(verified){
+            toast("Imported revision "+saved.revision+" · content and preview verified.");
+          } else toast("Import saved, but this revision could not be verified. Inspect the saved resume before retrying.");
+        }}/></DestinyPortalProvider>}
       <header className="top" inert={drawer}>
         <Icon
           icon={Menu}
@@ -1672,6 +1718,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               <GitFork size={16} />
               Fork resume
             </Button>
+            <Button variant="outline" className="line import" aria-label="Import resume" disabled={dirty||busy||saving} title={dirty?"Save or discard edits before importing":undefined}
+              onClick={()=>{if(folder){setImportFolder({id:folder.id,name:folder.name});setImportTarget(current??null);setImportOpen(true);}}}><Upload size={16} aria-hidden="true"/><span>Import resume</span></Button>
             <ResumePdfExport draft={draft} className="line export" notify={toast}>
               <FileDown size={16} />
             </ResumePdfExport>
@@ -1770,6 +1818,10 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               >
                 <GitFork size={15} />
                 Fork
+              </Button>
+              <Button variant="ghost" aria-label="Import resume" disabled={dirty||busy||saving}
+                onClick={()=>{if(folder){setImportFolder({id:folder.id,name:folder.name});setImportTarget(current??null);setImportOpen(true);}}}>
+                <Upload size={15} aria-hidden="true"/>Import
               </Button>
             </div>
             <div className="inspector">
