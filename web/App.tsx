@@ -112,6 +112,7 @@ import {
 } from "./editor-tree.ts";
 
 import { draftInput, field, startContent } from "./workspace-content.ts";
+import { contentFromFacts, copyFactContent, factContent, factSearchText } from "./knowledge-content.ts";
 import { base, defaults, Design, Sample, TemplateBrowser, Thumb } from "./WorkspaceDesign.tsx";
 import { Dialog, Icon, spring } from "./WorkspaceUI.tsx";
 import { ShellAttribution } from "./Attribution.tsx";
@@ -649,18 +650,20 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           go("Resumes", item?.id || s.folders.at(-1)?.id),
         );
       }
-      case "New draft":
+      case "New draft": {
+        const result = data.has("applyFacts") ? contentFromFacts(facts) : { children: startContent(), applied: [] };
         return act(
           "draft_save",
           {
             name,
             folderId: folder?.id,
-            children: startContent(),
+            children: result.children,
             design: template,
           },
           (s) => open(s.drafts.at(-1)),
-          "Draft created",
+          result.applied.length ? "Applied: " + result.applied.map(f => f.category + ": " + f.text).join("; ") : "Draft created",
         );
+      }
       case "Fork resume":
         if (!modalDraft) return;
         return act(
@@ -679,7 +682,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       case "Save template":
         return act("template_save", { id: modal.item?.id, name, design: template });
       case "Save fact":
-        return act("fact_save", { id: modal.item?.id, text, category });
+        return act("fact_save", { id: modal.item?.id, text, category, ...((modal.content || modal.item?.content) ? { content: [factContent({ ...(modal.content || modal.item!.content!), text })] } : {}) });
       case "Publish resume":
         if (!modalDraft || dirty || !/^[a-z0-9-]{1,60}$/.test(slug)) return;
         return publishPdf(modalDraft, slug);
@@ -813,6 +816,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 value={template}
                 change={setTemplate}
               />
+              {facts.length > 0 && <Label className="row"><Checkbox name="applyFacts" defaultChecked /> Apply matching saved knowledge to this draft</Label>}
+              {facts.length > 0 && <details><summary>Knowledge available for this draft ({contentFromFacts(facts).applied.length})</summary><ul>{contentFromFacts(facts).applied.map(f => <li key={f.id}><strong>{f.category}</strong>: {f.text}</li>)}</ul><small>Only entries that match a section are applied. Other entries remain in your knowledge base.</small></details>}
               {save("Create draft")}
             </>
           );
@@ -960,8 +965,17 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                   type="button"
                   className="fact-option line"
                   key={f.id}
+                  disabled={!!f.content && !allowedEditorChildren(find(draft, modal.section)!).includes(f.content.type)}
+                  title={f.content && !allowedEditorChildren(find(draft, modal.section)!).includes(f.content.type) ? "This block does not fit in this section" : undefined}
                   onClick={() => {
-                    addNode(modal.section, "bullet", f.text, f);
+                    const parent = find(draft, modal.section);
+                    if (f.content && parent && allowedEditorChildren(parent).includes(f.content.type)) {
+                      const node = copyFactContent(f.content, f.id);
+                      edit(d => { const target = find(d, modal.section); if (target) (target.children ??= []).push(node); });
+                      select(node.id);
+                    } else {
+                      addNode(modal.section, "bullet", f.text, f);
+                    }
                     close();
                   }}
                 >
@@ -1482,7 +1496,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           <>
             <p className="muted">Private notes you can reuse in any draft.</p>
             {facts
-              .filter((f) => matches(f.text + " " + f.category))
+              .filter((f) => matches(factSearchText(f)))
               .map((f) => (
                 <div className="entry stack" key={f.id}>
                   <div className="row between">

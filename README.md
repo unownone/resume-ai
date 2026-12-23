@@ -108,3 +108,7 @@ PDF attached to an existing public revision.
 MCP can read the current lock in `workspace`; it cannot set or clear it.
 All mutation routes use the same server restrictions. Changing a lock creates
 a revision so older saves and pending AI edits are not revived after unlocking.
+
+### Reusable knowledge in new drafts
+
+The owner requested starting drafts with standard resume sections and optional reuse of saved knowledge. New drafts can apply matching knowledge entries by section, with a list of entries shown before creation. Semantic block trees retain nested content and hidden state while document design stays with the chosen template. Copies link back to their knowledge entry and remain independent of later edits. Existing text-only facts are still supported. MCP clients can inspect the same content through `workspace` and save structured entries with `fact_save`; see the Resume AI skill. The next milestone is review and staging verification with fictional data.

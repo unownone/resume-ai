@@ -123,6 +123,8 @@ export interface KnowledgeFact {
   text: string;
   revision: number;
   source?: unknown;
+  /** Reusable semantic block tree, independent of presentation. */
+  content?: ResumeNode;
 }
 export interface KnowledgeEdge { from: string; to: string; type: string }
 export interface KnowledgeGraph { facts: KnowledgeFact[]; edges: KnowledgeEdge[] }

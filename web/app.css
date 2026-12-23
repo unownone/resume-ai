@@ -809,7 +809,9 @@ textarea {
     margin-right: 4px;
   }
   .shell .crumb,
-  .shell .crumb-sep {
+  .shell .crumb-sep,
+  .shell .top .fork,
+  .shell .top .import {
     display: none;
   }
 }

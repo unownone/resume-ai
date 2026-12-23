@@ -1,3 +1,4 @@
+import { factContent } from "../web/knowledge-content.ts";
 import { applicableEditableFlowPlan, flowLimits } from "../packages/domain/flow-layout.ts";
 import { assertResumeEdit, assertResumeWritable, resumeLockModes } from "../packages/domain/resume-lock.ts";
 import { importEvidence, stageImport } from "./import-evidence.ts";
@@ -150,6 +151,7 @@ export const catalog = {
     id: id.optional(),
     category: name,
     text: z.string().trim().min(1).max(12000),
+    content: children.refine(value => value.length === 1, "Provide one knowledge block.").optional(),
   }),
   template_save: schema("Create or edit a template.", {
     ...edit,
@@ -458,12 +460,14 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         break;
       }
       case "fact_save": {
-        const { id, category, text } = command.args;
+        const { id, category, text, content } = command.args;
         const fact: WorkspaceFact = id
           ? find(s.facts, id)
           : { id: uuid(), category, text, revision: 0 };
         if (!id) s.facts.push(fact);
         Object.assign(fact, { category, text, revision: (fact.revision || 0) + 1 });
+        if (content?.[0]) fact.content = factContent({ ...content[0], text });
+        else if (fact.content) fact.content = { ...fact.content, text };
         break;
       }
       case "draft_save": {
