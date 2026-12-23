@@ -66,3 +66,18 @@ test("trailing detail keeps validated independent typography while excluded link
   assert.doesNotMatch(JSON.stringify(result),/private|secret/);
  }
 });
+
+test("inline heading relationship survives a complete export but cannot expose omitted predecessor",()=>{
+ const source={...draft,children:[
+   {id:"a",type:"section" as const,text:"First",children:[{id:"p",type:"paragraph" as const,text:"Body"}]},
+   {id:"b",type:"section" as const,text:"Next",inlineAfter:"p",typography:{spaceBefore:0},children:[{id:"c",type:"paragraph" as const,text:"Continuation"}]}
+ ]};
+ for(const format of ["pdf","latex","docx"] as const){
+  const all=selectResumeExport(source,{...opts,format,sectionIds:undefined});
+  assert.equal(all.draft.children[1].inlineAfter,"p");
+  const partial=selectResumeExport(source,{...opts,format,sectionIds:["b"]});
+  assert.equal(partial.draft.children.length,1);
+  assert.equal(partial.draft.children[0].inlineAfter,undefined);
+  assert.equal(source.children[1].inlineAfter,"p");
+ }
+});
