@@ -3,7 +3,7 @@ import type { InlineMark, ResumeNode, RichTextRun } from "./types.ts";
 type Marks = Omit<RichTextRun, "text">;
 interface Frame { runs: RichTextRun[]; symbol: string; length: number }
 const markKeys: readonly InlineMark[] = ["bold", "italic", "underline", "strike"];
-const allowedRunKeys = new Set(["text", "href", ...markKeys]);
+const allowedRunKeys = new Set(["text", "href", "color", ...markKeys]);
 const escapes = new Set(["\\", "*", "_", "~", "+", "[", "]", "(", ")", " ", "<", ">"]);
 const allowedProtocol = /^(https?:\/\/|mailto:|tel:)/i;
 const forbiddenUrlChars = /[\s\u0000-\u001f\u007f-\u009f\\<>"']/u;
@@ -25,8 +25,10 @@ export function safeHref(input: unknown): string | null {
   return null;
 }
 
+export const safeInlineColor = (input: unknown): string | undefined => typeof input==="string"&&/^#[0-9a-f]{6}$/iu.test(input)?input.toLowerCase():undefined;
+
 function sameStyle(a: RichTextRun, b: RichTextRun) {
-  return a.href === b.href && markKeys.every((key) => a[key] === b[key]);
+  return a.href === b.href && a.color === b.color && markKeys.every((key) => a[key] === b[key]);
 }
 
 function pushRun(runs: RichTextRun[], text: string, marks: Marks) {
@@ -55,6 +57,11 @@ export function validateRichText(runs: unknown, text: unknown): RichTextRun[] {
       if (!(key in run)) continue;
       if (typeof run[key] !== "boolean") throw new TypeError("Invalid resume inline mark");
       if (run[key]) marks[key] = true;
+    }
+    if ("color" in run) {
+      const color=safeInlineColor(run.color);
+      if(!color)throw new TypeError("Invalid resume inline color");
+      marks.color=color;
     }
     if ("href" in run) {
       const href = safeHref(run.href);
@@ -100,7 +107,7 @@ export function parseInlineMarkdown(input: unknown): RichTextRun[] {
   const source = typeof input === "string" ? input : "";
   if (source.length > 20000) return [{ text: source }];
   const pairs = matchingPairs(source);
-  function parse(start: number, end: number, allowLinks: boolean): RichTextRun[] {
+  function parse(start: number, end: number, allowLinks: boolean, depth=0): RichTextRun[] {
     const frames: Frame[] = [{ runs: [], symbol: "", length: 0 }];
     const flushFrame = (closed: boolean) => {
       const frame = frames.pop()!;
@@ -119,6 +126,17 @@ export function parseInlineMarkdown(input: unknown): RichTextRun[] {
         i += 2;
         continue;
       }
+      // Explicit editor-only color syntax [label]{#rrggbb}. A bounded
+      // recursively parsed label may contain normal marks or a link.
+      if(ch==="["&&depth<8){
+        const labelEnd=pairs.get(i)??-1;
+        const color=labelEnd>i+1&&labelEnd-i<=4096&&labelEnd+10<=end&&source[labelEnd+1]==="{"&&source[labelEnd+9]==="}"&&safeInlineColor(source.slice(labelEnd+2,labelEnd+9));
+        if(color){
+          for(const {text,...marks} of parse(i+1,labelEnd,allowLinks,depth+1))pushRun(current,text,{...marks,color:marks.color??color});
+          i=labelEnd+10;
+          continue;
+        }
+      }
       if (allowLinks && ch === "[") {
         const labelEnd = pairs.get(i) ?? -1;
         if (labelEnd > i + 1 && labelEnd - i <= 4096 && labelEnd + 1 < end && source[labelEnd + 1] === "(") {
@@ -126,7 +144,7 @@ export function parseInlineMarkdown(input: unknown): RichTextRun[] {
           if (hrefEnd >= 0 && hrefEnd < end && hrefEnd - labelEnd <= 4096) {
             const href = safeHref(unescape(source.slice(labelEnd + 2, hrefEnd)));
             if (href) {
-              for (const { text, ...marks } of parse(i + 1, labelEnd, false)) {
+              for (const { text, ...marks } of parse(i + 1, labelEnd, false, depth+1)) {
                 pushRun(current, text, { ...marks, href });
               }
               i = hrefEnd + 1;
@@ -196,7 +214,8 @@ function serializeSpan(run: RichTextRun) {
   if (run.bold && run.italic) value = "***" + value + "***";
   else if (run.bold) value = "**" + value + "**";
   else if (run.italic) value = "*" + value + "*";
-  return value;
+  const color=safeInlineColor(run.color);
+  return color?"["+value+"]{"+color+"}":value;
 }
 
 export function richTextForNode(node: Pick<ResumeNode, "text" | "richText"> | null | undefined): RichTextRun[] {

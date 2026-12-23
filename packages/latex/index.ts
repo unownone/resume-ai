@@ -1,7 +1,7 @@
 import { resumeRowMetrics, resumeRowLeading } from "../domain/row-metrics.ts";
 import { supportsTrailingDetail, trailingDetailRuns } from "../domain/trailing-detail.ts";
 import { resolveDateTypography } from "../domain/date-typography.ts";
-import { plainInlineText, richTextForNode, safeHref } from "../domain/rich-text.ts";
+import { plainInlineText, richTextForNode, safeHref, safeInlineColor } from "../domain/rich-text.ts";
 import { roleParts, supportsDateRow } from "../domain/role-parts.ts";
 import { semanticTypographySchema } from "../domain/date-typography-schema.ts";
 import { edgeMarginMm, nameSizePt, resolvePageMargins } from "../domain/page-design.ts";
@@ -80,6 +80,8 @@ function renderRuns(runs: readonly RichTextRun[]): string {
     if (run.italic) text = "\\textit{" + text + "}";
     if (run.underline) text = "\\uline{" + text + "}";
     if (run.strike) text = "\\sout{" + text + "}";
+    const ink=safeInlineColor(run.color);
+    if(ink)text=String.raw`\textcolor[HTML]{${ink.slice(1).toUpperCase()}}{${text}}`;
     const target = safeHref(run.href)?.replace(/[{}^~$]/g, (ch) =>
       "%" + ch.charCodeAt(0).toString(16).toUpperCase())
       .replace(/[%#&_]/g, (ch) => "\\" + ch);
@@ -177,7 +179,7 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
         parts && isResumeFont(node.typography?.font) ? node.typography.font : style.font;
       fonts.add(roleFont);
       const styledDate = date
-        ? String.raw`${portable?fontCommand("fontspec",dateFont||roleFont,400):dateFont?fontCommand("fontspec",dateFont):""}\fontseries{m}\fontshape{${dateType.italic ? "it" : "n"}}\fontsize{${length(dateType.size)}}{${length(dateType.size * 1.4)}}\selectfont ${portable?String.raw`\color[HTML]{${(localColor??"#455b57").slice(1)}}`:""}${date}`
+        ? String.raw`${portable?fontCommand("fontspec",dateFont||roleFont,400):dateFont?fontCommand("fontspec",dateFont):""}\fontseries{m}\fontshape{${dateType.italic ? "it" : "n"}}\fontsize{${length(dateType.size)}}{${length(dateType.size * 1.4)}}\selectfont ${dateType.color||portable?String.raw`\color[HTML]{${(dateType.color??localColor??"#455b57").slice(1)}}`:""}${date}`
         : "";
       const text = title + (styledDate ? "\\hfill {" + styledDate + "}" : trailing ? String.raw`\hfill {${trailing}}` : "");
       const semanticText=portable ? (

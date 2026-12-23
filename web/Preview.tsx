@@ -5,6 +5,7 @@ import { layouts, flows } from "../packages/templates/index.ts";
 import {
   plainInlineText,
   richTextForNode,
+  safeInlineColor,
   sliceInlineRuns,
 } from "../packages/domain/rich-text.ts";
 import { seed } from "../server/seed.ts";
@@ -150,6 +151,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
         dateStyle: dates && {
           fontSize: dates.size * pt,
           fontStyle: dates.italic ? "italic" : "normal",
+          ...(dates.color?{color:dates.color}:{}),
           ...(dates.font ? { fontFamily: resumeCssFont(dates.font), fontSynthesis: "none" } : {}),
         },
         localColor: Boolean(color),
@@ -240,7 +242,7 @@ function Inline({ runs }: { runs: readonly RichTextRun[] }) {
         {inlineTags.reduce<ReactNode>(
           (value, [mark, tag]) =>
             marks[mark] ? React.createElement(tag, null, value) : value,
-          text,
+          safeInlineColor(marks.color)?<span style={{color:safeInlineColor(marks.color)}}>{text}</span>:text,
         )}
       </React.Fragment>
     ));
@@ -333,13 +335,17 @@ function appendMeasuredInline(element: HTMLElement, runs: readonly RichTextRun[]
     }
     const parent = anchor ?? element;
     for (const { text, ...marks } of group) {
+      const color=safeInlineColor(marks.color);
+      const leaf=doc.createTextNode(text);
+      const ink=color?doc.createElement("span"):null;
+      if(ink&&color){ink.style.color=color;ink.append(leaf);}
       parent.append(
         inlineTags.reduce<Node>((node, [mark, tag]) => {
           if (!marks[mark]) return node;
           const wrapper = doc.createElement(tag);
           wrapper.append(node);
           return wrapper;
-        }, doc.createTextNode(text)),
+        }, ink??leaf),
       );
     }
   }

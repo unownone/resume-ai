@@ -97,7 +97,7 @@ function planResumeDocx(draft: DocxDraft) {
       if(Math.abs(appearance.size-halfPt(appearance.size)/2)>1e-6)warnings.add("Word stores font sizes in half-point increments; sizes are rounded to the nearest valid half-point and may affect wrapping.");
       const runFont=run.bold && appearance.emphasisFont ? appearance.emphasisFont : appearance.font;
       families.add(runFont);
-      const ink=link?(appearance.linkColor??appearance.color):appearance.color;
+      const ink=validColor(run.color)??(link?(appearance.linkColor??appearance.color):appearance.color);
       const string=textRun(run.text,fontsXml(runFont)+
         ((run.bold || appearance.weight>=600)?"<w:b/>":'<w:b w:val="0"/>')+
         (run.italic||appearance.italic?"<w:i/>":'<w:i w:val="0"/>')+
@@ -170,7 +170,7 @@ function planResumeDocx(draft: DocxDraft) {
       }
       const date=design.typography?.date;
       const dateFont=fontName(date?.font)||roleFont;
-      const dateAppearance:ResolvedRun=dated?{...appearance,font:dateFont,size:bounded(date?.size,6,60)??size*.89,italic:date?.italic??true,weight:400}:appearance;
+      const dateAppearance:ResolvedRun=dated?{...appearance,font:dateFont,size:bounded(date?.size,6,60)??size*.89,italic:date?.italic??true,weight:400,color:validColor(date?.color)??appearance.color}:appearance;
       if(dated && date?.font)families.add(dateFont);
       // Match the editor's explicit standard bullet geometry as editable
       // paragraph indentation and a native numbering suffix tab. Preserve

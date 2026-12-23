@@ -21,13 +21,14 @@ import type {
   Typography,
 } from "../packages/domain/types.ts";
 
-type Mark = "**" | "*" | "++" | "~~" | "link";
+type Mark = "**" | "*" | "++" | "~~" | "link" | "color";
 const marks = [
   ["**", "Bold"],
   ["*", "Italic"],
   ["++", "Underline"],
   ["~~", "Strikethrough"],
   ["link", "Link selected text"],
+  ["color", "Color selected text"],
 ] satisfies [Mark, string][];
 
 interface InlineFieldProps {
@@ -64,16 +65,16 @@ export function InlineField({
     const from = input.selectionStart ?? value.length;
     const to = input.selectionEnd ?? from;
     const selected = value.slice(from, to);
-    if (mark === "link" && !selected.trim()) return;
-    const prefix = mark === "link" ? "[" : mark;
-    const suffix = mark === "link" ? "](https://)" : mark;
+    if ((mark === "link"||mark==="color") && !selected.trim()) return;
+    const prefix = mark === "link"||mark==="color" ? "[" : mark;
+    const suffix = mark === "link" ? "](https://)" : mark==="color"?"]{#000000}":mark;
     const next = value.slice(0, from) + prefix + selected + suffix + value.slice(to);
     if (next.length > props.maxLength) return;
     update(next);
     input.focus();
     setSource(next);
-    const start = mark === "link" ? from + selected.length + 3 : from + prefix.length;
-    const end = mark === "link" ? start + 8 : start + selected.length;
+    const start = mark === "link" ? from + selected.length + 3 : mark==="color"?from+selected.length+4:from + prefix.length;
+    const end = mark === "link" ? start + 8 : mark==="color"?start+6:start + selected.length;
     input.setSelectionRange(start, end);
   }
   const control = {

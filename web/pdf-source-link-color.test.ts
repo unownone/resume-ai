@@ -20,3 +20,14 @@ test("exact annotation glyph colors support global accent only for all visible u
  changed.visualEvidence!.rows.r[1].start=0;
  assert.equal(proposePdfLinkAccent(changed,source.evidence,[node]),undefined);
 });
+
+import {proposePdfRunColors,applyPdfRunColors} from "./pdf-run-color-review.ts";
+test("mixed run colors preserve exact links and text with unchanged run boundaries",()=>{
+ const p=[{sourceId:"r",page:1,blockId:"n"}];
+ const proposals=proposePdfRunColors(source,source.evidence,p,[node]);
+ assert.equal(proposals.length,1);
+ assert.deepEqual(applyPdfRunColors([node],proposals)[0].richText,[{text:"A",href:"https://example.test/a",color:"#175b83"},{text:" "},{text:"B",href:"https://example.test/b",color:"#175b83"},{text:" Black",color:"#000000"}]);
+ assert.deepEqual(proposePdfRunColors(source,source.evidence,p,[{...node,richText:node.richText!.slice(0,2)}]),[]);
+ const inconsistent=structuredClone(source);inconsistent.visualEvidence!.rows.r[1].color=undefined;
+ assert.deepEqual(proposePdfRunColors(inconsistent,source.evidence,p,[node]),[]);
+});

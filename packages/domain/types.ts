@@ -8,6 +8,7 @@ export type ExperienceKind = "experience" | "legacy-experience";
 export interface RichTextRun {
   text: string;
   href?: string;
+  color?: ColorHex;
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
@@ -56,7 +57,7 @@ export interface Typography {
   strike?: boolean;
 }
 /** Role dates inherit the role font unless an independent family is set. */
-export type DateTypography = Pick<Typography, "font" | "size" | "italic">;
+export type DateTypography = Pick<Typography, "font" | "size" | "italic" | "color">;
 export interface ListStyle {
   marker?: "bullet" | "circle" | "square" | "dash" | "decimal" | "none";
   indent?: number;

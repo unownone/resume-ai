@@ -64,3 +64,17 @@ test("rejects missing metadata, malformed or unknown fields and unsafe design in
   draft.children[0].style = { font: "Inter}\\input{file" };
   assert.throws(() => latex(draft));
 });
+
+test("native TeX has editable literal run and independent date colors, and rejects arbitrary color tokens",()=>{
+ const draft=seed(true).drafts[0];
+ draft.design.typography={date:{color:"#123456"}};
+ draft.children=[{id:"role",type:"role",text:"W linked",dates:"2022–2024",richText:[
+  {text:"W ",color:"#111111"},
+  {text:"linked",href:"https://example.test",color:"#ab1234",bold:true}
+ ]}];
+ const tex=latex(draft);
+ assert.match(tex,/\\textcolor\[HTML\]\{111111\}\{W \}/);
+ assert.match(tex,/\\href\{https:\/\/example.test\}\{\\textcolor\[HTML\]\{AB1234\}\{\\textbf\{linked\}\}\}/);
+ assert.match(tex,/\\color\[HTML\]\{123456\}2022–2024/);
+ assert.deepEqual(importTemplate(tex).typography,draft.design.typography);
+});

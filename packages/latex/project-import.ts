@@ -60,7 +60,7 @@ function commandAt(text: string, start: number, end: number) {
   return { name, next: start + 1 + name.length };
 }
 
-const textMarks: Record<string, keyof Omit<RichTextRun, "text" | "href">> = {
+const textMarks: Record<string, keyof Omit<RichTextRun, "text" | "href" | "color">> = {
   textbf:"bold", textit:"italic", emph:"italic", underline:"underline", uline:"underline", sout:"strike",
 };
 const symbols: Record<string, string> = {
@@ -345,7 +345,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       if(last?.text.endsWith(" ")&&text.startsWith(" ")) text=text.slice(1);
       if(!text)return;
       const previous=runs.at(-1);
-      if(previous&&previous.href===marks.href&&["bold","italic","underline","strike"].every(k=>previous[k as keyof Marks]===marks[k as keyof Marks])) previous.text+=text;
+      if(previous&&previous.href===marks.href&&previous.color===marks.color&&["bold","italic","underline","strike"].every(k=>previous[k as keyof Marks]===marks[k as keyof Marks])) previous.text+=text;
       else runs.push({text,...marks});
     }
     function parseRange(from:number,end:number,initial:Marks,depth:number,inline=false,literal=false){
@@ -539,6 +539,14 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           if(cmd==="fcolorbox")requireArg();
           const content=requireArg();
           parseRange(content.start,content.end,marks,depth+1,inline,raw||math);
+          continue;
+        }
+        // Only the explicit literal HTML form has a verified static ink.
+        // Never interpret named, dynamic or arbitrary macro colors.
+        if(cmd==="textcolor"&&option&&value(option)==="HTML"){
+          const ink=value(requireArg()),content=requireArg();
+          if(/^[0-9a-f]{6}$/iu.test(ink)&&!declaredMacroNames.has(cmd)&&!dynamicallyDefinedMacros.has(cmd))parseArg(content,{...marks,color:"#"+ink.toLowerCase()});
+          else { layoutNotice(index);parseArg(content); }
           continue;
         }
         if(Object.hasOwn(layoutArguments,cmd)){

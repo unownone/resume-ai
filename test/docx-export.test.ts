@@ -192,3 +192,16 @@ test("verified explicit standard bullet indentation is editable and varies per a
  assert.match(parts.get("word/numbering.xml")!,/<w:numFmt w:val="bullet"/);
  assert.match(output.warnings.join(" "),/Custom list indentation/);
 });
+
+test("Word uses each explicit inline ink ahead of link accent and an independent editable date ink",()=>{
+ const output=encodeResumeDocx({design:{color:"#006b58",typography:{date:{color:"#123456"}}},children:[
+  {id:"p",type:"role",text:"Linked text",dates:"2022–2024",richText:[
+   {text:"Linked",href:"https://example.test",color:"#175b83",bold:true},
+   {text:" text",color:"#000000"},
+  ]},
+ ]});
+ const parts=storedEntries(output.bytes),doc=parts.get("word/document.xml")!;
+ assert.match(doc,/<w:hyperlink [^>]*>.*?<w:color w:val="175B83".*?Linked.*?<\/w:hyperlink>/);
+ assert.match(doc,/<w:color w:val="000000".*? text/);
+ assert.match(doc,/<w:color w:val="123456".*?2022–2024/);
+});

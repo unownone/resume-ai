@@ -1,4 +1,5 @@
 import type { DateTypography, ResumeNode } from "../packages/domain/types.ts";
+import {exactSourceTextColors,exactSpanColor} from "./pdf-source-link-color.ts";
 import {dateSizePt} from "../packages/domain/date-typography.ts";
 import type { ImportEvidence } from "../server/import-evidence.ts";
 import {exactBundledPdfFace,type PdfFontEvidence} from "./pdf-font-review.ts";
@@ -21,7 +22,15 @@ export function proposePdfDateTypography(source:PdfFontEvidence,review:ImportEvi
   const g=source.pages.find(page=>page.page===p[0].page&&!page.rotation)?.rows.find(x=>x.sourceId===p[0].dateSourceId);
   const name=source.observedFaceNames?.[p[0].dateSourceId], face=name&&exactBundledPdfFace(name),size=g?.measuredSizePt;
   if(size===undefined||!Number.isFinite(size)||size<dateSizePt.min||size>dateSizePt.max||!face||face.weight!==400)return;
-  return {font:face.font,size,italic:face.italic};
+  const dateRow=source.evidence.rows.find(r=>r.sourceId===p[0].dateSourceId);
+  const colors=exactSourceTextColors(source,p[0].dateSourceId);
+  const sourceText=dateRow?.runs.map(r=>r.text).join("");
+  const color=colors&&sourceText===p[0].text?exactSpanColor(sourceText,colors):undefined;
+  return {font:face.font,size,italic:face.italic,color};
  });
- const first=candidates[0];return first&&candidates.every(c=>same(c,first))?first:undefined;
+ const first=candidates[0];
+ if(!first||!candidates.every(c=>c&&c.font===first.font&&c.size===first.size&&c.italic===first.italic))return;
+ // Keep the separate verified date token even when its color is not uniform.
+ const color=first.color&&candidates.every(c=>c?.color===first.color)?first.color:undefined;
+ return {font:first.font,size:first.size,italic:first.italic,...(color?{color}:{})};
 }

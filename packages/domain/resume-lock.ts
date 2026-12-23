@@ -17,7 +17,7 @@ function templateNode(node: ResumeNode): unknown {
   // Plain labels can be freely rewritten, but cannot add, remove or move links.
   const styles: (boolean | string | null)[][] = [];
   for (const run of richTextForNode(node)) {
-    const style = [!!run.bold, !!run.italic, !!run.underline, !!run.strike, run.href ?? null];
+    const style = [!!run.bold, !!run.italic, !!run.underline, !!run.strike, run.href ?? null, run.color ?? null];
     if (JSON.stringify(styles.at(-1)) !== JSON.stringify(style)) styles.push(style);
   }
   return { ...fixed, trailingDetail: trailingDetail ? { href: trailingDetail.href ?? null } : null,
