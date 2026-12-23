@@ -70,7 +70,7 @@ test("explicit reviewed larger region heading establishes new root before the ne
 test("cached original bullet marker replay still rejects changed text in any reviewed marker row",()=>{
  const source=fixture();
  source.evidence.rows.find(r=>r.sourceId==="r3")!.runs=[{text:"• Another native bullet"}];
- let review=source.evidence;
+ let review:ImportEvidence=source.evidence;
  for(const id of ["r2","r3"]){const proposal=proposePdfGroups(source,review).find(p=>p.sourceId===id);assert(proposal);review=applyPdfGroup(source,review,proposal);}
  assert(plan(source,review));
  const changed=structuredClone(review);changed.rows.find(r=>r.sourceId==="r3")!.runs[0].text="Forged body";
