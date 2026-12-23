@@ -33,7 +33,7 @@ interface ContentProps {
   setCollapsedGroups: Dispatch<SetStateAction<Set<string>>>;
   setSelected: (id: string | null) => void;
   setDragging: (active: boolean) => void;
-  show: (...args: ["Rename section", { item: ResumeNode }] | ["Save fact", { text: string; category: string }] | ["Insert fact", { section: string }] | ["New section"]) => void;
+  show: (...args: ["Rename section", { item: ResumeNode }] | ["Save fact", { text: string; category: string; content: ResumeNode }] | ["Insert fact", { section: string }] | ["New section"]) => void;
   edit: (mutate: (draft: ResumeDraft) => void, key?: string) => void;
   move: (id: string, delta: number) => void;
   addNode: (parentId: string, type: ResumeNodeType) => void;
@@ -184,7 +184,7 @@ export function WorkspaceContent({
             <StyleOverrides node={n} change={(property, value) => change(property, value as ResumeNode[typeof property])} />
             <div className="row between field-tools">
               {n.type !== "list" && (
-                <Button variant="link" className="link" disabled={!n.text.trim()} onClick={() => show("Save fact", { text: n.text, category: s.text })}>
+                <Button variant="link" className="link" disabled={!n.text.trim()} onClick={() => show("Save fact", { text: n.text, category: s.type === "header" ? "Header" : s.text, content: n })}>
                   Add to knowledge base
                 </Button>
               )}

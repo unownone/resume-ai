@@ -17,7 +17,7 @@ type MutationInputs = {
   draft_lock: Revision & { mode: import("../packages/domain/resume-lock.ts").ResumeLockMode };
   draft_fork: Revision & { name: string };
   template_save: Rename & { design: Partial<ResumeDesign> };
-  fact_save: { id?: string; category: string; text: string };
+  fact_save: { id?: string; category: string; text: string; content?: ResumeNode[] };
   publish: Revision & { slug: string | null; pdfBase64?: string };
   restore: Revision & { fromRevision: number };
   send_ai: Revision & { nodeId: string; instruction: string };

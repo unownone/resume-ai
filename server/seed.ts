@@ -3,7 +3,7 @@ import type { ResumeDesign, ResumeDraft, ResumeNode, ResumePatch } from "../pack
 
 export interface Folder { id: string; name: string }
 export interface Template { id: string; name: string; design: ResumeDesign }
-export interface WorkspaceFact { id: string; revision: number; category: string; text: string }
+export interface WorkspaceFact { id: string; revision: number; category: string; text: string; content?: ResumeNode }
 export interface SelectionRequest {
   id: string;
   draftId: string;

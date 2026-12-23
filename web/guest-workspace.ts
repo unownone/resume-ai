@@ -1,3 +1,4 @@
+import { factContent } from "./knowledge-content.ts";
 import { verifyTree } from "../server/resume-contract.ts";
 import { createDraft } from "../packages/domain/index.ts";
 import { layoutPresets } from "../packages/templates/index.ts";
@@ -43,8 +44,9 @@ export function guestWorkspace(initial?: ResumeDraft) {
         break;
       }
       case "fact_save": {
-        const { id, category, text } = input<"fact_save">();
-        upsert(next.facts, { id: id ?? crypto.randomUUID(), category, text, revision: 1 });
+        const { id, category, text, content } = input<"fact_save">();
+        const old = next.facts.find(f => f.id === id);
+        upsert(next.facts, { ...old, id: id ?? crypto.randomUUID(), category, text, revision: (old?.revision ?? 0) + 1, ...(content?.[0] ? { content: factContent({ ...content[0], text }) } : old?.content ? { content: { ...old.content, text } } : {}) });
         break;
       }
       case "template_save": {

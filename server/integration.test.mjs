@@ -458,3 +458,15 @@ test("only the signed-in editor can unlock; locks cover API and MCP mutations, r
   assert.equal((await send("draft_save", valid)).status, 400, "unlock never revives a stale write");
   assert.equal((await send("draft_save", input())).status, 200);
 });
+
+test('structured knowledge is retained without presentation through the owner API', async () => {
+  const fetchFn = harness();
+  const response = await fetchFn('/api/fact_save', post({ category: 'Education', text: 'Example University', content: [{ id:'education-fact', type:'role', text:'Example University', style:{color:'#123456'}, children:[{id:'detail-fact',type:'list',text:'',children:[{id:'bullet-fact',type:'bullet',text:'BSc computing'}]}] }] }));
+  assert.equal(response.status, 200, await response.clone().text());
+  const workspace = await response.json();
+  const fact = workspace.facts.find(f => f.text === 'Example University');
+  assert.equal(fact.content.style, undefined);
+  assert.equal(fact.content.children[0].children[0].text, 'BSc computing');
+  const read = await (await fetchFn('/api/workspace', post({}))).json();
+  assert.equal(read.facts.find(f => f.id === fact.id).content.type, 'role');
+});

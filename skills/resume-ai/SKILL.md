@@ -34,3 +34,7 @@ For a local PDF, use Export options in the editor. It includes any unsaved edits
 ### Editable Word export
 
 Use `export_docx` with read scope and the exact owned `id` and `revision`. First call with `preflightOnly: true` and the same requested `sectionIds`, `includeContact`, `includeLinks`, `includeImages`, `paper` and `filename` that will be used for download. Review compatibility warnings and non-embedded font substitutions before fetching the actual bytes. Portraits are default-off; only explicitly selected supported JPEGs are included. Download returns base64 .docx bytes, filename, MIME type, revision and warnings. Native text flow may paginate differently; never claim Word compatibility from LibreOffice alone. Do not change revisions on failure or save/publish through export.
+
+### Reusable knowledge blocks
+
+`workspace` returns private knowledge entries, including optional `content` trees. Each tree keeps semantic node types, text, dates, nesting and hidden state; it does not carry a resume template or typography. Search category, text and nested content to find evidence. `fact_save` accepts an optional one-element `content` array using the resume node schema. Existing text-only facts remain valid. A copied block is independent and references the originating fact; do not overwrite another draft or assume subsequent fact edits refresh it. Confirm the intended content with the owner before saving or applying it.
