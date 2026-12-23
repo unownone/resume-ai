@@ -1,0 +1,20 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {appendPdfPage,emptyPdfEvidence} from "./pdf-import-evidence.ts";
+import {attachPdfContinuation,proposePdfContinuations} from "./pdf-continuation-review.ts";
+import {stageImport,type ImportEvidence} from "../server/import-evidence.ts";
+import type {PdfFontEvidence} from "./pdf-font-review.ts";
+import {applyPdfLinePitch,proposePdfLinePitch} from "./pdf-line-pitch-review.ts";
+test("source pitch uses only verified editable continuations and matching measured face, preserving all text",()=>{
+ const source:PdfFontEvidence=emptyPdfEvidence();
+ appendPdfPage(source,{number:1,width:612,height:792,rotation:0,items:[{str:"A long fictional line with a final phrase",transform:[10,0,0,10,44,700],width:492,height:10,fontName:"font",hasEOL:true},{str:"continued text",transform:[10,0,0,10,44,688],width:75,height:10,fontName:"font",hasEOL:true}],annotations:[],fonts:new Map(),convert:(x,y)=>[x,792-y]});
+ source.observedFaceNames={"pdf-row-1":"Inter-Regular","pdf-row-2":"Inter-Regular"};
+ const original:ImportEvidence=source.evidence,pairs=proposePdfContinuations(source,original);assert.equal(pairs.length,1);
+ const review=attachPdfContinuation(source,original,pairs[0]);const staged=stageImport(review),node=staged.children[0];
+ node.typography={font:"Inter",size:10,weight:400,italic:false};
+ const propose=()=>proposePdfLinePitch(source,review,staged.provenance,staged.children,pairs);
+ const p=propose();assert.equal(p.length,1);assert.equal(p[0].lineHeight,1.2);assert.equal(p[0].pitchPt,12);
+ const result=applyPdfLinePitch(staged.children,p);assert.equal(result[0].typography?.lineHeight,1.2);assert.equal(result[0].text,node.text);assert.deepEqual(result[0].richText,node.richText);assert.equal(node.typography?.lineHeight,undefined);
+ source.observedFaceNames!["pdf-row-2"]="Inter-Bold";assert.deepEqual(propose(),[]);source.observedFaceNames!["pdf-row-2"]="Inter-Regular";
+ source.warnings.push({page:1,code:"multi_column_reading_order_requires_review"});assert.deepEqual(propose(),[]);
+});

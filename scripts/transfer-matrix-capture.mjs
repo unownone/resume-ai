@@ -55,7 +55,7 @@ try{
  // Preserve independently detected paper, if the product offers the reviewed choice.
  const paper=dialog.getByLabel(/Use (detected source|declared TeX) paper:/);
  if(await paper.count()&&await paper.isEnabled())await paper.check();
- for(const label of [/Use measured source text sizes/,/Use exact-name bundled source faces/,/Use measured uniform source text colors/,/Use observed left text inset:/,/Use verified mixed source emphasis/,/Use verified source date typography:/]) {
+ for(const label of [/Use measured source text sizes/,/Use exact-name bundled source faces/,/Use measured uniform source text colors/,/Use observed left text inset:/,/Use verified mixed source emphasis/,/Use verified source date typography:/,/Use reviewed source line pitch/]) {
   const option=dialog.getByLabel(label);if(await option.count()&&await option.isEnabled())await option.check();
  }
  const acknowledgement=dialog.getByLabel("I reviewed the original values, proposed changes and remaining limitations");

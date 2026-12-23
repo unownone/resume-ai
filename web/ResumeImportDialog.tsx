@@ -1,3 +1,4 @@
+import {applyPdfLinePitch,proposePdfLinePitch} from "./pdf-line-pitch-review.ts";
 import {proposePdfDateTypography} from "./pdf-date-typography-review.ts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Field, FieldLabel, Input, Checkbox, FieldDescription, Spinner, NativeSelect,NativeSelectOption, Collapsible,CollapsibleTrigger,CollapsibleContent } from "@unownone/destiny";
@@ -63,9 +64,10 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [preserveSizes,setPreserveSizes]=useState(false),[preserveFonts,setPreserveFonts]=useState(false),[preserveColors,setPreserveColors]=useState(false),[preserveEmphasis,setPreserveEmphasis]=useState(false);
   const [datePairs,setDatePairs]=useState<DatePair[]>([]);
   const [acceptedDateFace,setAcceptedDateFace]=useState("");
+  const [acceptedPitch,setAcceptedPitch]=useState("");
   const [continuations,setContinuations]=useState<ContinuationPair[]>([]);
   const [preserveInset,setPreserveInset]=useState(false),[adjustInset,setAdjustInset]=useState<string|null>(null);
-  const clearPdfReview=()=>{setAcceptedDateFace("");setDatePairs([]);setContinuations([]);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);};
+  const clearPdfReview=()=>{setAcceptedPitch("");setAcceptedDateFace("");setDatePairs([]);setContinuations([]);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);};
   const [restaged,setRestaged]=useState(false);
   const [paperWarning,setPaperWarning]=useState<string|undefined>(undefined);
   useEffect(()=>()=>active.current?.abort(),[]);
@@ -229,7 +231,11 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const colorProposals=pdfSource&&reviewEvidence&&candidate?proposePdfColors(pdfSource,reviewEvidence,reviewProvenance,candidate.children):[];
   const emphasisProposals=pdfSource&&reviewEvidence&&candidate?proposePdfRunEmphasis(pdfSource,reviewEvidence,reviewProvenance,candidate.children):[];
   const coloredChildren=styledChildren&&(preserveColors?applyPdfColors(styledChildren,colorProposals):styledChildren);
-  const reviewedChildren=coloredChildren&&(preserveEmphasis?applyPdfRunEmphasis(coloredChildren,emphasisProposals):coloredChildren);
+  const emphasizedChildren=coloredChildren&&(preserveEmphasis?applyPdfRunEmphasis(coloredChildren,emphasisProposals):coloredChildren);
+  const pitchProposals=pdfSource&&reviewEvidence&&emphasizedChildren&&preserveSizes&&preserveFonts?proposePdfLinePitch(pdfSource,reviewEvidence,reviewProvenance,emphasizedChildren,continuations):[];
+  const pitchKey=pitchProposals.length?JSON.stringify([reviewEvidence,emphasizedChildren,pitchProposals]):"";
+  useEffect(()=>setAcceptedPitch(""),[pitchKey]);
+  const reviewedChildren=emphasizedChildren&&(pitchKey&&acceptedPitch===pitchKey?applyPdfLinePitch(emphasizedChildren,pitchProposals):emphasizedChildren);
   const observedFonts=pdfSource?[...new Set([
     ...Object.values(pdfSource.observedFaceNames??{}),
     ...pdfSource.evidence.rows.flatMap(row=>row.observedFont?[row.observedFont]:[]),
@@ -317,6 +323,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
         <TransferSummary items={[{label:"Source",value:"Page "+pair.page+" · "+pair.roleSourceId+" + "+pair.dateSourceId},{label:"Date",value:pair.text},{label:"Impact",value:"The independently extracted date is now rendered with its role. Restore its source row before editing the role grouping."}]}/>
         <Button variant="outline" onClick={()=>reviewDatePair(pair,true)}>Restore separate date {pair.text}</Button>
       </TransferFinding>)}
+      {!!pitchProposals.length&&<Field><div className="row"><Checkbox id="review-source-pitch" checked={acceptedPitch===pitchKey} onCheckedChange={v=>{setAcceptedPitch(v===true?pitchKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-pitch">Use reviewed source line pitch ({pitchProposals.length} paragraphs)</FieldLabel></div><FieldDescription>Verified source baselines of explicitly joined lines with the same measured bundled face and size. This does not force wrapping or page breaks.</FieldDescription></Field>}
       {dateFace&&<Field><div className="row"><Checkbox id="review-date-face" checked={acceptedDateFace===dateFaceKey} onCheckedChange={v=>{setAcceptedDateFace(v===true?dateFaceKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-date-face">Use verified source date typography: {dateFace.font} · {dateFace.size} pt{dateFace.italic?" · italic":""}</FieldLabel></div><FieldDescription>Every attached date independently matches the same bundled regular face and source size. Mixed or edited dates keep the existing date style.</FieldDescription></Field>}
       {observedFonts.length>0&&<Collapsible><CollapsibleTrigger asChild><Button variant="ghost">Review observed font mappings ({observedFonts.length})</Button></CollapsibleTrigger><CollapsibleContent>
         {observedFonts.map(name=>{const suggestion=pdfFontSuggestion(name);return <TransferFinding severity="warning" title="Source font" key={name}>

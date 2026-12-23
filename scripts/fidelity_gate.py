@@ -12,6 +12,8 @@ from pathlib import Path
 import re
 import unicodedata
 from PIL import Image, ImageChops
+from fidelity_styles import compare_styles
+from fidelity_link_findings import bounded_link_findings
 
 STRICT_PERCENT = 10
 RGB_TOLERANCE = 0
@@ -81,7 +83,13 @@ def page_structure(expected, actual):
     if not actual_text and not actual.get("images", 0):
         failures.append("unexpected_blank_output")
     # The occurrence geometry gate elsewhere additionally checks clickable area.
-    if Counter(expected["links"]) != Counter(actual["links"]):
+    geometry=[]
+    if "linkRects" in expected or "linkRects" in actual:
+        try:
+            geometry=bounded_link_findings(expected,actual)
+            if geometry:failures.append("hyperlink_geometry_differs")
+        except (KeyError,TypeError,ValueError,AttributeError):failures.append("hyperlink_geometry_unavailable")
+    elif Counter(expected["links"]) != Counter(actual["links"]):
         failures.append("hyperlink_occurrences_differ")
     if expected.get("images") is None or actual.get("images") is None:
         failures.append("image_evidence_unavailable")
@@ -96,10 +104,11 @@ def page_structure(expected, actual):
     return {"passed": not failures, "failures": failures, "text_differences": text_differences,
             "expected_text_length": len(expected_text), "actual_text_length": len(actual_text),
             "expected_links": len(expected["links"]), "actual_links": len(actual["links"]),
+            "link_geometry_findings":geometry,
             "expected_images": expected.get("images"), "actual_images": actual.get("images")}
 
 
-def compare_documents(expected_pages, actual_pages, diff_dir=None, label="comparison"):
+def compare_documents(expected_pages, actual_pages, diff_dir=None, label="comparison", *, require_styles=False):
     """Pages are ordered dictionaries with raster Path, text, links, images, size.
     Missing content or unavailable render artifacts fail rather than disappearing.
     """
@@ -119,6 +128,9 @@ def compare_documents(expected_pages, actual_pages, diff_dir=None, label="compar
                     row["raster"] = compare_raster(left, right, diff_path)
                 row["structure"] = page_structure(expected, actual)
                 row["passed"] = row["raster"]["passed"] and row["structure"]["passed"]
+                if require_styles or "styleRuns" in expected or "styleRuns" in actual:
+                    row["style"]=compare_styles(expected.get("styleRuns"),actual.get("styleRuns"),expected.get("text"),actual.get("text"))
+                    row["passed"]=row["passed"] and row["style"]["passed"]
             except (OSError, KeyError, ValueError, TypeError) as exc:
                 row.update(passed=False, reason="unavailable_evidence", detail=str(exc))
         results.append(row)

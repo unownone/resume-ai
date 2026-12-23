@@ -8,6 +8,7 @@ export async function captureSavedPreview(page, draft, dir, {guest=false}={}) {
   await page.locator(".preview-frame .resume-sheet .sheet-block").first().waitFor();
   await page.waitForFunction((id) => Boolean(document.querySelector('.preview-frame [data-block-id="' + id + '"]')), draft.children[0].id);
   await page.evaluate(() => document.fonts.ready);
+  await page.locator(".shell .toast").waitFor({state:"hidden",timeout:15000});
   await page.mouse.move(0, 0);
   await page.locator(".preview-frame [data-selected]").evaluateAll((nodes) => {
     for (const node of nodes) node.removeAttribute("data-selected");
@@ -63,7 +64,21 @@ export async function captureSavedPreview(page, draft, dir, {guest=false}={}) {
     // Read their DOM content in document order instead of ignoring extra PDF text.
     const renderedText = [...sheet.querySelectorAll(".sheet-block, .sheet-portrait:not(:has(img))")]
       .map(node => node.innerText).join("\n");
-    return { page: idx + 1, renderedText, images: sheet.querySelectorAll("img").length, size: [paper.width * px, paper.height * px], inset: parseFloat(getComputedStyle(sheet).paddingLeft) * px,
+    let serial=0;
+    const styleRuns=[...sheet.querySelectorAll('.sheet-block, .sheet-portrait:not(:has(img))')].flatMap(block=>{
+      const walker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT),rows=[];
+      while(walker.nextNode()){
+        const n=walker.currentNode,p=n.parentElement;
+        if(!p||!n.textContent.trim()||p.closest('.sheet-block, .sheet-portrait')!==block)continue;
+        const c=getComputedStyle(p),r=document.createRange();r.selectNodeContents(n);
+        if(!r.getClientRects().length||c.visibility==='hidden'||c.display==='none')continue;
+        let marker=p.getAttribute('data-fidelity-font-node');if(!marker){marker=idx+'-'+(++serial);p.setAttribute('data-fidelity-font-node',marker);}
+        const leaf=p.childNodes.length===1&&p.firstChild===n,transformOK=leaf||c.textTransform==='none';
+        let underline=false,strike=false;for(let e=p;e&&sheet.contains(e);e=e.parentElement){const d=getComputedStyle(e).textDecorationLine;underline||=d.includes('underline');strike||=d.includes('line-through');}
+        rows.push({text:leaf?p.innerText:n.textContent,rawText:n.textContent,marker,childIndex:[...p.childNodes].indexOf(n),transformOK,color:c.color,requestedFamily:c.fontFamily,bold:Number(c.fontWeight)>=600,italic:/italic|oblique/.test(c.fontStyle),underline,strike,sizePt:parseFloat(c.fontSize)*px,rects:[...r.getClientRects()].map(x=>[x.left-paper.left,x.top-paper.top,x.right-paper.left,x.bottom-paper.top].map(v=>v*px)),fontVerified:false});
+      }return rows;
+    });
+    return { page: idx + 1, renderedText, styleRuns, images: sheet.querySelectorAll("img").length, size: [paper.width * px, paper.height * px], inset: parseFloat(getComputedStyle(sheet).paddingLeft) * px,
       blocks: [...sheet.querySelectorAll(".sheet-block")].map(block => ({ id:block.dataset.blockId, ...read(block),
         dates: block.querySelector(".sheet-dates") ? read(block.querySelector(".sheet-dates")) : null,
         links: [...block.querySelectorAll("a[href]")].map((anchor) => ({
@@ -73,6 +88,15 @@ export async function captureSavedPreview(page, draft, dir, {guest=false}={}) {
         })),
       })) };
   }));
+  let cdp;
+  try{
+    cdp=await page.context().newCDPSession(page);try{await cdp.send('DOM.enable',{includeWhitespace:'all'})}catch{await cdp.send('DOM.enable')};await cdp.send('CSS.enable');
+    const {root}=await cdp.send('DOM.getDocument',{depth:-1,pierce:true});const parents=new Map();
+    function visit(n){const a=n.attributes??[];const i=a.indexOf('data-fidelity-font-node');if(i>=0)parents.set(a[i+1],n);for(const child of n.children??[])visit(child);for(const shadow of n.shadowRoots??[])visit(shadow)}visit(root);
+    async function observed(nodeId){if(!nodeId)return null;try{const {fonts}=await cdp.send('CSS.getPlatformFontsForNode',{nodeId});const nonempty=fonts.filter(f=>Number(f.glyphCount)>0);if(!nonempty.length||nonempty.some(f=>!f.postScriptName))return null;const names=new Set(nonempty.map(f=>f.postScriptName+'|'+f.isCustomFont));return names.size===1?{family:nonempty[0].postScriptName,fonts:nonempty}:null}catch{return null}}
+    const parentCache=new Map();for(const p of preview)for(const row of p.styleRuns){const parent=parents.get(row.marker);if(!parent||!row.transformOK)continue;let child=parent.children?.[row.childIndex];if(child?.nodeName!=='#text'||child.nodeValue!==row.rawText){const same=(parent.children??[]).filter(n=>n.nodeName==='#text'&&n.nodeValue===row.rawText);child=same.length===1?same[0]:undefined;}let proof=await observed(child?.nodeId);if(!proof){if(!parentCache.has(parent.nodeId))parentCache.set(parent.nodeId,await observed(parent.nodeId));proof=parentCache.get(parent.nodeId);}if(proof){row.family=proof.family;row.fontSources=proof.fonts;row.fontVerified=true;}}
+  }catch(error){console.error('Actual browser face evidence unavailable',String(error));}finally{await cdp?.detach().catch(()=>{});await page.locator('[data-fidelity-font-node]').evaluateAll(nodes=>nodes.forEach(n=>n.removeAttribute('data-fidelity-font-node')));}
+  for(const p of preview)for(const row of p.styleRuns){delete row.marker;delete row.childIndex;delete row.rawText;delete row.transformOK;}
   writeFileSync(resolve(dir, "preview.json"), JSON.stringify({revision:draft.revision,design:draft.design,pages:preview}, null, 2));
   return pages;
 }

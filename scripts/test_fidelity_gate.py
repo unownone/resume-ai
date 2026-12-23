@@ -120,6 +120,17 @@ class StrictGateTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.pin(self.root,dict(path="../outside.pdf",sha256="0"*64),self.root/"bad.pdf")
 
+    def test_pinned_case_inventory_rejects_omission_and_replacement(self):
+        module=self.matrix_module()
+        ref=dict(path="source.pdf",sha256="a"*64)
+        case=dict(id="known",source_format="pdf",source_input=ref,source_reference_pdf=ref)
+        rejection=dict(kind="hostile-archive",source_input=ref)
+        pins=dict(cases=[case],rejection_inputs=[rejection])
+        module.validate_pinned_cases(dict(cases=[case],rejections=[rejection]),pins)
+        with self.assertRaises(ValueError):module.validate_pinned_cases(dict(cases=[],rejections=[rejection]),pins)
+        with self.assertRaises(ValueError):module.validate_pinned_cases(dict(cases=[case|{"source_reference_pdf":ref|{"sha256":"b"*64}}],rejections=[rejection]),pins)
+        with self.assertRaises(ValueError):module.validate_pinned_cases(dict(cases=[case],rejections=[]),pins)
+
     def test_matrix_without_cases_fails_explicitly(self):
         module=self.matrix_module()
         manifest=self.root/"manifest.json"

@@ -14,6 +14,7 @@ import zipfile
 import fitz
 
 from fidelity_gate import compare_documents, DPI, RGB_TOLERANCE, STRICT_PERCENT
+from fidelity_styles import family as canonical_face
 
 INPUTS = {"pdf", "tex", "zip"}
 OUTPUTS = {"pdf", "latex-zip", "docx"}
@@ -67,11 +68,28 @@ def validate_artifact(path, kind):
 def pdf_pages(path, dest, label):
     pages = []
     with fitz.open(path) as doc:
+        embedded={}
         for i, page in enumerate(doc, 1):
+            statuses={}
+            for font in page.get_fonts(full=True):
+                xref=font[0]
+                if xref not in embedded:
+                    try:
+                        name,ext,_,data=doc.extract_font(xref);embedded[xref]=(name,bool(data) and ext not in ("n/a",""))
+                    except (ValueError,RuntimeError,TypeError):embedded[xref]=(None,False)
+                name,proved=embedded[xref]
+                for label_name in [font[3],name]:
+                    try:statuses.setdefault(canonical_face(label_name),set()).add(proved)
+                    except ValueError:pass
+            def proven_face(name):
+                try:return statuses.get(canonical_face(name))=={True}
+                except ValueError:return False
             out = dest / f"{label}-{i}.png"
             page.get_pixmap(matrix=fitz.Matrix(DPI/72,DPI/72), alpha=False).save(out)
             pages.append(dict(raster=out, text=page.get_text(), size=[page.rect.width,page.rect.height],
-                links=[l["uri"] for l in page.get_links() if "uri" in l], images=len(page.get_image_info())))
+                links=[l["uri"] for l in page.get_links() if "uri" in l], images=len(page.get_image_info()),
+                linkRects=[dict(target=l["uri"],rect=list(l["from"])) for l in page.get_links() if "uri" in l],
+                styleRuns=[dict(text=s["text"],color=f"#{s['color']:06x}",family=s["font"],fontVerified=proven_face(s["font"]),bold=bool(s["flags"]&16),italic=bool(s["flags"]&2),sizePt=s["size"],rects=[list(s["bbox"])]) for b in page.get_text("dict")["blocks"] for l in b.get("lines",[]) for s in l["spans"]]))
     return pages
 
 
@@ -90,7 +108,7 @@ def preview_pages(root, spec, expected_revision):
         result.append(dict(raster=resolve_evidence(root, rasters[i-1]), size=page["size"],
             text=page["renderedText"],
             links=[l["href"] for b in page["blocks"] for l in b["links"] if l["href"]],
-            images=page.get("images")))
+            images=page.get("images"),styleRuns=page.get("styleRuns"),linkRects=[dict(target=l["href"],rect=r) for b in page["blocks"] for l in b["links"] if l["href"] for r in l.get("fragments",[])]))
     return evidence, result
 
 
@@ -108,7 +126,7 @@ def audit_case(root, case, out):
     if preview["design"] != fixture["design"]:
         raise ValueError("Saved preview design does not match pinned revision")
     reference = pdf_pages(resolve_evidence(root, case["source_reference_pdf"]), out, "source")
-    source_gate = compare_documents(reference, saved_pages, out / "diffs", "source-to-saved-preview")
+    source_gate = compare_documents(reference, saved_pages, out / "diffs", "source-to-saved-preview",require_styles=True)
     names = set()
     outputs = {}
     source_outputs = {}
@@ -143,18 +161,33 @@ def audit_case(root, case, out):
         else:
             raise ValueError("No approved comparison reference for selection")
         actual_pages = pdf_pages(rendered_path, out, kind)
-        outputs[kind] = compare_documents(selected_pages, actual_pages, out / "diffs", f"selected-preview-to-{kind}")
+        outputs[kind] = compare_documents(selected_pages, actual_pages, out / "diffs", f"selected-preview-to-{kind}",require_styles=True)
         # Report source-to-export separately. For approved deliberate selection/reflow,
         # compare against the explicitly approved reference, not the full source.
         if selection["kind"] == "same-as-saved":
-            source_outputs[kind] = compare_documents(reference, actual_pages, out / "diffs", f"source-to-{kind}")
+            source_outputs[kind] = compare_documents(reference, actual_pages, out / "diffs", f"source-to-{kind}",require_styles=True)
     missing = sorted(OUTPUTS - names)
     return dict(passed=source_gate["passed"] and not missing and all(v["passed"] for v in outputs.values()) and all(v["passed"] for v in source_outputs.values()),
                 source_to_saved_preview=source_gate, selected_preview_to_exports=outputs,
                 source_to_exports=source_outputs, missing_outputs=missing)
 
 
-def audit(manifest_path, output_dir):
+def validate_pinned_cases(spec, pins):
+    def case_keys(rows):
+        pairs={c["id"]:(c["source_format"],c["source_input"]["sha256"],c["source_reference_pdf"]["sha256"]) for c in rows}
+        if len(pairs)!=len(rows):raise ValueError("Duplicate corpus case IDs")
+        return pairs
+    if case_keys(pins["cases"])!=case_keys(spec["cases"]+spec.get("blocked_cases",[])):
+        raise ValueError("Pinned corpus cases missing, extra or changed")
+    def rejection_keys(rows):
+        pairs={c["kind"]:c["source_input"]["sha256"] for c in rows}
+        if len(pairs)!=len(rows):raise ValueError("Duplicate rejection controls")
+        return pairs
+    if rejection_keys(pins["rejection_inputs"])!=rejection_keys(spec.get("rejections",[])):
+        raise ValueError("Pinned rejection controls missing, extra or changed")
+
+
+def audit(manifest_path, output_dir, pins=None):
     spec = json.loads(manifest_path.read_text())
     if spec.get("schemaVersion") != 1 or spec.get("dpi") != DPI or spec.get("rgb_tolerance") != RGB_TOLERANCE:
         raise ValueError("Unrecognized/potentially relaxed gate configuration")
@@ -162,6 +195,9 @@ def audit(manifest_path, output_dir):
     results = {}
     formats, coverage = set(), set()
     failures = []
+    if pins is not None:
+        try:validate_pinned_cases(spec,pins)
+        except (KeyError,ValueError,TypeError) as exc:failures.append(str(exc))
     for case in spec["cases"]:
         cid = case.get("id", "")
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,79}", cid) or cid in results:
@@ -224,7 +260,8 @@ def main():
     a = p.parse_args()
     a.output.mkdir(parents=True, exist_ok=True)
     try:
-        result = audit(a.manifest.resolve(), a.output.resolve())
+        pins=json.loads((Path(__file__).resolve().parent.parent/"test/fixtures/fictional-resume-input-manifest.json").read_text())
+        result = audit(a.manifest.resolve(), a.output.resolve(),pins)
     except Exception as exc:
         result = {"passed": False, "error": str(exc)}
     (a.output/"matrix-results.json").write_text(json.dumps(result, indent=2, ensure_ascii=False))

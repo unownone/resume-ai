@@ -66,8 +66,22 @@ def main():
     output=a.output.resolve()
     if output.is_relative_to(REPO) or output.is_relative_to(root):
         raise ValueError("Use a fresh external output directory")
-    output.mkdir(parents=True,exist_ok=False)
     spec=json.loads(manifest.read_text())
+    if spec!=json.loads((REPO/"test/fixtures/fictional-resume-input-manifest.json").read_text()):
+        raise ValueError("Input manifest differs from repository-pinned independent corpus")
+    # Fail before starting a browser/native job if any selected source bytes differ.
+    for entry in spec["cases"]:
+        if a.case and entry["id"] not in a.case:continue
+        for key in ["source_input","source_reference_pdf"]:
+            descriptor=entry[key];path=(root/descriptor["path"]).resolve()
+            if not path.is_relative_to(root) or not path.is_file() or digest(path)!=descriptor["sha256"]:
+                raise ValueError("Pinned source artifact missing or changed: "+str(path))
+    if not a.case:
+        for entry in spec["rejection_inputs"]:
+            descriptor=entry["source_input"];path=(root/descriptor["path"]).resolve()
+            if not path.is_relative_to(root) or not path.is_file() or digest(path)!=descriptor["sha256"]:
+                raise ValueError("Pinned rejection input missing or changed: "+str(path))
+    output.mkdir(parents=True,exist_ok=False)
     if spec["schemaVersion"]!=1 or not spec["kind"].startswith("inputs-only"):
         raise ValueError("Expected independently authored inputs-only manifest")
     shutil.copyfile(manifest,output/"input-manifest.json")
