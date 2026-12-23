@@ -267,7 +267,10 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
       suppressFirstGap=false;
       const tracking = bounded(portable?typography.letterSpacing:node.typography?.letterSpacing, -2, 6) ??
         (portable&&!design.layout?(node.type==="header"?-.035*size:node.type==="section"?-.02*size:undefined):undefined);
-      const trackingCommand = tracking === undefined ? "" :
+      // Every emitted row has its own scoped font selection and TeX group.
+      // Explicit zero suppresses the template tracking default without invoking
+      // fontspec LetterSpace=0, which would unnecessarily alter shaping.
+      const trackingCommand = tracking === undefined || tracking === 0 ? "" :
         String.raw`\addfontfeatures{LetterSpace=${Number((100 * tracking / size).toFixed(4))}}`;
       // Project CSS line boxes only in the layout-free single-column base
       // when every actually used pinned face shares the same hhea metrics.

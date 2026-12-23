@@ -178,3 +178,84 @@ Location\par
  const x=parseTexProject(map(bad));assert.equal(Object.values(x.sourceTypography??{}).some(t=>t.topSkip),false,bad);
  }
 });
+
+test("verified ordinary article has untracked headings, exact role-to-first-list pitch and ordinary marker ink; ambiguous source suppresses them",()=>{
+ const doc=String.raw`\documentclass[letterpaper,10pt]{article}
+\usepackage{fontspec}
+\usepackage{geometry}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\geometry{letterpaper,top=14mm,bottom=16mm,left=15mm,right=15mm}
+\setmainfont{Inter}
+\definecolor{ink}{HTML}{192B3B}
+\definecolor{accent}{HTML}{175B83}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2pt}
+\setlist[itemize]{leftmargin=14pt,itemsep=2pt,topsep=3pt,parsep=0pt,partopsep=0pt}
+\newcommand{\heading}[1]{{\large\bfseries\color{ink}#1}\par}
+\newcommand{\rolecell}[2]{\textbf{#1}\hfill\textit{#2}\par}
+\begin{document}
+\heading{Experience}
+\rolecell{Fictional Role}{2020--2024}
+\begin{itemize}
+\item First ordinary item.
+\item Second ordinary item.
+\end{itemize}
+\end{document}`;
+ const p=parseTexProject(map(doc)),n=flat(p.nodes),proof=p.sourceTypography!;
+ assert.equal(proof[n[0].id].letterSpacing,0);
+ assert.deepEqual(proof[n[2].id].baselinePitch,{previousSourceId:n[1].id,distancePt:16.9365,basis:"literal-role-list-entry"});
+ assert.equal(proof[n[2].id].itemize?.color,"#000000");assert.equal(proof[n[3].id].itemize?.color,"#000000");
+ for(const bad of [doc.replace("\\begin{document}","\\begin{document}\n\\unverifiedMacro"),doc.replace("\\setmainfont{Inter}","\\setmainfont[LetterSpace=2]{Inter}"),doc.replace("\\heading{Experience}","\\heading{Experience}\\kern1pt")]){
+  const x=parseTexProject(map(bad));assert.equal(Object.values(x.sourceTypography??{}).some(v=>v.letterSpacing===0),false,bad);
+ }
+ const gap=parseTexProject(map(doc.replace("\\begin{itemize}","\\vspace{3pt}\n\\begin{itemize}")));
+ assert.equal(Object.values(gap.sourceTypography??{}).some(v=>v.baselinePitch?.basis==="literal-role-list-entry"),false);
+ const colored=parseTexProject(map(doc.replace("\\begin{itemize}","\\color{accent}\n\\begin{itemize}")));
+ assert.equal(Object.values(colored.sourceTypography??{}).some(v=>v.itemize?.color!==undefined),false);
+});
+
+test('reachable strictly literal local style retains authored ink, link, divider and first display evidence; unsafe styles fail closed',()=>{
+ const entry=String.raw`\documentclass[letterpaper,10pt]{article}
+\usepackage{resume-layout}
+\begin{document}
+\input{parts/body}
+\end{document}`;
+ const style=String.raw`\ProvidesPackage{resume-layout}[2026/12/22 fixture]
+\RequirePackage{fontspec}
+\RequirePackage{geometry}
+\RequirePackage{xcolor}
+\RequirePackage{hyperref}
+\geometry{letterpaper,top=14mm,bottom=16mm,left=15mm,right=15mm}
+\setmainfont{Inter}
+\definecolor{ink}{HTML}{192B3B}
+\definecolor{accent}{HTML}{175B83}
+\hypersetup{colorlinks=true,urlcolor=accent,linkcolor=accent,pdfborder={0 0 0}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2pt}
+\pagestyle{empty}
+\raggedright
+\newcommand{\heading}[1]{\vspace{5pt}{\large\bfseries\color{ink}#1}\par\vspace{-2pt}{\color{accent}\rule{\linewidth}{0.55pt}}\vspace{1pt}\par}`;
+ const content=String.raw`{\Huge\bfseries\color{ink} Fictional Person}\par
+\heading{Profile}
+Body \href{https://example.test}{Portfolio}.\par`;
+ const parse=(local=style,root=entry,extras:Record<string,string>={})=>parseTexProject(new Map(Object.entries({'main.tex':root,'resume-layout.sty':local,'parts/body.tex':content,...extras}).map(([k,v])=>[k,new TextEncoder().encode(v)])),'main.tex');
+ const p=parse(),n=flat(p.nodes),proof=p.sourceTypography!;
+ assert.deepEqual(p.sourceDesign?.linkStyle,{color:'#175b83',underlineLinks:false});
+ assert.equal(proof[n[0].id].color,'#192b3b');assert.equal(proof[n[1].id].color,'#192b3b');
+ assert.equal(proof[n[1].id].divider?.color,'#175b83');
+ assert.equal(n[2].richText?.find(r=>r.href)?.color,'#175b83');
+ // A leading literal input at top-level preserves the first display; include
+ // or a preceding non-whitespace/control command cannot establish that fact.
+ assert.deepEqual(proof[n[0].id].topSkip,{distancePt:9.9626,basis:"literal-article-first-display"});
+ for(const root of [entry.replace("\\input{parts/body}","\\include{parts/body}"),entry.replace("\\input{parts/body}","\\vspace{4pt}\n\\input{parts/body}")]){
+  assert.equal(Object.values(parse(style,root).sourceTypography??{}).some(v=>v.topSkip),false);
+ }
+ const direct=parse(style,entry.replace('\\input{parts/body}',content));
+ assert.deepEqual(direct.sourceTypography?.[flat(direct.nodes)[0].id]?.topSkip,{distancePt:9.9626,basis:'literal-article-first-display'});
+ for(const bad of [style.replace('ProvidesPackage{resume-layout}','ProvidesPackage{wrong-name}'),style+'\n\\RequirePackage{unverified}',style+'\n\\newcommand{\\mystery}[1]{\\color{accent}#1}',style+'\n\\setlength{\\topskip}{20pt}',style+'\n\\color{accent}']){
+  const x=parse(bad);assert.equal(x.sourceDesign?.linkStyle,undefined,bad);assert.equal(Object.values(x.sourceTypography??{}).some(v=>v.color||v.topSkip),false,bad);
+ }
+ const shadow=parse(style,entry,{'xcolor.sty':'\\ProvidesPackage{xcolor}'});assert.equal(shadow.sourceDesign?.linkStyle,undefined);
+ const extra=parse(style,entry,{'unused.sty':'\\ProvidesPackage{unused}'});assert.equal(extra.sourceDesign?.linkStyle,undefined);
+});

@@ -216,3 +216,19 @@ test("direct nonportable TeX trailing detail remains an ordinary native right-al
  assert.match(value,/\\href\{https:\/\/example.test\/training\}\{Training\}\\hfill \{\\href\{https:\/\/example.test\/cert\}\{Certificate\}\}/);
  assert.doesNotMatch(value,/ResumeAIStyledTrailingDetail/);
 });
+
+test("explicit zero tracking suppresses the heading default without mutating the next scoped native row",async()=>{
+ const {latexZip}=await import("./index.ts"),{readTexZip}=await import("./project-import.ts");
+ const draft=seed(true).drafts[0];
+ draft.children=[{id:"first",type:"section",text:"Tracked heading",typography:{font:"Inter",size:12,letterSpacing:.24}},
+ {id:"second",type:"section",text:"Untracked heading",typography:{font:"Inter",size:12,letterSpacing:0}},
+ {id:"third",type:"section",text:"Default heading",typography:{font:"Inter",size:12}}];
+ const source=new TextDecoder().decode((await readTexZip(latexZip(draft))).get("main.tex"));
+ const body=source.split("\\begin{document}")[1];
+ assert.match(body,/\\addfontfeatures\{LetterSpace=2\}/);
+ assert.match(body,/\\addfontfeatures\{LetterSpace=-2\}/);
+ assert.doesNotMatch(body,/\\addfontfeatures\{LetterSpace=0\}/);
+ const beforeUntracked=body.slice(body.indexOf("Tracked heading"),body.indexOf("Untracked heading"));
+ assert.match(beforeUntracked,/\\par\}/);
+ assert.doesNotMatch(beforeUntracked,/\\addfontfeatures\{LetterSpace=/);
+});

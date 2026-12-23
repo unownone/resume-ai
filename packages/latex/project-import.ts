@@ -199,7 +199,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
     const font=all("sourceFont"),size=all("sourceSize"),lineHeight=all("sourceLeading");
     const colors=visible.map((r,i)=>r.color??observed[i]?.sourceColor),color=colors[0]&&colors.every(c=>c===colors[0])?colors[0]:undefined;
     return {...(typeof font==="string"?{font}:{}),...(typeof size==="number"?{size}:{}),
-      ...(typeof lineHeight==="number"?{lineHeight}:{}),...(color?{color}:{}),
+      ...(typeof lineHeight==="number"?{lineHeight}:{}),...(color?{color}:{}),...(staticSource?.untracked&&typeof font==="string"&&typeof size==="number"?{letterSpacing:0}:{}),
       ...(size!==undefined?{weight:visible.every(r=>r.bold)?700:400}:{}),...(visible.every(r=>r.italic)?{italic:true}:{})};
   };
   let expanded = 0;
@@ -237,7 +237,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const graphicDirs: string[] = [];
   type Marks = Omit<RichTextRun, "text"> & SourceMarks;
   const sourceMarks=():SourceMarks=>{const normal=staticSource?.size("normalsize");return {sourceFont:staticSource?.mainFont,sourceSize:normal?.size,sourceLeading:normal?.lineHeight,sourceColor:staticSource?.ink?.defaultColor};};
-  function visit(file: string, bodyOnly: boolean, definitionsOnly = false) {
+  function visit(file: string, bodyOnly: boolean, definitionsOnly = false, firstDisplayInput = false) {
     if (active.has(file)) throw new Error("Cyclic TeX inputs");
     if (active.size > 16) throw new Error("TeX input nesting exceeds limit");
     const source = sources.get(file)!;
@@ -390,7 +390,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
     }
     if(definitionsOnly){active.delete(file);return;}
     if(bodyOnly&&!issues.some(issue=>issue.kind==="missing-asset"&&/^(Class|Style) /.test(issue.message)))staticSource=staticTexTypography(preamble,[...reachableDeclarations.values()],[...sources.values()],
-      [...files.keys()].some(path=>/(^|\/)article\.cls$/i.test(path)),[...files.keys()]);
+      [...files.keys()].some(path=>/(^|\/)article\.cls$/i.test(path)),[...files.keys()],new Map([...reachableDeclarations].filter(([path])=>/\.sty$/i.test(path))));
     let runs: RichTextRun[] = [];
     let kind: ResumeNodeType = "paragraph";
     let previousBoundary:{id:string;end:number;kind:"regular"|"section";exitPitchPt?:number}|undefined;
@@ -403,7 +403,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       if(layoutReported)return;layoutReported=true;
       report(index,"unsupported","Explicit TeX typography and positioning not applied · review hierarchy and layout");
     }
-    const environmentStack: {name:string;index:number;listProof?:boolean;items?:number;beginOffset?:number;entranceRole?:string;firstBoundary?:boolean}[]=[];
+    const environmentStack: {name:string;index:number;listProof?:boolean;items?:number;beginOffset?:number;entranceRole?:string;firstBoundary?:boolean;markerColor?:string}[]=[];
     let previousRole:{end:number;id:string}|undefined;
     let previousList:{end:number;id:string}|undefined;
     const lastId=()=>expandedNodes?"tex-"+(expandedNodes-1):undefined;
@@ -424,14 +424,18 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       const visible=runs.some(r=>r.text.trim()),ordinary=visible&&kind==="paragraph"&&(sameBase||scoped)&&explicitEnd!==undefined&&!environmentStack.some(scope=>/^(itemize|enumerate|description|tabular|multicols|array|math)$/.test(scope.name));
       const pitch=ordinary&&previousBoundary&&previous===previousBoundary.id&&normalPitch!==undefined?literalPitch(previousBoundary.id,previousBoundary.kind==="section"?(previousBoundary.exitPitchPt??NaN):normalPitch,previousBoundary.kind==="section"?"literal-section-exit":"literal-paragraph"):undefined;
       const marker=staticSource?.list?.marker;
+      const plainMarker=marker&&(({color,...rest})=>rest)(marker);
+      const roleListPitch=proof?.gapBasis==="literal-list-boundary"&&previousRole?.id===previous&&previous!==undefined&&
+        staticSource?.normalBaselinePt!==undefined&&staticSource.list&&sourceTypography[previous]?.font===style.font&&sourceTypography[previous]?.size===style.size?
+        literalPitch(previous,staticSource.normalBaselinePt+staticSource.list.boundaryGap,"literal-role-list-entry"):undefined;
       const itemize=kind==="bullet"&&list?.name==="itemize"&&list.listProof&&sameBase&&marker&&
         environmentStack.filter(x=>x.name==="itemize").length===1&&style.font===marker.font&&style.size===marker.sizePt&&
-        runs.filter(r=>r.text.trim()).every(r=>!r.bold&&!r.italic&&r.sizePt===undefined)?marker:undefined;
-      const topSkip=bodyOnly&&expandedNodes===0&&ordinary&&scoped&&scopedDisplay&&whitespaceOnly(offset,scopedDisplay.start)&&
+        runs.filter(r=>r.text.trim()).every(r=>!r.bold&&!r.italic&&r.sizePt===undefined)?{...plainMarker!,...(marker.color&&list.markerColor===marker.color&&style.color===marker.color?{color:marker.color}:{})}:undefined;
+      const topSkip=(bodyOnly||firstDisplayInput)&&expandedNodes===0&&ordinary&&scoped&&scopedDisplay&&whitespaceOnly(offset,scopedDisplay.start)&&
         staticSource?.topSkipPt!==undefined&&style.font===staticSource.mainFont&&style.weight===700&&!style.italic&&
         runs.filter(r=>r.text.trim()).every(r=>r.bold&&!r.href&&!r.italic&&r.sizePt===undefined&&r.spacePt===undefined)?
         {distancePt:staticSource.topSkipPt,basis:"literal-article-first-display" as const}:undefined;
-      emit(kind,runs,undefined,{...proof,...(topSkip?{topSkip}:{}),...(pitch?{baselinePitch:pitch}:{}),...(itemize?{itemize}:{})});
+      emit(kind,runs,undefined,{...proof,...(topSkip?{topSkip}:{}),...(roleListPitch||pitch?{baselinePitch:roleListPitch??pitch}:{}),...(itemize?{itemize}:{})});
       if(visible)previousBoundary=ordinary&&lastId()?{id:lastId()!,end:explicitEnd!,kind:"regular"}:undefined;
       runs = []; kind = "paragraph";scopedDisplay=undefined;
     };
@@ -597,7 +601,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           const name=g?value(g):bare![1];
           const asset=resolve(name,["",".tex"]);
           if(!asset.found||!sources.has(asset.found)||!/\.tex$/i.test(asset.found))report(index,"missing-content","Referenced TeX content was not imported",asset.found??asset.expected);
-          else visit(asset.found,false);
+          else visit(asset.found,false,false,cmd==="input"&&!!g&&depth===0&&(bodyOnly||firstDisplayInput)&&expandedNodes===0&&environmentStack.length===0&&whitespaceOnly(offset,index));
           continue;
         }
         if(cmd==="includegraphics"){
@@ -742,7 +746,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
             for(const scope of environmentStack)if(scope.name==="itemize")scope.listProof=false;
           if(cmd==="begin")environmentStack.push({name:environment,index,
             ...(environment==="itemize"?{listProof:!option&&!listOption&&!environmentStack.some(s=>s.name==="itemize"||s.name==="enumerate"),
-              items:0,beginOffset:i,entranceRole:previousRole&&lastId()===previousRole.id&&whitespaceOnly(previousRole.end,index)?previousRole.id:undefined}:{})});
+              items:0,beginOffset:i,markerColor:marks.sourceColor,entranceRole:previousRole&&lastId()===previousRole.id&&whitespaceOnly(previousRole.end,index)?previousRole.id:undefined}:{})});
           else if(environmentStack.at(-1)?.name===environment)environmentStack.pop();
           else report(index,"missing-content","Unmatched TeX environment closing: "+environment);
           if(/^(math|displaymath|equation\*?|align\*?|gather\*?|multline\*?|array)$/.test(environment))math=cmd==="begin";

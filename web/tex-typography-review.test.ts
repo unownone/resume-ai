@@ -63,3 +63,12 @@ test("topskip proposal is independently bound to first display, exact staged evi
  const changed=structuredClone(stage.children);changed[0].text="Changed";
  assert.equal(proposeTexTypography(source,source.evidence,stage.provenance,changed,"Letter").topSkip,undefined);
 });
+
+test("untracked verified source rows allow headings to override template tracking without changing unknown descendants",async()=>{
+ const source=await parsed(),staged=stageImport(source.evidence),p=proposeTexTypography(source,source.evidence,staged.provenance,staged.children,"Letter");
+ assert.equal(p.rows.find(r=>r.blockId===staged.children[0].id)?.typography.letterSpacing,0);
+ assert.equal(p.pitches.filter(p=>p.basis==="literal-role-list-entry").length,1);
+ const mixed=structuredClone(source),id=source.evidence.rows[2].sourceId;delete mixed.sourceTypography[id].letterSpacing;
+ const q=proposeTexTypography(mixed,mixed.evidence,staged.provenance,staged.children,"Letter");
+ assert.equal(q.rows.find(r=>r.blockId===staged.children[0].id)?.typography.letterSpacing,undefined);
+});

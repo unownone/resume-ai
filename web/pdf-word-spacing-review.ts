@@ -9,7 +9,7 @@ type Row=ImportEvidence["rows"][number];
 const text=(r:Row)=>r.runs.map(x=>x.text).join("");
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const median=(a:readonly number[])=>[...a].sort((x,y)=>x-y)[Math.floor(a.length/2)];
-type GapProof={medianEm:number;minEm:number;maxEm:number;count:number};
+export type GapProof={medianEm:number;minEm:number;maxEm:number;count:number;valuesEm:readonly number[]};
 
 /** Every interior body whitespace must have an independently matched
  * glyph/TJ width. The literal bullet marker and its following separator
@@ -33,12 +33,26 @@ export function exactPdfWordAdvances(source:PdfFontEvidence,id:string):GapProof|
  }
  if(raw.slice(cursor).trim()||actual.size!==wanted.length||wanted.some(i=>!actual.has(i)))return;
  const values=wanted.map(i=>actual.get(i)!);
- return {medianEm:median(values),minEm:Math.min(...values),maxEm:Math.max(...values),count:values.length};
+ return {medianEm:median(values),minEm:Math.min(...values),maxEm:Math.max(...values),count:values.length,valuesEm:values};
 }
 export type PdfJustificationProposal={sourceId:string;blockId:string;page:number;firstSpaceEm:number;lastSpaceEm:number;rightEdgePt:number};
 const flat=(nodes:readonly ResumeNode[]):ResumeNode[]=>nodes.flatMap(n=>[n,...flat(n.children??[])]);
 
-/** Opt-in only for an exact joined two-line paragraph with normal final-line
+/** A repeated source adjustment, not a wide sentence space or a dispersed
+ * pattern. Every value is already an exact lexical glyph/TJ witness within
+ * [.15,.65]em. The same majority must be shifted in the median's direction
+ * and the observed values must separately cluster near that median. */
+function concentratedAdjustedGaps(line:GapProof,normal:GapProof):boolean{
+ const delta=line.medianEm-normal.medianEm;
+ if(Math.abs(delta)<.04)return false;
+ const direction=Math.sign(delta),shift=Math.max(.012,normal.medianEm*.05),required=Math.ceil(line.count*.7);
+ if(line.valuesEm.length!==line.count)return false;
+ const shifted=line.valuesEm.filter(v=>direction*(v-normal.medianEm)>=shift).length;
+ const clustered=line.valuesEm.filter(v=>Math.abs(v-line.medianEm)<=.015).length;
+ return shifted>=required&&clustered>=required;
+}
+
+/** Opt-in only for an exact joined paragraph with normal final-line
  * advances, a shorter final line, and repeated independent same-region
  * nonfinal edges with substantially adjusted word advances. No inferred
  * source style from proximity to one right margin, or a single wide blank. */
@@ -56,7 +70,7 @@ export function proposePdfJustification(source:PdfFontEvidence,review:ImportEvid
   if(!a||!last||!size||!face||!exactBundledPdfFace(face)||geometry.some(r=>!r||r.measuredSizePt!==size)||ids.some(id=>source.observedFaceNames![id]!==face))return;
   const gaps=ids.map(id=>exactPdfWordAdvances(source,id));if(gaps.some(g=>!g))return;
   const p=gaps[0]!,q=gaps.at(-1)!;
-  if(q.maxEm-q.minEm>.01||gaps.slice(0,-1).some(g=>g!.maxEm-g!.minEm>.03||Math.abs(g!.medianEm-q.medianEm)<.04))return;
+  if(q.maxEm-q.minEm>.01||gaps.slice(0,-1).some(g=>!concentratedAdjustedGaps(g!,q)))return;
   const right=Math.max(...rows.map(r=>r.bbox[2])),left=Math.min(...rows.map(r=>r.bbox[0]));
   if(right-last.bbox[2]<size*1.5||geometry.slice(0,-1).some(r=>Math.abs(r!.bbox[2]-right)>.75||r!.bbox[2]-r!.bbox[0]<(right-left)*.62))return;
   return {pair,face,size,group,right,p,q};

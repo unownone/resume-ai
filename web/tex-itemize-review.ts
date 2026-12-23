@@ -24,7 +24,7 @@ export function proposeTexItemizeGeometry(source:Source,review:ImportEvidence,re
    if(node.type==="list"&&!node.hidden&&!node.listStyle&&node.children?.length&&node.children.every(x=>x.type==="bullet"&&!x.hidden&&!x.listStyle&&!x.children?.length)){
     const rows=node.children.map(n=>{const sourceId=byBlock.get(n.id),proof=sourceId&&source.sourceTypography[sourceId]?.itemize;
      const t=n.typography;if(!sourceId||!proof||t?.font!==proof.font||t.size!==proof.sizePt||t.weight!==400||t.italic!==false||
-      (t.letterSpacing??0)!==0||t.underline||t.strike||!Number.isFinite(proof.bodyIndentPt)||!Number.isFinite(proof.labelGapPt)||proof.bodyIndentPt<=proof.labelGapPt)return;
+      (t.letterSpacing??0)!==0||t.underline||t.strike||(proof.color!==undefined&&(!/^#[0-9a-f]{6}$/iu.test(proof.color)||t.color!==proof.color))||!Number.isFinite(proof.bodyIndentPt)||!Number.isFinite(proof.labelGapPt)||proof.bodyIndentPt<=proof.labelGapPt)return;
      return {sourceId,blockId:n.id,proof};
     });
     const first=rows[0];

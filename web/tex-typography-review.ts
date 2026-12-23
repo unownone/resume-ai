@@ -20,7 +20,7 @@ const bounded=(x:unknown,min:number,max:number):x is number=>typeof x==="number"
 const font=(x:unknown):x is string=>typeof x==="string"&&pdfSupportedFamily(x);
 const shape=(nodes:readonly ResumeNode[]):unknown=>nodes.map(n=>({id:n.id,type:n.type,kind:n.kind,text:n.text,richText:n.richText,dates:n.dates,hidden:!!n.hidden,children:shape(n.children??[])}));
 const empty=():TexTypographyProposal=>({rows:[],gaps:[],pitches:[],dividers:[],design:{}});
-const fields=["font","size","weight","lineHeight","italic","color"] as const;
+const fields=["font","size","weight","lineHeight","italic","color","letterSpacing"] as const;
 
 /** This is a local, revision-bound proposal only. No source metadata is part
  * of the imported transport or saved canonical tree until explicitly accepted.
@@ -54,6 +54,7 @@ export function proposeTexTypography(source:TexTypographySource,review:ImportEvi
     // a verified nonitalic body separate from its parent.
     if(t.size!==undefined)t.italic=p.italic===true;
     if(p.color&&/^#[0-9a-f]{6}$/iu.test(p.color))t.color=p.color.toLowerCase();
+    if(p.letterSpacing===0&&t.font&&t.size!==undefined)t.letterSpacing=0;
    }
    const inherits=node.type==="section"||node.type==="header";
    for(const field of fields){
@@ -118,7 +119,7 @@ export function proposeTexTypography(source:TexTypographySource,review:ImportEvi
   const d=proof.divider;
   if(d&&node.type==="section"&&/^#[0-9a-f]{6}$/iu.test(d.color)&&bounded(d.widthPt,.25,3)&&bounded(d.baselineDistancePt,0,24))result.dividers.push({sourceId:row.sourceId,blockId:ref.blockId,...d});
   const pitch=proof.baselinePitch,previous=review.rows[i-1],previousRef=previous&&refs.find(r=>r.sourceId===previous.sourceId);
-  if(pitch&&previous&&previousRef&&pitch.previousSourceId===previous.sourceId&&bounded(pitch.distancePt,.1,120)&&["literal-paragraph","literal-section-entry","literal-section-exit","literal-list-section-entry","literal-list-role-entry"].includes(pitch.basis)&&byBlock.get(previousRef.blockId)?.typography.size&&byBlock.get(previousRef.blockId)?.typography.font)
+  if(pitch&&previous&&previousRef&&pitch.previousSourceId===previous.sourceId&&bounded(pitch.distancePt,.1,120)&&["literal-paragraph","literal-section-entry","literal-section-exit","literal-list-section-entry","literal-list-role-entry","literal-role-list-entry"].includes(pitch.basis)&&byBlock.get(previousRef.blockId)?.typography.size&&byBlock.get(previousRef.blockId)?.typography.font)
    result.pitches.push({sourceId:row.sourceId,blockId:ref.blockId,previousSourceId:previous.sourceId,previousBlockId:previousRef.blockId,distancePt:pitch.distancePt,basis:pitch.basis});
  }
  return result;

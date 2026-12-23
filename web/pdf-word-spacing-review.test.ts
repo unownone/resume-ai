@@ -30,3 +30,26 @@ test("ragged natural text, missing whitespace witness, altered source edges and 
  const s=source(),{stage,review,pairs}=check(s);stage.children[0].typography!.font="Inter";
  assert.equal(proposePdfJustification(s,review,stage.provenance,stage.children,pairs).length,1);
 });
+
+test("concentrated majority adjustment accepts one independently measured sentence-space outlier without inferring a single-gap pattern",()=>{
+ const s=source(),r0=s.visualEvidence!.rows.r0[0].wordAdvances!,r2=s.visualEvidence!.rows.r2[0].wordAdvances!;
+ r0[2].em=.57;r2[3].em=.56;
+ const proof=exactPdfWordAdvances(s,"r0");assert.ok(proof);
+ assert.deepEqual(proof.valuesEm,r0.map(g=>g.em));
+ assert.equal(check(s).proposal.length,2);
+ // Both compressed and expanded full lines are possible under justification.
+ const compressed=source();for(const key of ["r0","r2"]){const gaps=compressed.visualEvidence!.rows[key][0].wordAdvances!;for(const g of gaps)g.em=.20;gaps[2].em=.29;}
+ assert.equal(check(compressed).proposal.length,2);
+});
+
+test("robust concentrated-gap proof rejects single outlier, half-shifted, dispersed, nonuniform final and missing independent corroboration",()=>{
+ const variants=[
+  (s:PdfFontEvidence)=>{for(const key of ["r0","r2"]){const gaps=s.visualEvidence!.rows[key][0].wordAdvances!;for(const g of gaps)g.em=.26;gaps[0].em=.57;}},
+  (s:PdfFontEvidence)=>{for(const key of ["r0","r2"]){const gaps=s.visualEvidence!.rows[key][0].wordAdvances!;gaps.forEach((g,i)=>g.em=i<Math.ceil(gaps.length/2)?.45:.26);}},
+  (s:PdfFontEvidence)=>{for(const key of ["r0","r2"]){const gaps=s.visualEvidence!.rows[key][0].wordAdvances!;gaps.forEach((g,i)=>g.em=.33+i*.035);}},
+  (s:PdfFontEvidence)=>{for(const key of ["r1","r3"])s.visualEvidence!.rows[key][0].wordAdvances![0].em=.29;},
+  (s:PdfFontEvidence)=>{s.visualEvidence!.rows.r2[0].wordAdvances!.pop();},
+  (s:PdfFontEvidence)=>{for(const g of s.visualEvidence!.rows.r2[0].wordAdvances!)g.em=.26;},
+ ];
+ for(const change of variants){const s=source();change(s);assert.deepEqual(check(s).proposal,[]);}
+});
