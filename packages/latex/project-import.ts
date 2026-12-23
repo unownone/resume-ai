@@ -1,0 +1,688 @@
+import type { ResumeNode, ResumeNodeType, RichTextRun, PaperSize } from "../domain/types.ts";
+
+import { defaultFontName, pdfSupportedFamily } from "../fonts/catalog.ts";
+import { safeHref } from "../domain/rich-text.ts";
+
+export interface TexProjectIssue {
+  kind: "missing-content" | "missing-asset" | "unsupported";
+  file: string;
+  line: number;
+  message: string;
+  /** Resolved or proposed archive-relative path, never an external location. */
+  path?: string;
+  fontMatch?: string;
+  proposedFallback?: string;
+}
+
+const decoder = new TextDecoder("utf-8", { fatal: true });
+const LIMIT = 24 * 1024 * 1024;
+const FILES = 128;
+const DEPTH = 24;
+
+function safePath(path: string) {
+  if (!path || path.length > 300 || /[\\:\x00-\x1f\x7f]/.test(path) ||
+      path.split("/").some((part) => !part || part === "." || part === "..")) {
+    throw new Error("Unsafe TeX project path");
+  }
+  return path;
+}
+
+export function texPathKey(path: string) {
+  return safePath(path).normalize("NFC").toLowerCase();
+}
+
+// Preserve character offsets and newlines for diagnostics. A percent is
+// escaped only if an odd number of preceding backslashes escapes it.
+function uncomment(text: string) {
+  return text.replace(/(?:^|[^\\])(\\\\)*%[^\r\n]*/g,
+    (match) => match.slice(0, match.indexOf("%")) + " ".repeat(match.length - match.indexOf("%")));
+}
+
+type Span = { start: number; end: number; next: number };
+function group(text: string, start: number, end: number, open = "{", close = "}"): Span | undefined {
+  while (start < end && /\s/.test(text[start])) start++;
+  if (text[start] !== open) return;
+  const stack = [close];
+  for (let i = start + 1; i < end; i++) {
+    if (text[i] === "\\") { i++; continue; }
+    if (text[i] === stack.at(-1)) {
+      stack.pop();
+      if (!stack.length) return { start: start + 1, end: i, next: i + 1 };
+    } else if (text[i] === "{") stack.push("}");
+    else if (open === "[" && text[i] === "[") stack.push("]");
+    if (stack.length > DEPTH) throw Error("TeX group nesting exceeds limit");
+  }
+  throw Error("Unclosed TeX group");
+}
+function commandAt(text: string, start: number, end: number) {
+  const name = /^[a-zA-Z]+\*?|^[^a-zA-Z]/.exec(text.slice(start + 1, Math.min(end, start + 258)))?.[0];
+  if (!name) throw Error("Incomplete TeX command");
+  return { name, next: start + 1 + name.length };
+}
+
+const textMarks: Record<string, keyof Omit<RichTextRun, "text" | "href">> = {
+  textbf:"bold", textit:"italic", emph:"italic", underline:"underline", uline:"underline", sout:"strike",
+};
+const symbols: Record<string, string> = {
+  textbackslash:"\\", textasciicircum:"^", textasciitilde:"~", textemdash:"—", textendash:"–", textbar:"|",
+  "%":"%", "$":"$", "#":"#", "&":"&", "_":"_", "{":"{", "}":"}", " ":" ",
+};
+const layoutArguments: Record<string, number> = {
+  vspace:1, hspace:1, fontsize:2, fontseries:1, fontshape:1, color:1, textcolor:1,
+  addfontfeatures:1, setlength:2, addtolength:2, pagestyle:1, thispagestyle:1,
+};
+const layoutWords = new Set(["selectfont","raggedright","raggedleft","centering","noindent","indent",
+  "small","footnotesize","normalsize","large","Large","LARGE","huge","Huge","smallskip","medskip","bigskip"]);
+const environments = new Set(["itemize","enumerate","description","center","flushleft","flushright"]);
+// Fixed, versioned writer signatures. We recognise their semantic data
+// only when the exact declarations are present; no user macro is evaluated.
+const knownDialect = {
+  ResumeAISection: {type:"section",decl:String.raw`\newcommand{\ResumeAISection}[1]{#1}`},
+  ResumeAIExperienceSection: {type:"section",decl:String.raw`\newcommand{\ResumeAIExperienceSection}[1]{#1}`},
+  ResumeAIHeader: {type:"header",decl:String.raw`\newcommand{\ResumeAIHeader}[1]{#1}`},
+  ResumeAIRole: {type:"role",decl:String.raw`\newcommand{\ResumeAIRole}[2]{#1\hfill {#2}}`},
+  ResumeAIEmployer: {type:"experience",decl:String.raw`\newcommand{\ResumeAIEmployer}[2]{#1\hfill {#2}}`},
+  ResumeAIBullet: {type:"bullet",decl:String.raw`\newcommand{\ResumeAIBullet}[1]{\textbullet{} #1}`},
+} as const;
+// TeX's conventional text-mode dash ligatures. Exact runs only; never
+// join across token/group boundaries or mutate explicit URL-like text.
+function proseDashes(text:string){
+  return text.split(/((?:https?:\/\/|mailto:|tel:)[^\s]+)/i).map((part,i)=>i%2?part:
+    part.replace(/(?<!-)---(?!-)|(?<!-)--(?!-)/g,run=>run.length===3?"—":"–")).join("");
+}
+// Merely classify a declared macro as forwarding text in ordinary font mode.
+// Never execute its definition. External/unknown or ambiguous definitions keep
+// literal punctuation and their existing unsupported-source finding.
+const proseWrapperCommands=new Set(["textbf","textit","emph","underline","uline","sout","bfseries","itshape",
+  "em","normalfont","mdseries","upshape","hfill","quad","qquad","par","item"]);
+function plainTextWrapper(body:string){
+  return !/\$|[~^]/.test(body)&&[...body.matchAll(/\\([a-zA-Z]+\*?|[^a-zA-Z])/g)]
+    .every(match=>proseWrapperCommands.has(match[1]));
+}
+const knownPackages = new Set(["fontspec","hyperref","xcolor","graphicx","geometry","enumitem","parskip",
+  "titlesec","array","fancyhdr","ulem","url","fontenc","inputenc","babel","lmodern"]);
+
+export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requested?: string) {
+  if (!files.size || files.size > FILES) throw new Error("Invalid TeX project file count");
+  let size = 0;
+  const sources = new Map<string, string>();
+  const paths = new Set<string>();
+  for (const [filename, bytes] of files) {
+    const key = texPathKey(filename);
+    if (paths.has(key)) throw Error("Duplicate TeX project path");
+    paths.add(key);
+    size += bytes.byteLength;
+    if (size > LIMIT) throw new Error("TeX project exceeds size limit");
+    if (/\.(?:tex|cls|sty)$/i.test(filename)) {
+      if (bytes.byteLength > 512 * 1024) throw new Error("TeX source exceeds size limit");
+      sources.set(filename, uncomment(decoder.decode(bytes)));
+    }
+  }
+  for (const path of paths) {
+    const components=path.split("/");
+    for(let i=1;i<components.length;i++)if(paths.has(components.slice(0,i).join("/")))throw Error("Conflicting TeX project paths");
+  }
+  const entries = [...sources].filter(([path, text]) => /\.tex$/i.test(path) && /\\begin\s*\{document\}/.test(text)).map(([path]) => path).sort();
+  if (requested && !entries.includes(requested)) throw new Error("Invalid TeX document entry");
+  const entry = requested ?? (entries.length === 1 ? entries[0] : undefined);
+  const nodes: ResumeNode[] = [];
+  const issues: TexProjectIssue[] = [];
+  const paperHints = new Set<PaperSize>();
+  let paperAmbiguous=false, supportedClassCount=0;
+  function paperOptions(options:string|undefined){
+    for(const raw of options?.split(",")??[]){
+      const token=raw.trim();
+      if(/^(?:paper\s*=\s*)?letterpaper$/.test(token))paperHints.add("Letter");
+      else if(/^(?:paper\s*=\s*)?a4paper$/.test(token))paperHints.add("A4");
+      else if(/paper|landscape|layout|orientation/i.test(token))paperAmbiguous=true;
+    }
+  }
+  if (!entry) return { entries, nodes, issues, declaredPaper:undefined, paperWarning:undefined };
+  const active = new Set<string>();
+  const declaredProseMacros=new Map<string,boolean>();
+  const declaredFontSwitches=new Set<string>();
+  const declaredMacroNames=new Set<string>();
+  const dynamicallyDefinedMacros=new Set([...sources.values()].flatMap(source=>
+    [...source.matchAll(/\\(?:def|gdef|edef|xdef|let|futurelet)\s*\\([a-zA-Z]+)/g)].map(match=>match[1])));
+  // Explicit font mapping changes disqualify conventional ligature inference.
+  // Scope is intentionally conservative across the bounded local project.
+  const conventionalDashes=![...sources.values()].some(source=>/Ligatures\s*=\s*(?:\{[^}]*NoTeX|NoTeX|ResetAll)|Mapping\s*=|RawFeature\s*=|\\(?:DisableLigatures|noligatures)\b/i.test(source));
+  type DialectName = keyof typeof knownDialect;
+  const dialect = new Set<DialectName>();
+  const rootSource=sources.get(entry)!;
+  const preamble=rootSource.slice(0,/\\begin\s*\{document\}/.exec(rootSource)!.index);
+  const preambleLines=preamble.split(/\r?\n/).map(line=>line.trim());
+  for(const name of Object.keys(knownDialect) as DialectName[]){
+    const declarations=preambleLines.filter(line=>/\\(?:newcommand|renewcommand|providecommand|def|let|edef)\b/.test(line)&&line.includes("\\"+name));
+    if(declarations.length===1&&declarations[0]===knownDialect[name].decl)dialect.add(name);
+  }
+  let expanded = 0;
+  let section: ResumeNode | undefined;
+  let expandedNodes = 0;
+  let tokenCount = 0;
+  const emit = (type: ResumeNodeType, richText: RichTextRun[], extra?: Pick<ResumeNode,"kind"|"dates">) => {
+    const first = richText.findIndex((run) => run.text.trim() !== "");
+    if (first === -1) return;
+    richText = richText.slice(first, richText.findLastIndex((run) => run.text.trim() !== "") + 1);
+    richText[0] = { ...richText[0], text: richText[0].text.trimStart() };
+    const last = richText.length - 1;
+    richText[last] = { ...richText[last], text: richText[last].text.trimEnd() };
+    const text = richText.map((run) => run.text).join("");
+    if (expandedNodes >= 2000) throw new Error("Too many imported blocks");
+    const node: ResumeNode = { id: "tex-" + (expandedNodes++), type, text, richText,...extra };
+    if(type==="header"){section=undefined;nodes.push(node);}
+    else if (type === "section") { section = node; nodes.push(node); }
+    else if (section) (section.children ??= []).push(node);
+    else nodes.push(node);
+  };
+  const dirname = (file: string) => file.includes("/") ? file.slice(0, file.lastIndexOf("/") + 1) : "";
+  const entryDir = dirname(entry);
+  const graphicDirs: string[] = [];
+  type Marks = Omit<RichTextRun, "text">;
+  function visit(file: string, bodyOnly: boolean, definitionsOnly = false) {
+    if (active.has(file)) throw new Error("Cyclic TeX inputs");
+    if (active.size > 16) throw new Error("TeX input nesting exceeds limit");
+    const source = sources.get(file)!;
+    expanded += source.length;
+    if (expanded > LIMIT || issues.length > 2000) throw new Error("TeX expansion exceeds limit");
+    active.add(file);
+    const start = bodyOnly ? /\\begin\s*\{document\}/.exec(source)! : null;
+    const offset = start ? start.index + start[0].length : 0;
+    const closing = bodyOnly ? /\\end\s*\{document\}/.exec(source.slice(offset)) : null;
+    if (bodyOnly && !closing) throw new Error("TeX document is missing its closing boundary");
+    const limit = closing ? offset + closing.index : source.length;
+    // Explicit page-register mutations, landscape wrappers, or dynamic
+    // declaration constructs make named-paper hints unsafe. Source is never
+    // compiled, so the result is advisory, not measured physical geometry.
+    if(/\\(?:paperwidth|paperheight|pdfpagewidth|pdfpageheight|pagewidth|pageheight|papersize|special|newgeometry|restoregeometry|loadgeometry|PassOptionsToPackage|PassOptionsToClass|pdfvariable|catcode|csname|directlua)\b|\\begin\s*\{landscape\}/.test(source))paperAmbiguous=true;
+    if(bodyOnly&&/\\(?:geometry|usepackage|documentclass)\b/.test(source.slice(offset,limit)))paperAmbiguous=true;
+    let seenGeometryCommands=0;
+    const dir = dirname(file);
+    const lineStarts = [0];
+    for (let i=0; i<source.length; i++) if(source[i]==="\n") lineStarts.push(i+1);
+    function report(index: number, kind: TexProjectIssue["kind"], message: string, path?: string,
+      extra?: Pick<TexProjectIssue, "fontMatch" | "proposedFallback">) {
+      let lo=0, hi=lineStarts.length;
+      while(hi-lo>1){const m=(lo+hi)>>1;if(lineStarts[m]<=index)lo=m;else hi=m}
+      issues.push({ kind, file, line:lo+1, message, ...(path ? { path } : {}), ...extra });
+      if (issues.length > 2000) throw new Error("Too many TeX import issues");
+    }
+    const value = (span: Span) => source.slice(span.start, span.end);
+    function resolve(name: string, suffixes: readonly string[], extraDirs: readonly string[] = []) {
+      name = name.trim();
+      while (name.startsWith("./")) name = name.slice(2);
+      safePath(name);
+      const directories = [...new Set([dir, entryDir, ...extraDirs])];
+      const candidates = directories.flatMap(base => suffixes.map(suffix => base + name + suffix));
+      // Do not silently choose among ambiguous copies in different paths.
+      const matches = [...new Set(candidates.filter(candidate=>files.has(candidate)))];
+      if (matches.length > 1) throw Error("Ambiguous TeX project dependency: " + name);
+      const suffix = /\.[a-z0-9]+$/i.test(name) ? "" : suffixes.find(s=>s) ?? "";
+      const proposedDir = !name.includes("/") && extraDirs.length === 1 ? extraDirs[0] : dir;
+      return {found:matches[0], expected:proposedDir + name + suffix};
+    }
+    function font(index:number, family:string, option?:string) {
+      const pathOption = /(?:^|,)\s*Path\s*=\s*\{?([^,{}]+)\}?/i.exec(option??"")?.[1].trim() ?? "";
+      const prefix = pathOption ? pathOption.replace(/\/?$/, "/") : "";
+      // A named library match is evidence of family availability, NOT a claim
+      // that the embedded source and local font bytes are identical.
+      if (!prefix && !/\.(ttf|otf)$/i.test(family) && pdfSupportedFamily(family)) {
+        report(index,"unsupported",`Font ${family} · exact library family match; review before use`,undefined,{fontMatch:family});
+        return;
+      }
+      for (const name of [family, ...[...(option??"").matchAll(/(?:^|,)\s*(?:BoldFont|ItalicFont|BoldItalicFont|UprightFont)\s*=\s*\{?([^,{}]+)\}?/gi)].map(m=>m[1].trim())]) {
+        const asset = resolve(prefix+name, ["", ".otf", ".ttf"]);
+        const extra = { proposedFallback: defaultFontName };
+        report(index, asset.found ? "unsupported" : "missing-asset",
+          `Font ${asset.found??name} ${asset.found?"found":"missing"} · proposed fallback: ${defaultFontName}; source font not automatically applied`,
+          asset.found??asset.expected,extra);
+      }
+    }
+    function dependency(index:number, name:string, argument:string, option?:string) {
+      if(name==="geometry"){seenGeometryCommands++;paperOptions(argument);return;}
+      if(name==="documentclass"){
+        supportedClassCount++;
+        if(/^(article|report|book)$/.test(argument.trim()))paperOptions(option);
+        else paperAmbiguous=true;
+      }
+      if((name==="usepackage"||name==="RequirePackage")&&argument.split(",").map(v=>v.trim()).includes("geometry"))paperOptions(option);
+      if(argument.split(",").some(v=>/^(lscape|pdflscape)$/.test(v.trim())))paperAmbiguous=true;
+      if(name==="setmainfont" || name==="setsansfont" || name==="setmonofont" || name==="fontspec"){
+        font(index,argument.trim(),option);return;
+      }
+      if(name==="graphicspath"){
+        const dirs=[...argument.matchAll(/\{([^{}]+)\}/g)].map(m=>m[1].trim().replace(/\/$/,""));
+        for(let directory of dirs){while(directory.startsWith("./"))directory=directory.slice(2);if(directory==="."){graphicDirs.push(dir);continue;}safePath(directory);graphicDirs.push(dir+directory+"/");}
+        return;
+      }
+      for(const part of argument.split(",").map(v=>v.trim())){
+        const isClass=name==="documentclass"||name==="LoadClass";
+        const asset=resolve(part,["",isClass?".cls":".sty"]);
+        if(!asset.found && (isClass ? /^(article|report|book)$/.test(part) : knownPackages.has(part)))continue;
+        const kind=isClass?"Class":"Style";
+        report(index,asset.found?"unsupported":"missing-asset",
+          `${kind} ${asset.found??part} ${asset.found?"found":"missing"} · not applied; supported body still parsed; generated content not recovered`,asset.found??asset.expected);
+        // Traverse dependency declarations only; no custom class/style code is
+        // evaluated, expanded or injected into the document body.
+        if(asset.found && sources.has(asset.found))visit(asset.found,false,true);
+      }
+    }
+    const titleFields: { kind: ResumeNodeType; span: Span }[] = [];
+    if(bodyOnly||definitionsOnly){
+      const declarationEnd=definitionsOnly?source.length:start!.index;
+      for(let i=0;i<declarationEnd;){
+        if(source[i]!=="\\"){i++;continue;}
+        if(++tokenCount>100000)throw Error("TeX token expansion exceeds limit");
+        const index=i, command=commandAt(source,i,declarationEnd);i=command.next;
+        const opt=group(source,i,declarationEnd,"[","]");if(opt)i=opt.next;
+        const arg=group(source,i,declarationEnd);
+        if (arg && /^(documentclass|usepackage|RequirePackage|LoadClass|setmainfont|setsansfont|setmonofont|graphicspath|geometry)$/.test(command.name)) {
+          dependency(index,command.name,value(arg),opt?value(opt):undefined);i=arg.next;
+        } else if (/^(input|include)$/.test(command.name)) {
+          if(!arg){report(index,"missing-content","Unsupported preamble input syntax");continue;}
+          const asset=resolve(value(arg),["",".tex"]);
+          report(index,asset.found?"unsupported":"missing-content",
+            asset.found?"Preamble input found · macros not expanded":"Required preamble input missing",asset.found??asset.expected);i=arg.next;
+          if(asset.found&&sources.has(asset.found))visit(asset.found,false,true);
+        } else if(command.name==="newfontfamily"){
+          // Recognize only a literal fontspec switch declaration, not its
+          // implementation or arbitrary macro expansion.
+          const match=/^\s*\\([a-zA-Z]+)\s*/.exec(source.slice(i,declarationEnd));
+          const opt=match&&group(source,i+match[0].length,declarationEnd,"[","]");
+          const family=match&&group(source,opt?.next??i+match[0].length,declarationEnd);
+          if(match&&family&&!dynamicallyDefinedMacros.has(match[1])){
+            if(declaredMacroNames.has(match[1]))declaredFontSwitches.delete(match[1]);
+            else declaredFontSwitches.add(match[1]);
+            declaredMacroNames.add(match[1]);
+            font(index,value(family).trim(),opt?value(opt):undefined);i=family.next;
+          }else report(index,"unsupported","Font declaration not applied; review source typography");
+        } else if (/^(newcommand|renewcommand|providecommand|def|newenvironment|renewenvironment|DeclareRobustCommand)$/.test(command.name)) {
+          const line=source.slice(index,source.indexOf("\n",index)<0?declarationEnd:Math.min(declarationEnd,source.indexOf("\n",index))).trim();
+          const declared=(Object.keys(knownDialect) as DialectName[]).find(name=>line.includes("\\"+name));
+          if (declared && (file!==entry||line!==knownDialect[declared].decl))dialect.delete(declared);
+          if (!declared || !dialect.has(declared))report(index,"unsupported","Preamble macro definition not expanded: "+command.name);
+          if(arg&&/^(newcommand|renewcommand|providecommand|DeclareRobustCommand)$/.test(command.name)){
+            const macro=/^\\([a-zA-Z]+)$/.exec(value(arg).trim())?.[1];
+            if(macro){
+              declaredMacroNames.add(macro);declaredFontSwitches.delete(macro);
+              const arity=group(source,arg.next,declarationEnd,"[","]");
+              const defaultArg=arity&&group(source,arity.next,declarationEnd,"[","]");
+              const definition=group(source,defaultArg?.next??arity?.next??arg.next,declarationEnd);
+              const safe=!!definition&&!!arity&&/^[1-9]$/.test(value(arity).trim())&&!defaultArg&&!declaredProseMacros.has(macro)&&
+                !dynamicallyDefinedMacros.has(macro)&&plainTextWrapper(value(definition));
+              declaredProseMacros.set(macro,safe);
+            }
+          }
+          // Do not scan dependency-like tokens inside a macro definition.
+          for(let count=0;count<4;count++){
+            const g=group(source,i,declarationEnd)||group(source,i,declarationEnd,"[","]");
+            if(!g)break;i=g.next;
+          }
+        } else if (arg && bodyOnly && /^(title|author|date)$/.test(command.name)) {
+          titleFields.push({kind:command.name==="title"?"header":"paragraph",span:arg});i=arg.next;
+        } else if (arg) i=arg.next;
+      }
+    }
+    const declarationSource=definitionsOnly?source:source.slice(0,offset);
+    if(bodyOnly||definitionsOnly){
+      const observed=(declarationSource.match(/\\geometry\b/g)??[]).length;
+      if(observed!==seenGeometryCommands)paperAmbiguous=true;
+    }
+    if(definitionsOnly){active.delete(file);return;}
+    let runs: RichTextRun[] = [];
+    let kind: ResumeNodeType = "paragraph";
+    let layoutReported=false;
+    function layoutNotice(index:number){
+      if(layoutReported)return;layoutReported=true;
+      report(index,"unsupported","Explicit TeX typography and positioning not applied · review hierarchy and layout");
+    }
+    const flush = () => { emit(kind, runs); runs = []; kind = "paragraph"; };
+    const environmentStack: {name:string;index:number}[]=[];
+    function put(text: string, marks: Marks) {
+      text=text.replace(/\s+/g," ");
+      if(!text)return;
+      const last=runs.at(-1);
+      if(last?.text.endsWith(" ")&&text.startsWith(" ")) text=text.slice(1);
+      if(!text)return;
+      const previous=runs.at(-1);
+      if(previous&&previous.href===marks.href&&["bold","italic","underline","strike"].every(k=>previous[k as keyof Marks]===marks[k as keyof Marks])) previous.text+=text;
+      else runs.push({text,...marks});
+    }
+    function parseRange(from:number,end:number,initial:Marks,depth:number,inline=false,literal=false){
+      if(depth>DEPTH)throw Error("TeX group nesting exceeds limit");
+      let marks={...initial};
+      let raw=literal,math=false;
+      for(let i=from;i<end;){
+        if(++tokenCount>100000)throw Error("TeX token expansion exceeds limit");
+        if(source[i]==="{"){
+          const span=group(source,i,end)!;
+          parseRange(span.start,span.end,marks,depth+1,inline,raw||math);i=span.next;continue;
+        }
+        if(source[i]==="}")throw Error("Unmatched TeX group");
+        if(source[i]!=="\\"){
+          let stop=i+1;
+          while(stop<end&&!/[\\{}]/.test(source[stop]))stop++;
+          for(const token of source.slice(i,stop).split(/(\n[ \t\r]*\n)/)){
+            if(!inline && /^\n[ \t\r]*\n$/.test(token))flush();
+            else for(const part of token.split(/(\$\$|\$)/)){
+              if(part==="$"||part==="$$"){math=!math;put(part,marks);}
+              else {
+                const visible=part.replaceAll("~"," ");
+                if(conventionalDashes&&!raw&&!math&&/-{4,}/.test(visible))
+                  report(i,"unsupported","Ambiguous dash run retained literally; review source typography");
+                put(conventionalDashes&&!raw&&!math?proseDashes(visible):visible,marks);
+              }
+            }
+          }
+          i=stop;continue;
+        }
+        const index=i, command=commandAt(source,i,end);i=command.next;
+        const cmd=command.name.length>1 ? command.name.replace(/\*$/,"") : command.name;
+        const option=cmd!=="verb"&&/^[a-z]/i.test(cmd) ? group(source,i,end,"[","]") : undefined;if(option)i=option.next;
+        const arg=()=>{const g=group(source,i,end);if(g)i=g.next;return g};
+        const parseArg=(g:Span|undefined,m:Marks=marks,preserveLiteral=raw||math)=>{
+          if(g)parseRange(g.start,g.end,m,depth+1,true,preserveLiteral);
+          else report(index,"unsupported","Missing argument for TeX command: "+cmd);
+        };
+        const requireArg=()=>{const g=arg();if(!g)throw Error("Missing required argument: "+cmd);return g};
+        if(Object.hasOwn(textMarks,cmd)){parseArg(arg(),{...marks,[textMarks[cmd]]:true});continue;}
+        if(cmd==="texttt"){layoutNotice(index);parseArg(requireArg(),marks,true);continue;}
+        if(cmd==="ttfamily"){raw=true;layoutNotice(index);continue;}
+        if(cmd==="rmfamily"||cmd==="sffamily"){raw=literal;layoutNotice(index);continue;}
+        if(cmd==="("||cmd==="["){math=true;report(index,"unsupported","Math formatting not applied");continue;}
+        if(cmd===")"||cmd==="]"){math=false;continue;}
+        if(cmd==="detokenize"){
+          report(index,"unsupported","Literal TeX argument retained without execution");
+          put(value(requireArg()),marks);continue;
+        }
+        if(cmd==="string"){
+          report(index,"unsupported","Literal TeX token retained without execution");
+          const hyphens=/^-+/.exec(source.slice(i,end))?.[0];
+          if(hyphens){put(hyphens,marks);i+=hyphens.length;}
+          else report(index,"missing-content","Non-dash literal token cannot be safely recovered");
+          continue;
+        }
+        if(cmd==="verb"){
+          report(index,"missing-content","Verbatim TeX command cannot be safely recovered");
+          const delimiter=source[i];
+          const close=delimiter&&!/\s/.test(delimiter)?source.indexOf(delimiter,i+1):-1;
+          if(close<0||close>=end)throw Error("Unclosed verbatim TeX command");
+          put(source.slice(i+1,close),marks);i=close+1;continue;
+        }
+        if(cmd==="href"||cmd==="url"){
+          const target=requireArg();
+          const href=safeHref(value(target).replace(/\\([%#&_{}$])/g,"$1"));
+          const label=cmd==="href"?requireArg():target;
+          if(!href)report(index,"unsupported","Unsafe or relative link omitted");
+          if(cmd==="url")put(value(target).replace(/\\([%#&_{}$])/g,"$1"),href?{...marks,href}:marks);
+          else parseArg(label,href?{...marks,href}:marks,raw||math||value(label)===value(target));
+          continue;
+        }
+        if(Object.hasOwn(symbols,cmd)){if(/^[a-z]/i.test(cmd)){const empty=group(source,i,end);if(empty&&empty.start===empty.end)i=empty.next;}put(symbols[cmd],marks);continue;}
+        if(cmd==="bfseries"||cmd==="itshape"||cmd==="em"||cmd==="normalfont"||cmd==="mdseries"||cmd==="upshape"){
+          if(cmd==="bfseries")marks.bold=true;
+          if(cmd==="itshape"||cmd==="em")marks.italic=true;
+          if(cmd==="normalfont"){marks={};raw=literal;}
+          if(cmd==="mdseries")delete marks.bold;
+          if(cmd==="upshape")delete marks.italic;
+          while(i<end&&/[ \t]/.test(source[i]))i++;continue;
+        }
+        if(cmd==="input"||cmd==="include"){
+          if(inline){arg();report(index,"missing-content","Nested inline TeX input cannot be safely staged");continue;}
+          flush();
+          const g=arg();
+          const bare=g?null:/^\s*([^\s\\{}]+)/.exec(source.slice(i,end));
+          if(bare)i+=bare[0].length;
+          if(!g&&!bare){report(index,"missing-content","Referenced TeX content path was not understood");continue;}
+          const name=g?value(g):bare![1];
+          const asset=resolve(name,["",".tex"]);
+          if(!asset.found||!sources.has(asset.found)||!/\.tex$/i.test(asset.found))report(index,"missing-content","Referenced TeX content was not imported",asset.found??asset.expected);
+          else visit(asset.found,false);
+          continue;
+        }
+        if(cmd==="includegraphics"){
+          const g=arg(),name=g?value(g).trim():"Graphic";
+          const asset=g?resolve(name,["",".png",".jpg",".jpeg",".pdf"],graphicDirs):undefined;
+          report(index,asset?.found?"unsupported":"missing-asset",
+            asset?.found?`${asset.found} found · photo not automatically applied`:`${name} missing · photo omitted`,asset?.found??asset?.expected);
+          continue;
+        }
+        if(!inline&&dialect.has(cmd as DialectName)){
+          const semantic=knownDialect[cmd as DialectName];
+          flush();
+          parseArg(requireArg());
+          const title=runs;runs=[];
+          let dates:string|undefined;
+          if(semantic.type==="role"||semantic.type==="experience"){
+            parseArg(requireArg());
+            dates=runs.map(r=>r.text).join("").trim()||undefined;
+            if(runs.some(r=>r.href)){
+              report(index,"unsupported","Linked date retained in the row text; review date association");
+              runs=[...title,{text:" "},...runs];dates=undefined;
+            }else runs=title;
+          } else runs=title;
+          if(dates&&!runs.some(r=>r.text.trim()))throw Error("Resume AI semantic date has no title");
+          emit(semantic.type,runs,{...(cmd==="ResumeAIExperienceSection"?{kind:"experience" as const}:{}),...(dates?{dates}:{})});
+          runs=[];continue;
+        }
+        if(cmd==="maketitle"&&!inline){
+          flush();
+          if(!titleFields.length)report(index,"unsupported","Title fields could not be recovered");
+          for(const field of titleFields){parseArg(field.span);emit(field.kind,runs);runs=[];}
+          continue;
+        }
+        if(/^(section|subsection|paragraph)$/.test(cmd)&&!inline){
+          flush();
+          const g=requireArg();
+          parseArg(g);
+          emit(cmd==="subsection"?"subtitle":"section",runs);runs=[];continue;
+        }
+        if(cmd==="item"||cmd==="par"||cmd==="textbullet"||cmd==="\\"||cmd==="newline"||cmd==="linebreak"||cmd==="newpage"||cmd==="clearpage"){
+          if(cmd==="textbullet"){const empty=group(source,i,end);if(empty&&empty.start===empty.end)i=empty.next;}
+          if(inline)put(" ",marks);
+          else {flush();if(cmd==="item"||cmd==="textbullet"){kind="bullet";if(option)parseArg(option);}}
+          if(cmd==="newpage"||cmd==="clearpage")report(index,"unsupported","Explicit page break requires layout review");
+          continue;
+        }
+        if(cmd==="begin"||cmd==="end"){
+          const g=requireArg(),environment=value(g);
+          if (/^(verbatim\*?|lstlisting|minted)$/.test(environment)) {
+            report(index,"missing-content","Verbatim TeX environment cannot be safely recovered: "+environment);
+            if(cmd==="begin"){
+              const closing="\\end{"+environment+"}",close=source.indexOf(closing,i);
+              if(close<0||close>=end)throw Error("Unclosed verbatim TeX environment");
+              put(source.slice(i,close),marks);i=close+closing.length;
+            }
+            continue;
+          }
+          if(cmd==="begin")environmentStack.push({name:environment,index});
+          else if(environmentStack.at(-1)?.name===environment)environmentStack.pop();
+          else report(index,"missing-content","Unmatched TeX environment closing: "+environment);
+          if(/^(math|displaymath|equation\*?|align\*?|gather\*?|multline\*?|array)$/.test(environment))math=cmd==="begin";
+          if(!environments.has(environment))report(index,"unsupported","Unsupported TeX environment: "+environment+" · body parsed as text");
+          if(cmd==="begin"){
+            // Placement belongs to these environment signatures, not visible
+            // text. Minipage allows position, height and inner position before
+            // the required width. For tabular* / tabularx the width comes
+            // first and the optional placement precedes the column spec.
+            const placements=(max:number)=>{
+              for(let j=0;j<max;j++){
+                const placement=group(source,i,end,"[","]");
+                if(!placement)break;
+                i=placement.next;
+              }
+            };
+            if(environment==="minipage"){placements(3);requireArg();}
+            else if(environment==="tabular"||environment==="array"){placements(1);requireArg();}
+            else if(environment==="tabular*"||environment==="tabularx"){requireArg();placements(1);requireArg();}
+            else if(environment==="multicols")requireArg();
+          }
+          if(!inline)flush();
+          continue;
+        }
+        if(cmd==="fontspec"||cmd==="setmainfont"||cmd==="setsansfont"||cmd==="setmonofont"){
+          const g=requireArg();font(index,value(g).trim(),option?value(option):undefined);layoutNotice(index);continue;
+        }
+        if(cmd==="hfill"||cmd==="quad"||cmd==="qquad"){if(cmd==="hfill")layoutNotice(index);put(" ",marks);continue;}
+        if(cmd==="fontseries"||cmd==="fontshape"){
+          const setting=value(requireArg());
+          if(cmd==="fontseries"){if(/^(b|bx)$/.test(setting))marks.bold=true;else if(setting==="m")delete marks.bold;}
+          if(cmd==="fontshape"){if(/^(it|sl)$/.test(setting))marks.italic=true;else if(setting==="n")delete marks.italic;}
+          continue;
+        }
+        if(cmd==="colorbox"||cmd==="fcolorbox"){
+          layoutNotice(index);
+          // Color names describe a layout decoration rather than words to
+          // keep. The content can contain a minipage, lists or paragraphs,
+          // so preserve the current block context instead of flattening it.
+          requireArg();
+          if(cmd==="fcolorbox")requireArg();
+          const content=requireArg();
+          parseRange(content.start,content.end,marks,depth+1,inline,raw||math);
+          continue;
+        }
+        if(Object.hasOwn(layoutArguments,cmd)){
+          layoutNotice(index);
+          for(let n=0;n<layoutArguments[cmd];n++)requireArg();
+          if(cmd==="textcolor")parseArg(arg());
+          continue;
+        }
+        if(layoutWords.has(cmd)){while(i<end&&/[ \t]/.test(source[i]))i++;continue;}
+        if(declaredFontSwitches.has(cmd)||/^(hrule|hline|strut|vfill|phantomsection)$/.test(cmd)){
+          layoutNotice(index);continue;
+        }
+        const dynamic = /^(?:verb\*?|if[a-zA-Z]*|else|fi|directlua|luaexec|csname|expandafter|edef|xdef|catcode|scantokens|loop|newcommand|renewcommand|providecommand|def|let)$/.test(command.name);
+        // Preserve visible arguments without interpreting user-defined macros.
+        // A command with no literal argument can inject content inaccessible
+        // to this static parser; block staging instead of silently dropping it.
+        let argumentCount=0;
+        for(let n=0;n<8;n++){const g=arg();if(!g)break;argumentCount++;if(n)put(" ",marks);parseArg(g,marks,raw||math||declaredProseMacros.get(cmd)!==true);}
+        report(index,dynamic||!argumentCount?"missing-content":"unsupported",
+          dynamic?"Dynamic TeX command cannot be safely recovered: "+command.name:
+          "Unsupported TeX command: "+command.name+(argumentCount?" · literal arguments retained; generated text not recovered":" · no recoverable literal content"));
+      }
+    }
+    if(!conventionalDashes&&/--/.test(source.slice(offset,limit))) {
+      report(offset,"unsupported","Explicit font mapping changes · dash sequences retained literally; review typography");
+    }
+    parseRange(offset,limit,{},0);
+    for(const unclosed of environmentStack)report(unclosed.index,"missing-content","Unclosed TeX environment: "+unclosed.name);
+    flush();
+    active.delete(file);
+  }
+  visit(entry, true);
+  const declaredPaper=!paperAmbiguous&&supportedClassCount===1&&paperHints.size===1?[...paperHints][0]:undefined;
+  const paperWarning=(!declaredPaper&&(paperHints.size>0||paperAmbiguous))
+    ?"TeX paper declaration is unsupported or conflicting; keep the current paper until reviewed.":undefined;
+  return { entries, entry, nodes, issues, declaredPaper, paperWarning };
+}
+
+/** Read a bounded UTF-8 ZIP in memory. Only stored/deflated regular files. */
+export async function readTexZip(bytes: Uint8Array, signal?: AbortSignal): Promise<Map<string, Uint8Array>> {
+  signal?.throwIfAborted();
+  if (bytes.length < 22 || bytes.length > LIMIT) throw new Error("Invalid ZIP size");
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const u16 = (n: number) => view.getUint16(n, true);
+  const u32 = (n: number) => view.getUint32(n, true);
+  const invalid = () => { throw new Error("Unsupported or malformed TeX ZIP"); };
+  let end = bytes.length - 22;
+  while (end >= Math.max(0, bytes.length - 65557) &&
+         (u32(end) !== 0x06054b50 || end + 22 + u16(end + 20) !== bytes.length)) end--;
+  if (end < 0 || end < bytes.length - 65557) return invalid();
+  const count = u16(end + 10);
+  const central = u32(end + 16);
+  if (!count || count > FILES || u16(end + 4) || u16(end + 6) ||
+      u16(end + 8) !== count || central + u32(end + 12) !== end) return invalid();
+  const seen = new Set<string>();
+  const metadata: { path: string; offset: number; header: number; recordEnd: number; compressed: number; size: number; method: number; crc: number }[] = [];
+  let total = 0;
+  let cursor = central;
+  for (let i = 0; i < count; i++) {
+    signal?.throwIfAborted();
+    if (cursor + 46 > end || u32(cursor) !== 0x02014b50) return invalid();
+    const flags = u16(cursor + 8), method = u16(cursor + 10);
+    const crc = u32(cursor + 16), compressed = u32(cursor + 20), size = u32(cursor + 24);
+    const length = u16(cursor + 28), extra = u16(cursor + 30), comment = u16(cursor + 32);
+    const header = u32(cursor + 42), mode = (u32(cursor + 38) >>> 16) & 0xf000;
+    if (u16(cursor + 34) || flags & ~0x808 || (method !== 0 && method !== 8) ||
+        (mode && mode !== 0x8000 && mode !== 0x4000) || cursor + 46 + length + extra + comment > end ||
+        header + 30 > central || u32(header) !== 0x04034b50 || u16(header + 6) !== flags ||
+        u16(header + 8) !== method) return invalid();
+    const name = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + length));
+    const dir = name.endsWith("/");
+    const path = safePath(dir ? name.slice(0, -1) : name);
+    const localNameLength = u16(header + 26);
+    const offset = header + 30 + localNameLength + u16(header + 28);
+    const payloadEnd = offset + compressed;
+    if (seen.has(texPathKey(path)) || (dir ? mode === 0x8000 : mode === 0x4000) ||
+        payloadEnd > central || localNameLength !== length ||
+        decoder.decode(bytes.subarray(header + 30, header + 30 + localNameLength)) !== name ||
+        (dir && size !== 0) || (method === 0 && compressed !== size)) return invalid();
+    let recordEnd = payloadEnd;
+    // When data-descriptor flags are absent, all local header fields must
+    // agree with the central directory. Otherwise validate the trailing
+    // descriptor, which is part of the occupied range (ZIP32 only).
+    if (!(flags & 8)) {
+      if (u32(header+14)!==crc || u32(header+18)!==compressed || u32(header+22)!==size) return invalid();
+    } else {
+      if ((u32(header+14)!==0 && u32(header+14)!==crc) ||
+          (u32(header+18)!==0 && u32(header+18)!==compressed) ||
+          (u32(header+22)!==0 && u32(header+22)!==size)) return invalid();
+      const signed = payloadEnd+16<=central && u32(payloadEnd)===0x08074b50 &&
+        u32(payloadEnd+4)===crc && u32(payloadEnd+8)===compressed && u32(payloadEnd+12)===size;
+      const unsigned = payloadEnd+12<=central && u32(payloadEnd)===crc &&
+        u32(payloadEnd+4)===compressed && u32(payloadEnd+8)===size;
+      if(!signed&&!unsigned)return invalid();
+      recordEnd += signed?16:12;
+    }
+    seen.add(texPathKey(path));
+    total += size;
+    if (total > LIMIT || size > Math.max(1024 * 1024, compressed * 200)) return invalid();
+    metadata.push({ path: name, offset, header, recordEnd, compressed, size, method, crc });
+    cursor += 46 + length + extra + comment;
+  }
+  if (cursor !== end) return invalid();
+  metadata.sort((a, b) => a.header - b.header);
+  const regularPaths = new Set(metadata.filter(item=>!item.path.endsWith("/")).map(item=>texPathKey(item.path)));
+  for (let i = 0; i < metadata.length; i++) {
+    if (i && metadata[i - 1].recordEnd > metadata[i].header) return invalid();
+    const components = metadata[i].path.replace(/\/$/,"").split("/");
+    for(let j=1;j<components.length;j++){
+      if(regularPaths.has(texPathKey(components.slice(0,j).join("/"))))return invalid();
+    }
+  }
+  const files = new Map<string, Uint8Array>();
+  for (const item of metadata) {
+    signal?.throwIfAborted();
+    if (item.path.endsWith("/")) continue;
+    const packed = bytes.slice(item.offset, item.offset + item.compressed);
+    let data = packed;
+    if (item.method === 8) {
+      const reader = new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+      data = new Uint8Array(item.size);
+      let written = 0;
+      try {
+        for (;;) {
+          signal?.throwIfAborted();
+          const result = await reader.read();
+          signal?.throwIfAborted();
+          if (result.done) break;
+          if (written + result.value.length > data.length) return invalid();
+          data.set(result.value, written);
+          written += result.value.length;
+        }
+        if (written !== data.length) return invalid();
+      } finally {
+        await reader.cancel();
+      }
+    }
+    let crc = 0xffffffff;
+    for (const byte of data) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    }
+    if ((~crc >>> 0) !== item.crc) return invalid();
+    files.set(item.path, data);
+  }
+  return files;
+}

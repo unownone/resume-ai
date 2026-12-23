@@ -22,7 +22,7 @@ const entries: SkillEntry[] = [
   },
   {
     name: "resume-ai-import",
-    version: "1.3.0",
+    version: "1.4.0",
     path: "skills/resume-ai-import/SKILL.md",
     title: "Import a resume while preserving hierarchy and formatting",
     scopes: ["read", "write"],
