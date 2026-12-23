@@ -101,7 +101,7 @@ test("verified mixed-size successor uses measured multiline predecessor's last b
   {sourceId:"r1",page:1,kind:"paragraph",runs:[{text:"First full-width source paragraph with verified uninterrupted introductory text"}]},
   {sourceId:"r1b",page:1,kind:"paragraph",runs:[{text:"continuing the same sentence with additional precise independent evidence"}]},
   {sourceId:"r1c",page:1,kind:"paragraph",runs:[{text:"ending in a naturally shorter source line."}]},
-  {sourceId:"r2",page:1,kind:"paragraph",runs:[{text:"ordinary "},{text:"strong",bold:true}]},
+  {sourceId:"r2",page:1,kind:"paragraph",runs:[{text:"ordinary "},{text:"strong"}]},
   {sourceId:"r3",page:1,kind:"paragraph",runs:[{text:"Another body paragraph has an independently corroborated full-width source line"}]},
   {sourceId:"r4",page:1,kind:"paragraph",runs:[{text:"with a verified continuation."}]});
  source.observedFaceNames={...source.observedFaceNames,r1b:"Inter-Regular",r1c:"Inter-Regular",r4:"Inter-Regular"};
