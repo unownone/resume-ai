@@ -10,7 +10,7 @@ const port = Number(process.env.RESUME_TEST_PORT || 5253);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Invalid local browser test port");
 const checks = process.argv.slice(2);
 const suites = checks.length ? checks : [
-  "ui-checks", "scheme-checks", "redux-workspace-checks", "editor-tree-checks", "workspace-state-checks", "fidelity-checks", "import-stage-checks", "rich-text-check", "public-reader-checks", "real-pdf-check", "guest-route-checks", "guest-signin-checks", "explicit-save-checks", "published-pdf-ui-checks", "trailing-detail-checks", "resume-lock-checks", "google-font-check", "page-design-checks", "date-typography-checks", "block-spacing-checks", "pinned-font-check", "page-break-checks",
+  "ui-checks", "scheme-checks", "redux-workspace-checks", "editor-tree-checks", "workspace-state-checks", "fidelity-checks", "import-stage-checks", "import-review-checks", "import-review-phone-checks", "import-review-verification-guest-checks", "rich-text-check", "public-reader-checks", "real-pdf-check", "guest-route-checks", "guest-signin-checks", "explicit-save-checks", "published-pdf-ui-checks", "trailing-detail-checks", "resume-lock-checks", "google-font-check", "page-design-checks", "date-typography-checks", "block-spacing-checks", "pinned-font-check", "page-break-checks",
 ];
 for (const check of suites) {
   if (!/^[a-z-]+$/.test(check)) throw new Error("Invalid check name");
@@ -20,7 +20,7 @@ for (const check of suites) {
     "node_modules/vite/bin/vite.js", "--host", "127.0.0.1",
     "--port", String(port), "--strictPort",
   ], { stdio: ["ignore", "pipe", "pipe"], env: {
-    ...process.env, RESUME_DB: join(dir, "resume.sqlite"),
+    ...process.env, RESUME_DB: join(dir, "resume.sqlite"), RESUME_VITE_CACHE: join(dir, "vite-cache"),
     ...(["guest-signin-checks", "redux-workspace-checks"].includes(check) && {
       VITE_FIREBASE_CONFIG: JSON.stringify({
         apiKey: "synthetic-browser-only", appId: "synthetic-browser-only",

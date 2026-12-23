@@ -6,6 +6,7 @@ import { handle } from "./server/worker.ts";
 import { database } from "./server/local-db.ts";
 
 export default defineConfig({
+  cacheDir: process.env.RESUME_VITE_CACHE || undefined,
   build: {
     rolldownOptions: {
       onwarn(warning, warn) {

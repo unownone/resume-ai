@@ -858,6 +858,7 @@ textarea {
   }
   .shell .top .fork,
   .shell .export span,
+  .shell .top .import,
   .shell .headings {
     display: none;
   }
@@ -886,7 +887,7 @@ textarea {
   }
   .shell .mobile-tabs button {
     flex: 1;
-    min-height: 42px;
+    min-height: 44px;
   }
   .shell .editor .inspector {
     flex: 1;
