@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { portableLineBox } from "./font-linebox.ts";
+import { portableLineBox, portableEditorLineBox } from "./font-linebox.ts";
 import { loadPortableFonts } from "./portable-fonts.ts";
 import { latexZip } from "./index.ts";
 import { readTexZip } from "./project-import.ts";
@@ -44,7 +44,7 @@ test("only packaged pinned rows add line edges, which reimport without introduci
   const read=async(bytes:Uint8Array)=>new TextDecoder().decode((await readTexZip(bytes)).get("main.tex"));
   const source=await read(bytes),fallbackSource=await read(fallback);
   assert.match(source,/\\nointerlineskip/u);
-  assert.match(source,/\\rule\[-4\.214bp\]\{0bp\}\{27\.44bp\}/u);
+  assert.match(source,/\\rule\[-4\.94bp\]\{0bp\}\{27\.44bp\}/u);
   assert.match(source,/\\hrule height 0\.75bp/u);
   assert.doesNotMatch(fallbackSource,/\\nointerlineskip|\\rule\[-[0-9.]+bp\]\{0bp\}/u);
   const stage=await prepareTexImport({name:"portable.zip",size:bytes.length,arrayBuffer:async()=>bytes.buffer});
@@ -68,4 +68,43 @@ test("layout, independent date family and unavailable synthetic italics use ordi
   assert.doesNotMatch(source,/\\nointerlineskip/u);
   const template={...draft,design:{...draft.design,layout:"singlePhoto"}};
   assert.doesNotMatch(await text(latexZip(template,await loadPortableFonts(template,fetcher))),/\\nointerlineskip/u);
+});
+
+test("verified static editor metrics quantize glyph extents and leading, then unite compatible dated row extents",async()=>{
+  const same={design:{...draft.design,typography:{date:{font:"Noto Sans",size:9.96,italic:true}}},children:[
+    {id:"name",type:"header",text:"Name",typography:{size:24.5,weight:800,lineHeight:1.12}},
+    {id:"role",type:"role",text:"Role",dates:"2020–2024",typography:{size:9.96,weight:700,lineHeight:1.36}},
+    {id:"paragraph",type:"paragraph",text:"Body text",typography:{size:9.96,weight:400,lineHeight:1.2}},
+  ]} satisfies Pick<ResumeDraft,"children"|"design">;
+  const fonts=await loadPortableFonts(same,fetcher);
+  const face=(name:string)=>fonts.files.find(([path])=>path==="fonts/"+name+".ttf")?.[1];
+  for(const [name,size,leading,height] of [
+    ["notosans-normal-800",24.5,27.44,22.5],
+    ["notosans-normal-400",9.96,11.952,9],
+    ["notosans-italic-400",9.96,13.944,10.5],
+  ] as const){
+    const box=portableEditorLineBox(face(name),size,leading);
+    assert.ok(box,name);assert.equal(box.height,height,name);assert.ok(Math.abs(box.height+box.depth-leading)<1e-8);
+  }
+  assert.equal(portableEditorLineBox(undefined,10,12),undefined);
+  const bytes=latexZip(same,fonts),source=new TextDecoder().decode((await readTexZip(bytes)).get("main.tex"));
+  assert.match(source,/\\nointerlineskip\n\{[^\n]+\n[^\n]+\n\\rule\[-3\.444bp\]\{0bp\}\{13\.944bp\}\\ResumeAIRole\{Role\}/u);
+  const stage=await prepareTexImport(new File([bytes],"review.zip"));
+  assert(stage.evidence);assert.equal(stage.evidence.rows[1].date?.text,"2020–2024");
+});
+
+test("same-size exact independent italic detail shares ordinary baseline edges; mixed size/fallback stays native",async()=>{
+ const shared={design:draft.design,children:[
+  {id:"verified",type:"paragraph",text:"Certificate",typography:{font:"Noto Sans",size:9.96,weight:400,lineHeight:1.2},trailingDetail:{text:"2022",typography:{font:"Noto Sans",size:9.96,weight:400,italic:true}}},
+  {id:"mixed",type:"paragraph",text:"Mixed size",typography:{font:"Noto Sans",size:9.96,weight:400,lineHeight:1.2},trailingDetail:{text:"2023",typography:{font:"Noto Sans",size:13,italic:true}}},
+  {id:"unverified",type:"paragraph",text:"Fallback face",typography:{font:"Noto Sans",size:9.96,weight:400,lineHeight:1.2},trailingDetail:{text:"2024",typography:{font:"Space Grotesk",size:9.96,italic:true}}},
+ ]} satisfies Pick<ResumeDraft,"children"|"design">;
+ const fonts=await loadPortableFonts(shared,fetcher);
+ const source=new TextDecoder().decode((await readTexZip(latexZip(shared,fonts))).get("main.tex"));
+ assert.match(source,/\\nointerlineskip\n\{[^\n]+\n[^\n]+\n\\rule\[-2\.952bp\]\{0bp\}\{11\.952bp\}\\ResumeAIStyledTrailingDetail\{Certificate\}\{[^\n]*\\fontshape\{it\}/u);
+ assert.equal((source.match(/\\nointerlineskip/g)||[]).length,1);
+ assert.match(source,/\\ResumeAIStyledTrailingDetail\{Mixed size\}/u);
+ assert.match(source,/\\ResumeAIStyledTrailingDetail\{Fallback face\}/u);
+ const fallback=new TextDecoder().decode((await readTexZip(latexZip(shared))).get("main.tex"));
+ assert.doesNotMatch(fallback,/\\nointerlineskip|\\rule\[-[0-9.]+bp\]\{0bp\}/u);
 });

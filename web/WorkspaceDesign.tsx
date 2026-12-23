@@ -162,6 +162,13 @@ export function Design({ value, change }: { value: Partial<ResumeDesign>; change
             onChange={(font) => change({ typography: {
               ...value.typography, date: { ...value.typography?.date, font: font || undefined },
             } })} />
+          <Label>
+            Date color
+            <Input type="color" value={value.typography?.date?.color??"#455b57"}
+              onChange={(e)=>change({typography:{...value.typography,date:{...value.typography?.date,color:e.target.value}}})}/>
+          </Label>
+          {value.typography?.date?.color&&<Button type="button" variant="ghost"
+            onClick={()=>change({typography:{...value.typography,date:{...value.typography?.date,color:undefined}}})}>Reset date color</Button>}
           <GoogleFontPicker inherit label="Bold text font" searchLabel="Search bold text fonts"
             inheritLabel="Inherit block font" value={value.typography?.emphasisFont}
             onChange={(font) => change({ typography: { ...value.typography, emphasisFont: font || undefined } })} />

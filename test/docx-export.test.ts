@@ -126,8 +126,8 @@ test("native typography, hierarchical role dates and links retain editable seman
   assert.equal(doc.match(/Jan 2024 – Present/g)?.length,1,"legacy date and typed date must not be duplicated");
   assert.match(doc,/<w:pStyle w:val="Heading3"\/>/);
   assert.match(doc,/<w:tab\/>.*w:ascii="Georgia".*<w:i\/>.*w:sz w:val="18".*Jan 2024 – Present/);
-  assert.match(doc,/<w:spacing w:before="60" w:after="0" w:line="300" w:lineRule="auto"\/><w:jc w:val="both"\/>/);
-  assert.match(doc,/<w:color w:val="114455"\/><w:spacing w:val="4"\/><w:sz w:val="24"/);
+  assert.match(doc,/<w:spacing w:before="60" w:after="0" w:line="300" w:lineRule="atLeast"\/><w:jc w:val="both"\/>/);
+  assert.match(doc,/<w:color w:val="114455"\/><w:spacing w:val="4"\/><w:kern w:val="2"\/><w:sz w:val="24"/);
   assert.match(doc,/<w:t xml:space="preserve">Tab<\/w:t><w:tab\/><w:t xml:space="preserve">text<\/w:t><w:br\/>/);
   assert.equal(doc.match(/<w:hyperlink /g)?.length,1,"contiguous marked label one accessible hyperlink");
   assert.equal(rels.match(/Target="https:/g)?.length,1);
@@ -135,7 +135,7 @@ test("native typography, hierarchical role dates and links retain editable seman
   assert.doesNotMatch(label,/<w:u /,"underlineLinks setting false honored");
   assert.match(label,/<w:b\/>/);assert.match(label,/<w:i\/>/);assert.match(label,/<w:color w:val="AA2244"\/>/);
   assert.deepEqual([...doc.matchAll(/<w:numId w:val="(\d+)"/g)].map(m=>m[1]),["1","1","2","3"]);
-  assert.match(num,/<w:lvlText w:val="◦"\/>/);assert.match(num,/<w:rPr><w:color w:val="123456"\/>/);
+  assert.match(num,/<w:lvlText w:val="◦"\/>/);assert.match(num,/<w:lvlText w:val="◦"\/>[^]*?<w:rPr>(?:(?!<\/w:rPr>).)*<w:color w:val="123456"\/>/);
 });
 
 test("empty and hidden list groups do not add unused numbering relationships",()=>{
@@ -152,4 +152,306 @@ test("nested list uses a real Word list level and preserves the outer numbering 
   assert.deepEqual([...doc.matchAll(/<w:ilvl w:val="(\d+)"\/><w:numId w:val="(\d+)"\/>/g)].map(m=>m.slice(1)),[["0","1"],["1","2"],["1","2"],["0","1"]]);
   assert.match(numbering,/<w:abstractNum w:abstractNumId="2"><w:multiLevelType w:val="multilevel"\/>/);
   assert.match(numbering,/<w:lvl w:ilvl="1">.*?<w:numFmt w:val="decimal"\/>.*?<w:lvlText w:val="%2\."\/>.*?<w:ind w:left="840"/);
+});
+
+test("first visible default gap is suppressed, explicit gaps and physical minimum line heights survive",()=>{
+ const draft={design:{font:"Inter",size:10,gap:14},children:[
+  {id:"hidden",type:"paragraph",text:"Hidden",hidden:true},
+  {id:"empty",type:"section",text:"",children:[{id:"first",type:"paragraph",text:"First actual paragraph",typography:{size:24.79,lineHeight:1.02}}]},
+  {id:"second",type:"paragraph",text:"Second normal paragraph"},
+  {id:"third",type:"paragraph",text:"Third explicit gap",typography:{spaceBefore:2,lineHeight:1.2,size:9.96}},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const output=encodeResumeDocx(draft),doc=storedEntries(output.bytes).get("word/document.xml")!;
+ const paragraphs=[...doc.matchAll(/<w:p>.*?<\/w:p>/g)].map(m=>m[0]);
+ assert.equal(paragraphs.length,3);
+ assert.match(paragraphs[0],/<w:spacing w:before="0" w:after="0" w:line="506" w:lineRule="atLeast"/);
+ assert.match(paragraphs[0],/<w:sz w:val="50"\/>/);
+ assert.match(paragraphs[1],/<w:spacing w:before="134" w:after="0"/);
+ assert.match(paragraphs[2],/<w:spacing w:before="40" w:after="0" w:line="239" w:lineRule="atLeast"/);
+ assert.match(output.warnings.join(" "),/half-point increments/);
+ assert.deepEqual(inspectResumeDocx(draft),output.warnings);
+ const explicit=encodeResumeDocx({design:{size:10,gap:14},children:[{id:"start",type:"paragraph",text:"Start",typography:{spaceBefore:3}}]});
+ assert.match(storedEntries(explicit.bytes).get("word/document.xml")!,/<w:spacing w:before="60"/);
+});
+
+test("verified explicit standard bullet indentation is editable and varies per actual item size",()=>{
+ const output=encodeResumeDocx({design:{size:10,gap:7},children:[
+  {id:"group",type:"list",text:"",listStyle:{marker:"bullet",indent:1.4,markerInset:2},children:[
+   {id:"b1",type:"bullet",text:"First",typography:{size:10}},
+   {id:"b2",type:"bullet",text:"Second",typography:{size:12},listStyle:{indent:1.5}},
+   {id:"bad",type:"bullet",text:"Unsupported inset",listStyle:{markerInset:30}},
+  ]},
+ ]});
+ const parts=storedEntries(output.bytes),doc=parts.get("word/document.xml")!;
+ const p=[...doc.matchAll(/<w:p>.*?<\/w:p>/g)].map(m=>m[0]);
+ assert.match(p[0],/<w:tab w:val="left" w:pos="280"/);
+ assert.match(p[0],/<w:ind w:left="280" w:hanging="240"/);
+ assert.match(p[1],/<w:ind w:left="360" w:hanging="320"/);
+ assert.doesNotMatch(p[2],/<w:ind /);
+ assert.deepEqual([...doc.matchAll(/<w:numId w:val="(\d+)"/g)].map(m=>m[1]),["1","1","1"]);
+ assert.match(parts.get("word/numbering.xml")!,/<w:numFmt w:val="bullet"/);
+ assert.match(output.warnings.join(" "),/Custom list indentation/);
+});
+
+test("Word uses each explicit inline ink ahead of link accent and an independent editable date ink",()=>{
+ const output=encodeResumeDocx({design:{color:"#006b58",typography:{date:{color:"#123456"}}},children:[
+  {id:"p",type:"role",text:"Linked text",dates:"2022–2024",richText:[
+   {text:"Linked",href:"https://example.test",color:"#175b83",bold:true},
+   {text:" text",color:"#000000"},
+  ]},
+ ]});
+ const parts=storedEntries(output.bytes),doc=parts.get("word/document.xml")!;
+ assert.match(doc,/<w:hyperlink [^>]*>.*?<w:color w:val="175B83".*?Linked.*?<\/w:hyperlink>/);
+ assert.match(doc,/<w:color w:val="000000".*? text/);
+ assert.match(doc,/<w:color w:val="123456".*?2022–2024/);
+});
+
+test("native Word local divider is an editable paragraph border, with explicit quantization warning",()=>{
+ const draft={design:{size:10,gap:7},children:[
+  {id:"head",type:"section",text:"Heading",dividerAfter:{color:"#123456",widthPt:.53,gapPt:2.75},children:[
+   {id:"body",type:"paragraph",text:"Body"},
+  ]},
+  {id:"head2",type:"paragraph",text:"Second heading",dividerAfter:{color:"#123456",widthPt:.53,gapPt:2.75}},
+  {id:"hidden",type:"paragraph",text:"Hidden",hidden:true,dividerAfter:{color:"#000011",widthPt:1,gapPt:2}},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const output=encodeResumeDocx(draft),doc=storedEntries(output.bytes).get("word/document.xml")!;
+ const ps=[...doc.matchAll(/<w:p>.*?<\/w:p>/g)].map(m=>m[0]);
+ assert.equal(ps.length,3);
+ const native=/<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="3" w:color="123456"\/><w:between w:val="single" w:sz="4" w:space="3" w:color="123456"\/><\/w:pBdr>/;
+ assert.match(ps[0],native);assert.doesNotMatch(ps[1],/<w:pBdr>/);assert.match(ps[2],native);
+ assert.doesNotMatch(doc,/000011|Hidden/);
+ assert.match(output.warnings.join(" "),/widths round to eighth points/);
+ assert.deepEqual(inspectResumeDocx(draft),output.warnings);
+});
+
+test("reviewed source layout uses native editable unequal columns, full-width lead and next-page sections",()=>{
+ const selected={design:{size:10,paper:"Letter",margin:10,flowPlan:[
+  {mode:"columns",newPage:false,lead:["lead"],left:["left"],right:["right"],leftFraction:.3,gutterPt:24,readingOrder:"left-first"},
+  {mode:"single",newPage:true,blocks:["education"]},
+ ]},children:[
+  {id:"lead",type:"header",text:"Fictional Name"},
+  {id:"left",type:"section",text:"Skills",children:[{id:"one",type:"bullet",text:"Go"}]},
+  {id:"right",type:"section",text:"Experience",children:[{id:"role",type:"role",text:"Engineer",dates:"2021–2024"}]},
+  {id:"education",type:"section",text:"Education",pageBreakBefore:true,children:[{id:"degree",type:"paragraph",text:"Degree"}]},
+  {id:"hidden",type:"paragraph",text:"Hidden",hidden:true},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const output=encodeResumeDocx(selected),doc=storedEntries(output.bytes).get("word/document.xml")!;
+ const plain=[...doc.matchAll(/<w:t xml:space="preserve">(.*?)<\/w:t>/g)].map(m=>m[1]);
+ assert.deepEqual(plain,["Fictional Name","Skills","Go","Experience","Engineer","2021–2024","Education","Degree"]);
+ const sections=[...doc.matchAll(/<w:sectPr>.*?<\/w:sectPr>/g)].map(m=>m[0]);
+ assert.equal(sections.length,3);
+ assert.match(sections[0],/<w:type w:val="nextPage".*?<w:cols w:num="1"\/>/);
+ assert.match(sections[1],/<w:type w:val="continuous".*?<w:cols w:num="2" w:equalWidth="0" w:space="480"/);
+ const cols=[...sections[1].matchAll(/<w:col w:w="(\d+)" w:space="(\d+)"/g)].map(m=>m.slice(1).map(Number));
+ const total=12240-2*Math.round(10*1440/25.4)-480;
+ assert.deepEqual(cols,[[Math.round(total*.3),480],[total-Math.round(total*.3),0]]);
+ assert.match(doc,new RegExp('<w:tab w:val="right" w:pos="'+cols[1][0]+'"'));
+ assert.match(sections[2],/<w:type w:val="nextPage".*?<w:cols w:num="1"\/>/);
+ assert.equal((doc.match(/<w:br w:type="column"\/>/g)||[]).length,1);
+ assert.doesNotMatch(doc,/<w:pageBreakBefore\/>|Hidden|<w:tbl>|<w:drawing>/);
+ assert.match(output.warnings.join(" "),/editable Word sections and column breaks/);
+ assert.deepEqual(inspectResumeDocx(selected),output.warnings);
+});
+test("right-first flow retains exact canonical order and explicit segments with honest single-column fallback; stale flow does not force layout",()=>{
+ const selected={design:{size:10,flowPlan:[
+  {mode:"columns",newPage:false,lead:[],left:["second"],right:["first"],leftFraction:.3,gutterPt:24,readingOrder:"right-first"},
+  {mode:"single",newPage:true,blocks:["third"]},
+ ]},children:[
+  {id:"first",type:"paragraph",text:"Read first"},
+  {id:"second",type:"paragraph",text:"Read second"},
+  {id:"third",type:"section",text:"Read third"},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const output=encodeResumeDocx(selected),doc=storedEntries(output.bytes).get("word/document.xml")!;
+ assert.deepEqual([...doc.matchAll(/<w:t xml:space="preserve">(.*?)<\/w:t>/g)].map(m=>m[1]),["Read first","Read second","Read third"]);
+ assert.equal((doc.match(/<w:type w:val="nextPage"\/>/g)||[]).length,2);
+ assert.doesNotMatch(doc,/w:num="2"|w:type="column"/);
+ assert.match(output.warnings.join(" "),/single editable Word column/);
+ const stale=structuredClone(selected);stale.children.push({id:"new",type:"paragraph",text:"New root"});
+ const fallback=encodeResumeDocx(stale),xml=storedEntries(fallback.bytes).get("word/document.xml")!;
+ assert.match(xml,/New root/);assert.doesNotMatch(xml,/w:type="column"|<w:type w:val="nextPage"/);
+ assert.match(fallback.warnings.join(" "),/no longer matches/);
+});
+
+test("native numbering and paragraph mark use actual resolved typography and reviewed minimum leading, not document fallback",()=>{
+ const draft={design:{font:"Instrument Sans",size:11,color:"#175b83"},children:[
+  {id:"heading",type:"header",text:"Heading",typography:{font:"Raleway",size:24.79,weight:700,color:"#000000"}},
+  {id:"list",type:"list",text:"",listStyle:{marker:"bullet",color:"#000000"},children:[
+   {id:"a",type:"bullet",text:"Long justified editable item.",typography:{font:"Noto Sans",size:9.96,weight:400,lineHeight:1.2,align:"justify",spaceBefore:2.1,color:"#000000"}},
+   {id:"b",type:"bullet",text:"Next editable item.",typography:{font:"Noto Sans",size:9.96,weight:400,lineHeight:1.2,color:"#000000"}},
+  ]},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const output=encodeResumeDocx(draft),parts=storedEntries(output.bytes),doc=parts.get("word/document.xml")!;
+ const num=parts.get("word/numbering.xml")!;
+ assert.match(num,/<w:lvlText w:val="•"\/>.*?<w:rPr><w:rFonts w:ascii="Noto Sans".*?<w:b w:val="0"\/>.*?<w:color w:val="000000"\/><w:sz w:val="20"/);
+ const pp=[...doc.matchAll(/<w:pPr>.*?<\/w:pPr>/g)].map(m=>m[0]);
+ assert.match(pp[0],/<w:rPr><w:rFonts w:ascii="Raleway".*?<w:sz w:val="50"/);
+ assert.match(pp[1],/<w:spacing w:before="42" w:after="0" w:line="239" w:lineRule="atLeast"\/><w:jc w:val="both"\/><w:rPr><w:rFonts w:ascii="Noto Sans".*?<w:sz w:val="20"/);
+ assert.doesNotMatch(doc,/w:lineRule="exact"/);
+ assert.match(doc,/<w:spacing w:val="-17"\/>/,"default browser name tracking matches native title where no template overrides");
+ assert.match(output.warnings.join(" "),/half-point increments/);
+});
+
+test("Word reviewed panel uses a native natural-height shaded cell inside the left column",()=>{
+ const draft={design:{size:10,paper:"Letter",margin:10,flowPlan:[
+  {mode:"columns",newPage:false,lead:[],left:["l"],right:["r"],leftFraction:.3,gutterPt:24,readingOrder:"left-first",leftPanel:{color:"#e8eef3",paddingPt:[1.25,2.997,0,2.988]}},
+ ]},children:[
+  {id:"l",type:"section",text:"Left",children:[{id:"p",type:"paragraph",text:"Editable panel body"}]},
+  {id:"r",type:"section",text:"Right"},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const output=encodeResumeDocx(draft),doc=storedEntries(output.bytes).get("word/document.xml")!;
+ const cell=doc.match(/<w:tcPr>(.*?)<\/w:tcPr>(.*?)<\/w:tc>/);
+ assert(cell);
+ assert.match(cell[1],/<w:shd w:val="clear" w:color="auto" w:fill="E8EEF3"\/>/);
+ assert.match(cell[1],/<w:tcMar><w:top w:w="25" w:type="dxa"\/><w:left w:w="60" w:type="dxa"\/><w:bottom w:w="0" w:type="dxa"\/><w:right w:w="60" w:type="dxa"\/><\/w:tcMar>/);
+ assert.match(cell[2],/Left.*Editable panel body/);assert.doesNotMatch(cell[2],/Right/);
+ assert.equal((doc.match(/<w:tbl>/g)||[]).length,1);
+ assert.match(doc,/<w:tblInd w:w="60" w:type="dxa"\/>/,"align outer shaded panel by exact leading cell padding");
+ const zero=structuredClone(draft),panel=zero.design.flowPlan[0].leftPanel;
+ panel.paddingPt[3]=0;
+ assert.match(storedEntries(encodeResumeDocx(zero).bytes).get("word/document.xml")!,/<w:tblInd w:w="0" w:type="dxa"\/>/);
+
+ assert.doesNotMatch(doc,/w:trHeight|w:tblpPr|w:drawing|w:txbxContent/);
+ assert.match(doc,/<w:br w:type="column"\/>/);
+ assert.match(output.warnings.join(" "),/natural height/);
+ assert.match(output.warnings.join(" "),/nearest twentieth/);
+ assert.deepEqual(inspectResumeDocx(draft),output.warnings);
+});
+
+test("Word reviewed page top inset is physical per-section margin, shared by lead and continuous columns; incompatible plans use global margin",()=>{
+ const draft={design:{size:10,margin:12,marginTop:13,flowPlan:[
+  {mode:"columns",newPage:false,lead:["h"],left:["l"],right:["r"],leftFraction:.3,gutterPt:20,readingOrder:"left-first",topInsetMm:8.25},
+  {mode:"single",newPage:true,blocks:["p2"],topInsetMm:0},
+  {mode:"single",newPage:true,blocks:["p3"]},
+ ]},children:[
+  {id:"h",type:"header",text:"Full-width header"},
+  {id:"l",type:"paragraph",text:"Left"},
+  {id:"r",type:"paragraph",text:"Right"},
+  {id:"p2",type:"section",text:"Second page",pageBreakBefore:true},
+  {id:"p3",type:"section",text:"Third page",pageBreakBefore:true},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const getDoc=(d:Parameters<typeof encodeResumeDocx>[0])=>storedEntries(encodeResumeDocx(d).bytes).get("word/document.xml")!;
+ const tops=(doc:string)=>[...doc.matchAll(/<w:pgMar w:top="(\d+)"/g)].map(m=>Number(m[1]));
+ const doc=getDoc(draft),first=Math.round(8.25*1440/25.4),global=Math.round(13*1440/25.4);
+ assert.deepEqual(tops(doc),[first,first,0,global]);
+ assert.doesNotMatch(doc,/<w:pageBreakBefore\/>/);
+ const invalid=structuredClone(draft);invalid.children.push({id:"x",type:"paragraph",text:"New root"});
+ assert.deepEqual(tops(getDoc(invalid)),[global]);
+ const incompatible=structuredClone(draft),s=incompatible.design.flowPlan[0];assert(s.mode==="columns");
+ s.readingOrder="right-first";[s.left,s.right]=[s.right,s.left];
+ assert.deepEqual(tops(getDoc(incompatible)),[global,0,global]);
+ assert.match(getDoc(incompatible),/Left.*Right/);
+});
+
+test("layout-free native Word enables the selected font's own pair kerning without inventing tracking or scaling",()=>{
+ const draft={design:{font:"Inter",size:10},children:[
+  {id:"body",type:"paragraph",text:"Backend-focused",typography:{font:"Inter",size:9.96,weight:400}},
+  {id:"role",type:"role",text:"Office manager",dates:"2022–2024",typography:{font:"Inter",size:9.96,weight:400}},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const xml=storedEntries(encodeResumeDocx(draft).bytes).get("word/document.xml")!;
+ const body=xml.match(/<w:r><w:rPr>(.*?)<\/w:rPr><w:t xml:space="preserve">Backend-focused/);
+ assert(body);
+ assert.match(body[1],/<w:rFonts w:ascii="Inter"/);
+ assert.match(body[1],/<w:kern w:val="2"\/><w:sz w:val="20"\/>/);
+ assert.doesNotMatch(body[1],/<w:spacing |<w:w /);
+ assert.equal((xml.match(/<w:kern w:val="2"\/>/g)||[]).length,3,"body, role and date all use native font kerning");
+ const template=storedEntries(encodeResumeDocx({...draft,design:{...draft.design,layout:"twoColumn"}}).bytes).get("word/document.xml")!;
+ assert.doesNotMatch(template,/<w:kern /);
+});
+
+test("Word mixed physical inline sizes retain native links/marks and nearest legal halfpoints without changing paragraph minimum",()=>{
+ const href="https://example.test/inline";
+ const draft={design:{font:"Inter",size:10},children:[
+  {id:"p",type:"paragraph",text:"Large small base",typography:{size:10,lineHeight:1.2},richText:[
+   {text:"Large",sizePt:13.7,bold:true,color:"#175b83",href},
+   {text:" small",sizePt:8.962,italic:true,color:"#000000",href},
+   {text:" base"},
+  ]},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const output=encodeResumeDocx(draft),doc=storedEntries(output.bytes).get("word/document.xml")!;
+ const runs=Array.from(doc.matchAll(/<w:r><w:rPr>(.*?)<\/w:rPr><w:t xml:space="preserve">(.*?)<\/w:t>/g));
+ assert.deepEqual(runs.map(m=>m[2]),["Large"," small"," base"]);
+ assert.match(runs[0][1],/<w:b\/>.*?<w:color w:val="175B83"\/>.*?<w:sz w:val="27"/);
+ assert.match(runs[1][1],/<w:i\/>.*?<w:color w:val="000000"\/>.*?<w:sz w:val="18"/);
+ assert.match(runs[2][1],/<w:sz w:val="20"/);
+ assert.equal((doc.match(/<w:hyperlink /g)||[]).length,1);
+ assert.match(doc,/w:line="240" w:lineRule="atLeast"/);
+ assert.doesNotMatch(doc,/w:lineRule="exact"/);
+ assert.match(output.warnings.join(" "),/half-point increments/);
+});
+
+test("native Word trailing detail has independent editable typography and does not inherit semantic role date settings",()=>{
+ const draft={design:{font:"Inter",size:10,color:"#175b83",typography:{date:{font:"Noto Sans",size:7,italic:true,color:"#111111"}}},children:[
+  {id:"p",type:"paragraph",text:"Training",typography:{font:"Inter",size:10,weight:400},trailingDetail:{text:"2022",href:"https://example.test/cert",typography:{font:"Raleway",size:13.7,weight:700,italic:false,color:"#000000"}}},
+  {id:"plain",type:"paragraph",text:"Other",typography:{font:"Inter",size:10,weight:400,italic:true},trailingDetail:{text:"Plain detail"}},
+  {id:"role",type:"role",text:"Role",dates:"2020–2024"},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const result=encodeResumeDocx(draft),doc=storedEntries(result.bytes).get("word/document.xml")!;
+ assert.match(doc,/<w:hyperlink [^>]*>.*?<w:rFonts w:ascii="Raleway".*?<w:b\/>.*?<w:i w:val="0"\/>.*?<w:color w:val="000000"\/>.*?<w:sz w:val="27".*?2022<\/w:t>/);
+ assert.match(doc,/<w:rFonts w:ascii="Inter"[^>]*\/>.*?<w:i\/>.*?<w:sz w:val="20".*?Plain detail<\/w:t>/);
+ assert.match(doc,/<w:rFonts w:ascii="Noto Sans"[^>]*\/>.*?<w:i\/>.*?<w:color w:val="111111"\/>.*?<w:sz w:val="14".*?2020–2024/);
+ assert.equal((doc.match(/<w:tab w:val="right"/g)||[]).length,3);
+ assert.match(result.warnings.join(" "),/requests the Raleway font/);
+});
+
+test("reviewed panel exterior start uses a bounded empty native flow paragraph, not a painted padding or text box",()=>{
+ const draft={design:{size:10,paper:"Letter",margin:10,flowPlan:[
+  {mode:"columns",newPage:false,lead:[],left:["l"],right:["r"],leftFraction:.3,gutterPt:24,readingOrder:"left-first",leftPanel:{color:"#e7f0f5",paddingPt:[12.6,2.997,5.7,2.988],startPt:11}},
+ ]},children:[
+  {id:"l",type:"paragraph",text:"Left body"},
+  {id:"r",type:"paragraph",text:"Right body"},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const output=encodeResumeDocx(draft),doc=storedEntries(output.bytes).get("word/document.xml")!;
+ assert.match(doc,/<w:body><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="220" w:lineRule="exact"\/><\/w:pPr><\/w:p><w:tbl>/);
+ assert.match(doc,/<w:tcMar><w:top w:w="252".*?<w:bottom w:w="114"/);
+ assert.doesNotMatch(doc,/w:trHeight|w:tblpPr|w:txbxContent|w:drawing/);
+ assert.deepEqual([...doc.matchAll(/<w:t xml:space="preserve">(.*?)<\/w:t>/g)].map(m=>m[1]),["Left body","Right body"]);
+ const zero=structuredClone(draft);zero.design.flowPlan[0].leftPanel.startPt=0;
+ assert.match(storedEntries(encodeResumeDocx(zero).bytes).get("word/document.xml")!,/<w:body><w:tbl>/);
+});
+
+test("Word preserves reviewed fixed whitespace lexical text and adjacent hyperlinks with honest native width fallback",()=>{
+ const runs=[{text:"Contact",href:"https://example.test/contact"},{text:" ",spacePt:9.963},{text:"Portfolio",href:"https://example.test/portfolio",bold:true}];
+ const draft={design:{font:"Inter",size:10},children:[{id:"p",type:"paragraph",text:runs.map(r=>r.text).join(""),richText:runs}]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const result=encodeResumeDocx(draft),doc=storedEntries(result.bytes).get("word/document.xml")!;
+ assert.deepEqual(Array.from(doc.matchAll(/<w:t xml:space="preserve">(.*?)<\/w:t>/g),m=>m[1]),["Contact"," ","Portfolio"]);
+ assert.equal((doc.match(/<w:hyperlink /g)||[]).length,2);
+ assert.doesNotMatch(doc,/<w:spacing w:val=/);
+ assert.match(result.warnings.join(" "),/fixed inline spacing as ordinary editable whitespace/);
+});
+
+test("Word groups fixed lexical spacing fallback in the same native hyperlink",()=>{
+ const href="https://example.test/contact",runs=[{text:"Visit",href,bold:true},{text:" ",href,spacePt:9.963},{text:"Portfolio",href,color:"#175b83"}];
+ const draft={design:{font:"Inter",size:10},children:[{id:"p",type:"paragraph",text:runs.map(r=>r.text).join(""),richText:runs}]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const result=encodeResumeDocx(draft),doc=storedEntries(result.bytes).get("word/document.xml")!;
+ assert.deepEqual(Array.from(doc.matchAll(/<w:t xml:space="preserve">(.*?)<\/w:t>/g),m=>m[1]),["Visit"," ","Portfolio"]);
+ assert.equal((doc.match(/<w:hyperlink /g)||[]).length,1);
+ assert.match(doc,/<w:hyperlink [^>]*>.*?>Visit<\/w:t>.*?> <\/w:t>.*?>Portfolio<\/w:t>.*?<\/w:hyperlink>/);
+ assert.match(result.warnings.join(" "),/fixed inline spacing as ordinary editable whitespace/);
+});
+
+test("inline semantic root heading remains one editable paragraph with independent heading range and following children",()=>{
+ const draft={design:{font:"Inter",size:10},children:[
+  {id:"prior",type:"section",text:"Previous",children:[{id:"body",type:"paragraph",text:"Ends here.",typography:{font:"Inter",size:10,color:"#000000"}}]},
+  {id:"heading",type:"section",inlineAfter:"body",text:"Next heading",typography:{spaceBefore:0,font:"Raleway",size:12,weight:700,color:"#175b83"},dividerAfter:{color:"#175b83",widthPt:.5,gapPt:1},children:[{id:"child",type:"paragraph",text:"Continued child."}]}
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const result=encodeResumeDocx(draft),doc=storedEntries(result.bytes).get("word/document.xml")!;
+ assert.equal((doc.match(/Next heading/g)||[]).length,1);
+ const paragraphs=doc.match(/<w:p>.*?<\/w:p>/g)!;
+ const paired=paragraphs.find(p=>p.includes("Ends here."))!;
+ assert.match(paired,/<w:pStyle w:val="Normal"\/>/);
+ assert.match(paired,/<w:pBdr>.*?w:color="175B83"/);
+ assert.match(paired,/Ends here.<\/w:t>.*?<w:t xml:space="preserve"> <\/w:t>.*?<w:bookmarkStart.*?<w:rFonts w:ascii="Raleway".*?<w:b\/>.*?<w:color w:val="175B83".*?<w:sz w:val="24".*?Next heading.*?<w:bookmarkEnd/);
+ assert(paragraphs.some(p=>p.includes("Continued child.")));
+ const justified:Parameters<typeof encodeResumeDocx>[0]=structuredClone(draft);
+ justified.children[0].children![0].typography={...justified.children[0].children![0].typography,align:"justify"};
+ justified.children[1].typography={...justified.children[1].typography,align:"left"};
+ const justifiedDoc=storedEntries(encodeResumeDocx(justified).bytes).get("word/document.xml")!;
+ const shared=justifiedDoc.match(/<w:p>.*?<\/w:p>/g)!.find(p=>p.includes("Ends here."))!;
+ assert.match(shared,/<w:jc w:val="both"\/>/);
+ assert.match(shared,/Ends here.*ResumeAIInlineHeading.*Next heading/);
+ assert.doesNotMatch(shared,/w:val="distribute"|w:val="thaiDistribute"/);
+ const stale=structuredClone(draft);stale.children[1].inlineAfter="absent";
+ const doc2=storedEntries(encodeResumeDocx(stale).bytes).get("word/document.xml")!;
+ assert.doesNotMatch(doc2,/ResumeAIInlineHeading/);
+ assert.match(doc2,/<w:pStyle w:val="Heading1"\/>/);
 });

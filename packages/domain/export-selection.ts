@@ -1,4 +1,5 @@
 import type { PaperSize, ResumeDraft, ResumeNode } from "./types.ts";
+import {resolveTrailingDetailTypography} from "./trailing-detail.ts";
 import { plainInlineText, richTextForNode } from "./rich-text.ts";
 
 export type ResumeExportFormat = "pdf" | "docx" | "latex";
@@ -38,7 +39,7 @@ export function selectResumeExport(draft: ResumeDraft, options: ResumeExportOpti
       excluded.contactBlocks += 1;
       return null;
     }
-    const { id, type, kind, dates, pageBreakBefore, typography, listStyle, style } = input;
+    const { id, type, kind, dates, pageBreakBefore, typography, listStyle, style, dividerAfter, inlineAfter } = input;
     const children = input.children?.map(node).filter((child): child is ResumeNode => child !== null);
     // Resolve legacy Markdown before removing link destinations: otherwise a writer
     // would parse the original Markdown again, reintroducing those targets.
@@ -48,13 +49,14 @@ export function selectResumeExport(draft: ResumeDraft, options: ResumeExportOpti
       return href && options.includeLinks ? { ...run, href } : run;
     });
     const text = options.includeLinks ? input.text : plainInlineText(richText ?? []);
-    const trailingDetail = input.trailingDetail ? { text: input.trailingDetail.text } as NonNullable<ResumeNode["trailingDetail"]> : undefined;
+    const detailTypography=resolveTrailingDetailTypography(input.trailingDetail?.typography);
+    const trailingDetail = input.trailingDetail ? { text: input.trailingDetail.text,...(Object.keys(detailTypography).length?{typography:detailTypography}:{}) } as NonNullable<ResumeNode["trailingDetail"]> : undefined;
     if (input.trailingDetail?.href && trailingDetail) {
       if (options.includeLinks) trailingDetail.href = input.trailingDetail.href;
       else excluded.linkTargets += 1;
     }
     if (text.trim() || dates?.trim() || trailingDetail?.text.trim() || richText?.some((run) => run.text.trim())) hasText = true;
-    return { id, type, text, kind, dates, pageBreakBefore, typography, listStyle, style, children, richText, trailingDetail };
+    return { id, type, text, kind, dates, pageBreakBefore, typography, listStyle, style, children, richText, trailingDetail, dividerAfter, ...(inlineAfter===undefined?{}:{inlineAfter}) };
   }
   const children: ResumeNode[] = [];
   for (const input of draft.children) {
@@ -66,6 +68,13 @@ export function selectResumeExport(draft: ResumeDraft, options: ResumeExportOpti
     const projected = node(input);
     if (projected) children.push(projected);
   }
+  // A projected heading cannot disclose an excluded predecessor ID. A stale
+  // relation whose nodes remain is checked again by the actual region writer.
+  const visibleIds=new Set<string>();
+  const collect=(nodes:ResumeNode[])=>nodes.forEach(n=>{visibleIds.add(n.id);collect(n.children??[]);});
+  collect(children);
+  const prune=(nodes:ResumeNode[])=>nodes.forEach(n=>{if(n.inlineAfter&&!visibleIds.has(n.inlineAfter))delete n.inlineAfter;prune(n.children??[]);});
+  prune(children);
   const photo = options.includeImages ? draft.photo : undefined;
   if (draft.photo && !options.includeImages) excluded.images += 1;
   const filename = resumeExportFilename(options.filename ?? (options.includeContact ? draft.name : "resume"), options.format);

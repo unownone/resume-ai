@@ -95,3 +95,12 @@ test("pinned whole Noto Sans and Space Grotesk remain available when Google CSS 
     }
   }
 });
+
+test("official pinned Raleway remains available without a Google network request",async()=>{
+ const response=await serveGoogleFont(familyRequest("Raleway"),()=>assert.fail("No upstream request expected"));
+ assert.equal(response.status,200);
+ const {faces}=await response.json();
+ assert.equal(faces.length,18);
+ assert.ok(faces.every(face=>face.src.startsWith("/fonts/portable/raleway-")));
+ assert.ok(faces.some(face=>face.weight===400&&face.style==="italic"));
+});

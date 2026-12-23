@@ -139,3 +139,74 @@ test("expanded trees remain bounded while existing legacy-width drafts keep comp
  assert.match(expandedTreeBudgetIssue(tooMuchText),/aggregate tree budget/);
  assert(!edit.safeParse({...input,children:tooMuchText}).success);
 });
+
+import {projectVisibleNodes} from './resume-contract.ts';
+import {assertResumeEdit} from '../packages/domain/resume-lock.ts';
+test('local paragraph divider validates exact physical bounds, projects visible and is locked presentation',()=>{
+ const updated=structuredClone(input);updated.children[0].dividerAfter={color:'#175b83',widthPt:.548,gapPt:6.125};
+ const parsed=edit.parse(updated);assert.deepEqual(parsed.children[0].dividerAfter,updated.children[0].dividerAfter);
+ assert.deepEqual(projectVisibleNodes(parsed.children)[0].dividerAfter,updated.children[0].dividerAfter);
+ const locked={...updated,lockMode:'template'};const changed=structuredClone(locked);changed.children[0].dividerAfter.widthPt=.75;
+ assert.throws(()=>assertResumeEdit(locked,changed),/Template locked/);
+ for(const bad of [{color:'red',widthPt:.548,gapPt:1},{color:'#175b83',widthPt:0,gapPt:1},{color:'#175b83',widthPt:4,gapPt:1},{color:'#175b83',widthPt:.5,gapPt:-1},{color:'#175b83',widthPt:.5,gapPt:25}]){
+  const invalid=structuredClone(input);invalid.children[0].dividerAfter=bad;assert.equal(edit.safeParse(invalid).success,false);
+ }
+ const role=structuredClone(input);role.children[0].children[0].children[0].dividerAfter=updated.children[0].dividerAfter;
+ assert.equal(edit.safeParse(role).success,false);
+});
+test('bounded run size survives exact draft projection and source evidence import',async()=>{
+ const update=structuredClone(input),leaf=update.children[0].children[0].children[0].children[0].children[0];
+ leaf.richText[0].sizePt=9.96;leaf.richText[1].sizePt=11.96;
+ const saved=edit.parse(update),projected=projectVisibleNodes(saved.children)[0].children[0].children[0].children[0].children[0];
+ assert.deepEqual(projected.richText,leaf.richText);
+ for(const bad of [0,5.99,60.01,'12']){leaf.richText[0].sizePt=bad;assert.equal(edit.safeParse(update).success,false);}
+ const {importEvidence,stageImport}=await import('./import-evidence.ts');const source=z.strictObject(importEvidence).parse({format:'latex',rows:[{sourceId:'r',kind:'paragraph',runs:[{text:'A',sizePt:9.96},{text:'B',sizePt:11.96}]}]});
+ assert.deepEqual(stageImport(source).children[0].richText,[{text:'A',sizePt:9.96},{text:'B',sizePt:11.96}]);
+});
+test('reviewed paragraph trailing detail is separate from role dates, styled and template locked',async()=>{
+ const {importEvidence,stageImport}=await import('./import-evidence.ts');
+ const schema=z.strictObject(importEvidence),row={sourceId:'r',kind:'paragraph',runs:[{text:'Fictional certification in analysis'}],detail:{text:'2022',basis:'separate-right-aligned-cell'}};
+ const st=stageImport(schema.parse({format:'pdf',rows:[row]}));
+ assert.equal(st.children[0].text,'Fictional certification in analysis');assert.deepEqual(st.children[0].trailingDetail,{text:'2022'});assert.equal(st.children[0].dates,undefined);
+ assert.equal(schema.safeParse({format:'pdf',rows:[{...row,kind:'role'}]}).success,false);assert.equal(schema.safeParse({format:'pdf',rows:[{...row,date:{text:'2020–2022',basis:'explicit-field'}}]}).success,false);assert.equal(schema.safeParse({format:'pdf',rows:[{...row,detail:{...row.detail,text:'X'.repeat(161)}}]}).success,false);
+ const detail={text:'2022',typography:{font:'Noto Sans',size:9.96,weight:400,italic:true,color:'#000000'}};
+ const updated={...input,children:[{...st.children[0],trailingDetail:detail}]};const saved=edit.parse(updated);
+ assert.deepEqual(projectVisibleNodes(saved.children)[0].trailingDetail,detail);
+ const locked={...updated,lockMode:'template'};const changed=structuredClone(locked);changed.children[0].trailingDetail.typography.size=10;assert.throws(()=>assertResumeEdit(locked,changed),/Template locked/);
+ changed.children[0].trailingDetail.typography.size=9.96;changed.children[0].trailingDetail.text='2023';assert.doesNotThrow(()=>assertResumeEdit(locked,changed));
+ for(const bad of [{...detail.typography,size:61},{...detail.typography,weight:20},{...detail.typography,color:'red'},{...detail.typography,font:'Unknown Face'}])assert.equal(edit.safeParse({...updated,children:[{...updated.children[0],trailingDetail:{...detail,typography:bad}}]}).success,false);
+ const {resolveTrailingDetailTypography}=await import('../packages/domain/trailing-detail.ts');assert.deepEqual(resolveTrailingDetailTypography(undefined),{});assert.deepEqual(resolveTrailingDetailTypography(detail.typography),detail.typography);assert.deepEqual(resolveTrailingDetailTypography({font:'Unknown',size:100,color:'bad',weight:20,italic:false}),{italic:false});
+});
+
+test("reviewed fixed linked whitespace survives exact saves and source projection only within confirmed same-target labels",async()=>{
+ const {importEvidence,stageImport}=await import("./import-evidence.ts"),href="https://example.test/portfolio",link={href,evidence:"exact-annotation-span"};
+ const runs=[{text:"Project",href},{text:" ",href,spacePt:3.3},{text:"portfolio",href}];
+ const draft={...input,children:[{id:"r",type:"paragraph",text:"Project portfolio",richText:runs}]};
+ assert.deepEqual(projectVisibleNodes(edit.parse(draft).children)[0].richText,runs);
+ const schema=z.strictObject(importEvidence),source={format:"pdf",rows:[{sourceId:"r",kind:"paragraph",runs:runs.map(({href,...r})=>({...r,link}))}]};
+ assert.deepEqual(stageImport(schema.parse(source)).children[0].richText,runs);
+ for(const bad of [{...link,evidence:"ambiguous"},{...link,href:"https://different.test"},undefined]){
+ const copy=structuredClone(source);copy.rows[0].runs[0].link=bad;assert.equal(schema.safeParse(copy).success,false);
+ }
+ const changed=structuredClone(draft);changed.children[0].richText[2].href="https://different.test";assert.equal(edit.safeParse(changed).success,false);
+ const locked={...draft,lockMode:"template"},variation=structuredClone(locked);variation.children[0].richText[1].spacePt=4;assert.throws(()=>assertResumeEdit(locked,variation),/Template locked/);
+});
+
+test("inline section is projected and template locked without flattening the semantic tree",async()=>{
+  const children=[{id:"p",type:"paragraph",text:"Previous paragraph."},
+    {id:"s",type:"section",text:"Heading",inlineAfter:"p",typography:{spaceBefore:0},children:[{id:"c",type:"paragraph",text:"Child text."}]}];
+  const saved=edit.parse({...input,children});
+  assert.equal(saved.children[1].inlineAfter,"p");
+  assert.equal(saved.children[1].children[0].text,"Child text.");
+  assert.equal(edit.safeParse({...input,children:[children[0],{...children[1],type:"paragraph"}]}).success,false);
+  assert.equal(edit.safeParse({...input,children:[children[0],{...children[1],inlineAfter:"s"}]}).success,false);
+  assert.equal(edit.safeParse({...input,children:[children[0],{...children[1],typography:{spaceBefore:5}}]}).success,false);
+  const {projectVisibleNodes}=await import("./resume-contract.ts");
+  assert.equal(projectVisibleNodes(saved.children)[1].inlineAfter,"p");
+  const {assertResumeEdit}=await import("../packages/domain/resume-lock.ts");
+  const before={...draft,name:"Fictional",folderId:"folder",children:saved.children,lockMode:"template"};
+  const altered=structuredClone(before);delete altered.children[1].inlineAfter;
+  assert.throws(()=>assertResumeEdit(before,altered),/Template locked/);
+  const wording=structuredClone(before);wording.children[1].text="Rewritten heading";
+  assert.doesNotThrow(()=>assertResumeEdit(before,wording));
+});

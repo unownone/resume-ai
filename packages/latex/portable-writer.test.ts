@@ -26,8 +26,8 @@ test("semantic portable source keeps independent dates and a deliberate Letter p
   assert.match(source,/\\ResumeAIExperienceSection\{Experience\}/u);
   assert.match(source,/\\ResumeAIEmployer\{Sample Studio\}\{\}/u);
   assert.match(source,/\\ResumeAIRole\{Engineer\}\{[^\n]+2021–2026\}/u);
-  assert.match(source,/\\setlength\{\\hangindent\}\{1.15em\}/u);
-  assert.match(source,/\\ResumeAIBullet\{\\hspace\{[^{}]+\}Built source adapters.\}/u);
+  assert.match(source,/\\ResumeAIHangingBullet\{1.15em\}/u);
+  assert.match(source,/\\ResumeAIHangingBullet\{1.15em\}\{1bp\}\{•\}\{[^{}]+\}\{Built source adapters.\}/u);
   assert.match(source,/\\newpage\n[^]*?\\ResumeAISection\{Training\}/u);
   assert.equal((source.match(/\\newfontfamily\\ResumeAIFace[A-Z]+\{/gu)||[]).length,1,"fallback family defined once");
   assert.ok((source.match(/\\ResumeAIFace[A-Z]+\\fontsize/gu)||[]).length>=6,"rows reuse static font switch");
@@ -60,16 +60,20 @@ test("semantic portable source keeps independent dates and a deliberate Letter p
   }
 });
 
-test("default portable bullets use a shared physical hanging anchor without forcing custom list widths",async()=>{
+test("portable bullets use shared hanging anchor including explicitly reviewed marker inset and body indent",async()=>{
   const long="Beginning of a long synthetic bullet demonstrates line wrapping across a standard wide page. The words carry a clear continuation marker and should align without adding extra private text or changing content.";
   const typed={design:draft.design,children:[{id:"section",type:"section",text:"Selected evidence",children:[
     {id:"default-list",type:"list",text:"",children:[{id:"long",type:"bullet",text:long}]},
-    {id:"custom-list",type:"list",text:"",listStyle:{indent:2.4},children:[{id:"custom",type:"bullet",text:"Custom authored indent."}]},
+    {id:"custom-list",type:"list",text:"",listStyle:{indent:2.4,markerInset:3},children:[{id:"custom",type:"bullet",text:"Custom authored indent. "+long}]},
   ]}]} satisfies Pick<ResumeDraft,"children"|"design">;
   const ZIP=latexZip(typed);
   const archive=await readTexZip(ZIP), source=new TextDecoder().decode(archive.get("main.tex"));
-  assert.equal((source.match(/\\setlength\{\\hangindent\}\{1.15em\}/gu)||[]).length,1);
-  assert.match(source,/\\ResumeAIBullet\{Custom authored indent.\}/u);
+  assert.equal((source.match(/\\ResumeAIHangingBullet\{1.15em\}/gu)||[]).length,1);
+  assert.match(source,/\\ResumeAIHangingBullet\{2.4em\}/u);
+  assert.match(source,/\\ResumeAIHangingBullet\{2.4em\}\{3bp\}\{•\}/u);
+  const {prepareTexImport}=await import("../../web/tex-import-evidence.ts");
+  const staged=await prepareTexImport(new File([ZIP],"review.zip"));
+  assert(staged.evidence);assert.equal(staged.evidence.rows.at(-1)?.runs.map(r=>r.text).join(""),"Custom authored indent. "+long);
   if(process.env.RESUME_NATIVE_LATEX==="1"){
     const cwd=mkdtempSync(join(tmpdir(),"resume-ai-hanging-bullet-"));
     try{
@@ -105,7 +109,7 @@ test("portable layout-free rows share editor base metrics, inheritance and linke
   assert.match(source,/\\fontsize\{10.8bp\}\{14.688bp\}\\selectfont[^]*?\\color\[HTML\]\{122334\}[^]*?\\ResumeAIRole\{Engineer\}/u);
   assert.match(source,/\\vspace\{9.025bp\}\{\\color\[HTML\]\{445450\}\\hrule\}/u);
   assert.match(source,/\\definecolor\{ResumeAILink\}\{HTML\}\{982020\}/u);
-  assert.match(source,/Training\\hfill \{\\href\{https:\/\/example.test\/cert\?a=x\\&b=y\}\{Certificate\}\}/u);
+  assert.match(source,/\\ResumeAIStyledTrailingDetail\{Training\}\{\\href\{https:\/\/example.test\/cert\?a=x\\&b=y\}\{Certificate\}\}/u);
   const {prepareTexImport}=await import("../../web/tex-import-evidence.ts");
   const stage=await prepareTexImport({name:"review.zip",size:bytes.length,arrayBuffer:async()=>bytes.buffer});
   assert.ok(stage.evidence);
@@ -122,4 +126,33 @@ test("portable layout-free rows share editor base metrics, inheritance and linke
       assert.match(execFileSync("pdfinfo",["-url","main.pdf"],{cwd,encoding:"utf8"}),/https:\/\/example.test\/cert\?a=x&b=y/u);
     }finally{rmSync(cwd,{recursive:true,force:true})}
   }
+});
+
+test("verified narrow marker gap is measured against its real native glyph, with all literal marker kinds and safe fallback",async()=>{
+ const markers=["bullet","circle","square","dash","decimal","none"] as const;
+ const typed:Pick<ResumeDraft,"children"|"design">={design:draft.design,children:markers.map(marker=>({id:marker,type:"list" as const,text:"",listStyle:{marker,indent:1.4,markerInset:5.22,color:"#000000"},children:[
+  {id:marker+"1",type:"bullet" as const,text:marker+" body",typography:{size:9.96}},
+  ...(marker==="decimal"?[{id:"decimal2",type:"bullet" as const,text:"decimal second",typography:{size:9.96}}]:[]),
+ ]}))} satisfies Pick<ResumeDraft,"children"|"design">;
+ // Smaller-than-old arbitrary 1.05em margin, but native glyph may fit.
+ typed.children.push({id:"tight",type:"list",text:"",listStyle:{marker:"bullet",indent:.1,markerInset:20,color:"#000000"},children:[{id:"too-tight",type:"bullet",text:"Natural fallback",typography:{size:9.96}}] as typeof typed.children[number]["children"]});
+ const zip=latexZip(typed),archive=await readTexZip(zip),source=new TextDecoder().decode(archive.get("main.tex")!);
+ for(const glyph of ["•","◦","▪","–","1.","2."]){
+  assert(source.includes(String.raw`\ResumeAIHangingBullet{1.4em}{5.22bp}{${glyph}}{000000}`));
+ }
+ assert(source.includes(String.raw`\ResumeAIHangingBullet{1.4em}{0bp}{}{000000}`));
+ assert(source.includes(String.raw`\ResumeAIHangingBullet{0.1em}{20bp}{•}{000000}{Natural fallback}`));
+ assert(source.includes(String.raw`\ifdim\dimexpr#2+\wd\ResumeAIMarkerBox\relax>#1\relax`));
+ assert(source.includes(String.raw`\hbox to #1{\hskip#2\usebox{\ResumeAIMarkerBox}\hfil}#5`));
+ assert.match(source,/Reviewed marker does not fit; using natural bullet flow/);
+ const {prepareTexImport}=await import("../../web/tex-import-evidence.ts");
+ const roundtrip=await prepareTexImport(new File([zip],"review.zip"));
+ assert(roundtrip.evidence);
+ assert.deepEqual(roundtrip.evidence.rows.map(r=>r.runs.map(x=>x.text).join("")),typed.children.flatMap(node=>(node.children??[]).map(child=>child.text)));
+ const {parseTexProject}=await import("./project-import.ts");
+ const tampered=source.replace("\\hfil}#5","\\hskip-1em}#5");
+ assert(parseTexProject(new Map([["main.tex",new TextEncoder().encode(tampered)]])).issues.some(i=>i.kind==="missing-content"&&i.message.includes("Unverified hanging marker")));
+ const badArgs=source.replace("\\ResumeAIHangingBullet{1.4em}{5.22bp}","\\ResumeAIHangingBullet{1.4em}{-5bp}");
+ assert.throws(()=>parseTexProject(new Map([["main.tex",new TextEncoder().encode(badArgs)]])),/Invalid reviewed native marker geometry/);
+
 });

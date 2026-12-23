@@ -13,8 +13,9 @@ const node:ResumeNode={id:"block",type:"paragraph",text:"A linked word",richText
 const p=[{sourceId:"r",page:1,blockId:"block"}];
 test("mixed source marks preserve exact run boundaries, URL and text",()=>{
  const proposals=proposePdfRunEmphasis(source,source.evidence,p,[node]);
- assert.deepEqual(proposals,[{sourceId:"r",page:1,blockId:"block",marks:[{index:1,bold:true},{index:2,italic:true}]}]);
+ assert.deepEqual(proposals,[{sourceId:"r",page:1,blockId:"block",font:"Noto Sans",marks:[{index:1,bold:true},{index:2,italic:true}]}]);
  const updated=applyPdfRunEmphasis([node],proposals)[0];
+ assert.equal(updated.typography?.font,"Noto Sans");assert.equal(updated.typography?.weight,400);
  assert.equal(updated.text,node.text);assert.equal(updated.richText?.[1].href,node.richText?.[1].href);assert.equal(updated.richText?.length,3);
  assert.deepEqual(updated.richText,[{text:"A "},{text:"linked",href:"https://example.test",bold:true},{text:" word",italic:true}]);
  assert.equal(node.richText?.[1].bold,undefined);

@@ -3,7 +3,7 @@ import type { InlineMark, ResumeNode, RichTextRun } from "./types.ts";
 type Marks = Omit<RichTextRun, "text">;
 interface Frame { runs: RichTextRun[]; symbol: string; length: number }
 const markKeys: readonly InlineMark[] = ["bold", "italic", "underline", "strike"];
-const allowedRunKeys = new Set(["text", "href", ...markKeys]);
+const allowedRunKeys = new Set(["text", "href", "color", "sizePt", "spacePt", ...markKeys]);
 const escapes = new Set(["\\", "*", "_", "~", "+", "[", "]", "(", ")", " ", "<", ">"]);
 const allowedProtocol = /^(https?:\/\/|mailto:|tel:)/i;
 const forbiddenUrlChars = /[\s\u0000-\u001f\u007f-\u009f\\<>"']/u;
@@ -25,8 +25,28 @@ export function safeHref(input: unknown): string | null {
   return null;
 }
 
+export const safeInlineColor = (input: unknown): string | undefined => typeof input==="string"&&/^#[0-9a-f]{6}$/iu.test(input)?input.toLowerCase():undefined;
+
+export const safeInlineSize=(input:unknown):number|undefined=>typeof input==="number"&&Number.isFinite(input)&&input>=6&&input<=60?input:undefined;
+
+export const safeInlineSpace=(input:unknown):number|undefined=>typeof input==="number"&&Number.isFinite(input)&&input>=1&&input<=120?input:undefined;
+
+/** Fixed linked whitespace is part of a contiguous visible safe label. */
+export function hasLinkedInlineSpaceContext(runs:readonly Pick<RichTextRun,"text"|"href"|"spacePt">[],index:number):boolean{
+  const run=runs[index],before=runs[index-1],after=runs[index+1];
+  if(run?.spacePt===undefined||run.href===undefined)return true;
+  return run.text===" "&&safeHref(run.href)===run.href&&before?.href===run.href&&after?.href===run.href&&/\S$/u.test(before.text)&&/^\S/u.test(after.text);
+}
+function normalizeFixedSpaceContexts(runs:RichTextRun[]):RichTextRun[]{
+  return runs.map((r,i)=>{
+    if(hasLinkedInlineSpaceContext(runs,i))return r;
+    const {spacePt,...plain}=r;
+    const hasLabel=(runs[i-1]?.href===r.href&&runs[i-1]?.text.trim())||(runs[i+1]?.href===r.href&&runs[i+1]?.text.trim());
+    return hasLabel?plain:{text:r.text};
+  });
+}
 function sameStyle(a: RichTextRun, b: RichTextRun) {
-  return a.href === b.href && markKeys.every((key) => a[key] === b[key]);
+  return a.spacePt===undefined&&b.spacePt===undefined&&a.href === b.href && a.color === b.color && a.sizePt===b.sizePt && markKeys.every((key) => a[key] === b[key]);
 }
 
 function pushRun(runs: RichTextRun[], text: string, marks: Marks) {
@@ -56,6 +76,17 @@ export function validateRichText(runs: unknown, text: unknown): RichTextRun[] {
       if (typeof run[key] !== "boolean") throw new TypeError("Invalid resume inline mark");
       if (run[key]) marks[key] = true;
     }
+    if ("color" in run) {
+      const color=safeInlineColor(run.color);
+      if(!color)throw new TypeError("Invalid resume inline color");
+      marks.color=color;
+    }
+    if("sizePt" in run){const sizePt=safeInlineSize(run.sizePt);if(sizePt===undefined)throw new TypeError("Invalid resume inline size");marks.sizePt=sizePt;}
+    if ("spacePt" in run) {
+      const spacePt=safeInlineSpace(run.spacePt);
+      if(spacePt===undefined||run.text!==" "||marks.color||marks.sizePt!==undefined||markKeys.some(key=>marks[key]))throw new TypeError("Invalid resume inline space");
+      marks.spacePt=spacePt;
+    }
     if ("href" in run) {
       const href = safeHref(run.href);
       if (!href) throw new TypeError("Unsafe resume link");
@@ -63,6 +94,7 @@ export function validateRichText(runs: unknown, text: unknown): RichTextRun[] {
     }
     pushRun(result, run.text, marks);
   }
+  if(result.some((_,i)=>!hasLinkedInlineSpaceContext(result,i)))throw new TypeError("Invalid linked inline space context");
   if (result.map((run) => run.text).join("") !== text)
     throw new TypeError("Rich text does not match the plain resume text");
   return result;
@@ -100,14 +132,14 @@ export function parseInlineMarkdown(input: unknown): RichTextRun[] {
   const source = typeof input === "string" ? input : "";
   if (source.length > 20000) return [{ text: source }];
   const pairs = matchingPairs(source);
-  function parse(start: number, end: number, allowLinks: boolean): RichTextRun[] {
+  function parse(start: number, end: number, allowLinks: boolean, depth=0): RichTextRun[] {
     const frames: Frame[] = [{ runs: [], symbol: "", length: 0 }];
     const flushFrame = (closed: boolean) => {
       const frame = frames.pop()!;
       const parent = frames.at(-1)!.runs;
       if (!closed) pushRun(parent, frame.symbol.repeat(frame.length), {});
       for (const { text, ...marks } of frame.runs) {
-        if (closed) marks[markFor(frame.symbol, frame.length)] = true;
+        if (closed&&marks.spacePt===undefined) marks[markFor(frame.symbol, frame.length)] = true;
         pushRun(parent, text, marks);
       }
     };
@@ -119,6 +151,26 @@ export function parseInlineMarkdown(input: unknown): RichTextRun[] {
         i += 2;
         continue;
       }
+      // Explicit editor-only color syntax [label]{#rrggbb}. A bounded
+      // recursively parsed label may contain normal marks or a link.
+      if(ch==="["&&depth<8){
+        const labelEnd=pairs.get(i)??-1;
+        const spaceLabel=labelEnd===i+2&&source[i+1]===" "&&source[labelEnd+1]==="{"? /^space:(\d{1,3}(?:\.\d{1,8})?)pt\}/u.exec(source.slice(labelEnd+2,Math.min(end,labelEnd+30))):null;
+        const spacePt=spaceLabel?safeInlineSpace(Number(spaceLabel[1])):undefined;
+        if(spaceLabel&&spacePt!==undefined&&frames.length===1){pushRun(current," ",{spacePt});i=labelEnd+2+spaceLabel[0].length;continue;}
+        const color=labelEnd>i+1&&labelEnd-i<=4096&&labelEnd+10<=end&&source[labelEnd+1]==="{"&&source[labelEnd+9]==="}"&&safeInlineColor(source.slice(labelEnd+2,labelEnd+9));
+        const sizeLabel=labelEnd>i+1&&labelEnd-i<=4096&&source[labelEnd+1]==="{"? /^(\d{1,2}(?:\.\d{1,17})?)pt\}/u.exec(source.slice(labelEnd+2,Math.min(end,labelEnd+27))):null;
+        const sizePt=sizeLabel?safeInlineSize(Number(sizeLabel[1])):undefined;
+        if(sizeLabel&&sizePt!==undefined){
+          for(const {text,...marks} of parse(i+1,labelEnd,allowLinks,depth+1))pushRun(current,text,marks.spacePt===undefined?{...marks,sizePt:marks.sizePt??sizePt}:marks);
+          i=labelEnd+2+sizeLabel[0].length;continue;
+        }
+        if(color){
+          for(const {text,...marks} of parse(i+1,labelEnd,allowLinks,depth+1))pushRun(current,text,marks.spacePt===undefined?{...marks,color:marks.color??color}:marks);
+          i=labelEnd+10;
+          continue;
+        }
+      }
       if (allowLinks && ch === "[") {
         const labelEnd = pairs.get(i) ?? -1;
         if (labelEnd > i + 1 && labelEnd - i <= 4096 && labelEnd + 1 < end && source[labelEnd + 1] === "(") {
@@ -126,7 +178,7 @@ export function parseInlineMarkdown(input: unknown): RichTextRun[] {
           if (hrefEnd >= 0 && hrefEnd < end && hrefEnd - labelEnd <= 4096) {
             const href = safeHref(unescape(source.slice(labelEnd + 2, hrefEnd)));
             if (href) {
-              for (const { text, ...marks } of parse(i + 1, labelEnd, false)) {
+              for (const { text, ...marks } of parse(i + 1, labelEnd, false, depth+1)) {
                 pushRun(current, text, { ...marks, href });
               }
               i = hrefEnd + 1;
@@ -167,7 +219,7 @@ export function parseInlineMarkdown(input: unknown): RichTextRun[] {
     while (frames.length > 1) flushFrame(false);
     return frames[0].runs;
   }
-  return parse(0, source.length, true);
+  return normalizeFixedSpaceContexts(parse(0, source.length, true));
 }
 
 export function serializeInlineMarkdown(runs: readonly RichTextRun[]) {
@@ -187,6 +239,7 @@ export function serializeInlineMarkdown(runs: readonly RichTextRun[]) {
 }
 
 function serializeSpan(run: RichTextRun) {
+  if(run.text===" "&&safeInlineSpace(run.spacePt)!==undefined)return "[ ]{space:"+run.spacePt+"pt}";
   let value = run.text.replace(/[\\*_~+\[\]()]/gu, "\\$&");
   if (markKeys.some((key) => run[key])) {
     value = value.replace(/^ +| +$/gu, (spaces) => spaces.replace(/ /gu, "\\ "));
@@ -196,7 +249,10 @@ function serializeSpan(run: RichTextRun) {
   if (run.bold && run.italic) value = "***" + value + "***";
   else if (run.bold) value = "**" + value + "**";
   else if (run.italic) value = "*" + value + "*";
-  return value;
+  const color=safeInlineColor(run.color);
+  if(color)value="["+value+"]{"+color+"}";
+  const sizePt=safeInlineSize(run.sizePt);
+  return sizePt===undefined?value:"["+value+"]{"+sizePt+"pt}";
 }
 
 export function richTextForNode(node: Pick<ResumeNode, "text" | "richText"> | null | undefined): RichTextRun[] {
@@ -222,5 +278,5 @@ export function sliceInlineRuns(runs: readonly RichTextRun[], start: number, end
     offset += text.length;
     if (offset >= end) break;
   }
-  return result;
+  return normalizeFixedSpaceContexts(result);
 }

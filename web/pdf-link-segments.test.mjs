@@ -19,7 +19,7 @@ const evidence=(overrides={})=>{const out=emptyPdfEvidence();appendPdfPage(out,p
 
 test("whole showText glyph advances prove exactly one partial link span in a merged text item",()=>{
   assert.equal(exact.length,3);
-  assert.deepEqual(exact[1],{text:"linked phrase",fontId:"face",size:10,x:68,y:760,endX:131});
+  assert.deepEqual(exact[1],{text:"linked phrase",fontId:"face",size:10,x:68,y:760,endX:131,paintIndex:5,wordAdvances:[{offset:6,em:.3}]});
   assert.deepEqual(exactPdfLinkSubstring(item,annotation.rect,exact),{start:6,end:19});
   const before=evidence(),after=evidence({segments:exact});
   assert(before.warnings.some(w=>w.code==="link_range_requires_review"));
@@ -82,4 +82,30 @@ test("any disagreement elsewhere in the independent metadata pass rejects all ne
   const verified=evidence({items:[item,other],segments:exact});
   verified.evidence.rows[1].runs[0].text="Not the same text";
   assert.equal(mergeVerifiedLinkSpans(base,verified),base);
+});
+
+import {exactPdfItemColor,exactPdfItemColorSpans} from "./pdf-link-segments.ts";
+test("separately painted bullet and body prove source ink without inferring a marker or gap color",()=>{
+ const item={str:"• Body",fontName:"f",transform:[10,0,0,10,40,100],width:35};
+ const segments=[{text:"•",fontId:"f",size:10,x:40,y:100,endX:46,color:"#000000"},{text:"Body",fontId:"f",size:10,x:51,y:100,endX:75,color:"#000000"}];
+ assert.equal(exactPdfItemColor(item,segments),"#000000");
+ assert.deepEqual(exactPdfItemColorSpans(item,segments).map(s=>[s.start,s.end,s.color]),[[0,1,"#000000"],[2,6,"#000000"]]);
+ const mixed=[segments[0],{...segments[1],color:"#175b83"}];assert.equal(exactPdfItemColor(item,mixed),undefined);assert.equal(exactPdfItemColorSpans(item,mixed)[1].color,"#175b83");
+ assert.equal(exactPdfItemColorSpans(item,[...segments,{...segments[1]}]),undefined);
+ assert.equal(exactPdfItemColorSpans(item,[segments[0],{...segments[1],x:46}]),undefined);
+ assert.equal(exactPdfItemColorSpans({...item,str:"• Lost Body"},segments),undefined);
+});
+
+test("bounded wide TJ gap splits exact glyph segments before matching coalesced item, not inferred ink",()=>{
+ const commands=[["beginText"],["setFont",["f",10]],["setFillRGBColor",["#192b3b"]],
+  ["setTextMatrix",[[1,0,0,1,40,100]]],["showText",[[glyph("A"),-826,glyph("B"),glyph("C")]]],["endText"]];
+ const segments=readExactPdfLinkSegments(operatorList(commands),OPS,font);
+ assert.deepEqual(segments.map(s=>[s.text,Number(s.x.toFixed(6)),Number(s.endX.toFixed(6)),s.color]),[["A",40,45,"#192b3b"],["BC",53.26,63.26,"#192b3b"]]);
+ const item={str:"A BC",fontName:"f",transform:[10,0,0,10,40,100],width:23.26};
+ assert.equal(exactPdfItemColor(item,segments),"#192b3b");
+ assert.equal(exactPdfItemColor({...item,str:"A XX"},segments),undefined);
+ assert.equal(exactPdfItemColor({...item,width:25},segments),undefined);
+ assert.equal(exactPdfItemColor({...item,transform:[10,0,0,10,40,101]},segments),undefined);
+ for(const raw of [[-826,glyph("A")],[glyph("A"),-826],[glyph("A"),-826,-800,glyph("B")],[glyph("A"),-1001,glyph("B")],[glyph("A"),-826,glyph(" ")]])
+  assert.deepEqual(readExactPdfLinkSegments(operatorList(commands.map(([op,args])=>[op,op==="showText"?[raw]:args])),OPS,font),[]);
 });

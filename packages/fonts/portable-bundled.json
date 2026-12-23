@@ -1,0 +1,276 @@
+{
+  "Inter": {
+    "package": "@fontsource/inter",
+    "version": "5.3.2",
+    "integrity": "sha512-I+pXQo1WKffhFiryhbijhnUhoTYAy5WXaAXrRWe7VzMFEKUyQEnSrbNB3IogsYpw1rD0RUNm5SzrV5CCuBMQ7w==",
+    "license": {
+      "asset": "/fonts/portable/inter-OFL.txt",
+      "sha256": "3b0a5fca3d17942cde889069889dedbbbd075e9b599968c82a95f4d944e9b345"
+    },
+    "faces": [
+      {
+        "asset": "/fonts/portable/inter-normal-100-bccc5030b761.woff",
+        "style": "normal",
+        "weight": 100,
+        "sha256": "bccc5030b761c92d0ec3bf6a31ff2e7b95e1ab901b479b163b8cef1e137e0c3a",
+        "source": "files/inter-latin-100-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/inter-italic-100-7d84533c3fad.woff",
+        "style": "italic",
+        "weight": 100,
+        "sha256": "7d84533c3fad98242e2156baa67a86117e552b2161895f4f02dea91a5a21fd73",
+        "source": "files/inter-latin-100-italic.woff"
+      },
+      {
+        "asset": "/fonts/portable/inter-normal-200-32c4e794c6f6.woff",
+        "style": "normal",
+        "weight": 200,
+        "sha256": "32c4e794c6f6fcc7d547741f5a743444a86059ed40a6a7688e8cf65a4f84885c",
+        "source": "files/inter-latin-200-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/inter-italic-200-adae3ec7a333.woff",
+        "style": "italic",
+        "weight": 200,
+        "sha256": "adae3ec7a333d14894bf927c1f8e99b69628a5ae87a2191d52a1124fde4d225a",
+        "source": "files/inter-latin-200-italic.woff"
+      },
+      {
+        "asset": "/fonts/portable/inter-normal-300-635cf706b3a3.woff",
+        "style": "normal",
+        "weight": 300,
+        "sha256": "635cf706b3a3528c1617ce8edaa4e767489c1c61320a97b4aa649495ee49ac2a",
+        "source": "files/inter-latin-300-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/inter-italic-300-66989194cc01.woff",
+        "style": "italic",
+        "weight": 300,
+        "sha256": "66989194cc015a5197ca626723447c7b271997b94239ecadcbb242248aa85ff9",
+        "source": "files/inter-latin-300-italic.woff"
+      },
+      {
+        "asset": "/fonts/portable/inter-normal-400-e20fa0b4fd2d.woff",
+        "style": "normal",
+        "weight": 400,
+        "sha256": "e20fa0b4fd2dd26e4d14b3ac3cc922509c3a63fa5e910e90c614544aa042dd45",
+        "source": "files/inter-latin-400-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/inter-italic-400-12681b899450.woff",
+        "style": "italic",
+        "weight": 400,
+        "sha256": "12681b899450301b8dca13b077faf770d7f117844fafa84caea94771a513eed9",
+        "source": "files/inter-latin-400-italic.woff"
+      },
+      {
+        "asset": "/fonts/portable/inter-normal-500-9b42c108da48.woff",
+        "style": "normal",
+        "weight": 500,
+        "sha256": "9b42c108da48b5ed55a3072e815ffee2d271562e6c0dd6998910e8f9c09e0a3d",
+        "source": "files/inter-latin-500-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/inter-italic-500-e82d9d043522.woff",
+        "style": "italic",
+        "weight": 500,
+        "sha256": "e82d9d043522c570f04b3f26e4aa12a54e2c30f72ca4b0ca971a0e3c79ccabbd",
+        "source": "files/inter-latin-500-italic.woff"
+      },
+      {
+        "asset": "/fonts/portable/inter-normal-600-6a9cb3a509b4.woff",
+        "style": "normal",
+        "weight": 600,
+        "sha256": "6a9cb3a509b4eeaf12b7dda6c4aacac3e85d07f4201bf4dd716e332e692b87bd",
+        "source": "files/inter-latin-600-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/inter-italic-600-6f0727545b4a.woff",
+        "style": "italic",
+        "weight": 600,
+        "sha256": "6f0727545b4a5557fe9ab8a18280e7e15a6f839249f17e80bae06618daabf6ac",
+        "source": "files/inter-latin-600-italic.woff"
+      },
+      {
+        "asset": "/fonts/portable/inter-normal-700-7c5ed5655730.woff",
+        "style": "normal",
+        "weight": 700,
+        "sha256": "7c5ed5655730de337704d3fc94628515cd7e3d8d32368871709bf56ac0397e7a",
+        "source": "files/inter-latin-700-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/inter-italic-700-9324da630270.woff",
+        "style": "italic",
+        "weight": 700,
+        "sha256": "9324da63027012e29f278b01637641014a039cdcfbf8968cb940b9a792d21400",
+        "source": "files/inter-latin-700-italic.woff"
+      },
+      {
+        "asset": "/fonts/portable/inter-normal-800-a2fdc5be8acd.woff",
+        "style": "normal",
+        "weight": 800,
+        "sha256": "a2fdc5be8acd75fe8f3fd9de8179828d04fd884c155cd6b63fec23b33651ec88",
+        "source": "files/inter-latin-800-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/inter-italic-800-cb354c1ffc98.woff",
+        "style": "italic",
+        "weight": 800,
+        "sha256": "cb354c1ffc9873b1bba8971c6212ac81f2578e7ce9f5134f66a7c1935e952fa9",
+        "source": "files/inter-latin-800-italic.woff"
+      },
+      {
+        "asset": "/fonts/portable/inter-normal-900-59c48a0598e4.woff",
+        "style": "normal",
+        "weight": 900,
+        "sha256": "59c48a0598e411bff4644447087b60154a8aec13704193b1ecb2f34a2e3d348f",
+        "source": "files/inter-latin-900-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/inter-italic-900-783fe88e6ef6.woff",
+        "style": "italic",
+        "weight": 900,
+        "sha256": "783fe88e6ef63212d8dbcea4197c8af4a5369155c981fc24b545fb0b6bde5bf5",
+        "source": "files/inter-latin-900-italic.woff"
+      }
+    ]
+  },
+  "Raleway": {
+    "package": "@fontsource/raleway",
+    "version": "5.3.1",
+    "integrity": "sha512-DD+vark8UwlwxrG0J5Ish9v+6JqCfE8WxqM1iVIWrsnV72Bes7TTDc4v/kavZU+KL4xEJnNmA4rVpfCisWSYbw==",
+    "license": {
+      "asset": "/fonts/portable/raleway-OFL.txt",
+      "sha256": "7bda8fcb7cfe5a162bb615e16bf4f94c7ef78de6f82ee44d219bf24a013b7ba2"
+    },
+    "faces": [
+      {
+        "asset": "/fonts/portable/raleway-normal-100-113d79237133.woff",
+        "style": "normal",
+        "weight": 100,
+        "sha256": "113d79237133ddef18e68077695c78c9b7a3ba50a80a09d161d8f81d684d1427",
+        "source": "files/raleway-latin-100-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/raleway-italic-100-537b17c5eaca.woff",
+        "style": "italic",
+        "weight": 100,
+        "sha256": "537b17c5eaca28cd485b5e744ddd16c87ac3fa5b84fcf317371464bb31ede6c4",
+        "source": "files/raleway-latin-100-italic.woff"
+      },
+      {
+        "asset": "/fonts/portable/raleway-normal-200-003780549302.woff",
+        "style": "normal",
+        "weight": 200,
+        "sha256": "003780549302401658c12f8d3cbb6eae212d9ca2e9b3e4ab3eff3b813bab8419",
+        "source": "files/raleway-latin-200-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/raleway-italic-200-ef5a43f9f532.woff",
+        "style": "italic",
+        "weight": 200,
+        "sha256": "ef5a43f9f53284b7cad80139bb9234fd05731bd5d3302b39827a0829f194f738",
+        "source": "files/raleway-latin-200-italic.woff"
+      },
+      {
+        "asset": "/fonts/portable/raleway-normal-300-2ffba8e90f87.woff",
+        "style": "normal",
+        "weight": 300,
+        "sha256": "2ffba8e90f879495952fd9746aa2a5d96206e4466e650de5a7f827b547a174fa",
+        "source": "files/raleway-latin-300-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/raleway-italic-300-ecd16d12a07b.woff",
+        "style": "italic",
+        "weight": 300,
+        "sha256": "ecd16d12a07b531b92efdd9dec7d13300713af147047e09be175182196df1991",
+        "source": "files/raleway-latin-300-italic.woff"
+      },
+      {
+        "asset": "/fonts/portable/raleway-normal-400-b57c24f082ae.woff",
+        "style": "normal",
+        "weight": 400,
+        "sha256": "b57c24f082aec6ab1daa4aec034e79b95a0381bd929f03baf4795d724650c2bb",
+        "source": "files/raleway-latin-400-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/raleway-italic-400-4ac6ae2f25f6.woff",
+        "style": "italic",
+        "weight": 400,
+        "sha256": "4ac6ae2f25f62e39305cbac7902c7278584e4bcc1d642a354c592ebb502e020f",
+        "source": "files/raleway-latin-400-italic.woff"
+      },
+      {
+        "asset": "/fonts/portable/raleway-normal-500-24dc245b7117.woff",
+        "style": "normal",
+        "weight": 500,
+        "sha256": "24dc245b71177e435746568000751312eeec9e09824a6e482f4eb9a0bf3a1308",
+        "source": "files/raleway-latin-500-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/raleway-italic-500-eec5f4a8cf90.woff",
+        "style": "italic",
+        "weight": 500,
+        "sha256": "eec5f4a8cf90bf8deae756355119996fbbf07400f1018bc6875dbd66558fe9f0",
+        "source": "files/raleway-latin-500-italic.woff"
+      },
+      {
+        "asset": "/fonts/portable/raleway-normal-600-ca1e651abac1.woff",
+        "style": "normal",
+        "weight": 600,
+        "sha256": "ca1e651abac1cc932f45a8dafaf7b7c312d63ebc314a3a26fb2dad8888edd54b",
+        "source": "files/raleway-latin-600-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/raleway-italic-600-7a2652a3cc26.woff",
+        "style": "italic",
+        "weight": 600,
+        "sha256": "7a2652a3cc268d1cb0ee85264a5b88f200e4ee392ee981bf93b40360b0ae41a9",
+        "source": "files/raleway-latin-600-italic.woff"
+      },
+      {
+        "asset": "/fonts/portable/raleway-normal-700-98824b8cc921.woff",
+        "style": "normal",
+        "weight": 700,
+        "sha256": "98824b8cc9217c887d7be6d01a0156fb11d2938c55cd3c12baa7253ba24b262f",
+        "source": "files/raleway-latin-700-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/raleway-italic-700-957be0c03fcd.woff",
+        "style": "italic",
+        "weight": 700,
+        "sha256": "957be0c03fcdbb79991f55c90fc7d87832dc96c9954ce2d28cefea76ef274563",
+        "source": "files/raleway-latin-700-italic.woff"
+      },
+      {
+        "asset": "/fonts/portable/raleway-normal-800-76449ead5e7b.woff",
+        "style": "normal",
+        "weight": 800,
+        "sha256": "76449ead5e7bfcdcaf3183846703c8bf180fbe82496b9fa7b57922f4f3a58f7e",
+        "source": "files/raleway-latin-800-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/raleway-italic-800-2b90d39db4ef.woff",
+        "style": "italic",
+        "weight": 800,
+        "sha256": "2b90d39db4ef3761008e483b07719da10fb4a26cfa9e0e8f37baf59c7e799bc7",
+        "source": "files/raleway-latin-800-italic.woff"
+      },
+      {
+        "asset": "/fonts/portable/raleway-normal-900-80ba17c19d8b.woff",
+        "style": "normal",
+        "weight": 900,
+        "sha256": "80ba17c19d8ba5ad0c917937c9b89458c9456e2461d300871515066fbb71d8e7",
+        "source": "files/raleway-latin-900-normal.woff"
+      },
+      {
+        "asset": "/fonts/portable/raleway-italic-900-3c1eb7340ec5.woff",
+        "style": "italic",
+        "weight": 900,
+        "sha256": "3c1eb7340ec57c530b68be321f8ffd80b1d169703b9f4bf9dc93cdb25e39a699",
+        "source": "files/raleway-latin-900-italic.woff"
+      }
+    ]
+  }
+}

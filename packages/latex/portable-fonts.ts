@@ -1,10 +1,11 @@
 import manifest from "../fonts/pinned.json" with {type:"json"};
+import portableBundled from "../fonts/portable-bundled.json" with {type:"json"};
 import type {ResumeDraft,ResumeNode,ResumeNodeType} from "../domain/types.ts";
 import {resumeRowMetrics} from "../domain/row-metrics.ts";
 import {isResumeFont} from "../fonts/catalog.ts";
 import {plainInlineText,richTextForNode} from "../domain/rich-text.ts";
 import {roleParts,supportsDateRow} from "../domain/role-parts.ts";
-import {supportsTrailingDetail,trailingDetailRuns} from "../domain/trailing-detail.ts";
+import {supportsTrailingDetail,trailingDetailRuns,resolveTrailingDetailTypography} from "../domain/trailing-detail.ts";
 export type PortableFont = { family:string; regular:string; bold:string; italic?:string; boldItalic?:string; weights?:ReadonlyArray<{weight:number;regular:string;italic?:string}> };
 export type PortableFonts = { families:PortableFont[]; files:ReadonlyArray<readonly [string,Uint8Array<ArrayBuffer>]> };
 const maxSize=2_000_000;
@@ -48,9 +49,20 @@ export async function woffToTrueType(woff:Uint8Array<ArrayBuffer>):Promise<Uint8
 }
 // Exact OFL bytes shipped beside the integrity-pinned original faces.
 const licenseNames={
-  "Noto Sans": {stem:"notosans",sha256:"e2e177a32561584d4fc13aaa3cd8e53758a12910f013fe9ca125419111722029"},
-  "Space Grotesk": {stem:"spacegrotesk",sha256:"18a4de52385f6b988782639d5d0cc1326e5a8c2de9a7f01d7b20d9aedcc60943"},
+  "Noto Sans": {stem:"notosans",asset:"/fonts/pinned/notosans-OFL.txt",sha256:"e2e177a32561584d4fc13aaa3cd8e53758a12910f013fe9ca125419111722029"},
+  "Space Grotesk": {stem:"spacegrotesk",asset:"/fonts/pinned/spacegrotesk-OFL.txt",sha256:"18a4de52385f6b988782639d5d0cc1326e5a8c2de9a7f01d7b20d9aedcc60943"},
+  Inter:{stem:"inter",...portableBundled.Inter.license},
+  Raleway:{stem:"raleway",...portableBundled.Raleway.license},
 } as const;
+type PinnedFontFace={asset:string;style:string;weight:number;sha256:string};
+export function portableLicensePath(family:string):string{
+ const known=Object.hasOwn(licenseNames,family)?licenseNames[family as keyof typeof licenseNames]:undefined;
+ if(!known)throw Error("Unverified portable font license");
+ return "fonts/"+known.stem+"-OFL.txt";
+}
+const allFaces:Record<string,readonly PinnedFontFace[]>={
+  ...manifest,Inter:portableBundled.Inter.faces,Raleway:portableBundled.Raleway.faces,
+};
 async function sha256(bytes:Uint8Array<ArrayBuffer>){
  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
 }
@@ -61,7 +73,7 @@ export function portableRowWeight(type:ResumeNodeType,weight?:number){
  return typeof weight==="number"&&Number.isFinite(weight)&&weight>=100&&weight<=900?weight:(resumeRowMetrics[type]??resumeRowMetrics.paragraph)[2];
 }
 function nearestPinnedWeight(family:string,weight:number){
- const faces=manifest[family as keyof typeof licenseNames];
+ const faces=allFaces[family];
  const available=faces?.filter(face=>face.style==="normal").map(face=>face.weight)??[];
  // Follow CSS Fonts weight fallback order (also used by the PDF static-face resolver).
  const sorted=[...available].sort((a,b)=>a-b);
@@ -85,6 +97,7 @@ export function portableReferencedWeights(draft:Pick<ResumeDraft,"design"|"child
      add(font,portableRowWeight(n.type,weight));
      const runs=richTextForNode(n);
      const trailing=supportsTrailingDetail(n.type)&&trailingDetailRuns(n.trailingDetail).length;
+     if(trailing){const detail=resolveTrailingDetailTypography(n.trailingDetail?.typography);add(detail.font??font,detail.weight??portableRowWeight(n.type,weight));}
      if(!trailing&&supportsDateRow(n.type)&&roleParts(plainInlineText(runs),runs,n.dates).dates.length)add(draft.design.typography?.date?.font??font,400);
    }
    const shares=n.type==="section"||n.type==="header";
@@ -100,8 +113,8 @@ export function requestedPortableFamilies(draft:Pick<ResumeDraft,"design"|"child
  return portableReferencedFamilies(draft).filter(f=>Object.hasOwn(licenseNames,f));
 }
 export function isPortableFontAsset(path:string){
- return Object.entries(licenseNames).some(([family,{stem}])=>path==="/fonts/pinned/"+stem+"-OFL.txt"||
-   manifest[family as keyof typeof licenseNames].some(face=>face.asset===path));
+ return Object.entries(licenseNames).some(([family,{asset}])=>path===asset||
+   allFaces[family].some(face=>face.asset===path));
 }
 export type PortableFontFetcher=(path:string,init?:RequestInit)=>Promise<Response>;
 export async function loadPortableFonts(draft:Pick<ResumeDraft,"design"|"children">,fetcher:PortableFontFetcher=fetch):Promise<PortableFonts>{
@@ -109,7 +122,7 @@ export async function loadPortableFonts(draft:Pick<ResumeDraft,"design"|"childre
   let total=0;const addFile=(path:string,data:Uint8Array<ArrayBuffer>)=>{total+=data.byteLength;if(total>maxPortableFontProjectBytes)throw Error("Licensed fonts exceed the 6 MB project limit; select fewer faces or omit fonts.");files.push([path,data]);};
   const requested=portableReferencedWeights(draft);
   for(const name of requestedPortableFamilies(draft)){
-    const family=name as keyof typeof licenseNames,{stem,sha256:licenseHash}=licenseNames[family],faces=manifest[family];
+    const family=name as keyof typeof licenseNames,{stem,asset:licenseAsset,sha256:licenseHash}=licenseNames[family],faces=allFaces[family];
     const pick=async(style:string,weight:number)=>{
       const face=faces.find(f=>f.style===style&&f.weight===weight);
       if(!face)return;
@@ -123,7 +136,7 @@ export async function loadPortableFonts(draft:Pick<ResumeDraft,"design"|"childre
     const regular=await pick("normal",400),bold=await pick("normal",700);
     if(!regular||!bold)throw Error("Missing pinned regular or bold font");
     const italic=await pick("italic",400),boldItalic=await pick("italic",700);
-    const license=await fetcher("/fonts/pinned/"+stem+"-OFL.txt",{signal:AbortSignal.timeout(10000)});
+    const license=await fetcher(licenseAsset,{signal:AbortSignal.timeout(10000)});
     if(!license.ok)throw Error("Could not load redistribution license");
     const data=new Uint8Array(await license.arrayBuffer());
     if(!data.length||data.length>16000||await sha256(data)!==licenseHash)throw Error("Pinned license integrity mismatch");

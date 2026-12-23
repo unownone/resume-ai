@@ -324,3 +324,22 @@ literal--token
   assert.ok(result.issues.some(i=>i.kind==="missing-content"));
   assert.match(result.nodes.map(n=>n.text).join(" "),/cli --option --- raw literal--token/);
 });
+
+test("literal scoped HTML color preserves all linked marked runs, not arbitrary color expressions",()=>{
+ const source=String.raw`\documentclass{article}
+\usepackage{xcolor,hyperref}
+\begin{document}
+\href{https://example.test}{\textcolor[HTML]{175B83}{\textbf{Link}}\textcolor[HTML]{000000}{ body}} \textcolor[HTML]{invalid}{plain}
+\end{document}`;
+ const result=parseTexProject(files({"main.tex":source}));
+ const runs=result.nodes[0].richText!;
+ assert.equal(result.nodes[0].text,"Link body plain");
+ assert.deepEqual(runs.slice(0,2),[
+  {text:"Link",href:"https://example.test",color:"#175b83",bold:true},
+  {text:" body",href:"https://example.test",color:"#000000"},
+ ]);
+ assert(!runs.at(-1)?.color);
+ const redefined=source.replace("\\begin{document}",String.raw`\renewcommand{\textcolor}[3]{#3}
+\begin{document}`);
+ assert(!parseTexProject(files({"main.tex":redefined})).nodes.some(n=>n.richText?.some(r=>r.color)));
+});

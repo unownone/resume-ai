@@ -4,7 +4,7 @@ export type Box = { x: number; y: number; width: number; height: number };
 export type TextInk = Box & {
   text: string; family: string; fontSize: number; weight: number; italic: boolean;
   color: string; spacing: number; href?: string; underline: boolean; strike: boolean;
-  align: "left" | "right"; group: number; standalone?: boolean;
+  align: "left" | "right"; group: number; standalone?: boolean; fixedSpace?: boolean;
 };
 export type PrintPage = {
   box: Box;
@@ -55,7 +55,7 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
     if (border>0) rectShape(x,y,w+2*border,h+2*border,css.borderLeftColor,r,Number(css.opacity));
     rectShape(x+border,y+border,w,h,css.backgroundColor,Math.max(0,r-border),Number(css.opacity));
   }
-  for (const el of sheet.querySelectorAll<HTMLElement>(".sheet-top, .sheet-columns, .sheet-main, .sheet-side, .sheet-block, .sheet-portrait")) {
+  for (const el of sheet.querySelectorAll<HTMLElement>(".sheet-top, .sheet-columns, .sheet-main, .sheet-side, .sheet-block, .sheet-portrait, .sheet-local-divider")) {
     const b = box(el.getBoundingClientRect());
     const style = getComputedStyle(el);
     rectShape(b.x,b.y,b.width,b.height,style.backgroundColor,radiusInPoints(style.borderTopLeftRadius,b.width,b.height));
@@ -108,15 +108,17 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
       const css = getComputedStyle(el);
       const variant = css.textTransform;
       const link = el.closest("a");
+      const inlineHeading = el.closest("[data-inline-heading-id]");
+      const headingDecoration=inlineHeading?getComputedStyle(inlineHeading).textDecorationLine:"";
       // Decorations propagate through inline descendants but are not inherited as a CSS value.
       const linkUnderline = link && getComputedStyle(link).textDecorationLine.includes("underline");
-      const underline = !!linkUnderline || blockDecoration.includes("underline") || css.textDecorationLine.includes("underline") || !!el.closest("u");
+      const underline = !!linkUnderline || blockDecoration.includes("underline") || headingDecoration.includes("underline") || css.textDecorationLine.includes("underline") || !!el.closest("u");
       let ordinarySpace: number | undefined;
       if (!link && canvas && blockStyle.direction === "ltr" && blockStyle.textAlign === "justify") {
         canvas.font = `${css.fontStyle} ${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
         ordinarySpace = canvas.measureText(" ").width + number(css.letterSpacing) + number(css.wordSpacing);
       }
-      const strike = blockDecoration.includes("line-through") || css.textDecorationLine.includes("line-through") || !!el.closest("s");
+      const strike = blockDecoration.includes("line-through") || headingDecoration.includes("line-through") || css.textDecorationLine.includes("line-through") || !!el.closest("s");
       const glyphs = segmenter ? [...segmenter.segment(value)].map(({ segment }) => segment) : Array.from(value);
       let index = 0, startAt = 0, endAt = 0, previousTop: number | undefined;
       function flush() {
@@ -124,14 +126,20 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
         range.setStart(next!, startAt);
         range.setEnd(next!, endAt);
         const text = value.slice(startAt, endAt);
-        if (!text.trim()) return;
         const b = box(range.getBoundingClientRect());
+        // Fixed reviewed whitespace keeps one text character and its actual advance.
+        const fixedSpace=text===" "&&el!.dataset.inlineSpace==="true"?box(el!.getBoundingClientRect()):undefined;
+        const extraAdvance=fixedSpace?fixedSpace.width-b.width:0;
+        if(fixedSpace){b.x=fixedSpace.x;b.width=fixedSpace.width;}
+        // A rich-text run can contain only a visible space between two links.
+        // Keep its measured advance; collapsed spaces have no ink width.
+        if (!text.trim() && (b.width < .01 || b.height <= 0)) return;
         const rightAligned = !!el!.closest(".sheet-dates, .sheet-trailing-detail");
         page.text.push({
           ...b, text: variant === "uppercase" ? text.toUpperCase() : variant === "lowercase" ? text.toLowerCase() : text,
           family: css.fontFamily, fontSize: number(css.fontSize) * pt, weight: number(css.fontWeight),
-          italic: css.fontStyle !== "normal", color: pdfColor(css.color), spacing: number(css.letterSpacing) * pt,
-          href: link?.getAttribute("href") ?? undefined, underline, strike, align: rightAligned ? "right" : "left", group,
+          italic: css.fontStyle !== "normal", color: pdfColor(css.color), spacing: number(css.letterSpacing) * pt + extraAdvance,
+          href: link?.getAttribute("href") ?? undefined, ...(fixedSpace?{fixedSpace:true}:{}), underline, strike, align: rightAligned ? "right" : "left", group,
         });
       }
       for (const glyph of glyphs) {
@@ -158,7 +166,7 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
         // CSS justifies by expanding the spaces, not the word glyphs. The PDF
         // renderer lays out each captured run independently, so retain the
         // next run's browser-measured origin across expanded spaces.
-        if (glyph === " " && ordinarySpace !== undefined && r.width > ordinarySpace + .5) {
+        if (glyph === " " && el.dataset.inlineSpace!=="true" && ordinarySpace !== undefined && r.width > ordinarySpace + .5) {
           flush();
           group++;
           startAt = endAt = index = end;

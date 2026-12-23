@@ -28,6 +28,7 @@ export function usedRemoteFamilies(family: string | undefined, nodes: readonly R
     if (node.hidden) return;
     add(node.style?.font);
     add(node.typography?.font);
+    if(node.trailingDetail?.text.trim())add(node.trailingDetail.typography?.font);
     if (emphasisFont && !names.has(emphasisFont) && richTextForNode(node).some(run => run.bold)) add(emphasisFont);
     if (dateFont && !names.has(dateFont) && supportsDateRow(node.type) && !node.trailingDetail?.text.trim()) {
       const runs = richTextForNode(node);

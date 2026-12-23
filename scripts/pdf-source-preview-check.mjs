@@ -30,7 +30,7 @@ try{
    const name=dialog.getByLabel('Resume name');const blocked=dialog.getByText('Blocked: Could not continue',{exact:true});await name.or(blocked).waitFor({timeout:90000});
    if(await blocked.isVisible()){writeFileSync(join(target,'blocked.txt'),await dialog.innerText());throw Error('Raw PDF import blocked: '+spec.id);}
    const title='PDF source review '+spec.id;await name.fill(title);
-   for(const label of [/Use detected source paper:/,/Use measured source text sizes/,/Use exact-name bundled source faces/,/Use measured uniform source text colors/,/Use observed left text inset:/]){
+   for(const label of [/Use detected source paper:/,/Use verified mixed source run sizes/,/Use measured source text sizes/,/Use exact-name bundled source faces/,/Use measured uniform source text colors/,/Use verified mixed source run colors/,/Use verified source link accent:/,/Use verified source links without underlines/,/Use observed left text inset:/]){
     const option=dialog.getByLabel(label);if(await option.count()&&await option.isEnabled())await option.check();
    }
    // Explicitly acknowledge suggestions, never apply invented group/date corrections.

@@ -1,0 +1,62 @@
+\documentclass[letterpaper,10pt]{article}
+
+\usepackage{fontspec}
+\usepackage{geometry}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\definecolor{ink}{HTML}{192B3B}
+\definecolor{accent}{HTML}{175B83}
+\hypersetup{colorlinks=true,urlcolor=accent,linkcolor=accent,pdfborder={0 0 0}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2pt}
+\pagestyle{empty}
+\raggedright
+\setlist[itemize]{leftmargin=14pt,itemsep=2pt,topsep=3pt,parsep=0pt,partopsep=0pt}
+\newcommand{\fixtureSection}[1]{\vspace{5pt}{\large\bfseries\color{ink}#1}\par\vspace{-2pt}{\color{accent}\rule{\linewidth}{0.55pt}}\vspace{1pt}\par}
+\newcommand{\fixtureRole}[2]{\textbf{#1}\hfill\textit{#2}\par}
+
+\geometry{letterpaper,top=0.52in,bottom=0.53in,left=0.62in,right=0.62in}
+\setmainfont{Inter}
+\hypersetup{pdftitle={Fictional platform engineering resume},pdfauthor={Synthetic fixture}}
+
+\begin{document}
+
+{\Huge\bfseries\color{ink} MIRA EXAMPLE}\par
+{\large Platform Engineer}\par
+\href{mailto:mira@example.test}{mira@example.test}\quad
+\href{https://example.test/mira?view=projects\&lang=en}{Project portfolio}\quad
+Example City\par
+\fixtureSection{Summary}
+Backend-focused engineer with five years of experience delivering dependable multitenant services, migration tooling and developer workflows. Enjoys measurable operational outcomes and clear incident documentation.
+
+
+\fixtureSection{Experience}
+
+\fixtureRole{Cobalt Harbor Labs --- Platform Engineer}{Jan 2024--Dec 2026}
+\begin{itemize}
+\item Designed an idempotent event ingestion service for eight fictional service teams; reduced duplicate downstream writes by 35\% in load tests.
+\item Introduced tenant-aware rate limits and circuit breakers, documenting failure modes and rollback paths.
+\item Replaced a manual migration checklist with versioned schema validation and automated pre-deploy comparisons.
+\item Built a searchable incident evidence index with structured logging, trace links and ownership tags.
+\end{itemize}
+\fixtureRole{Northwind Example Systems --- Software Engineer}{Dec 2021--Dec 2023}
+\begin{itemize}
+\item Implemented REST endpoints and worker queues in Go; added integration coverage for retry and timeout paths.
+\item Tuned PostgreSQL reporting queries and introduced a cache for frequently repeated aggregate reads.
+\item Partnered with support engineers to identify three recurring onboarding failures and ship guided recovery steps.
+\item Led small code reviews and wrote internal guides on asynchronous jobs, logging and durable state transitions.
+\end{itemize}
+
+
+
+\fixtureSection{Skills}
+\textbf{Languages:} Go, TypeScript, Python, SQL.\par
+\textbf{Systems:} PostgreSQL, Kafka, OpenTelemetry, Kubernetes, GitHub Actions.\par
+\textbf{Practices:} API design, idempotency, migration safety, observability, peer mentoring.\par
+\fixtureSection{Education}
+\fixtureRole{B.S. Computer Science, Fictional Institute}{2017--2021}
+\fixtureSection{Projects}
+\href{https://example.test/labs/replay?format=readme\&version=2}{Replay Lab} --- Demonstration of deterministic event replay, with \underline{documented recovery boundaries}.
+
+\end{document}

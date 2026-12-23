@@ -97,6 +97,7 @@ function isRequest(value: unknown): value is SelectionRequest {
           edit.richText.every((entry: unknown) => {
             const run = jsonObject(entry);
             return !!run && string(run.text) && (run.href === undefined || string(run.href)) &&
+              (run.color===undefined||typeof run.color==="string"&&/^#[0-9a-f]{6}$/iu.test(run.color)) &&
               ["bold", "italic", "underline", "strike"].every((k) =>
                 run[k] === undefined || typeof run[k] === "boolean");
           }));

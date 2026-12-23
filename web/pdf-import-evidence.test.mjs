@@ -100,3 +100,18 @@ test("dense sources keep all rows at the shared limit",()=>{
   assert.equal(finishPdfEvidence(result).evidence.rows.length,PDF_LIMITS.rows);
   assert.equal(result.evidence.rows.at(-1).runs[0].text,"Row "+(PDF_LIMITS.rows-1));
 });
+
+test("source physical font size preserves four decimal precision and distinguishes previously rounded mixed sizes",()=>{
+ const result=emptyPdfEvidence();
+ const precise=(str,x,y,width,size,hasEOL)=>({...item(str,x,y,width,hasEOL),transform:[size,0,0,size,x,y],height:size});
+ appendPdfPage(result,page({items:[
+  precise("Exact source",40,740,60,9.96264,true),
+  precise("Same",40,720,22,9.96264,false),precise("face",65,720,20,9.96263,true),
+  precise("Mixed",40,700,24,9.96264,false),precise("sizes",67,700,22,9.9617,true)
+ ],annotations:[{subtype:"Link",url:"https://example.com/exact",rect:[39,738,101,751]}]}));
+ assert.equal(result.pages[0].rows[0].measuredSizePt,9.9626);
+ assert.equal(result.pages[0].rows[1].measuredSizePt,9.9626);
+ assert.equal(result.pages[0].rows[2].measuredSizePt,undefined);
+ assert.equal(result.evidence.rows[0].runs[0].link.href,"https://example.com/exact");
+ assert.equal(result.evidence.rows[2].runs.map(r=>r.text).join(""),"Mixed sizes");
+});

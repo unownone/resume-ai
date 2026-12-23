@@ -41,6 +41,7 @@ try {
       { id: "pdf-contact", type: "contact", text: "[Portfolio](https://example.com/portfolio) · [Email](mailto:resume@example.com)" },
       { id: "pdf-section", type: "section", text: "Experience", children: [
         { id: "pdf-paragraph", type: "paragraph", text: "Built **reliable** pipelines for Café Example. Budget ₹200. [Case study](https://example.com/private-destination)" },
+        { id: "pdf-adjacent-links", type: "paragraph", text: "Alpha Beta", richText: [{text:"Alpha",href:"https://example.com/alpha"},{text:" "},{text:"Beta",href:"https://example.com/beta"}] },
         { id: "pdf-role", type: "role", text: "Backend Engineer | 2024–Present" },
       ] },
       { id: "pdf-skills", type: "section", text: "Skills", children: [
@@ -108,6 +109,7 @@ try {
   assert.match(text, /Built reliable pipelines for Café Example/u);
   assert.match(text, /2024–Present/u);
   assert.match(text, /₹200/u);
+  assert.match(text, /Alpha Beta/u, "Preserve visible standalone space between adjacent distinct links");
   assert.match(text, /Synthetic accessibility engineering/u);
   assert.match(text, /Last\s+export\s+sentence/u);
   assert.doesNotMatch(text, /\*\*reliable\*\*/u);

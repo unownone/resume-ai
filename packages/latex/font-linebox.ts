@@ -29,3 +29,18 @@ export function portableLineBox(
   if(!Number.isFinite(height)||height<=0||depth<0)return;
   return {height,depth};
 }
+
+/** Canonical 96-dpi editor line-box projection for independently verified
+ * static font families. Blink rounds font ascent down and descent up to
+ * whole CSS pixels, then floors the half-leading offset. Keep total requested
+ * physical leading intact; no clipping, forced fit or content coordinates.
+ * This is deliberately separate from continuous native metrics. */
+export function portableEditorLineBox(face:Uint8Array|undefined,size:number,lineHeight:number):{height:number;depth:number}|undefined{
+  const metrics=portableFaceMetrics(face);
+  if(!metrics||!Number.isFinite(size)||size<=0||!Number.isFinite(lineHeight)||lineHeight<=0)return;
+  const px=4/3,epsilon=1e-7;
+  const ascent=Math.floor(metrics.ascent*size*px+epsilon),descent=Math.ceil(metrics.descent*size*px-epsilon);
+  const offset=Math.floor((lineHeight*px-ascent-descent)/2+epsilon);
+  const height=(ascent+offset)/px,depth=lineHeight-height;
+  return height>0&&depth>=0?{height,depth}:undefined;
+}

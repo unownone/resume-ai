@@ -84,6 +84,8 @@
   text-align: left;
   font-synthesis: none;
   font-kerning: normal;
+  /* Keep fractional glyph advances in measured editor and print geometry. */
+  text-rendering: geometricPrecision;
   text-size-adjust: none;
   -webkit-text-size-adjust: none;
   font-variant-numeric: normal;
@@ -547,3 +549,31 @@
 [data-banner="true"] .sheet-top .sheet-block a {
   color: #fff;
 }
+
+/* An explicitly reviewed source region is ordinary measured grid flow, not a
+   named template: keep native dates, headings and text formatting unchanged. */
+[data-reviewed-columns] .sheet-top:not(:empty) { margin-bottom: 0; }
+[data-reviewed-columns] .sheet-columns {
+  column-gap: var(--reviewed-gutter);
+  align-items: start;
+}
+[data-reviewed-columns] .sheet-main { grid-area: 1 / 1; }
+[data-reviewed-columns] .sheet-side { grid-area: 1 / 2; }
+
+/* Reviewed opaque panel is the actual natural left grid item, not a fixed
+   height overlay. The shared unscaled probe and vector rect capture the
+   same padding/background. A stale or overflowing page has no panel. */
+[data-reviewed-left-panel] .sheet-main {
+  background-color: var(--reviewed-left-panel-color);
+  padding: var(--reviewed-left-panel-padding);
+  margin-top: var(--reviewed-left-panel-start, 0px);
+  box-sizing: border-box;
+  align-self: start;
+}
+
+.sheet-inline-heading {
+  display: inline;
+}
+.sheet-inline-heading[tabindex] { cursor: pointer; outline-offset: 2px; }
+.sheet-inline-heading[data-selected="true"] { background: #e2eaff; outline: 1px solid #6f92f5; }
+.sheet-inline-heading:focus-visible { outline: 2px solid #184de7; }

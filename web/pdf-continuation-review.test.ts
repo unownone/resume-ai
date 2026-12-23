@@ -60,3 +60,59 @@ test("does not offer joins across ambiguous layout or altered source rows",()=>{
   assert.deepEqual(proposePdfContinuations(source,reviewed),[]);
   assert.throws(()=>attachPdfContinuation(source,reviewed,pair));
 });
+
+test("proven same-column continuation tolerates aligned ink in other region but needs repeated pitch and exact replay",()=>{
+ const raw=[
+  ["head",40,40,350,55,"Header"],
+  ["l1",40,100,140,110,"Side one"],["l2",40,112,130,122,"Side two"],["l3",40,155,145,165,"Side three"],
+  ["r1",170,100,550,110,"• A long body line filling the proven right region;"],
+  ["r2",180,112,380,122,"continued body text"],
+  ["r3",170,142,550,152,"Another body line that fills this entire region"],
+  ["r4",170,154,420,164,"continues with a verified pitch"],
+ ];
+ const source:PdfEvidence={evidence:{format:"pdf",rows:raw.map(([sourceId,...fields])=>({sourceId:String(sourceId),page:1,kind:"paragraph",runs:[{text:String(fields[4])}],observedFont:"Inter-Regular"}))},pages:[{page:1,widthPt:595,heightPt:842,rotation:0,rows:raw.map(([sourceId,...fields])=>({sourceId:String(sourceId),bbox:fields.slice(0,4).map(Number) as [number,number,number,number],measuredSizePt:10}))}],warnings:[{page:1,code:"multi_column_reading_order_requires_review"}]};
+ const review=z.strictObject(importEvidence).parse(source.evidence);review.rows[4]={...review.rows[4],kind:"bullet",runs:[{text:review.rows[4].runs[0].text.slice(2)}]};
+ const pairs=proposePdfContinuations(source,review);assert(pairs.some(p=>p.firstSourceId==='r1'&&p.nextSourceId==='r2'));
+ const pair=pairs.find(p=>p.firstSourceId==='r1')!;
+ assert.deepEqual(detachPdfContinuation(source,attachPdfContinuation(source,review,pair),pair),review);
+ const inconsistent=structuredClone(source);inconsistent.pages[0].rows[7].bbox[3]+=3;
+ assert.equal(proposePdfContinuations(inconsistent,review).some(p=>p.firstSourceId==='r1'),false);
+ const crossed=structuredClone(source);crossed.pages[0].rows[5].bbox[0]=145;
+ assert.equal(proposePdfContinuations(crossed,review).some(p=>p.firstSourceId==='r1'),false);
+ const hyphenated=structuredClone(source);hyphenated.evidence.rows[4].runs[0].text="• A long body line filling the proven right region-";
+ const wrong=structuredClone(review);wrong.rows[4].runs[0].text=hyphenated.evidence.rows[4].runs[0].text.slice(2);
+ assert.equal(proposePdfContinuations(hyphenated,wrong).some(p=>p.firstSourceId==='r1'),false);
+});
+
+test("exact three-line chain with hanging start and repeated pitch joins/restores every source run and link",()=>{
+ const s=sample(true);const [r1,r2,heading]=s.evidence.rows;
+ const [g1,g2,h]=s.pages[0].rows;
+ r2.runs[0].text="continued long enough to fill the independently observed page line";
+ g2.bbox[2]=536;
+ const r3={...r2,sourceId:"r3",runs:[{text:"and final clause.",link:{href:"https://example.test/third",evidence:"exact-annotation-span" as const}}]};
+ const g3={sourceId:"r3",bbox:[54,106,210,116] as [number,number,number,number],measuredSizePt:10};
+ s.evidence.rows=[r1,r2,r3,heading];s.pages[0].rows=[g1,g2,g3,h];
+ s.visualEvidence={pages:[],rows:Object.fromEntries([r1,r2,r3].map((r,i)=>{const text=r.runs.map(x=>x.text).join("");return [r.sourceId,[{text,bbox:[g1,g2,g3][i].bbox,start:0,end:text.length,faceName:"Inter-Regular",sizePt:10}]]}))};
+ const review=z.strictObject(importEvidence).parse(s.evidence),pair=proposePdfContinuations(s,review)[0];
+ assert.deepEqual(pair,{firstSourceId:r1.sourceId,nextSourceId:r2.sourceId,page:1,additionalSourceIds:[r3.sourceId]});
+ const joined=attachPdfContinuation(s,review,pair);
+ assert.equal(joined.rows.length,2);
+ assert.equal(joined.rows[0].runs.filter(r=>r.link).length,3);
+ assert.deepEqual(detachPdfContinuation(s,joined,pair),review);
+ const wrong=structuredClone(s);wrong.visualEvidence!.rows.r3[0].faceName="NotoSans-Regular";
+ assert.equal(proposePdfContinuations(wrong,review)[0].additionalSourceIds,undefined);
+ const changed=structuredClone(review);changed.rows[2].runs[0].text+=" edit";
+ assert.throws(()=>attachPdfContinuation(s,changed,pair));
+});
+test("explicit ASCII hyphen at exact verified source boundary remains literal with source layout-boundary whitespace",()=>{
+ const s=sample(false);const [r1,r2]=s.evidence.rows;
+ r1.runs=[{text:"Fictional example of a sufficiently long body line ended at month-"}];
+ r2.runs=[{text:"end review."}];
+ s.visualEvidence={pages:[],rows:Object.fromEntries([r1,r2].map((r,i)=>{const text=r.runs[0].text;return [r.sourceId,[{text,bbox:s.pages[0].rows[i].bbox,start:0,end:text.length,faceName:"Inter-Regular",sizePt:10}]]}))};
+ const review=z.strictObject(importEvidence).parse(s.evidence),pair=proposePdfContinuations(s,review)[0];assert.ok(pair);
+ const joined=attachPdfContinuation(s,review,pair);
+ assert(joined.rows[0].runs.map(r=>r.text).join("").endsWith("month- end review."));
+ assert.deepEqual(detachPdfContinuation(s,joined,pair),review);
+ delete s.visualEvidence;
+ assert.deepEqual(proposePdfContinuations(s,review),[]);
+});

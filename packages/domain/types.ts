@@ -1,3 +1,4 @@
+import type { EditableFlowPlan } from "./flow-layout.ts";
 import type { ResumeLockMode } from "./resume-lock.ts";
 
 /** Durable resume document contract. Runtime schema validation still belongs at trust boundaries. */
@@ -8,6 +9,11 @@ export type ExperienceKind = "experience" | "legacy-experience";
 export interface RichTextRun {
   text: string;
   href?: string;
+  color?: ColorHex;
+  /** Explicit local inline size in physical points; omitted inherits paragraph. */
+  sizePt?: number;
+  /** One literal space with explicit physical advance. */
+  spacePt?: number;
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
@@ -22,6 +28,8 @@ export type ColorHex = string;
 
 export interface ResumeDesign {
   layout?: string;
+  /** Explicit reviewed normal-flow layout, separate from built-in templates. */
+  flowPlan?: EditableFlowPlan;
   font: FontFamily;
   size: number;
   gap: number;
@@ -56,7 +64,7 @@ export interface Typography {
   strike?: boolean;
 }
 /** Role dates inherit the role font unless an independent family is set. */
-export type DateTypography = Pick<Typography, "font" | "size" | "italic">;
+export type DateTypography = Pick<Typography, "font" | "size" | "italic" | "color">;
 export interface ListStyle {
   marker?: "bullet" | "circle" | "square" | "dash" | "decimal" | "none";
   indent?: number;
@@ -67,7 +75,10 @@ export interface ListStyle {
 }
 
 /** Optional independent label, optionally linked, for a paragraph or subtitle. */
-export interface TrailingDetail { text: string; href?: string }
+export type TrailingDetailTypography=Pick<Typography,"font"|"size"|"weight"|"italic"|"color">;
+export interface TrailingDetail { text: string; href?: string; typography?: TrailingDetailTypography }
+/** Local normal-flow divider after the current paragraph, in physical points. */
+export interface ParagraphDivider { color: ColorHex; widthPt: number; gapPt: number }
 export interface ResumeNode {
   id: string;
   type: ResumeNodeType;
@@ -76,8 +87,11 @@ export interface ResumeNode {
   kind?: ExperienceKind;
   dates?: string;
   trailingDetail?: TrailingDetail;
+  /** Reviewed authored heading sharing the immediately preceding visible paragraph in the same flow region. */
+  inlineAfter?: string;
   /** Explicit boundary before a top-level section in a one-column layout. */
   pageBreakBefore?: boolean;
+  dividerAfter?: ParagraphDivider;
   richText?: RichTextRun[];
   typography?: Typography;
   listStyle?: ListStyle;

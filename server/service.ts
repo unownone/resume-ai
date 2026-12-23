@@ -1,3 +1,4 @@
+import { applicableEditableFlowPlan, flowLimits } from "../packages/domain/flow-layout.ts";
 import { assertResumeEdit, assertResumeWritable, resumeLockModes } from "../packages/domain/resume-lock.ts";
 import { importEvidence, stageImport } from "./import-evidence.ts";
 import { semanticTypographySchema } from "../packages/domain/date-typography-schema.ts";
@@ -35,7 +36,20 @@ import { maxPublishedPdfBase64, publishedPdfBytes } from "./published-pdf.ts";
 import type { ResumeDatabase, SqlValue } from "./contracts.ts";
 const name = z.string().trim().min(1).max(150),
   revision = z.number().int().positive();
+const flowRoots=z.array(id).max(flowLimits.roots);
+const flowPad=z.number().min(0).max(flowLimits.maxPanelPaddingPt);
+const editableFlowPanelSchema=z.strictObject({color:z.string().regex(/^#[0-9a-f]{6}$/i),
+  startPt:z.number().min(0).max(flowLimits.maxPanelStartPt).optional(),paddingPt:z.tuple([flowPad,flowPad,flowPad,flowPad]).refine(p=>p[1]+p[3]<=flowLimits.maxPanelHorizontalPaddingPt)});
+const flowTopInset=z.number().min(flowLimits.minTopInsetMm).max(flowLimits.maxTopInsetMm).optional();
+const editableFlowPlanSchema=z.array(z.discriminatedUnion("mode",[
+  z.strictObject({mode:z.literal("single"),blocks:flowRoots.min(1),newPage:z.boolean(),topInsetMm:flowTopInset}),
+  z.strictObject({mode:z.literal("columns"),lead:flowRoots,left:flowRoots.min(1),right:flowRoots.min(1),
+    leftFraction:z.number().min(flowLimits.minFraction).max(flowLimits.maxFraction),
+    gutterPt:z.number().min(flowLimits.minGutterPt).max(flowLimits.maxGutterPt),
+    readingOrder:z.enum(["left-first","right-first"]),newPage:z.boolean(),leftPanel:editableFlowPanelSchema.optional(),topInsetMm:flowTopInset}),
+])).min(1).max(flowLimits.segments);
 const style = z.object({
+  flowPlan: editableFlowPlanSchema.optional(),
   layout: z.enum(layoutIds).optional(),
   font: resumeFont,
   size: z.number().min(8).max(20),
@@ -53,7 +67,7 @@ const style = z.object({
 });
 // Physical page and semantic tokens are document-level, not node style.
 const children = childrenSchema(style.omit({
-  marginTop: true, marginRight: true, marginBottom: true, marginLeft: true, typography: true,
+  marginTop: true, marginRight: true, marginBottom: true, marginLeft: true, typography: true, flowPlan: true,
 }));
 const edit = { id: id.optional(), name },
   head = { id, revision };
@@ -225,10 +239,14 @@ export const catalog = {
   ),
 };
 export function project(d: StoredDraft) {
+  // Stale historical plans may refer to a now-hidden root. Never expose its
+  // identifier through the public/selected projection or partially render it.
+  const {flowPlan:_,...ordinary}=d.design;
+  const design=applicableEditableFlowPlan(d)?d.design:ordinary;
   return {
     id: d.id,
     revision: d.revision,
-    design: d.design,
+    design,
     ...(d.photo && d.design.layout !== undefined && layouts[d.design.layout]?.photo ? { photo: d.photo } : {}),
     children: projectVisibleNodes(d.children),
   };
@@ -451,10 +469,21 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
       case "draft_save": {
         const a = command.args;
         find(s.folders, a.folderId);
-        const data = createDraft({ ...a, id: a.id || uuid() });
-        if (!a.id) s.drafts.push(data);
+        const d=a.id?current({id:a.id,revision:a.revision}):undefined;
+        if(d)assertResumeWritable(d);
+        let design=a.design;
+        const photo=a.photo===undefined?d?.photo:a.photo;
+        if(design.flowPlan&&!applicableEditableFlowPlan({children:a.children,design,photo})){
+          // If an ordinary unlocked edit makes an unchanged reviewed plan
+          // stale, preserve all edited content in canonical single flow.
+          // New malformed plans and template-locked changes are rejected.
+          if(!d||d.lockMode==="template"||JSON.stringify(design.flowPlan)!==JSON.stringify(d.design.flowPlan))
+            throw Error("Reviewed source flow no longer matches the visible roots or conflicts with the template or portrait.");
+          const {flowPlan:_,...ordinary}=design;design=ordinary;
+        }
+        const data = createDraft({ ...a, design, photo, id: a.id || uuid() });
+        if (!d) s.drafts.push(data);
         else {
-          const d = current({ id: a.id, revision: a.revision });
           replace(d, {
             ...data,
             photo: a.photo === undefined ? d.photo : a.photo,

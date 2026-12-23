@@ -32,7 +32,7 @@ test("exact local stroke, rectangular border, image paint and color proof coexis
   appendPdfPage(metadata,page({fonts:new Map([["face","ABCDEF+NotoSans-Regular"]]),segments,visualPage:visual}));
   const result=mergeVerifiedVisualEvidence(base,metadata);
   assert.deepEqual(result.evidence,base.evidence,"visual evidence doesn't change canonical rows");
-  assert.deepEqual(result.visualEvidence.rows["pdf-row-1"][0],{text:"Label",bbox:[230,102,255,112],start:0,end:5,sizePt:10,faceName:"NotoSans-Regular",color:"#b21a1a"});
+  assert.deepEqual(result.visualEvidence.rows["pdf-row-1"][0],{text:"Label",bbox:[230,102,255,112],start:0,end:5,sizePt:10,faceName:"NotoSans-Regular",color:"#b21a1a",paintIndex:commands.findIndex(r=>r[0]==="showText")});
   assert.ok(result.warnings.some(w=>w.code==="source_visual_elements_require_review"));
   const changed=structuredClone(metadata);changed.evidence.rows[0].runs[0].text="Other";
   assert.equal(mergeVerifiedVisualEvidence(base,changed).visualEvidence,undefined);
@@ -60,4 +60,28 @@ test("bounded literal spaces in embedded glyph streams still require exact whole
   const malformedPath=list([["constructPath",[OPS.stroke,[new Float32Array(1000)],new Float32Array([0,0,100,100])]]]);
   const visual=readPdfVisualPage(1,malformedPath,OPS,convert,595,842);
   assert.equal(visual.complete,false);assert.equal(visual.elements[0].kind,"unsupported-path");
+});
+
+test("exact opaque closed rectangle is distinct from line and records paint order; clipped fill remains unsupported",()=>{
+ const shape=["constructPath",[OPS.fill,[new Float32Array([0,40,500,1,160,500,1,160,700,1,40,700,4])],new Float32Array([40,500,160,700])]];
+ const commands=[["setFillRGBColor",["#e7f0f5"]],shape];
+ const visual=readPdfVisualPage(1,list(commands),OPS,convert,595,842);
+ assert(visual.complete);assert.deepEqual(visual.elements,[{kind:"filled-rect",bbox:[40,142,160,342],color:"#e7f0f5",paintIndex:1}]);
+ assert.equal(readPdfVisualPage(1,list([["clip"],...commands]),OPS,convert,595,842).elements[0].kind,"unsupported-path");
+});
+
+test('a complete same-resource source row recovers operator ink across justified PDF text-item splits without altering canonical evidence',()=>{
+ const make=(changed=false)=>{
+  const e=emptyPdfEvidence();
+  const items=[{str:'• Coached',transform:[10,0,0,10,40,100],width:45,height:10,fontName:'f',hasEOL:false},
+    {str:'three',transform:[10,0,0,10,91,changed?100.1:100],width:26,height:10,fontName:'f',hasEOL:false},
+    {str:'analysts',transform:[10,0,0,10,123,100],width:42,height:10,fontName:'f',hasEOL:true}];
+  const segments=[{text:'•',fontId:'f',size:10,x:40,y:100,endX:44,color:'#000000',paintIndex:1},
+    {text:'Coached three analysts',fontId:'f',size:10,x:49,y:100,endX:165,color:'#000000',paintIndex:2}];
+  const page={number:1,width:612,height:792,rotation:0,items,annotations:[],fonts:new Map([['f','NotoSans-Regular']]),convert:(x,y)=>[x,792-y]};
+  const base=emptyPdfEvidence();appendPdfPage(base,page);appendPdfPage(e,{...page,segments,visualPage:{page:1,complete:true,elements:[]}});
+  assert.deepEqual(e.evidence,base.evidence);assert.deepEqual(e.pages,base.pages);return e;
+ };
+ const observed=make();assert.deepEqual(observed.visualEvidence.rows['pdf-row-1'].map(x=>[x.text,x.color,x.start,x.end]),[['•','#000000',0,1],['Coached three analysts','#000000',2,24]]);
+ const changed=make(true);assert.equal(changed.visualEvidence.rows['pdf-row-1'].some(x=>x.color),false);
 });
