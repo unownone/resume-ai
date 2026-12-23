@@ -87,6 +87,8 @@ export interface ResumeNode {
   kind?: ExperienceKind;
   dates?: string;
   trailingDetail?: TrailingDetail;
+  /** Reviewed authored heading sharing the immediately preceding visible paragraph in the same flow region. */
+  inlineAfter?: string;
   /** Explicit boundary before a top-level section in a one-column layout. */
   pageBreakBefore?: boolean;
   dividerAfter?: ParagraphDivider;

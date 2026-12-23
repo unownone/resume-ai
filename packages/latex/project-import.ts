@@ -5,6 +5,7 @@ import {portablePlainDetailCommand,portableStyledDetailCommand} from "./trailing
 import {trailingDetailMax} from "../domain/trailing-detail.ts";
 import {portableInlineSpaceCommand,portableInlineSpaceValue} from "./inline-space.ts";
 import {portableInlineSizeCommand,portableInlineSizeValue} from "./inline-size.ts";
+import {portableInlineHeadingCommand} from "./inline-heading.ts";
 import {portableFlowCommands,validPortableFlowDimensions,portablePanelCommands,validPortablePanelDimensions,portableOffsetPanelCommand,validPortablePanelStart,portableTopInsetCommand,validPortableTopInsets} from "./portable-flow.ts";
 
 import { defaultFontName, pdfSupportedFamily } from "../fonts/catalog.ts";
@@ -172,6 +173,9 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const portableInlineSize=preambleLines.includes(portableInlineSizeCommand)&&
     allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|def|gdef|let|edef|xdef|futurelet)\s*\{?\\ResumeAIRunSize\b/g)?.length===1&&
     !dynamicallyDefinedMacros.has("ResumeAIRunSize");
+  const recognizedInlineHeading=preambleLines.includes(portableInlineHeadingCommand)&&
+    allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|def|gdef|let|edef|xdef|futurelet)\s*\{?\\ResumeAIInlineHeading\b/g)?.length===1&&
+    !dynamicallyDefinedMacros.has("ResumeAIInlineHeading");
   const recognizedHangingMarker=preamble.includes(uncomment(portableHangingMarkerCommand))&&decoder.decode(files.get(entry)!).includes(portableHangingMarkerCommand)&&
     allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|def|gdef|let|edef|xdef|futurelet)\s*\{?\\ResumeAIHangingBullet\b/g)?.length===1;
   const recognizedPlainDetail=preambleLines.includes(portablePlainDetailCommand)&&
@@ -441,7 +445,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
     let kind: ResumeNodeType = "paragraph";
     let previousBoundary:ParagraphBoundary|undefined=incoming?.paragraph?{...incoming.paragraph,end:offset}:undefined;
     let scopedDisplay:{start:number;end:number;font:string}|undefined;
-    let plainParagraphStart:number|undefined;
+    let inlinePlainStart:number|undefined;
     const literalPitch=(id:string,distancePt:number,basis:NonNullable<TexSourceRowTypography["baselinePitch"]>["basis"])=>Number.isFinite(distancePt)&&distancePt>0&&distancePt<=120?{previousSourceId:id,distancePt:Math.round(distancePt*10000)/10000,basis}:undefined;
     let layoutReported=false;
     function layoutNotice(index:number){
@@ -468,7 +472,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
     };
     const implicitOrdinaryEnd=(index:number,depth:number,inline:boolean,raw:boolean,math:boolean)=>
       standardMinipageZero&&depth===0&&!inline&&!raw&&!math&&kind==="paragraph"&&!!previousBoundary&&previousBoundary.id===lastId()&&
-      plainParagraphStart!==undefined&&literalWhitespaceOnly(previousBoundary.end,plainParagraphStart)&&
+      inlinePlainStart!==undefined&&literalWhitespaceOnly(previousBoundary.end,inlinePlainStart)&&
       environmentStack.every(s=>s.name==="minipage")&&minipageScope()!==false&&runs.some(r=>r.text.trim())?index:undefined;
     const flush = (explicitEnd?:number,parContext?:{index:number;depth:number;marks:Marks}) => {
       const list=environmentStack.at(-1),normalPitch=normalPitchForScope(),listBoundaryGap=listBoundaryGapForScope();
@@ -502,7 +506,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         runs.map(r=>r.text).join("").trim().split(/\s+/u).length>1&&runs.every(r=>r.spacePt===undefined&&r.sizePt===undefined)?{align:"justify" as const}:undefined;
       emit(kind,runs,undefined,{...proof,...justified,...(topSkip?{topSkip}:{}),...(roleListPitch||pitch?{baselinePitch:roleListPitch??pitch}:{}),...(itemize?{itemize}:{})});
       if(visible)previousBoundary=ordinary&&lastId()?{id:lastId()!,end:explicitEnd!,kind:"regular"}:undefined;
-      runs = []; kind = "paragraph";scopedDisplay=undefined;plainParagraphStart=undefined;
+      runs = []; kind = "paragraph";scopedDisplay=undefined;inlinePlainStart=undefined;
     };
     function put(text: string, marks: Marks) {
       text=text.replace(/\s+/g," ");
@@ -545,9 +549,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
             tokenEnd+=token.length;
             if(!inline && /^\n[ \t\r]*\n$/.test(token))flush(tokenEnd);
             else {
-             if(depth===0&&!inline&&!raw&&!math&&kind==="paragraph"&&plainParagraphStart===undefined&&runs.every(r=>!r.text.trim())&&token.trim()&&!/^\s*\$/u.test(token)){
-               plainParagraphStart=tokenEnd-token.length+token.search(/\S/u);
-             }
+             if(depth===0&&!inline&&!raw&&!math&&kind==="paragraph"&&inlinePlainStart===undefined&&runs.every(r=>!r.text.trim())&&token.trim()&&!/^\s*\$/u.test(token))inlinePlainStart=tokenEnd-token.length+token.search(/\S/u);
              for(const part of token.split(/(\$\$|\$)/)){
               if(part==="$"||part==="$$"){math=!math;put(part,marks);}
               else {
@@ -570,6 +572,26 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           else report(index,"unsupported","Missing argument for TeX command: "+cmd);
         };
         const requireArg=()=>{const g=arg();if(!g)throw Error("Missing required argument: "+cmd);return g};
+        if(cmd==="ResumeAIInlineHeading"){
+          const label=requireArg(),content=value(label),allowed=new Set(["fontspec","fontsize","selectfont","bfseries","mdseries","itshape","upshape","addfontfeatures","color","setlength","spaceskip","fontdimen","font","textbf","textit","emph","underline","uline","sout","href","url","textemdash","textendash","textbackslash","textasciicircum","textasciitilde","textbar","ResumeAIRunSpace","ResumeAIRunSize",...declaredFontSwitches]);
+          // The portable dialect is a literal space and scoped visible label.
+          // The writer emits it immediately before the same paragraph's par.
+          // Never interpret an unknown/redefined macro or claim hidden layout.
+          const eligible=recognizedInlineHeading&&!inline&&!raw&&!math&&!option&&kind==="paragraph"&&runs.some(r=>r.text.trim())&&
+            environmentStack.every(s=>s.name==="minipage")&&/^\s*\\par(?![A-Za-z])/u.test(source.slice(i,end))&&
+            [...content.matchAll(/\\([A-Za-z]+)/g)].every(m=>allowed.has(m[1]));
+          if(!eligible){
+            const gap=runs.some(r=>r.text.trim())&&!runs.at(-1)?.text.endsWith(" ");if(gap)put(" ",marks);parseArg(label);
+            report(index,recognizedInlineHeading?"unsupported":"missing-content","Unverified inline heading relation · visible label retained inline");continue;
+          }
+          const title=runs;runs=[];const issueStart=issues.length;parseArg(label);const heading=runs;runs=[];
+          if(!heading.some(r=>r.text.trim())||issues.slice(issueStart).some(x=>x.kind==="missing-content")){
+            runs=[...title,{text:" "},...heading];report(index,"unsupported","Unverified inline heading label · visible content retained");continue;
+          }
+          emit("paragraph",title);const prior=lastId();emit("section",heading,undefined,{...(prior?{inlineAfterSourceId:prior}:{})});
+          previousBoundary=previousRole=previousList=undefined;inlinePlainStart=undefined;
+          report(index,"unsupported","Portable inline section content recovered · same-region layout requires explicit review");continue;
+        }
         if(cmd==="ResumeAIHangingBullet"){
           if(!recognizedHangingMarker||inline){
             for(let n=0;n<5;n++)if(!arg())break;
@@ -714,19 +736,45 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         }
         const wrapper=staticSource?.wrappers.get(cmd);
         if(!inline&&wrapper){
-          flush();
+          // A literal wrapper with positive vspace followed by a scoped
+          // heading and outer par DOES NOT end a preceding horizontal
+          // paragraph. Preserve the relationship only when the actual
+          // parser still holds an ordinary, unbroken plain paragraph, its
+          // entire literal source and one normal lexical separator match,
+          // and the containing standard minipage is independently proved.
+          // This is source evidence, never macro execution or a visual guess.
+          const priorStyle=uniformSource(runs),priorVisible=runs.map(r=>r.text).join("");
+          const literalPrior=inlinePlainStart===undefined?undefined:original.slice(inlinePlainStart,index);
+          const separator=literalPrior?.match(/[ \t\r\n]+$/u)?.[0];
+          const horizontal=wrapper.kind==="section"&&!!wrapper.spacing&&wrapper.spacing.prePt>0&&standardMinipageZero&&minipageScope()===true&&
+            environmentStack.every(s=>s.name==="minipage")&&depth===0&&!raw&&!math&&!option&&command.name===cmd&&kind==="paragraph"&&
+            priorStyle.font===staticSource?.mainFont&&priorStyle.size===staticSource?.baseSize&&priorStyle.lineHeight!==undefined&&priorStyle.weight===400&&!priorStyle.italic&&
+            runs.every(r=>!r.href&&!r.bold&&!r.italic&&!r.underline&&!r.strike&&r.spacePt===undefined&&r.sizePt===undefined)&&
+            !!literalPrior&&!!separator&&(separator.match(/\n/g)??[]).length<=1&&!/[\\{}$%~]/u.test(literalPrior)&&!/\n[ \t\r]*\n/u.test(literalPrior)&&
+            priorVisible.trim()===literalPrior.trim().replace(/\s+/gu," ")&&priorVisible.endsWith(" ");
+          const before=expandedNodes;flush();
+          const inlinePredecessor=horizontal&&expandedNodes===before+1?lastId():undefined;
           const normalPitch=normalPitchForScope(),listBoundaryGap=listBoundaryGapForScope();
           if(wrapper.kind==="section"){
-            const size=staticSource?.size(wrapper.size);parseArg(requireArg(),{...marks,bold:true,sourceSize:size?.size,sourceLeading:size?.lineHeight,...(wrapper.colorName?{sourceColor:staticSource?.ink?.colors.get(wrapper.colorName),color:undefined}:{})});
+            const size=staticSource?.size(wrapper.size),headingArg=requireArg();parseArg(headingArg,{...marks,bold:true,sourceSize:size?.size,sourceLeading:size?.lineHeight,...(wrapper.colorName?{sourceColor:staticSource?.ink?.colors.get(wrapper.colorName),color:undefined}:{})});
             const spacing=wrapper.spacing,known=spacing&&normalPitch!==undefined&&size?.size!==undefined&&staticSource?.baseSize!==undefined&&size.size<=staticSource.baseSize*1.3&&
               runs.some(r=>r.text.trim())&&!environmentStack.some(scope=>/^(itemize|enumerate|description|tabular|multicols|array|math)$/.test(scope.name));
             const prior=lastId(),regular=known&&previousBoundary?.kind==="regular"&&previousBoundary.id===prior&&whitespaceOnly(previousBoundary.end,index),list=known&&previousList&&previousList.id===prior&&whitespaceOnly(previousList.end,index)&&listBoundaryGap!==undefined&&staticSource?.list;
             const enter=regular?literalPitch(prior!,normalPitch!+spacing!.prePt,"literal-section-entry"):list?literalPitch(prior!,staticSource!.normalBaselinePt!+listBoundaryGap!+spacing!.prePt,"literal-list-section-entry"):undefined;
             const color=known?staticSource?.ink?.colors.get(spacing!.ruleColorName):undefined;
-            const ruleDistance=known?normalPitch!+spacing!.ruleBeforePt-spacing!.ruleWidthPt/2:undefined;
+            const headingStyle=uniformSource(runs),literalHeading=value(headingArg);
+            const inlineProved=!!inlinePredecessor&&known&&!!color&&!!headingStyle.color&&headingStyle.font===staticSource?.mainFont&&headingStyle.size===size?.size&&headingStyle.weight===700&&!headingStyle.italic&&
+              literalHeading.trim()===literalHeading&&!/[\\{}$%~\r\n]/u.test(literalHeading)&&literalHeading===runs.map(r=>r.text).join("").trim()&&
+              normalPitch!+spacing!.ruleBeforePt-spacing!.ruleWidthPt/2+spacing!.prePt>=0&&normalPitch!+spacing!.ruleBeforePt-spacing!.ruleWidthPt/2+spacing!.prePt<=24;
+            // In horizontal mode the literal vspace is deferred to the end
+            // of the current line, hence it belongs below the shared baseline
+            // rather than before the heading. Keep the independent rule and
+            // subsequent section exit evidence in physical points.
+            const deferred=inlineProved?spacing!.prePt:0;
+            const ruleDistance=known?normalPitch!+spacing!.ruleBeforePt-spacing!.ruleWidthPt/2+deferred:undefined;
             const divider=color&&ruleDistance!==undefined&&ruleDistance>=0&&ruleDistance<=24?{color,widthPt:spacing!.ruleWidthPt,baselineDistancePt:Math.round(ruleDistance*10000)/10000}:undefined;
-            const exitPitch=known?2*normalPitch!+spacing!.ruleBeforePt+spacing!.ruleAfterPt:undefined;
-            emit("section",runs,undefined,{...(enter?{baselinePitch:enter}:{}),...(divider?{divider}:{})});
+            const exitPitch=known?2*normalPitch!+spacing!.ruleBeforePt+spacing!.ruleAfterPt+deferred:undefined;
+            emit("section",runs,undefined,{...(enter?{baselinePitch:enter}:{}),...(divider?{divider}:{}),...(inlineProved?{inlineAfterSourceId:inlinePredecessor}:{})});
             previousBoundary=known&&lastId()&&exitPitch!==undefined&&exitPitch>0&&exitPitch<=120?{id:lastId()!,end:i,kind:"section",exitPitchPt:exitPitch}:undefined;
             runs=[];continue;
           }
@@ -811,9 +859,8 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           continue;
         }
         if(/^(section|subsection|paragraph)$/.test(cmd)&&!inline){
-          // Kernel @startsection starts with \\par. Only the prior
-          // independently closed row and unchanged plain paragraph earn a
-          // measured pitch; a custom heading macro is not this proof.
+          // Kernel @startsection starts with \par. Only the prior explicit
+          // row and unchanged plain paragraph earn a measured pitch.
           flush(command.name===cmd&&!option?implicitOrdinaryEnd(index,depth,inline,raw,math):undefined);
           const g=requireArg();
           parseArg(g);
@@ -845,9 +892,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           const endingBullet=ending&&kind==="bullet"&&runs.some(r=>r.text.trim())&&ending.listProof&&uniformSource(runs).size===staticSource?.baseSize;
           if(!inline){
             // Kernel @trivlist ends an ordinary horizontal paragraph with
-            // unskip/par. Exclude local list options, nonstandard scopes and
-            // unsupported source before making this independently bounded
-            // implicit paragraph-end proof.
+            // unskip/par. Local list options and nonstandard scopes decline.
             const ordinaryList=command.name==="begin"&&environment==="itemize"&&!option&&!group(source,i,end,"[","]")&&!!staticSource?.list;
             flush(ordinaryList?implicitOrdinaryEnd(index,depth,inline,raw,math):undefined);previousBoundary=undefined;
           }

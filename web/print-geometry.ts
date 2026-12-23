@@ -108,15 +108,17 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
       const css = getComputedStyle(el);
       const variant = css.textTransform;
       const link = el.closest("a");
+      const inlineHeading = el.closest("[data-inline-heading-id]");
+      const headingDecoration=inlineHeading?getComputedStyle(inlineHeading).textDecorationLine:"";
       // Decorations propagate through inline descendants but are not inherited as a CSS value.
       const linkUnderline = link && getComputedStyle(link).textDecorationLine.includes("underline");
-      const underline = !!linkUnderline || blockDecoration.includes("underline") || css.textDecorationLine.includes("underline") || !!el.closest("u");
+      const underline = !!linkUnderline || blockDecoration.includes("underline") || headingDecoration.includes("underline") || css.textDecorationLine.includes("underline") || !!el.closest("u");
       let ordinarySpace: number | undefined;
       if (!link && canvas && blockStyle.direction === "ltr" && blockStyle.textAlign === "justify") {
         canvas.font = `${css.fontStyle} ${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
         ordinarySpace = canvas.measureText(" ").width + number(css.letterSpacing) + number(css.wordSpacing);
       }
-      const strike = blockDecoration.includes("line-through") || css.textDecorationLine.includes("line-through") || !!el.closest("s");
+      const strike = blockDecoration.includes("line-through") || headingDecoration.includes("line-through") || css.textDecorationLine.includes("line-through") || !!el.closest("s");
       const glyphs = segmenter ? [...segmenter.segment(value)].map(({ segment }) => segment) : Array.from(value);
       let index = 0, startAt = 0, endAt = 0, previousTop: number | undefined;
       function flush() {

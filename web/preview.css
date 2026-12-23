@@ -570,3 +570,10 @@
   box-sizing: border-box;
   align-self: start;
 }
+
+.sheet-inline-heading {
+  display: inline;
+}
+.sheet-inline-heading[tabindex] { cursor: pointer; outline-offset: 2px; }
+.sheet-inline-heading[data-selected="true"] { background: #e2eaff; outline: 1px solid #6f92f5; }
+.sheet-inline-heading:focus-visible { outline: 2px solid #184de7; }

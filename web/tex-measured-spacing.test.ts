@@ -44,3 +44,20 @@ test("changed text, missing previous baseline, or another source region invalida
  const crossed=metrics.map((m,i)=>({...m,segment:i===0?0:1,region:"main" as const}));
  assert(!proposeTexMeasuredGaps(input,crossed).some(p=>p.blockId===id[1]));
 });
+
+test("verified inline heading uses shared physical bottom for its authored divider and next role pitch",()=>{
+ const {input,id}=fixture();
+ input.children[1]={...input.children[1],inlineAfter:id[0],typography:{...input.children[1].typography,spaceBefore:0}};
+ const metrics:ParagraphMetric[]=[
+  {id:id[0],top:20,height:24,marginBefore:0,baseline:30,lastBaseline:42,lineCount:2},
+  {id:id[1],inlineHeadingOf:id[0],top:31,height:13,marginBefore:0,baseline:42,lastBaseline:42,lineCount:1},
+  {id:id[2],top:53,height:12,marginBefore:9,baseline:63,lastBaseline:63,lineCount:1},
+ ];
+ const rule=proposeTexMeasuredDividers(input,metrics);
+ assert.equal(rule.length,1);assert.equal(rule[0].divider.gapPt,9.425);
+ const gaps=proposeTexMeasuredGaps(input,metrics);
+ assert(!gaps.some(g=>g.blockId===id[1]));assert.equal(gaps.find(g=>g.blockId===id[2])?.spaceBefore,15);
+ const wrong=metrics.map(m=>m.id===id[1]?{...m,inlineHeadingOf:"other"}:m);
+ assert.deepEqual(proposeTexMeasuredDividers(input,wrong),[]);
+ assert.deepEqual(proposeTexMeasuredGaps(input,wrong),[]);
+});

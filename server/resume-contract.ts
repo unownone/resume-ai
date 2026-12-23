@@ -110,6 +110,7 @@ export function childrenSchema<TStyle extends Partial<ResumeDesign>>(style: { pa
       href: z.string().max(2048).refine((value) => !!safeHref(value), "Unsupported link URL.").optional(),
       typography:z.strictObject({font:resumeFont,size:z.number().min(6).max(60),weight:z.number().min(100).max(900),italic:z.boolean(),color}).partial().optional(),
     }).optional(),
+    inlineAfter: id.optional(),
     pageBreakBefore: z.boolean().optional(),
     dividerAfter: z.strictObject({color,widthPt:z.number().min(.25).max(3),gapPt:z.number().min(0).max(24)}).optional(),
     style: style.partial().optional(),
@@ -130,6 +131,8 @@ export function childrenSchema<TStyle extends Partial<ResumeDesign>>(style: { pa
       ctx.addIssue({ code: "custom", path: ["trailingDetail"], message: "A trailing detail requires a nonempty paragraph or subtitle without separate dates." });
     if(value.dividerAfter&&(!["paragraph","section","header","subtitle"].includes(value.type)||!value.text.trim()||value.dates?.trim()||value.trailingDetail))
       ctx.addIssue({code:"custom",path:["dividerAfter"],message:"A divider requires an ordinary nonempty heading or paragraph without separate details."});
+    if(value.inlineAfter!==undefined&&(value.type!=="section"||value.inlineAfter===value.id||!value.text.trim()||value.dates||value.trailingDetail||value.pageBreakBefore||value.style||value.typography?.spaceBefore!==0))
+      ctx.addIssue({code:"custom",path:["inlineAfter"],message:"An inline heading requires an ordinary section, explicit zero gap and a distinct preceding paragraph."});
     if (value.pageBreakBefore !== undefined && (value.type !== "section" || depth !== 1))
       ctx.addIssue({ code: "custom", path: ["pageBreakBefore"], message: "Page breaks belong to top-level sections." });
   });
@@ -139,19 +142,20 @@ export function childrenSchema<TStyle extends Partial<ResumeDesign>>(style: { pa
 }
 
 const presentationFields = ["type", "text", "kind", "dates", "trailingDetail", "style",
-  "typography", "listStyle", "richText", "pageBreakBefore", "dividerAfter"] as const;
+  "typography", "listStyle", "richText", "pageBreakBefore", "dividerAfter", "inlineAfter"] as const;
 type PresentationField = (typeof presentationFields)[number];
 export type VisibleResumeNode = Pick<ResumeNode, "id" | "type" | "text" |
   Exclude<PresentationField, "type" | "text">> & { children: VisibleResumeNode[] };
 
 export function projectVisibleNodes(nodes: readonly ResumeNode[] = []): VisibleResumeNode[] {
   return nodes.filter((node) => !node.hidden).map((node) => {
-    const { id, type, text, kind, dates, trailingDetail, pageBreakBefore, dividerAfter, style, typography, listStyle, richText } = node;
+    const { id, type, text, kind, dates, trailingDetail, inlineAfter, pageBreakBefore, dividerAfter, style, typography, listStyle, richText } = node;
     return {
       id, type, text,
       ...(kind === undefined ? {} : { kind }),
       ...(dates === undefined ? {} : { dates }),
       ...(trailingDetail === undefined ? {} : { trailingDetail }),
+      ...(inlineAfter === undefined ? {} : { inlineAfter }),
       ...(pageBreakBefore === undefined ? {} : { pageBreakBefore }),
       ...(dividerAfter === undefined ? {} : { dividerAfter }),
       ...(style === undefined ? {} : { style }),

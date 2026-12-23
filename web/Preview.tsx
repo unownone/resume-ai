@@ -1,3 +1,5 @@
+import {verifiedInlineHeadingMetric} from "./inline-heading-metrics.ts";
+import {joinInlineHeadingRows} from "./inline-heading-flow.ts";
 import {measureTexMarker,type TexBlockMarkerMeasure} from "./measure-tex-marker.ts";
 import {measureNaturalWords,type NaturalWordsMetric} from "./measure-natural-words.ts";
 import {exactPdfFaceCoversText} from "./pdf-font-review.ts";
@@ -60,6 +62,7 @@ type LayoutRow = {
   before: number;
   style: ContentStyle;
   exactSourceSizePt?: number;
+  inlineHeading?: LayoutRow;
   fragment?: boolean;
   continuation?: boolean;
 };
@@ -106,10 +109,11 @@ function bounded(value: unknown, min: number, max: number, fallback?: number) {
     : fallback;
 }
 
-function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreaks = false): LayoutRow[] {
-  const rows: LayoutRow[] = [];
+function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreaks = false, inline = !defaults.layout && !defaults.flowPlan): LayoutRow[] {
+  const rows: LayoutRow[] = [], sources:{node:ResumeNode;row:LayoutRow;barrierBefore?:boolean}[]=[];
+  let barrier=false;
   function visit(node: ResumeNode, inherited: ResumeDesign, parentTypography: Typography, inheritedList: ListContext | null, root = false) {
-    if (node.hidden) return;
+    if (node.hidden) {barrier=true;return;}
     const { type, id, children = [] } = node;
     const style = { ...inherited, ...node.style };
     const typography = { ...parentTypography, ...node.typography };
@@ -224,6 +228,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
           }),
         },
       });
+      sources.push({node,row:rows.at(-1)!,barrierBefore:barrier});barrier=false;
     }
     // Moving a legacy sibling under a new employer/role must not turn
     // its local heading typography into a formatting override for all bullets.
@@ -238,7 +243,12 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
     );
   }
   nodes.forEach((node) => visit(node, defaults, {}, null, true));
-  return rows;
+  return inline?joinInlineHeadingRows(sources,(previous,heading)=>
+    !previous.style.textDecorationLine&&!previous.dates&&!previous.trailing?.length&&
+    previous.style.textAlign==="left"&&heading.style.textAlign==="left"&&
+    !/[\t\r\n]/u.test(previous.text+heading.text)&&
+    !previous.marker&&!heading.marker&&!previous.dividerAfter
+  ).map(row=>row.inlineHeading?{...row,keep:true,exactSourceSizePt:undefined}:row):rows;
 }
 
 const inlineTags = [
@@ -284,13 +294,14 @@ function Inline({ runs }: { runs: readonly RichTextRun[] }) {
   });
 }
 
-function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; selected: boolean; onSelect?: BlockHandler; reading?: boolean }) {
+function Block({ row, selected, headingSelected, onSelect, reading = false }: { row: LayoutRow; selected: boolean; headingSelected?:boolean; onSelect?: BlockHandler; reading?: boolean }) {
   const { id, type, text, runs, style, before } = row;
   const trailing = !row.continuation ? row.trailing ?? [] : [];
   const { title, dates } = supportsDateRow(type) && !row.fragment && !trailing.length
     ? roleParts(text, runs, row.dates)
     : { title: runs, dates: [] };
-  const linked = [...runs, ...trailing].some((run) => run.href);
+  const heading=row.inlineHeading;
+  const linked = [...runs, ...trailing].some((run) => run.href)||!!heading;
   return (
     <div
       className={[
@@ -318,6 +329,7 @@ function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; s
         marginTop: before,
         ...(reading && { "--public-row-size": style.fontSize + "px" }),
       }}
+      data-inline-heading-row={!!heading||undefined}
       {...(reading && (type === "header" || type === "section") && {
         role: "heading",
         "aria-level": type === "header" ? 1 : 2,
@@ -342,9 +354,17 @@ function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; s
       })}
     >
       <span className={dates.length ? "sheet-dated-title" : undefined}><Inline runs={title} /></span>
+      {heading&&<>{title.length>0&&<span data-inline-heading-separator="true"> </span>}<span
+        className="sheet-inline-heading sheet-section"
+        data-block-id={heading.id} data-inline-heading-id={heading.id}
+        style={{...heading.style,fontStyle:heading.style.fontStyle??"normal",lineHeight:heading.style.lineHeight??1.18,letterSpacing:heading.style.letterSpacing??"-.02em"}}
+        role="heading" aria-level={2} data-selected={headingSelected||undefined}
+        {...(onSelect&&{tabIndex:0,onClick:(event:React.MouseEvent)=>{event.stopPropagation();onSelect(heading.id);},onKeyDown:(event:React.KeyboardEvent)=>{if(event.target===event.currentTarget&&(event.key==="Enter"||event.key===" ")){event.preventDefault();event.stopPropagation();onSelect(heading.id);}}})}
+      ><Inline runs={heading.runs}/></span></>}
+
       {dates.length > 0 && <span className="sheet-dates" style={row.dateStyle}><Inline runs={dates} /></span>}
       {trailing.length > 0 && <span className="sheet-trailing-detail" style={row.trailingStyle}><Inline runs={trailing} /></span>}
-      {row.dividerAfter&&<span aria-hidden="true" className="sheet-local-divider" style={{display:"block",width:"100%",height:row.dividerAfter.widthPt*pt,marginTop:row.dividerAfter.gapPt*pt,backgroundColor:row.dividerAfter.color}}/>}
+      {(heading?.dividerAfter??row.dividerAfter)&&(()=>{const divider=(heading?.dividerAfter??row.dividerAfter)!;return <span aria-hidden="true" className="sheet-local-divider" style={{display:"block",width:"100%",height:divider.widthPt*pt,marginTop:divider.gapPt*pt,backgroundColor:divider.color}}/>;})()}
     </div>
   );
 }
@@ -397,6 +417,10 @@ function splitBlock(element: HTMLElement, row: MeasuredRow, capacity: number): M
       copy.append(content);
       appendMeasuredInline(content, sliceInlineRuns(row.runs, start, end));
       if (trailing) copy.append(trailing.cloneNode(true));
+      if(end===row.text.length&&row.inlineHeading){
+        const separator=element.querySelector("[data-inline-heading-separator]"),heading=element.querySelector("[data-inline-heading-id]");
+        if(separator&&end>start)copy.append(separator.cloneNode(true));if(heading)copy.append(heading.cloneNode(true));
+      }
       const divider=end===row.text.length?element.querySelector(".sheet-local-divider"):null;
       if(divider)copy.append(divider.cloneNode(true));
       return copy.getBoundingClientRect().height;
@@ -419,6 +443,7 @@ function splitBlock(element: HTMLElement, row: MeasuredRow, capacity: number): M
       fragment: true,
       continuation: row.continuation || i > 0,
       dividerAfter:end===row.text.length?row.dividerAfter:undefined,
+      inlineHeading:end===row.text.length?row.inlineHeading:undefined,
       height: measure(start, end, row.continuation || i > 0),
     }));
   } finally {
@@ -524,11 +549,13 @@ function Sheet({
           key={row.id}
           row={thumbnail && !i ? { ...row, before: 0 } : row}
           selected={selectedId === row.id}
+          headingSelected={selectedId === row.inlineHeading?.id}
           reading={headings}
           onSelect={onSelect}
         />
       );
       if (!onCopyBlock) return block;
+      const copyRow=selectedId===row.inlineHeading?.id?row.inlineHeading??row:row;
       return (
         <div className="sheet-action" key={row.id}>
           {block}
@@ -536,9 +563,9 @@ function Sheet({
             variant="ghost"
             type="button"
             className="sheet-copy"
-            aria-label={"Copy block: " + row.text.slice(0, 60)}
+            aria-label={"Copy block: " + copyRow.text.slice(0, 60)}
             title="Copy block"
-            onClick={() => onCopyBlock(row.id)}
+            onClick={() => onCopyBlock(copyRow.id)}
           >
             <Copy size={16} />
           </Button>
@@ -624,20 +651,49 @@ function measurePages(model: ReturnType<typeof compose>, container: HTMLElement)
   const full = height - model.verticalInsets - 2;
   function flow(region: Element, index: 0 | 1 | 2, capacity = full) {
     const elements = Array.from(region.children);
-    const measured = model.groups[index].map((row, i) => ({
-      ...row,
-      index: i,
-      height: elements[i].getBoundingClientRect().height,
-    }));
-    return paginate(
-      measured,
-      full,
-      (row, room) => {
-        const element = elements[row.index];
-        return element instanceof HTMLElement ? splitBlock(element, row, room) : [];
-      },
-      capacity,
-    );
+    const temporary:HTMLElement[]=[];
+    const addProbe=(element:HTMLElement)=>{region.append(element);temporary.push(element);elements.push(element);return elements.length-1;};
+    try{
+      const measured:MeasuredRow[]=model.groups[index].flatMap((row,i)=>{
+        const element=elements[i],height=element.getBoundingClientRect().height;
+        // A combined row that cannot fit on its own page must not lose the
+        // semantic heading while fragmenting. Use independently measured
+        // normal rows instead of inventing a clipped/overlaid terminal line.
+        if(row.inlineHeading&&height>full&&element instanceof HTMLElement){
+          const heading=element.querySelector<HTMLElement>("[data-inline-heading-id]");
+          const divider=element.querySelector(".sheet-local-divider");
+          if(heading){
+            const body=element.cloneNode(true) as HTMLElement;
+            body.querySelector("[data-inline-heading-id]")?.remove();
+            body.querySelector("[data-inline-heading-separator]")?.remove();
+            body.querySelector(".sheet-local-divider")?.remove();
+            delete body.dataset.inlineHeadingRow;
+            const headingBlock=document.createElement("div");
+            headingBlock.className="sheet-block sheet-section";
+            headingBlock.dataset.blockId=row.inlineHeading.id;
+            headingBlock.style.cssText=heading.style.cssText;
+            headingBlock.style.marginTop=row.inlineHeading.before+"px";
+            headingBlock.append(...Array.from(heading.childNodes,n=>n.cloneNode(true)));
+            if(divider)headingBlock.append(divider.cloneNode(true));
+            const bodyIndex=addProbe(body),headingIndex=addProbe(headingBlock);
+            return [
+              {...row,inlineHeading:undefined,keep:false,index:bodyIndex,height:body.getBoundingClientRect().height},
+              {...row.inlineHeading,index:headingIndex,height:headingBlock.getBoundingClientRect().height},
+            ];
+          }
+        }
+        return [{...row,index:i,height}];
+      });
+      return paginate(
+        measured,
+        full,
+        (row, room) => {
+          const element = elements[row.index];
+          return element instanceof HTMLElement ? splitBlock(element, row, room) : [];
+        },
+        capacity,
+      );
+    }finally{for(const element of temporary)element.remove();}
   }
   const tops = flow(top, 0);
   const lastTop = tops.at(-1) ?? [];
@@ -663,7 +719,7 @@ function measurePages(model: ReturnType<typeof compose>, container: HTMLElement)
 }
 
 export type RegionParagraphMetric=ParagraphMetric & {segment:number;region:"lead"|"left"|"right"|"main";lines:number;lineHeight:number;size:number;left:number;panelTop?:number;panelBottom?:number};
-export type ParagraphMetric={id:string;top:number;height:number;marginBefore:number;baseline:number;lastBaseline?:number;lineCount?:number;sizePt?:number;lineHeightPt?:number;singleLine?:boolean;inkAscentPt?:number;inkDescentPt?:number;inkFace?:{font:string;weight:number;italic:boolean};tracking?:SourceTrackingMetric;naturalWords?:NaturalWordsMetric;markerGlyph?:TexBlockMarkerMeasure};
+export type ParagraphMetric={id:string;inlineHeadingOf?:string;top:number;height:number;marginBefore:number;baseline:number;lastBaseline?:number;lineCount?:number;sizePt?:number;lineHeightPt?:number;singleLine?:boolean;inkAscentPt?:number;inkDescentPt?:number;inkFace?:{font:string;weight:number;italic:boolean};tracking?:SourceTrackingMetric;naturalWords?:NaturalWordsMetric;markerGlyph?:TexBlockMarkerMeasure};
 /** Measure the ordinary unscaled flow before pagination, using the same Sheet
  * as the editor. Baseline markers are temporary, zero-sized and must not alter
  * any block geometry. Only verified observations are returned. */
@@ -694,7 +750,7 @@ function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMet
   for(const block of sheet.querySelectorAll<HTMLElement>(".sheet-block")){
    const id=block.dataset.blockId;if(!id)continue;
    const walker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT);let first:Text|undefined;
-   while(walker.nextNode()){const n=walker.currentNode as Text;if(n.textContent?.trim()&&n.parentElement&&!n.parentElement.closest(".sheet-dates")){first=n;break;}}
+   while(walker.nextNode()){const n=walker.currentNode as Text;if(n.textContent?.trim()&&n.parentElement&&!n.parentElement.closest(".sheet-dates,.sheet-inline-heading,.sheet-marker")){first=n;break;}}
    if(!first?.parentNode)continue;
    const before=block.getBoundingClientRect(),style=getComputedStyle(block),margin=parseFloat(style.marginTop);
    const marker=document.createElement("span");Object.assign(marker.style,{display:"inline-block",width:"0px",height:"0px",verticalAlign:"baseline",margin:"0px",padding:"0px",border:"0px"});
@@ -708,7 +764,7 @@ function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMet
    // that would change wrapping or linebox height.
    const tailWalker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT),lineCenters:number[]=[];let last:Text|undefined;
    while(tailWalker.nextNode()){const n=tailWalker.currentNode as Text;
-     if(!n.textContent?.trim()||n.parentElement?.closest(".sheet-dates,.sheet-trailing-detail,.sheet-marker"))continue;
+     if(!n.textContent?.trim()||n.parentElement?.closest(".sheet-dates,.sheet-trailing-detail,.sheet-marker,.sheet-inline-heading"))continue;
      last=n;const r=document.createRange();r.selectNodeContents(n);for(const rect of r.getClientRects()){
        if(rect.width<=0||rect.height<=0)continue;const center=(rect.top+rect.bottom)/2;if(!lineCenters.some(c=>Math.abs(c-center)<2))lineCenters.push(center);
      }
@@ -723,7 +779,7 @@ function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMet
    }
    let ink:Pick<ParagraphMetric,"sizePt"|"lineHeightPt"|"singleLine"|"inkAscentPt"|"inkDescentPt"|"inkFace">={};
    const parent=first.parentElement,range=document.createRange();range.selectNodeContents(first);
-   if(parent&&block.textContent?.trim()===first.textContent?.trim()&&range.getClientRects().length===1){
+   if(parent&&(block.dataset.inlineHeadingRow?block.firstElementChild?.textContent:block.textContent)?.trim()===first.textContent?.trim()&&range.getClientRects().length===1){
     const fontStyle=getComputedStyle(parent),ctx=document.createElement("canvas").getContext("2d");
     const fs=parseFloat(fontStyle.fontSize),lh=parseFloat(fontStyle.lineHeight);
     if(ctx&&Number.isFinite(fs)&&Number.isFinite(lh)){
@@ -745,7 +801,7 @@ function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMet
     const parent=first.parentElement,style=parent&&getComputedStyle(parent);
     const fs=style&&parseFloat(style.fontSize),lh=style&&parseFloat(style.lineHeight);
     const textWalker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT),centers:number[]=[];
-    while(textWalker.nextNode()){const n=textWalker.currentNode as Text;if(!n.textContent?.trim()||n.parentElement?.closest(".sheet-dates,.sheet-marker,.sheet-trailing-detail"))continue;
+    while(textWalker.nextNode()){const n=textWalker.currentNode as Text;if(!n.textContent?.trim()||n.parentElement?.closest(".sheet-dates,.sheet-marker,.sheet-trailing-detail,.sheet-inline-heading"))continue;
      const r=document.createRange();r.selectNodeContents(n);for(const rect of r.getClientRects()){if(rect.width<=0||rect.height<=0)continue;const center=(rect.top+rect.bottom)/2;if(!centers.some(c=>Math.abs(c-center)<2))centers.push(center);}
     }
     const region=block.closest(".sheet-top")?"lead":block.closest(".sheet-side")?"right":sheet.dataset.reviewedColumns?"left":"main";
@@ -754,7 +810,41 @@ function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMet
     const panelRect=panel?.getBoundingClientRect();
     regional={segment,region,lines:centers.length,lineHeight:lh*pixels,size:fs*pixels,left:(before.left-sheetRect.left)*pixels,...(panelRect?{panelTop:(panelRect.top-sheetRect.top)*pixels,panelBottom:(panelRect.bottom-sheetRect.top)*pixels}:{})};
    }
-   metric.push({id,top:(before.top-sheetRect.top)*pixels,height:before.height*pixels,marginBefore:margin*pixels,baseline:(baseline-sheetRect.top)*pixels,lastBaseline,lineCount:lineCenters.length||undefined,...ink,...regional,tracking:measureSourceTrackingOfBlock(block),naturalWords:measureNaturalWords(block),markerGlyph:measureTexMarker(block)});
+   const body:ParagraphMetric={id,top:(before.top-sheetRect.top)*pixels,height:before.height*pixels,marginBefore:margin*pixels,baseline:(baseline-sheetRect.top)*pixels,lastBaseline,lineCount:lineCenters.length||undefined,...ink,...regional,tracking:block.dataset.inlineHeadingRow?undefined:measureSourceTrackingOfBlock(block),naturalWords:block.dataset.inlineHeadingRow?undefined:measureNaturalWords(block),markerGlyph:measureTexMarker(block)};
+   metric.push(body);
+   if(block.dataset.inlineHeadingRow&&last&&last.parentNode&&lastBaseline!==undefined){
+    const heading=block.querySelector<HTMLElement>("[data-inline-heading-id]");
+    const headingId=heading?.dataset.inlineHeadingId;
+    if(!heading||!headingId)continue;
+    const headingWalker=document.createTreeWalker(heading,NodeFilter.SHOW_TEXT),leaves:Text[]=[];
+    while(headingWalker.nextNode()){
+      const leaf=headingWalker.currentNode as Text;if(leaf.textContent?.trim())leaves.push(leaf);
+    }
+    // Only actual uniform one-glyph-run headings are a source geometry
+    // witness. Mixed or wrapped heading stays editable but no geometry is
+    // inferred from its requested style or detached approximations.
+    if(leaves.length!==1||!leaves[0].parentElement)continue;
+    const leaf=leaves[0],headRange=document.createRange(),tailRange=document.createRange();
+    headRange.selectNodeContents(leaf);tailRange.selectNodeContents(last);
+    const headRects=[...headRange.getClientRects()],tailRects=[...tailRange.getClientRects()];
+    if(headRects.length!==1||!tailRects.length)continue;
+    const hr=headRects[0],tr=tailRects.at(-1)!;
+    const hs=getComputedStyle(leaf.parentElement!),fontSize=parseFloat(hs.fontSize),lineHeight=parseFloat(hs.lineHeight);
+    const ctx=document.createElement("canvas").getContext("2d");if(!ctx)continue;
+    ctx.font=`${hs.fontStyle} ${hs.fontWeight} ${hs.fontSize} ${hs.fontFamily}`;
+    const bounds=ctx.measureText(leaf.textContent??"");
+    leaf.parentNode!.insertBefore(marker,leaf.nextSibling);
+    let headBaseline=NaN,unchanged=false;
+    try{
+      headBaseline=marker.getBoundingClientRect().bottom;
+      const blockAfter=block.getBoundingClientRect(),headAfter=headRange.getBoundingClientRect(),tailAfter=tailRange.getClientRects()[tailRects.length-1];
+      const rectSame=(a:DOMRect,b:DOMRect)=>[a.top-b.top,a.left-b.left,a.width-b.width,a.height-b.height].every(d=>Math.abs(d)<.02);
+      unchanged=!!tailAfter&&rectSame(before,blockAfter)&&rectSame(hr,headAfter)&&rectSame(tr,tailAfter);
+    }finally{marker.remove();}
+    if(!unchanged)continue;
+    const measured=verifiedInlineHeadingMetric(body,{id:headingId,top:(hr.top-sheetRect.top)*pixels,bottom:(before.bottom-sheetRect.top)*pixels,baseline:(headBaseline-sheetRect.top)*pixels,left:(hr.left-sheetRect.left)*pixels,bodyRight:(tr.right-sheetRect.left)*pixels,inkAscentPt:bounds.actualBoundingBoxAscent*pixels,inkDescentPt:bounds.actualBoundingBoxDescent*pixels,sizePt:fontSize*pixels,lineHeightPt:lineHeight*pixels});
+    if(measured)metric.push({...regional,...measured,...(segment!==undefined?{lines:1,lineHeight:lineHeight*pixels,size:fontSize*pixels,left:(hr.left-sheetRect.left)*pixels}:{})});
+   }
   }return metric;
 }
 
@@ -778,11 +868,11 @@ function reviewedModels(draft: PreviewProps["draft"], design: ResumeDesign, cano
         style:{...canonical.style,padding:next.join(" "),"--inset-top":next[0]}};
     })();
     if (segment.mode === "single") return {
-      ...base, groups: [[], first(rowsFor(segment.main, design)), []],
+      ...base, groups: [[], first(rowsFor(segment.main, design,false,true)), []],
     };
-    const lead = first(rowsFor(segment.lead, design));
-    const left = first(rowsFor(segment.left, design), Boolean(lead.length));
-    const right = first(rowsFor(segment.right, design), Boolean(lead.length));
+    const lead = first(rowsFor(segment.lead, design,false,true));
+    const left = first(rowsFor(segment.left, design,false,true), Boolean(lead.length));
+    const right = first(rowsFor(segment.right, design,false,true), Boolean(lead.length));
     return {
       ...base,
       groups: [lead, left, right],

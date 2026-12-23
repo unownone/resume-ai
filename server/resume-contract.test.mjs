@@ -191,3 +191,22 @@ test("reviewed fixed linked whitespace survives exact saves and source projectio
  const changed=structuredClone(draft);changed.children[0].richText[2].href="https://different.test";assert.equal(edit.safeParse(changed).success,false);
  const locked={...draft,lockMode:"template"},variation=structuredClone(locked);variation.children[0].richText[1].spacePt=4;assert.throws(()=>assertResumeEdit(locked,variation),/Template locked/);
 });
+
+test("inline section is projected and template locked without flattening the semantic tree",async()=>{
+  const children=[{id:"p",type:"paragraph",text:"Previous paragraph."},
+    {id:"s",type:"section",text:"Heading",inlineAfter:"p",typography:{spaceBefore:0},children:[{id:"c",type:"paragraph",text:"Child text."}]}];
+  const saved=edit.parse({...input,children});
+  assert.equal(saved.children[1].inlineAfter,"p");
+  assert.equal(saved.children[1].children[0].text,"Child text.");
+  assert.equal(edit.safeParse({...input,children:[children[0],{...children[1],type:"paragraph"}]}).success,false);
+  assert.equal(edit.safeParse({...input,children:[children[0],{...children[1],inlineAfter:"s"}]}).success,false);
+  assert.equal(edit.safeParse({...input,children:[children[0],{...children[1],typography:{spaceBefore:5}}]}).success,false);
+  const {projectVisibleNodes}=await import("./resume-contract.ts");
+  assert.equal(projectVisibleNodes(saved.children)[1].inlineAfter,"p");
+  const {assertResumeEdit}=await import("../packages/domain/resume-lock.ts");
+  const before={...draft,name:"Fictional",folderId:"folder",children:saved.children,lockMode:"template"};
+  const altered=structuredClone(before);delete altered.children[1].inlineAfter;
+  assert.throws(()=>assertResumeEdit(before,altered),/Template locked/);
+  const wording=structuredClone(before);wording.children[1].text="Rewritten heading";
+  assert.doesNotThrow(()=>assertResumeEdit(before,wording));
+});

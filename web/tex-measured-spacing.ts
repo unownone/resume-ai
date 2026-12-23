@@ -1,3 +1,4 @@
+import {sharesInlineHeadingBaseline} from "./inline-heading-metrics.ts";
 import {proposeTexEditableFlow} from "./tex-flow-review.ts";
 import {validateEditableFlowPlan,type EditableFlowPlan} from "../packages/domain/flow-layout.ts";
 import type {ResumeNode,ResumeDesign,ParagraphDivider} from "../packages/domain/types.ts";
@@ -32,6 +33,10 @@ function observations(i:TexMeasuredInput,metrics:readonly Metric[]){
   const id=hit[0].blockId,n=nodes.get(id),t=i.typography.rows.find(p=>p.blockId===id)?.typography,m=metrics.filter(m=>m.id===id);
   if(!n||!t?.font||!t.size||m.length!==1||n.typography?.font!==t.font||n.typography.size!==t.size||n.text!==r.runs.map(x=>x.text).join("")||n.dates!==r.date?.text||n.trailingDetail?.text!==r.detail?.text)return [];
   if(![m[0].top,m[0].height,m[0].baseline,m[0].marginBefore].every(Number.isFinite))return [];
+  if(n.inlineAfter||m[0].inlineHeadingOf){
+   const previous=metrics[metrics.indexOf(m[0])-1];
+   if(!previous||n.inlineAfter!==m[0].inlineHeadingOf||!sameRegion(previous,m[0])||!sharesInlineHeadingBaseline(previous,m[0]))return [];
+  }
   return [{id,index,sourceId:r.sourceId,node:n,proof,m:m[0]}];
  });
 }
@@ -43,7 +48,7 @@ export function proposeTexCompactLeading(i:TexMeasuredInput,metrics:readonly Met
  if(rows.length<2)return {pitch,gaps};
  for(let k=1;k<rows.length;k++){
   const a=rows[k-1],b=rows[k],p=i.typography.pitches.find(p=>p.blockId===b.id&&p.previousBlockId===a.id),m=a.m,n=b.m;
-  if(!p||p.basis!=="literal-paragraph"||p.previousSourceId!==a.sourceId||a.index+1!==b.index||!sameRegion(m,n)||!m.singleLine||!n.singleLine||m.sizePt===undefined||n.sizePt===undefined||m.lineHeightPt===undefined||n.lineHeightPt===undefined||m.inkDescentPt===undefined||n.inkAscentPt===undefined||m.sizePt<n.sizePt*1.2||p.distancePt<n.sizePt*.95||p.distancePt>=m.sizePt||!close(n.top-m.top,m.height+n.marginBefore)||!close(m.height,m.lineHeightPt)||!close(n.height,n.lineHeightPt))continue;
+  if(m.inlineHeadingOf||n.inlineHeadingOf||!p||p.basis!=="literal-paragraph"||p.previousSourceId!==a.sourceId||a.index+1!==b.index||!sameRegion(m,n)||!m.singleLine||!n.singleLine||m.sizePt===undefined||n.sizePt===undefined||m.lineHeightPt===undefined||n.lineHeightPt===undefined||m.inkDescentPt===undefined||n.inkAscentPt===undefined||m.sizePt<n.sizePt*1.2||p.distancePt<n.sizePt*.95||p.distancePt>=m.sizePt||!close(n.top-m.top,m.height+n.marginBefore)||!close(m.height,m.lineHeightPt)||!close(n.height,n.lineHeightPt))continue;
   // Different authored display/body faces may have independent ascenders.
   // Do not compact them based on CSS/requested family alone.
   const matchesFace=(metric:Metric,node:ResumeNode)=>!!metric.inkFace&&metric.inkFace.font===node.typography?.font&&metric.inkFace.weight===node.typography?.weight&&metric.inkFace.italic===!!node.typography?.italic;
@@ -68,7 +73,7 @@ export function proposeTexMeasuredGaps(i:TexMeasuredInput,metrics:readonly Metri
  const rows=observations(i,metrics),out:TexMeasuredGap[]=[];
  for(let k=1;k<rows.length;k++){
   const a=rows[k-1],b=rows[k],p=i.typography.pitches.find(p=>p.blockId===b.id&&p.previousBlockId===a.id),m=a.m,n=b.m;
-  if(!p||!bounded(p.distancePt,1,100)||p.previousSourceId!==a.sourceId||a.index+1!==b.index||!sameRegion(m,n)||m.lastBaseline===undefined)continue;
+  if(n.inlineHeadingOf||!p||!bounded(p.distancePt,1,100)||p.previousSourceId!==a.sourceId||a.index+1!==b.index||!sameRegion(m,n)||m.lastBaseline===undefined)continue;
   const ordered=metrics.filter(r=>sameRegion(r,m));if(ordered.indexOf(n)!==ordered.indexOf(m)+1||!close(n.top-m.top,m.height+n.marginBefore))continue;
   const actual=n.baseline-m.lastBaseline,gap=n.marginBefore+p.distancePt-actual;
   if(actual<=0||!bounded(gap,-.05,80)||close(gap,n.marginBefore,.1))continue;

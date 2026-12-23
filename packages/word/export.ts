@@ -1,3 +1,4 @@
+import {inlineHeadingPairsForRegion} from "../domain/inline-heading.ts";
 import {resolveTrailingDetailTypography} from "../domain/trailing-detail.ts";
 import {applicableEditableFlowPlan,resolveEditableFlowPlan} from "../domain/flow-layout.ts";
 import { cleanPortrait } from "./portrait.ts";
@@ -122,7 +123,11 @@ function planResumeDocx(draft: DocxDraft) {
       return `<w:hyperlink r:id="${rels.get(group.href)}" w:history="1">${joined}</w:hyperlink>`;
     }).join("");
   };
-  let hasVisibleParagraph=false;
+  let hasVisibleParagraph=false,inlineSerial=0;
+  let pairs=new Map<string,ResumeNode>(),consumed=new Set<string>();
+  const beginInlineRegion=(nodes:readonly ResumeNode[],allow=true)=>{
+    pairs=allow?inlineHeadingPairsForRegion(nodes):new Map();consumed=new Set();
+  };
   const renderNodes=(nodes:readonly ResumeNode[], inherited:Partial<ResumeDesign>, parentType:ResumeNode["type"]|undefined, parentTypography:Typography, inheritedList?:List):string=>{
     let siblingList:List|undefined;
     return nodes.map(node=>{
@@ -164,6 +169,21 @@ function planResumeDocx(draft: DocxDraft) {
       const style=node.type==="header"?"Title":node.type==="section"?"Heading1":node.type==="role"&&parentType==="experience"?"Heading3":
         ["subtitle","role","experience"].includes(node.type)?"Heading2":"Normal";
       let title=richTextForNode(node), details:RichTextRun[]=[];
+      const heading=pairs.get(node.id);
+      const hType=heading?.typography??{},hAlign=hType.align??design.align??"left";
+      const inline=heading&&alignment===hAlign&&alignment!=="justify"?heading:undefined;
+      const inlineRuns=inline?richTextForNode(inline):[];
+      const headingSize=bounded(hType.size,6,60)??Math.min(60,(bounded(design.size,6,60)??11)*(resumeRowMetrics.section??resumeRowMetrics.paragraph)[0]);
+      const headingWeight=bounded(hType.weight,100,900)??(resumeRowMetrics.section??resumeRowMetrics.paragraph)[2];
+      const headingFont=fontName(hType.font)||fontName(design.font)||font;
+      const headingAppearance:ResolvedRun={font:headingFont,size:headingSize,weight:headingWeight,color:validColor(hType.color)??validColor(design.color),italic:hType.italic,underline:hType.underline,strike:hType.strike,tracking:bounded(hType.letterSpacing,-2,6)??(!design.layout?-.02*headingSize:undefined),emphasisFont:appearance.emphasisFont,underlineLinks:appearance.underlineLinks,linkColor:appearance.linkColor};
+      let inlineText="";
+      if(inline){
+        consumed.add(inline.id);const marker=++inlineSerial;
+        inlineText=styled([{text:" "}],appearance)+`<w:bookmarkStart w:id="${marker}" w:name="ResumeAIInlineHeading${marker}"/>`+styled(inlineRuns,headingAppearance)+`<w:bookmarkEnd w:id="${marker}"/>`;
+        warnings.add("An inline source section heading is an editable styled range rather than a separate outline paragraph; it can naturally wrap.");
+      }
+      if(consumed.has(node.id))title=[];
       if(supportsDateRow(node.type)){
         const role=roleParts(plainInlineText(title),title,node.dates);
         title=role.title; details=role.dates;
@@ -207,8 +227,9 @@ function planResumeDocx(draft: DocxDraft) {
       // points. A between border separates adjacent identical bordered
       // paragraphs (Word otherwise groups these into one shared border).
       let dividerXml="";
-      if(node.dividerAfter){
-        const d=node.dividerAfter,ink=validColor(d.color),width=bounded(d.widthPt,.25,3),gap=bounded(d.gapPt,0,24);
+      const visibleDivider=consumed.has(node.id)?undefined:inline?.dividerAfter??node.dividerAfter;
+      if(visibleDivider){
+        const d=visibleDivider,ink=validColor(d.color),width=bounded(d.widthPt,.25,3),gap=bounded(d.gapPt,0,24);
         if(ink&&width!==undefined&&gap!==undefined&&["paragraph","section","header","subtitle"].includes(node.type)&&
           title.some(r=>r.text.trim())&&!hasDetails&&!node.trailingDetail){
           const sz=Math.round(width*8),space=Math.round(gap);
@@ -234,7 +255,7 @@ function planResumeDocx(draft: DocxDraft) {
         (node.type==="bullet" && currentList ? `<w:numPr><w:ilvl w:val="${currentList.level}"/><w:numId w:val="${currentList.id}"/></w:numPr>`:"")+
         dividerXml+
         (hasDetails?`<w:tabs><w:tab w:val="right" w:pos="${tab}"/></w:tabs>`:listTab)+
-        `<w:spacing w:before="${Math.round(before*20)}" w:after="0"${line!==undefined?` w:line="${Math.round(size*line*20)}" w:lineRule="atLeast"`:""}/>${listIndent}<w:jc w:val="${jc}"/>`;
+        `<w:spacing w:before="${Math.round(before*20)}" w:after="0"${line!==undefined?` w:line="${Math.round(Math.max(size*line,inline?headingSize*(bounded(hType.lineHeight,1,3)??resumeRowLeading("section")):0)*20)}" w:lineRule="atLeast"`:""}/>${listIndent}<w:jc w:val="${jc}"/>`;
       const visible=title.some(r=>r.text.trim())||hasDetails;
       if(visible)hasVisibleParagraph=true;
       if(visible && node.type==="bullet" && currentList){
@@ -245,7 +266,7 @@ function planResumeDocx(draft: DocxDraft) {
           warnings.add("Mixed list marker typography uses native paragraph mark formatting; the receiving Word application may substitute marker styling.");
         }
       }
-      const p=visible ? `<w:p><w:pPr>${props}<w:rPr>${markPr}</w:rPr></w:pPr>${styled(title,appearance)}${hasDetails?"<w:r><w:tab/></w:r>"+styled(details,dateAppearance)+(dated&&trailing.length?styled([{text:" · "}],appearance):"")+styled(trailing,detailAppearance):""}</w:p>`:"";
+      const p=visible ? `<w:p><w:pPr>${props}<w:rPr>${markPr}</w:rPr></w:pPr>${styled(title,appearance)}${inlineText}${hasDetails?"<w:r><w:tab/></w:r>"+styled(details,dateAppearance)+(dated&&trailing.length?styled([{text:" · "}],appearance):"")+styled(trailing,detailAppearance):""}</w:p>`:"";
       const sharesStyle=node.type==="section"||node.type==="header";
       return p+renderNodes(node.children??[],sharesStyle?settings:inherited,node.type,sharesStyle?typography:parentTypography,currentList);
     }).join("");
@@ -275,8 +296,9 @@ function planResumeDocx(draft: DocxDraft) {
     (richTextForNode(n).some(r=>r.text.trim())||!!n.dates?.trim()||!!n.trailingDetail?.text.trim()||visibleText(n.children??[])));
   const complete=segments?.every(segment=>segment.mode==="single"?visibleText(segment.main):
     visibleText(segment.left)&&visibleText(segment.right)&&(!segment.lead.length||visibleText(segment.lead)));
-  const renderRange=(nodes:readonly ResumeNode[],available:number,hasPrior:boolean,suppressBreak:boolean)=>{
+  const renderRange=(nodes:readonly ResumeNode[],available:number,hasPrior:boolean,suppressBreak:boolean,allowInline=true)=>{
     tab=available;hasVisibleParagraph=hasPrior;
+    beginInlineRegion(nodes,allowInline);
     return renderNodes(nodes.map((n,i)=>i===0&&suppressBreak&&n.pageBreakBefore?{...n,pageBreakBefore:false}:n),design,undefined,{});
   };
   if(segments&&complete){
@@ -292,7 +314,7 @@ function planResumeDocx(draft: DocxDraft) {
       // order and reviewed page boundary in a native one-column section.
       if(segment.mode==="single"||segment.readingOrder!=="left-first"||leftWidth<720||rightWidth<720||(panel&&leftInner<480)){
         if(segment.mode==="columns")warnings.add("This reviewed column geometry or reading direction uses a single editable Word column in source reading order.");
-        sections.push({body:renderRange(segment.reading,bodyWidth,false,segment.newPage),props:sectionProps("nextPage",undefined,segment.mode==="single"?segment.topInsetMm:undefined)});
+        sections.push({body:renderRange(segment.reading,bodyWidth,false,segment.newPage,segment.mode==="single"),props:sectionProps("nextPage",undefined,segment.mode==="single"?segment.topInsetMm:undefined)});
         continue;
       }
       warnings.add("Reviewed source columns use editable Word sections and column breaks; native reflow may change page boundaries.");
@@ -340,6 +362,7 @@ function planResumeDocx(draft: DocxDraft) {
     finalSection=sections.at(-1)!.props;
   }else{
     tab=bodyWidth;hasVisibleParagraph=Boolean(picture&&firstHeader<0);
+    beginInlineRegion(draft.children,!picture&&!design.flowPlan&&!design.layout);
     body=(!picture ? renderNodes(draft.children,design,undefined,{}) : firstHeader<0
       ? picture+renderNodes(draft.children,design,undefined,{})
       : renderNodes(draft.children.slice(0,firstHeader+1),design,undefined,{})+picture+renderNodes(draft.children.slice(firstHeader+1),design,undefined,{})) || "<w:p/>";

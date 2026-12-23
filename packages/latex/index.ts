@@ -1,3 +1,5 @@
+import {inlineHeadingPairsForRegion} from "../domain/inline-heading.ts";
+import {portableInlineHeadingCommand} from "./inline-heading.ts";
 import { resumeRowMetrics, resumeRowLeading } from "../domain/row-metrics.ts";
 import { supportsTrailingDetail, trailingDetailRuns, resolveTrailingDetailTypography } from "../domain/trailing-detail.ts";
 import { resolveDateTypography } from "../domain/date-typography.ts";
@@ -174,6 +176,10 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
   };
   const rows: string[] = [];
   let keepPrevious=false;
+  let pairs=new Map<string,ResumeNode>(),consumed=new Set<string>();
+  const beginInlineRegion=(nodes:readonly ResumeNode[],allow=true)=>{
+    pairs=allow?inlineHeadingPairsForRegion(nodes):new Map();consumed=new Set();
+  };
   function visit(node: ResumeNode, inherited: ResumeDesign, root = false, inheritedTypography:Typography={}, inheritedList?:ListStyle,inheritedCounter?:{value:number}) {
     if (node.hidden) return;
     const style = profile.parse({ ...inherited, ...node.style });
@@ -209,7 +215,7 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
     const color = localColor ?? (accent ? style.color : node.type === "contact" ? "#455b57" : "#172c29");
     const render = (runs:readonly RichTextRun[]) => renderRuns(portable&&(typography.underline||typography.strike)?
       runs.map(run=>({...run,...(typography.underline?{underline:true}:{}),...(typography.strike?{strike:true}:{})})):runs);
-    if (node.text.trim()) {
+    if (node.text.trim()&&!consumed.has(node.id)) {
       const explicitBreak=!insideReviewedFlow&&root&&node.type==="section"&&node.pageBreakBefore&&rows.length;
       if(explicitBreak)rows.push(String.raw`\newpage`);
       else if(portable&&keepPrevious)rows.push(String.raw`\nopagebreak[4]`);
@@ -227,6 +233,23 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
         return node.type === "role" || split.dates.length ? split : null;
       })() : null;
       const title = render(parts ? parts.title : richTextForNode(node));
+      const h=pairs.get(node.id),ht=h?.typography??{},ha=ht.align??design.align;
+      const inline=portable&&h&&align===ha&&ha!=="justify"?h:undefined;
+      let inlineText="";
+      if(inline){
+        consumed.add(inline.id);keepPrevious=true;
+        const hs=bounded(ht.size,6,60)??design.size*(resumeRowMetrics.section??resumeRowMetrics.paragraph)[0];
+        const hw=portableRowWeight("section",ht.weight),hl=bounded(ht.lineHeight,1,3)??resumeRowLeading("section");
+        const hf=portableRowFont(design.font,ht.font)??design.font;
+        const hc=safeInlineColor(ht.color)??design.color;
+        const tr=bounded(ht.letterSpacing,-2,6)??(!design.layout?-.02*hs:0);
+        const tracking=tr===0?"":String.raw`\addfontfeatures{LetterSpace=${Number((100*tr/hs).toFixed(4))}}`;
+        const face=fontCommand("fontspec",hf,hw);fonts.add(hf);
+        const series=hw>=600&&!(bundledFonts?.families.some(f=>f.family===hf))?"\\bfseries":"\\mdseries";
+        const shape=ht.italic?"\\itshape":"\\upshape";
+        const runs=richTextForNode(inline).map(r=>({...r,...(ht.underline?{underline:true}:{}),...(ht.strike?{strike:true}:{})}));
+        inlineText=String.raw`\ResumeAIInlineHeading{${face}\fontsize{${length(hs)}}{${length(hs*hl)}}\selectfont${series}${shape}${tracking}\color[HTML]{${hc.slice(1)}}\setlength{\spaceskip}{\fontdimen2\font}${renderRuns(runs)}}`;
+      }
       const date = parts && renderRuns(parts.dates);
       const dateType = resolveDateTypography(design.typography?.date, size);
       const dateFont = date && dateType.font;
@@ -317,6 +340,7 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
         // A divider must not change the next known row's line semantics.
         else if(editorMetrics)box={height:Math.max(box.height,db.height),depth:Math.max(box.depth,db.depth)};
       }
+      if(inline)box=undefined; // Native mixed heading size may enlarge the natural line box.
       const edge=box?String.raw`\rule[-${length(box.depth)}]{0bp}{${length(box.height+box.depth)}}`:"";
       // For non-justified editor rows, use natural inter-word advance,
       // without squeezing or stretching words to force a break.
@@ -324,11 +348,11 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
       rows.push(String.raw`\vspace{${length(before)}}${box?"\n\\nointerlineskip":""}
 {${fontCommand("fontspec",roleFont,weight)}\fontsize{${length(size)}}{${length(size * leading)}}\selectfont
 ${alignment}${trackingCommand}${bold&&!(portable&&bundledFonts?.families.some(family=>family.family===roleFont)) ? "\\bfseries" : ""}${portable&&typography.italic?"\\itshape":""}${naturalSpaces}\color[HTML]{${color.slice(1)}}
-${edge}${semanticText}${edge}\par}`);
+${edge}${semanticText}${inlineText}${edge}\par}`);
       // An authored local normal-flow divider is separate from the
       // automatic contact rule. Keep it attached to its preceding paragraph;
       // the rule occupies its own physical height and does not shrink text.
-      const divider=node.dividerAfter;
+      const divider=inline?.dividerAfter??node.dividerAfter;
       if(divider&&["paragraph","section","header","subtitle"].includes(node.type)&&!node.dates?.trim()&&!node.trailingDetail&&
         /^#[0-9a-f]{6}$/iu.test(divider.color)&&Number.isFinite(divider.widthPt)&&divider.widthPt>=.25&&divider.widthPt<=3&&
         Number.isFinite(divider.gapPt)&&divider.gapPt>=0&&divider.gapPt<=24){
@@ -346,8 +370,8 @@ ${edge}${semanticText}${edge}\par}`);
   }
   if(segments){
     insideReviewedFlow=true;
-    function region(nodes:readonly ResumeNode[],keepInitialGap=false){
-      const start=rows.length;keepPrevious=false;suppressFirstGap=!keepInitialGap;
+    function region(nodes:readonly ResumeNode[],keepInitialGap=false,allowInline=true){
+      const start=rows.length;keepPrevious=false;suppressFirstGap=!keepInitialGap;beginInlineRegion(nodes,allowInline);
       for(const node of nodes)visit(node,design,true);
       return rows.splice(start).join("\n");
     }
@@ -364,7 +388,7 @@ ${edge}${semanticText}${edge}\par}`);
       }else if(segment.newPage&&rows.length)rows.push(String.raw`\newpage`);
       if(segment.mode==="single"){rows.push(region(segment.main));continue;}
       if(segment.readingOrder==="right-first"){
-        rows.push("% Reviewed right-first region: canonical editable single-flow fallback.",region(segment.reading));
+        rows.push("% Reviewed right-first region: canonical editable single-flow fallback.",region(segment.reading,false,false));
         continue;
       }
       const lead=region(segment.lead),leftRows=region(segment.left,!!lead.trim()),rightRows=region(segment.right,!!lead.trim());
@@ -380,6 +404,7 @@ ${edge}${semanticText}${edge}\par}`);
     }
   }else{
     if(draft.design.flowPlan)rows.push("% Reviewed layout unavailable in this output; canonical editable single flow.");
+    beginInlineRegion(draft.children,portable&&!draft.design.flowPlan&&!design.layout);
     for (const node of draft.children) visit(node, design, true);
   }
   const marginOptions = top === right && top === bottom && top === left
@@ -394,7 +419,7 @@ ${edge}${semanticText}${edge}\par}`);
 ${hasPortrait ? String.raw`\usepackage{graphicx}` + "\n" : ""}\usepackage[normalem]{ulem}
 ${portable?String.raw`\definecolor{ResumeAILink}{HTML}{${design.color.slice(1)}}
 \usepackage[colorlinks=true,urlcolor=ResumeAILink]{hyperref}`:String.raw`\usepackage[hidelinks]{hyperref}`}
-${portable ? portableCommands+"\n" : ""}${rows.some(row=>row.includes("\\ResumeAIHangingBullet{"))?portableHangingMarkerCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIPlainTrailingDetail{"))?portablePlainDetailCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIStyledTrailingDetail{"))?portableStyledDetailCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIRunSize{"))?portableInlineSizeCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIRunSpace{"))?portableInlineSpaceCommand+"\n":""}${nativeColumns?portableFlowCommands+"\n":""}${nativePanels?portablePanelCommands+"\n":""}${nativePanelOffsets?portableOffsetPanelCommand+"\n":""}${nativeTop?portableTopInsetCommand+"\n":""}${fontCommand("setmainfont",design.font)}${fontAliases.size?"\n"+[...fontAliases].map(([spec,name])=>spec.replace(/^\\fontspec/,"\\newfontfamily\\"+name)).join("\n"):""}
+${portable ? portableCommands+"\n" : ""}${rows.some(row=>row.includes("\\ResumeAIInlineHeading{"))?portableInlineHeadingCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIHangingBullet{"))?portableHangingMarkerCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIPlainTrailingDetail{"))?portablePlainDetailCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIStyledTrailingDetail{"))?portableStyledDetailCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIRunSize{"))?portableInlineSizeCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIRunSpace{"))?portableInlineSpaceCommand+"\n":""}${nativeColumns?portableFlowCommands+"\n":""}${nativePanels?portablePanelCommands+"\n":""}${nativePanelOffsets?portableOffsetPanelCommand+"\n":""}${nativeTop?portableTopInsetCommand+"\n":""}${fontCommand("setmainfont",design.font)}${fontAliases.size?"\n"+[...fontAliases].map(([spec,name])=>spec.replace(/^\\fontspec/,"\\newfontfamily\\"+name)).join("\n"):""}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0pt}

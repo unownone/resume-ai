@@ -232,3 +232,21 @@ test("explicit zero tracking suppresses the heading default without mutating the
  assert.match(beforeUntracked,/\\par\}/);
  assert.doesNotMatch(beforeUntracked,/\\addfontfeatures\{LetterSpace=/);
 });
+
+test("portable TeX combines a verified root inline heading in editable native flow with independent scoped styling and a divider",async()=>{
+ const {latexZip}=await import("./index.ts"),{readTexZip}=await import("./project-import.ts");
+ const draft=seed(true).drafts[0];
+ draft.children=[
+  {id:"p",type:"section",text:"Prior",children:[{id:"body",type:"paragraph",text:"Ends here.",typography:{size:10,color:"#000000"}}]},
+  {id:"heading",type:"section",text:"Next heading",inlineAfter:"body",typography:{spaceBefore:0,font:"Raleway",size:12,weight:700,color:"#175b83",letterSpacing:0},dividerAfter:{color:"#175b83",widthPt:.5,gapPt:1},children:[{id:"child",type:"paragraph",text:"Continued child."}]}
+ ];
+ const files=await readTexZip(latexZip(draft)),source=new TextDecoder().decode(files.get("main.tex"));
+ assert.match(source,/Ends here\.\\ResumeAIInlineHeading\{[^\n]*\\fontsize\{12bp\}[^\n]*\\color\[HTML\]\{175b83\}[^\n]*Next heading\}\\par\}/);
+ assert.equal((source.match(/Next heading/g)||[]).length,1);
+ assert.match(source,/Next heading\}\\par\}\n\\nopagebreak\[4\]\n\\vspace\{1bp\}\{\\color\[HTML\]\{175b83\}\\hrule height 0\.5bp\}/);
+ assert.match(source,/Continued child\./);
+ draft.children[1].inlineAfter="absent";
+ const fallback=new TextDecoder().decode((await readTexZip(latexZip(draft))).get("main.tex"));
+ assert.doesNotMatch(fallback,/ResumeAIInlineHeading/);
+ assert.match(fallback,/\\ResumeAISection\{Next heading\}/);
+});

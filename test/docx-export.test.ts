@@ -428,3 +428,22 @@ test("Word groups fixed lexical spacing fallback in the same native hyperlink",(
  assert.match(doc,/<w:hyperlink [^>]*>.*?>Visit<\/w:t>.*?> <\/w:t>.*?>Portfolio<\/w:t>.*?<\/w:hyperlink>/);
  assert.match(result.warnings.join(" "),/fixed inline spacing as ordinary editable whitespace/);
 });
+
+test("inline semantic root heading remains one editable paragraph with independent heading range and following children",()=>{
+ const draft={design:{font:"Inter",size:10},children:[
+  {id:"prior",type:"section",text:"Previous",children:[{id:"body",type:"paragraph",text:"Ends here.",typography:{font:"Inter",size:10,color:"#000000"}}]},
+  {id:"heading",type:"section",inlineAfter:"body",text:"Next heading",typography:{spaceBefore:0,font:"Raleway",size:12,weight:700,color:"#175b83"},dividerAfter:{color:"#175b83",widthPt:.5,gapPt:1},children:[{id:"child",type:"paragraph",text:"Continued child."}]}
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const result=encodeResumeDocx(draft),doc=storedEntries(result.bytes).get("word/document.xml")!;
+ assert.equal((doc.match(/Next heading/g)||[]).length,1);
+ const paragraphs=doc.match(/<w:p>.*?<\/w:p>/g)!;
+ const paired=paragraphs.find(p=>p.includes("Ends here."))!;
+ assert.match(paired,/<w:pStyle w:val="Normal"\/>/);
+ assert.match(paired,/<w:pBdr>.*?w:color="175B83"/);
+ assert.match(paired,/Ends here.<\/w:t>.*?<w:t xml:space="preserve"> <\/w:t>.*?<w:bookmarkStart.*?<w:rFonts w:ascii="Raleway".*?<w:b\/>.*?<w:color w:val="175B83".*?<w:sz w:val="24".*?Next heading.*?<w:bookmarkEnd/);
+ assert(paragraphs.some(p=>p.includes("Continued child.")));
+ const stale=structuredClone(draft);stale.children[1].inlineAfter="absent";
+ const doc2=storedEntries(encodeResumeDocx(stale).bytes).get("word/document.xml")!;
+ assert.doesNotMatch(doc2,/ResumeAIInlineHeading/);
+ assert.match(doc2,/<w:pStyle w:val="Heading1"\/>/);
+});
