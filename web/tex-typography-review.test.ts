@@ -83,7 +83,7 @@ test("mixed linked bullet isolates inherited heading ink only with exact marker 
  assert.deepEqual(child.richText,s.children[0].children?.[0].children?.[0].richText);
  const unknown=structuredClone(source);delete unknown.sourceTypography.b.itemize!.color;
  assert.equal(proposeTexTypography(unknown,review,s.provenance,s.children,"A4").rows.find(r=>r.sourceId==="h")?.typography.color,undefined);
- const missing:ImportEvidence=structuredClone(review);delete missing.rows[1].runs[0].color;
+ const missing:ImportEvidence=structuredClone(review);const firstRun=missing.rows[1].runs[0];assert("color" in firstRun);delete firstRun.color;
  const next=stageImport(missing),uncertain={...source,evidence:missing};
  assert.equal(proposeTexTypography(uncertain,missing,next.provenance,next.children,"A4").rows.find(r=>r.sourceId==="h")?.typography.color,undefined);
 });

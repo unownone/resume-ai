@@ -1,6 +1,14 @@
+import {exactPdfFaceCoversText} from "./pdf-font-review.ts";
 import type {PdfNaturalSpaceMeasure} from "./pdf-explicit-space-review.ts";
 export type NaturalWordsMetric=Omit<PdfNaturalSpaceMeasure,"sourceId"|"blockId">;
 const point=72/96;
+/** CSSOM serializes px fractions; only the actual canonical model value is
+ * admissible as a source-size witness, not a rounded display measurement. */
+export function verifiedNaturalWordSize(canonical:string|undefined,computedPx:number):number|undefined{
+ if(canonical===undefined||!canonical.trim())return;
+ const size=Number(canonical);
+ return Number.isFinite(size)&&size>=6&&size<=24&&Number.isFinite(computedPx)&&computedPx>0&&Math.abs(size-computedPx*point)<=.005?size:undefined;
+}
 const shapeKeys=["fontFamily","fontSize","fontWeight","fontStyle","fontKerning","fontFeatureSettings","fontVariationSettings","fontVariant","fontSynthesis","textRendering","textTransform"] as const;
 /** Temporary natural-width probe. All visible source text nodes must use the
  * same independently loaded static face and shaping settings. Preserve the
@@ -17,14 +25,15 @@ export function measureNaturalWords(block:HTMLElement):NaturalWordsMetric|undefi
  const text=nodes.map(n=>n.textContent??"").join("");
  if(!text||text!==text.trim()||text.length>2000||/[\t\r\n]| {2,}/u.test(text))return;
  const lexical=[...text.matchAll(/\S+/gu)];if(lexical.length<4||lexical.length>128)return;
- const css=getComputedStyle(nodes[0].parentElement!),px=parseFloat(css.fontSize),weight=parseFloat(css.fontWeight),sizePt=Math.round(px*point*100)/100;
- if(!Number.isFinite(px)||!Number.isFinite(weight)||px<=0||sizePt<6||sizePt>24||Math.abs(sizePt-px*point)>.005||
+ const css=getComputedStyle(nodes[0].parentElement!),px=parseFloat(css.fontSize),weight=parseFloat(css.fontWeight),sizePt=verifiedNaturalWordSize(block.dataset.proofSizePt,px);
+ if(!Number.isFinite(px)||!Number.isFinite(weight)||px<=0||sizePt===undefined||
   css.textTransform!=="none"||!["normal","italic"].includes(css.fontStyle))return;
  for(const n of nodes){const style=getComputedStyle(n.parentElement!);if(shapeKeys.some(k=>style[k]!==css[k])||style.direction!=="ltr")return;}
  const family=css.fontFamily.split(",")[0].trim().replace(/^["']|["']$/gu,"");if(!family.endsWith(" Resume"))return;
  const loaded=[...document.fonts].some(f=>f.status==="loaded"&&f.family.replace(/^["']|["']$/gu,"")===family&&f.weight===String(weight)&&(f.style||"normal")===css.fontStyle);
  if(!loaded||!document.fonts.check(`${css.fontStyle} ${weight} ${px}px "${family}"`,text))return;
  const face={font:family.slice(0,-7),weight,italic:css.fontStyle==="italic"};
+ if(!exactPdfFaceCoversText(face,text))return;
  const clone=document.createElement("span");
  Object.assign(clone.style,{position:"fixed",top:"0",left:"0",visibility:"hidden",pointerEvents:"none",display:"inline-block",whiteSpace:"pre",width:"max-content",letterSpacing:"0px",wordSpacing:"0px",margin:"0",padding:"0",border:"0",direction:"ltr"});
  for(const key of shapeKeys)clone.style.setProperty(key.replace(/[A-Z]/g,m=>"-"+m.toLowerCase()),css[key]);

@@ -59,6 +59,7 @@ type LayoutRow = {
   explicitSpaceBefore?: boolean;
   before: number;
   style: ContentStyle;
+  exactSourceSizePt?: number;
   fragment?: boolean;
   continuation?: boolean;
 };
@@ -160,6 +161,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
         type,
         text,
         runs,
+        exactSourceSizePt: node.typography?.size === size && runs.every(r=>r.sizePt===undefined) ? size : undefined,
         marker,
         dates: node.dates,
         trailing: supportsTrailingDetail(type) ? trailingDetailRuns(node.trailingDetail) : [],
@@ -299,6 +301,7 @@ function Block({ row, selected, onSelect, reading = false }: { row: LayoutRow; s
         .filter(Boolean)
         .join(" ")}
       data-block-id={id}
+      data-proof-size-pt={!row.fragment&&!row.continuation?row.exactSourceSizePt:undefined}
       data-dated-row={dates.length > 0 || undefined}
       data-trailing-row={trailing.length > 0 || undefined}
       data-marker={row.continuation ? "" : row.marker}

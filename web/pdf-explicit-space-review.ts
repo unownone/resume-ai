@@ -6,7 +6,7 @@ import {safeInlineSpace,safeHref,hasLinkedInlineSpaceContext} from "../packages/
 
 type Face=Required<Pick<Typography,"font"|"weight"|"italic">>;
 type Witness={offset:number;spacePt:number;linked:boolean;href?:string;basis:"glyph-advance"|"adjacent-operator-gap"};
-export type ExactSourceSpaces={sourceId:string;page:number;faceName:string;sizePt:number;widthPt:number;spaces:Witness[]};
+export type ExactSourceSpaces={sourceId:string;page:number;faceName:string;sizePt:number;widthPt:number;spaces:Witness[];wideSeparators?:number[]};
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const finite=(n:number)=>Number.isFinite(n);
 const bounded=(n:number,min:number,max:number)=>finite(n)&&n>=min&&n<=max;
@@ -27,18 +27,31 @@ export function provePdfSourceSpaces(source:PdfFontEvidence,id:string):ExactSour
  if(!face||!observedName||!equal(exactBundledPdfFace(face),exactBundledPdfFace(observedName))||!exactBundledPdfFace(face)||
   text!==text.trim()||text.length>2000||spans.some(s=>s.faceName!==face||s.sizePt!==size||!Number.isInteger(s.paintIndex)))return;
  const wanted:number[]=[];for(let i=1;i<text.length-1;i++)if(text[i]===" "&&!/\s/u.test(text[i-1])&&!/\s/u.test(text[i+1]))wanted.push(i);
- if(wanted.length<3||[...text.matchAll(/\s/gu)].length!==wanted.length)return;
+ if(wanted.length<2||[...text.matchAll(/\s/gu)].length!==wanted.length)return;
  const links=new Map<number,{href:string;run:number;exact:boolean}>();let cursor=0;
  for(const [runIndex,run] of row.runs.entries()){
   if(run.link)for(let i=0;i<run.text.length;i++)links.set(cursor+i,{href:run.link.href,run:runIndex,exact:run.link.evidence==="exact-annotation-span"});
   cursor+=run.text.length;
  }
- const actual=new Map<number,Witness>();
+ const actual=new Map<number,Witness>(),wide:Witness[]=[];
  const add=(offset:number,spacePt:number,basis:Witness["basis"])=>{
-  if(!wanted.includes(offset)||actual.has(offset)||!bounded(spacePt,size*.15,size*.65)||safeInlineSpace(round(spacePt))===undefined)return false;
+  if(!wanted.includes(offset)||actual.has(offset)||safeInlineSpace(round(spacePt))===undefined)return false;
+  const ordinary=bounded(spacePt,size*.15,size*.65);
+  // A wider separator is a distinct source witness, never an extension of
+  // ordinary word-space tolerances. Only actual inter-operator gaps in a
+  // bounded em range can be corroborated; a glyph-space or isolated outlier
+  // may not introduce a separator.
+  if(!ordinary&&(basis!=="adjacent-operator-gap"||!bounded(spacePt,size*.75,size*1.5)))return false;
   const link=links.get(offset),before=links.get(offset-1),after=links.get(offset+1);
   const href=link?.exact&&safeHref(link.href)===link.href&&before?.run===link.run&&after?.run===link.run&&before.href===link.href&&after.href===link.href?link.href:undefined;
-  actual.set(offset,{offset,spacePt:round(spacePt),linked:!!link,...(href?{href}:{}),basis});return true;
+  const witness={offset,spacePt:round(spacePt),linked:!!link,...(href?{href}:{}),basis};
+  if(!ordinary){
+   // An unlinked separator may sit between two independent safe annotations,
+   // but cannot split one label or depend on an ambiguous link boundary.
+   if(link||before&&(!before.exact||safeHref(before.href)!==before.href)||after&&(!after.exact||safeHref(after.href)!==after.href)||before&&after&&before.href===after.href)return false;
+   wide.push(witness);
+  }
+  actual.set(offset,witness);return true;
  };
  let last:typeof spans[number]|undefined;
  for(const span of spans){
@@ -62,7 +75,12 @@ export function provePdfSourceSpaces(source:PdfFontEvidence,id:string):ExactSour
  }
  if(!last||last.end!==text.length||Math.abs(last.bbox[2]-geometry.bbox[2])>.5||
    actual.size!==wanted.length||wanted.some(i=>!actual.has(i)))return;
- return {sourceId:id,page:page.page,faceName:face,sizePt:size,widthPt:geometry.bbox[2]-geometry.bbox[0],spaces:wanted.map(i=>actual.get(i)!)};
+ if(wide.length){
+  if(wide.length<2||Math.max(...wide.map(w=>w.spacePt))-Math.min(...wide.map(w=>w.spacePt))>.025||
+   /[|¦‖]/u.test(text)||text.split(" ").some(word=>/^(?:[•·/—–]+)$/u.test(word))||
+   [...links.values()].some(link=>!link.exact||safeHref(link.href)!==link.href))return;
+ }else if(wanted.length<3)return;
+ return {sourceId:id,page:page.page,faceName:face,sizePt:size,widthPt:geometry.bbox[2]-geometry.bbox[0],spaces:wanted.map(i=>actual.get(i)!),...(wide.length?{wideSeparators:wide.map(w=>w.offset)}:{})};
 }
 
 export type PdfNaturalWordMeasure={start:number;end:number;text:string;widthPt:number;face:Face;sizePt:number};
@@ -130,8 +148,12 @@ export function proposePdfExplicitSpaces(source:PdfFontEvidence,review:ImportEvi
    !bounded(m.naturalWidthPt,1,10000)||!bounded(m.naturalSpacePt,m.sizePt*.15,m.sizePt*.65))return [];
   if(node.richText.some(r=>r.spacePt!==undefined||r.sizePt!==undefined||r.bold||r.italic))return [];
   const predicted=m.naturalWidthPt+proof.spaces.reduce((sum,e)=>sum+e.spacePt-m.naturalSpacePt,0);
-  const wordEvidence=Math.abs(predicted-proof.widthPt)>.35?proveCompletePdfWordWidths(source,proof,m):undefined;
-  if(Math.abs(predicted-proof.widthPt)>.35&&!wordEvidence)return [];
+  // Wide separators require the stronger complete lexical decomposition
+  // even if the aggregate happens to close. No inferred spacing from a
+  // measured candidate width alone, and no relaxation for ordinary spaces.
+  const requiresWords=!!proof.wideSeparators?.length||Math.abs(predicted-proof.widthPt)>.35;
+  const wordEvidence=requiresWords?proveCompletePdfWordWidths(source,proof,m):undefined;
+  if(requiresWords&&!wordEvidence)return [];
   const candidateHrefs=hrefs(node.richText);
   const markable=(e:Witness)=>!e.linked||!!e.href&&candidateHrefs[e.offset-1]===e.href&&candidateHrefs[e.offset]===e.href&&candidateHrefs[e.offset+1]===e.href;
   const marks=proof.spaces.filter(e=>markable(e)&&Math.abs(e.spacePt-m.naturalSpacePt)>.025),

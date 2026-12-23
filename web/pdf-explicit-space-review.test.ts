@@ -76,3 +76,50 @@ test("exact reviewed spacing applies only to unchanged node typography, text and
  assert.deepEqual(applyPdfExplicitSpaces(edited,p),edited);
  assert.deepEqual(applyPdfExplicitSpaces(stage.children,[p[0],p[0]]),stage.children);
 });
+
+test("canonical fractional physical size must exactly equal the independent source size",()=>{
+ const {source,stage,m}=fixture(),size=9.9626,factor=size/10;
+ const geo=source.pages[0].rows[0];
+ geo.measuredSizePt=size;geo.bbox[2]=40+(geo.bbox[2]-40)*factor;
+ for(const s of source.visualEvidence!.rows.r){
+  s.sizePt=size;s.bbox[0]=40+(s.bbox[0]-40)*factor;s.bbox[2]=40+(s.bbox[2]-40)*factor;
+ }
+ stage.children[0].typography!.size=size;
+ const metric={...m,sizePt:size,naturalSpacePt:m.naturalSpacePt*factor,naturalWidthPt:m.naturalWidthPt*factor};
+ assert.equal(proposePdfExplicitSpaces(source,source.evidence,stage.provenance,stage.children,[metric]).length,1);
+ assert.deepEqual(proposePdfExplicitSpaces(source,source.evidence,stage.provenance,stage.children,[{...metric,sizePt:9.96}]),[]);
+ const changed=structuredClone(stage.children);changed[0].typography!.size=9.96;
+ assert.deepEqual(proposePdfExplicitSpaces(source,source.evidence,stage.provenance,changed,[{...metric,sizePt:9.96}]),[]);
+});
+
+function wideFixture(labels=['Mail','Portfolio','label','Example','City'],gaps=[10,2.6,10,2.6]){
+ const text=labels.join(' '),tokens=[...text.matchAll(/\S+/gu)],widths=labels.map(()=>10),paint=[1,2,2,3,3];let x=40;
+ const words=tokens.map((t,i)=>{const start=t.index!,end=start+t[0].length,word={start,end,text:t[0],widthPt:widths[i],leftPt:x,rightPt:x+widths[i],faceName:'NotoSans-Regular',sizePt:10,paintIndex:paint[i]};x=word.rightPt+(gaps[i]??0);return word});
+ const row={sourceId:'contact',page:1,kind:'paragraph' as const,runs:[{text:labels[0],link:{href:'mailto:example@example.test',evidence:'exact-annotation-span' as const}},{text:' '},{text:labels.slice(1,3).join(' '),link:{href:'https://example.test/portfolio',evidence:'exact-annotation-span' as const}},{text:' '+labels.slice(3).join(' ')}],observedFont:'NotoSans-Regular'};
+ const spans=[[0,0],[1,2],[3,4]].map(([a,b])=>({text:text.slice(words[a].start,words[b].end),start:words[a].start,end:words[b].end,bbox:[words[a].leftPt,90,words[b].rightPt,100] as [number,number,number,number],sizePt:10,faceName:'NotoSans-Regular',paintIndex:paint[a],...(a!==b?{wordAdvances:[{offset:words[a].end,em:gaps[a]/10}]}:{})}));
+ const source:PdfFontEvidence={evidence:{format:'pdf',rows:[row]},pages:[{page:1,widthPt:595,heightPt:842,rotation:0,rows:[{sourceId:'contact',bbox:[40,90,words.at(-1)!.rightPt,100],measuredSizePt:10}]}],warnings:[],visualEvidence:{pages:[],rows:{contact:spans},lexicalWords:{contact:words}}};
+ const stage=stageImport(source.evidence),node=stage.children[0];node.typography={...face,size:10};
+ const m={sourceId:'contact',blockId:node.id,text,face,sizePt:10,naturalSpacePt:2.6,naturalWidthPt:50+4*2.6,words:words.map(w=>({start:w.start,end:w.end,text:w.text,widthPt:10,face,sizePt:10}))};
+ return {source,stage,m};
+}
+test('repeat independently observed wide operator separators retain unlinked blanks and complete exact annotated words',()=>{
+ const {source,stage,m}=wideFixture(),proof=provePdfSourceSpaces(source,'contact');assert(proof);
+ assert.deepEqual(proof.wideSeparators,[4,20]);assert.deepEqual(proof.spaces.map(s=>s.spacePt),[10,2.6,10,2.6]);
+ const result=proposePdfExplicitSpaces(source,source.evidence,stage.provenance,stage.children,[m]);assert.equal(result.length,1);
+ assert.equal(result[0].wordEvidence?.basis,'complete-word-advances');assert.deepEqual(result[0].runs.filter(r=>r.spacePt!==undefined),[{text:' ',spacePt:10},{text:' ',spacePt:10}]);
+ assert.equal(result[0].runs.map(r=>r.text).join(''),m.text);assert.deepEqual(validateRichText(result[0].runs,m.text),result[0].runs);
+ assert.deepEqual(result[0].runs.filter(r=>r.href),stage.children[0].richText?.filter(r=>r.href));
+ assert.deepEqual(proposePdfExplicitSpaces(source,source.evidence,stage.provenance,stage.children,[{...m,words:undefined}]),[]);
+ const wrong=structuredClone(m);wrong.words[1].widthPt+=.11;
+ assert.deepEqual(proposePdfExplicitSpaces(source,source.evidence,stage.provenance,stage.children,[wrong]),[]);
+ const changed=structuredClone(source.evidence);changed.rows[0].runs[3].text+=' changed';
+ assert.deepEqual(proposePdfExplicitSpaces(source,changed,stage.provenance,stage.children,[m]),[]);
+});
+test('wide separators fail closed for lone, unequal, glyph-wide, linked or unsafe/mixed separator evidence',()=>{
+ for(const x of [wideFixture(undefined,[10,2.6,2.6,2.6]),wideFixture(undefined,[10,2.6,10.1,2.6]),wideFixture(undefined,[10,10,10,2.6]),wideFixture(['Mail','Portfolio','|','Example','City'])])assert.equal(provePdfSourceSpaces(x.source,'contact'),undefined);
+ const linked=wideFixture(),r=linked.source.evidence.rows[0];r.runs[1].link=r.runs[0].link;assert.equal(provePdfSourceSpaces(linked.source,'contact'),undefined);
+ const same=wideFixture(),s=same.source.evidence.rows[0];s.runs[2].link=s.runs[0].link;assert.equal(provePdfSourceSpaces(same.source,'contact'),undefined);
+ const unsafe=wideFixture();unsafe.source.evidence.rows[0].runs[0].link!.href='javascript:alert(1)';assert.equal(provePdfSourceSpaces(unsafe.source,'contact'),undefined);
+ const rotated=wideFixture();rotated.source.visualEvidence!.rows.contact[2].bbox[3]+=.3;assert.equal(provePdfSourceSpaces(rotated.source,'contact'),undefined);
+ const faceMismatch=wideFixture();faceMismatch.source.visualEvidence!.rows.contact[2].faceName='NotoSans-Bold';assert.equal(provePdfSourceSpaces(faceMismatch.source,'contact'),undefined);
+});
