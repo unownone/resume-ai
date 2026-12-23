@@ -123,3 +123,15 @@ test('wide separators fail closed for lone, unequal, glyph-wide, linked or unsaf
  const rotated=wideFixture();rotated.source.visualEvidence!.rows.contact[2].bbox[3]+=.3;assert.equal(provePdfSourceSpaces(rotated.source,'contact'),undefined);
  const faceMismatch=wideFixture();faceMismatch.source.visualEvidence!.rows.contact[2].faceName='NotoSans-Bold';assert.equal(provePdfSourceSpaces(faceMismatch.source,'contact'),undefined);
 });
+
+test("actual multi-run line count, not a single-node ink witness, validates explicit spaces",async()=>{
+ const {validateMeasuredPdfExplicitSpaces}=await import("./pdf-explicit-space-review.ts");
+ const p=[{blockId:"link"}] as Parameters<typeof validateMeasuredPdfExplicitSpaces>[0];
+ const before=[{id:"link",lineCount:2,segment:0,region:"main"},{id:"other",lineCount:1,segment:0,region:"main"}];
+ const after=[{...before[0],lineCount:1},{...before[1]}]; // multi-run, no singleLine ink witness
+ assert(validateMeasuredPdfExplicitSpaces(p,before,after));
+ assert(!validateMeasuredPdfExplicitSpaces(p,before,before));
+ assert(!validateMeasuredPdfExplicitSpaces(p,before,[after[0],{...after[1],lineCount:2}]));
+ assert(!validateMeasuredPdfExplicitSpaces(p,before,[{...after[0],region:"left"},after[1]]));
+ assert(!validateMeasuredPdfExplicitSpaces(p,before,[{...after[0],lineCount:undefined},after[1]]));
+});
