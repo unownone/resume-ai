@@ -21,7 +21,11 @@
       "database_id": "ac275433-1bcc-4c49-b87a-ca4b64ac87c8",
     },
   ],
-  "vars": { "FIREBASE_PROJECT": "jobos-509314" },
+  "vars": {
+    "FIREBASE_PROJECT": "jobos-509314",
+    "VITE_POSTHOG_HOST": "https://eu.i.posthog.com",
+    "VITE_POSTHOG_KEY": "phc_qJzd4TAVtL9MVXPRuWkGfdZaiqHWfamNKaThhZToYsRG",
+  },
   "previews": {
     "vars": { "FIREBASE_PROJECT": "jobos-staging" },
     "d1_databases": [

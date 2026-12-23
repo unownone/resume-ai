@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { handle } from "./server/worker.ts";
 import { isPortableFontAsset } from "./packages/latex/portable-fonts.ts";
 import { database } from "./server/local-db.ts";
+import { posthogClientDefine } from "./posthog-build-env.ts";
 
 /** Local SQLite/fixture API only. Shared with opt-in prebuilt browser tests. */
 function configureLocal(
@@ -68,8 +69,14 @@ function configureLocal(
       });
 }
 
-export default defineConfig({
+export default defineConfig(({ command, mode }) => ({
   cacheDir: process.env.RESUME_VITE_CACHE || undefined,
+  define: posthogClientDefine({
+    root: resolve("."),
+    mode,
+    command,
+    processEnv: process.env,
+  }),
   // PDF.js is loaded inside a lazy worker; prebundle its host module before
   // the user starts the strictly timed local read, not on first worker fetch.
   optimizeDeps: { include: ["pdfjs-dist"] },
@@ -114,4 +121,4 @@ export default defineConfig({
       configureLocal(server,process.env.RESUME_DB,out,()=>readFile(resolve(out,"index.html"),"utf8"));
     },
   }],
-});
+}));
