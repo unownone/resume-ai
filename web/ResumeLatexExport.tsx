@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Button } from "@unownone/destiny";
 import type { selectResumeExport } from "../packages/domain/export-selection.ts";
+import { captureAnalyticsEvent } from "./analytics.ts";
 
 type Snapshot = ReturnType<typeof selectResumeExport>;
 
@@ -48,6 +49,7 @@ export function ResumeLatexExport({ snapshot, includeFonts=false }: { snapshot: 
       if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
       const url = (objectUrl.current = URL.createObjectURL(new Blob([bytes], { type: snapshot.mime })));
       setFile({ snapshot, includeFonts, url });
+      captureAnalyticsEvent("resume_exported", { format: "latex" });
     } catch {
       if (isCurrent()) setFailed(snapshot);
     } finally {

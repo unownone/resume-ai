@@ -5,6 +5,7 @@ import "./pdf-actions.css";
 import type { ReactNode } from "react";
 import type { ResumePdfDraft } from "./resume-pdf.tsx";
 import { resumePdfFilename } from "./pdf-filename.ts";
+import { captureAnalyticsEvent } from "./analytics.ts";
 
 /** Prepare a real PDF locally. The final download is an explicit user tap,
  * so Safari need not retain transient user activation through rendering. */
@@ -89,7 +90,8 @@ export default function ResumePdfExport({
         </Button>
         <Button asChild variant="outline" className={className}>
           <a href={file.url} type="application/pdf" download={filename ?? resumePdfFilename(draft.name)}
-           aria-label="Download PDF" title="Download PDF">
+           aria-label="Download PDF" title="Download PDF"
+           onClick={() => captureAnalyticsEvent("resume_exported", { format: "pdf" })}>
           {children}<span>Download PDF</span>
           </a>
         </Button>

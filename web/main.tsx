@@ -32,6 +32,7 @@ import { GateAttribution } from "./Attribution.tsx";
 import { preferredScheme } from "./appearance.ts";
 import { readPreference, makeWorkspaceRevalidator } from "./workspace-state.ts";
 import { createWorkspaceInbox, type WorkspaceSnapshot } from "./workspace-redux.ts";
+import { identifyAnalyticsUser, initAnalytics, resetAnalyticsUser } from "./analytics.ts";
 const App = lazy(() => import("./App.tsx"));
 const dev = import.meta.env.DEV && !new URLSearchParams(location.search).has("guest-test");
 const route = siteRoute(location);
@@ -191,7 +192,10 @@ function Root() {
         flow.completeRedirect().catch((e) => { if (live) setLoginError(loginErrorMessage(e)); });
         unsubscribe = f.onAuthStateChanged(service, (u) => {
           if (!live) return;
+          const previousUid = session?.uid ?? null;
           session = u;
+          if (u?.uid) identifyAnalyticsUser(u.uid);
+          else if (previousUid) resetAnalyticsUser();
           switchIdentity(u?.uid ?? null);
           setUser(u ? { uid: u.uid, name: u.displayName, email: u.email } : null);
           setAuthenticated(true);
@@ -450,5 +454,6 @@ function Root() {
 }
 const rootElement = document.querySelector("#root");
 if (!rootElement) throw Error("Missing application mount.");
+initAnalytics();
 createRoot(rootElement).render(route.kind === "public" ? <PublicResumeReader slug={route.slug} />
   : route.kind === "missing" ? <Card><h1>Page not found</h1><a href="/">Back to dashboard</a></Card> : <Root />);

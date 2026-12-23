@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AlertDescription, Button } from "@unownone/destiny";
 import { encodeResumeDocx, inspectResumeDocx } from "../packages/word/export.ts";
 import type { selectResumeExport } from "../packages/domain/export-selection.ts";
+import { captureAnalyticsEvent } from "./analytics.ts";
 
 type Snapshot=ReturnType<typeof selectResumeExport>;
 export function ResumeWordExport({snapshot}:{snapshot:Snapshot}){
@@ -35,6 +36,7 @@ export function ResumeWordExport({snapshot}:{snapshot:Snapshot}){
      // The retained anchor is only a retry if the browser suppresses downloads.
      const a=document.createElement("a");a.href=url;a.download=snapshot.filename;
      document.body.append(a);a.click();a.remove();
+     captureAnalyticsEvent("resume_exported",{format:"word"});
    }catch(error){
      setFailed({snapshot,error:error instanceof Error?error.message:"Could not prepare Word export."});
    }
