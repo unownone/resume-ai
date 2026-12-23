@@ -84,9 +84,12 @@ def capture(root):
     successes = []
     failures = []
     seen=set()
+    expected = {"pdf": "export.pdf", "latex-zip": "export.zip", "docx": "export.docx"}
     for row in browser["downloads"]:
         kind, filename = row["format"], row["file"]
         try:
+            if expected.get(kind) != filename:
+                raise ValueError("Unexpected generated artifact path")
             if kind in seen or row["revision"] != rev:
                 raise ValueError("Duplicate format or stale revision")
             seen.add(kind)
@@ -104,6 +107,7 @@ def capture(root):
                 run(["lualatex","-no-shell-escape","-interaction=nonstopmode","-halt-on-error","main.tex"],dest,root/"lualatex.log")
                 rendered=evidence(root,"native-latex/main.pdf")
             elif kind=="docx":
+                run([sys.executable,str(Path(__file__).with_name("validate-docx-structure.py")),str(root/filename)],root,root/"docx-validation.log")
                 renderer, ver = "libreoffice", version("soffice")
                 dest=root/"native-word"
                 dest.mkdir()

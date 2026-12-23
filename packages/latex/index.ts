@@ -11,7 +11,7 @@ import type { ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun
 import { z } from "zod";
 
 import { portableFontCommand,portableRowFont,portableReferencedFamilies,portableRowWeight,type PortableFonts } from "./portable-fonts.ts";
-import { portableLineBox, portableFaceMetrics } from "./font-linebox.ts";
+import { portableLineBox, portableFaceMetrics, portableEditorLineBox } from "./font-linebox.ts";
 import { portableJpeg, portablePortraitPath } from "./portable-portrait.ts";
 
 // This portable profile carries only the global design. Imported document
@@ -127,12 +127,6 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
     const typographyFont=typography.font;
     const list = node.type==="list"?{...inheritedList,...node.listStyle}:inheritedList;
     const bulletStyle={...list,...node.listStyle};
-    // The default editor marker occupies 1.15em. Keep the first word and
-    // continuation text on the same physical anchor in portable TeX. Do not
-    // replace unsupported authored marker settings with a guessed width.
-    const hanging=portable&&node.type==="bullet"&&
-      (bulletStyle.marker===undefined||bulletStyle.marker==="bullet")&&
-      bulletStyle.indent===undefined&&bulletStyle.markerInset===undefined;
     const bounded = (value: unknown, min: number, max: number) =>
       typeof value === "number" && Number.isFinite(value) && value >= min && value <= max ? value : undefined;
     const legacy = metrics.get(node.type) ?? [1, 0.48, 1.36, false];
@@ -143,6 +137,18 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
     const bold = portable ? weight>=600 : legacy[3];
     const size = (portable?bounded(typography.size,6,60):node.typography?.size) ??
       (node.type === "header" ? style.nameSize : undefined) ?? style.size * scale;
+    // Match ordinary CSS bullet padding and an independently reviewed marker
+    // inset. Physical marker inset is distinct from relative body indent;
+    // preserve native reflow rather than positioning text at source coordinates.
+    const bulletIndent=bounded(bulletStyle.indent,0,8)??1.15;
+    const markerInset=bounded(bulletStyle.markerInset,0,30)??size*.1;
+    const hanging=portable&&node.type==="bullet"&&(bulletStyle.marker===undefined||bulletStyle.marker==="bullet")&&
+      (bulletStyle.indent===undefined||bounded(bulletStyle.indent,0,8)!==undefined)&&
+      (bulletStyle.markerInset===undefined||bounded(bulletStyle.markerInset,0,30)!==undefined)&&
+      bulletIndent*size-markerInset>=size*1.05-.001;
+    const indentLength=Number(bulletIndent.toFixed(6))+"em",markerLength=length(markerInset);
+    const markerLead=hanging&&markerInset>0?String.raw`\hspace*{${markerLength}}`:"";
+    const markerGap=hanging?String.raw`\hspace{\dimexpr${indentLength}-${markerLength}-\fontcharwd\font"2022-\fontdimen2\font\relax}`:"";
     const accent = node.type === "section" || node.type === "subtitle" || (portable&&node.type==="experience");
     const localColor = portable&&typeof typography.color==="string"&&/^#[0-9a-f]{6}$/iu.test(typography.color)?typography.color:node.style?.color;
     const color = localColor ?? (accent ? style.color : node.type === "contact" ? "#455b57" : "#172c29");
@@ -179,7 +185,7 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
         node.type==="section" ? "\\ResumeAI"+(node.kind==="experience"?"ExperienceSection":"Section")+"{"+text+"}" :
         node.type==="role" ? "\\ResumeAIRole{"+title+"}{"+styledDate+"}" :
         node.type==="experience" ? "\\ResumeAIEmployer{"+title+"}{"+styledDate+"}" :
-        node.type==="bullet" ? "\\ResumeAIBullet{"+(hanging?String.raw`\hspace{\dimexpr1.15em-\fontcharwd\font"2022-\fontdimen2\font\relax}`:"")+text+"}" : text
+        node.type==="bullet" ? markerLead+"\\ResumeAIBullet{"+markerGap+text+"}" : text
       ) : (node.type==="bullet"?"\\textbullet{} ":"")+text;
       const before = bounded(node.typography?.spaceBefore, 0, 80) ??
         (portable&&node.type==="bullet"?bounded(bulletStyle.gap,0,40):undefined) ?? style.gap * spacing;
@@ -205,19 +211,30 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design">, portable =
       };
       const usedRuns=[...(parts?parts.title:richTextForNode(node)),...(supportsTrailingDetail(node.type)?trailingDetailRuns(node.trailingDetail):[])];
       const rowFacesCompatible=!!baseMetrics&&usedRuns.every(run=>compatible(getFace(spec,!!run.bold,!!(typography.italic||run.italic))));
-      let box=portable&&!design.layout&&rowFacesCompatible?portableLineBox(bytes,size,size*leading):undefined;
+      // The measured pinned editor families reproduce the browser's
+      // canonical 96-dpi font box. Other faces retain native metrics.
+      const editorMetrics=["Inter","Noto Sans","Raleway"].includes(roleFont);
+      const lineBox=editorMetrics?portableEditorLineBox:portableLineBox;
+      let box=portable&&!design.layout&&rowFacesCompatible?lineBox(bytes,size,size*leading):undefined;
       if(box&&date){
         const dateFamily=dateFont||roleFont;
         const dateSpec=portableFontCommand("fontspec",dateFamily,bundledFonts,400);
         const dateBytes=getFace(dateSpec,false,dateType.italic);
-        const db=portableLineBox(dateBytes,dateType.size,dateType.size*1.4);
-        if(dateFamily!==roleFont||!db||!compatible(dateBytes)||db.height>box.height||db.depth>box.depth||
+        const db=lineBox(dateBytes,dateType.size,dateType.size*1.4);
+        if(dateFamily!==roleFont||!db||!compatible(dateBytes)||
+          (!editorMetrics&&(db.height>box.height||db.depth>box.depth))||
           !parts?.dates.every(run=>compatible(getFace(dateSpec,!!run.bold,!!(dateType.italic||run.italic)))))box=undefined;
+        // Editor flex baseline alignment uses the union of quantized boxes.
+        // A divider must not change the next known row's line semantics.
+        else if(editorMetrics)box={height:Math.max(box.height,db.height),depth:Math.max(box.depth,db.depth)};
       }
-      const edge=box?String.raw`\rule[-${length(box.depth)}]{0bp}{${length(size*leading)}}`:"";
+      const edge=box?String.raw`\rule[-${length(box.depth)}]{0bp}{${length(box.height+box.depth)}}`:"";
+      // For non-justified editor rows, use natural inter-word advance,
+      // without squeezing or stretching words to force a break.
+      const naturalSpaces=portable&&align!=="justify"?String.raw`\setlength{\spaceskip}{\fontdimen2\font}`:"";
       rows.push(String.raw`\vspace{${length(before)}}${box?"\n\\nointerlineskip":""}
 {${fontCommand("fontspec",roleFont,weight)}\fontsize{${length(size)}}{${length(size * leading)}}\selectfont
-${alignment}${trackingCommand}${bold&&!(portable&&bundledFonts?.families.some(family=>family.family===roleFont)) ? "\\bfseries" : ""}${portable&&typography.italic?"\\itshape":""}\color[HTML]{${color.slice(1)}}${hanging?String.raw`\setlength{\hangindent}{1.15em}`:""}
+${alignment}${trackingCommand}${bold&&!(portable&&bundledFonts?.families.some(family=>family.family===roleFont)) ? "\\bfseries" : ""}${portable&&typography.italic?"\\itshape":""}${naturalSpaces}\color[HTML]{${color.slice(1)}}${hanging?String.raw`\setlength{\hangindent}{${indentLength}}`:""}
 ${edge}${semanticText}${edge}\par}`);
       // Only the layout-free Preview has a ruled contact row. A declared
       // template uses its own unsupported decoration and must not be guessed.

@@ -25,6 +25,7 @@ const api=async(key,body)=>{
 };
 try{
  const page=await browser.newPage({viewport:{width:1860,height:1350}, deviceScaleFactor:1,acceptDownloads:true,reducedMotion:"reduce",colorScheme:"light"});
+ await page.route("**/*",route=>{const url=new URL(route.request().url());return url.origin===origin.origin||["data:","blob:"].includes(url.protocol)?route.continue():route.abort();});
  await page.goto(new URL("/resumes",origin).href);
  await page.getByRole("button",{name:"Import resume",exact:true}).click();
  const dialog=page.getByRole("dialog",{name:"Import resume"});
@@ -45,7 +46,10 @@ try{
  await dialog.getByLabel("Resume name").fill("Matrix fixture "+spec.id);
  // Preserve independently detected paper, if the product offers the reviewed choice.
  const paper=dialog.getByLabel(/Use (detected source|declared TeX) paper:/);
- if(await paper.count())await paper.check();
+ if(await paper.count()&&await paper.isEnabled())await paper.check();
+ for(const label of [/Use measured source text sizes/,/Use exact-name bundled source faces/,/Use measured uniform source text colors/,/Use observed left text inset:/,/Use verified mixed source emphasis/]) {
+  const option=dialog.getByLabel(label);if(await option.count()&&await option.isEnabled())await option.check();
+ }
  const acknowledgement=dialog.getByLabel("I reviewed the original values, proposed changes and remaining limitations");
  const review=await dialog.innerText();
  writeFileSync(join(dir,"review.txt"),review);
@@ -64,19 +68,22 @@ try{
  writeFileSync(join(dir,"fixture.json"),JSON.stringify({revision:draft.revision,design:pinned.design,children:pinned.children},null,2));
  // Reload before collecting any outputs to guarantee saved state.
  await page.reload();
+ await page.locator(".shell .toast").waitFor({state:"hidden",timeout:15000});
  const pages=await captureSavedPreview(page,pinned,dir);
- await page.getByRole("button",{name:"Export",exact:true}).click();
- const sheet=page.getByRole("dialog",{name:"Export resume"});
+ await page.getByRole("button",{name:"Export options",exact:true}).click();
+ const sheet=page.getByRole("dialog",{name:"Export options"});
  await sheet.getByText("Saved revision "+draft.revision,{exact:false}).waitFor();
  const downloads=[];
- for(const [format,radio,button,file] of [
-  ["pdf",null,"Download PDF","export.pdf"],
-  ["latex-zip","LaTeX (.zip)","Download ZIP","export.zip"],
-  ["docx","Word (.docx)","Download DOCX","export.docx"],
- ]){
-  if(radio)await sheet.getByRole("radio",{name:radio,exact:false}).check();
+ for(const [format,selection,file] of [["pdf","pdf","export.pdf"],["latex-zip","latex","export.zip"],["docx","docx","export.docx"]]){
+  await sheet.getByLabel("Format",{exact:true}).selectOption(selection);
+  const portrait=sheet.getByRole("checkbox",{name:"Portrait",exact:true});if(await portrait.count()&&await portrait.isEnabled()&&!await portrait.isChecked())await portrait.check();
+  if(format==="latex-zip"){const fonts=sheet.getByRole("checkbox",{name:"Include licensed fonts",exact:true});if(await fonts.count()&&await fonts.isEnabled()&&!await fonts.isChecked())await fonts.check();}
+  let trigger;
+  if(format==="pdf"){await sheet.getByRole("button",{name:"Export PDF",exact:true}).click();trigger=sheet.getByRole("link",{name:"Download PDF",exact:true});}
+  else if(format==="latex-zip"){await sheet.getByRole("button",{name:"Export LaTeX ZIP",exact:true}).click();trigger=sheet.getByRole("link",{name:"Download LaTeX ZIP",exact:true});}
+  else trigger=sheet.getByRole("button",{name:"Download Word DOCX",exact:true});
   const event=page.waitForEvent("download",{timeout:90000});
-  await sheet.getByRole("button",{name:button,exact:true}).click();
+  await trigger.click({noWaitAfter:true});
   const download=await event;assert.equal(await download.failure(),null);
   await download.saveAs(join(dir,file));
   downloads.push({format,file,sha256:hash(file),revision:draft.revision});

@@ -60,16 +60,20 @@ test("semantic portable source keeps independent dates and a deliberate Letter p
   }
 });
 
-test("default portable bullets use a shared physical hanging anchor without forcing custom list widths",async()=>{
+test("portable bullets use shared hanging anchor including explicitly reviewed marker inset and body indent",async()=>{
   const long="Beginning of a long synthetic bullet demonstrates line wrapping across a standard wide page. The words carry a clear continuation marker and should align without adding extra private text or changing content.";
   const typed={design:draft.design,children:[{id:"section",type:"section",text:"Selected evidence",children:[
     {id:"default-list",type:"list",text:"",children:[{id:"long",type:"bullet",text:long}]},
-    {id:"custom-list",type:"list",text:"",listStyle:{indent:2.4},children:[{id:"custom",type:"bullet",text:"Custom authored indent."}]},
+    {id:"custom-list",type:"list",text:"",listStyle:{indent:2.4,markerInset:3},children:[{id:"custom",type:"bullet",text:"Custom authored indent. "+long}]},
   ]}]} satisfies Pick<ResumeDraft,"children"|"design">;
   const ZIP=latexZip(typed);
   const archive=await readTexZip(ZIP), source=new TextDecoder().decode(archive.get("main.tex"));
   assert.equal((source.match(/\\setlength\{\\hangindent\}\{1.15em\}/gu)||[]).length,1);
-  assert.match(source,/\\ResumeAIBullet\{Custom authored indent.\}/u);
+  assert.match(source,/\\setlength\{\\hangindent\}\{2.4em\}/u);
+  assert.match(source,/\\hspace\*\{3bp\}\\ResumeAIBullet\{\\hspace\{\\dimexpr2.4em-3bp-/u);
+  const {prepareTexImport}=await import("../../web/tex-import-evidence.ts");
+  const staged=await prepareTexImport(new File([ZIP],"review.zip"));
+  assert(staged.evidence);assert.equal(staged.evidence.rows.at(-1)?.runs.map(r=>r.text).join(""),"Custom authored indent. "+long);
   if(process.env.RESUME_NATIVE_LATEX==="1"){
     const cwd=mkdtempSync(join(tmpdir(),"resume-ai-hanging-bullet-"));
     try{
