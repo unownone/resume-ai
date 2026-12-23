@@ -3,6 +3,7 @@ import { importEvidence, stageImport } from "./import-evidence.ts";
 import { semanticTypographySchema } from "../packages/domain/date-typography-schema.ts";
 import { edgeMarginMm, nameSizePt } from "../packages/domain/page-design.ts";
 import { latex, latexZip, importTemplate } from "../packages/latex/index.ts";
+import { loadPortableFonts, requestedPortableFamilies, maxPortableFontProjectBytes, type PortableFontFetcher } from "../packages/latex/portable-fonts.ts";
 import { z } from "zod";
 import { selectResumeExport } from "../packages/domain/export-selection.ts";
 import { blockEdit, childrenSchema, id, projectVisibleNodes, resumeFont, verifyTree } from "./resume-contract.ts";
@@ -77,9 +78,9 @@ export const catalog = {
     { ...head, expected: children }, "read",
   ),
   export_latex_zip: schema(
-    "Export an exact owned resume revision as an editable offline LuaLaTeX ZIP. Exports do not save or publish.",
+    "Export an exact owned resume revision as an editable offline LuaLaTeX ZIP. Exports do not save or publish. Optional includeFonts bundles only licensed pinned fonts referenced by the selected content.",
     { ...head, sectionIds: z.array(id).max(500).optional(), includeContact: z.boolean().optional(), includeLinks: z.boolean().optional(),
-      includeImages: z.boolean().optional(), paper: z.enum(["A4", "Letter"]).optional(), filename: z.string().max(150).optional() },
+      includeImages: z.boolean().optional(), includeFonts: z.boolean().optional(), paper: z.enum(["A4", "Letter"]).optional(), filename: z.string().max(150).optional() },
     "read",
   ),
   export_latex: schema(
@@ -264,7 +265,7 @@ function parseStoredWorkspace(json: string): Workspace {
 }
 
 const uuid = () => crypto.randomUUID();
-export function operations(db: ResumeDatabase, uid: string, origin: string, demo = false, signedInEditor = false) {
+export function operations(db: ResumeDatabase, uid: string, origin: string, demo = false, signedInEditor = false, fontAssets?:PortableFontFetcher) {
   const sql = (q: string, ...args: SqlValue[]) => db.prepare(q).bind(...args);
   async function at(id: string, rev: number): Promise<StoredDraft> {
     const row = await sql(
@@ -355,11 +356,15 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         break;
       }
       case "export_latex_zip": {
-        const { id, revision, includeContact = true, includeLinks = true, includeImages = false, filename = "resume-latex", ...options } = command.args;
+        const { id, revision, includeContact = true, includeLinks = true, includeImages = false, includeFonts = false, filename = "resume-latex", ...options } = command.args;
         const selected = selectResumeExport(await at(id, revision), { ...options, filename, includeContact, includeLinks, includeImages, format: "latex" });
         if (selected.empty) throw Error("Select content to export");
-        const bytes = latexZip(selected.draft);
-        if (bytes.length > 1_000_000) throw Error("LaTeX export exceeds the 1 MB transfer limit");
+        const needsFonts=includeFonts&&requestedPortableFamilies(selected.draft).length>0;
+        if(needsFonts&&!fontAssets)throw Error("Licensed font assets unavailable. Try again or explicitly omit fonts.");
+        const fonts=needsFonts?await loadPortableFonts(selected.draft,fontAssets):undefined;
+        const bytes = latexZip(selected.draft,fonts);
+        const limit=includeFonts?maxPortableFontProjectBytes:1_000_000;
+        if (bytes.length > limit) throw Error("LaTeX export exceeds the bounded transfer limit");
         return { filename: selected.filename, mimeType: selected.mime, revision: selected.revision, base64: Buffer.from(bytes).toString("base64") };
       }
       case "export_latex": {

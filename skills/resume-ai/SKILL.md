@@ -2,7 +2,7 @@
 name: resume-ai
 description: Use the Resume AI MCP server to review selections, tailor private forks and share approved revisions.
 metadata:
-  version: 1.2.0
+  version: 1.3.0
 ---
 # Resume AI agent guide
 
@@ -28,4 +28,4 @@ Use resume_preview with the exact draft ID and revision. Return the private link
 
 ## Export a selection
 
-For a local PDF, use Export options in the editor. It includes any unsaved edits shown in the preview. For an editable LaTeX ZIP, call `export_latex_zip` with read scope and an owned draft's exact `id` and `revision`. Pass the requested visible `sectionIds`, `includeContact`, `includeLinks`, `includeImages`, `paper` (A4 or Letter) and `filename`. Omit sectionIds for all visible sections. An empty list is rejected. Contact blocks and link targets default on. Supported JPEG portraits require explicit opt-in. The result contains base64 ZIP bytes, filename, MIME type and revision. Export does not save or publish. Do not switch revisions on failure.
+For a local PDF, use Export options in the editor. It includes any unsaved edits shown in the preview. For an editable LaTeX ZIP, call `export_latex_zip` with read scope and an owned draft's exact `id` and `revision`. Pass the requested visible `sectionIds`, `includeContact`, `includeLinks`, `includeImages`, `includeFonts`, `paper` (A4 or Letter) and `filename`. Omit sectionIds for all visible sections. An empty list is rejected. Contact blocks and link targets default on. Supported JPEG portraits and integrity-pinned, redistributable referenced font assets require explicit opt-in. The archive includes editable `main.tex`, relative dependencies, a font manifest and offline build instructions. Unavailable or unsupported fonts use the documented Latin Modern fallback; review that substitution and check glyph coverage. Generated LaTeX may paginate differently from the web preview; do not claim matching layout without actual native compilation and comparison. Build only trusted generated source with shell escape disabled; never execute uploaded TeX. The result contains base64 ZIP bytes, filename, MIME type and revision. Export does not save or publish. Do not switch revisions on failure.

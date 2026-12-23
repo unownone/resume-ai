@@ -1,3 +1,4 @@
+import { resumeRowMetrics as metrics } from "../packages/domain/row-metrics.ts";
 import { nameSizePt, resolvePageMargins } from "../packages/domain/page-design.ts";
 import { Button } from "@unownone/destiny";
 import { layouts, flows } from "../packages/templates/index.ts";
@@ -66,17 +67,6 @@ type PreviewProps = {
 
 const mm = 96 / 25.4;
 const pt = 96 / 72;
-// Font scale, inter-block spacing and weight are applied before measurement.
-const metrics: Partial<Record<ResumeNodeType, readonly [number, number, number]>> & { paragraph: readonly [number, number, number] } = {
-  header: [2.45, 0, 720],
-  subtitle: [1.22, 0.48, 640],
-  experience: [1.22, 0.48, 640],
-  contact: [0.95, 0.45, 450],
-  section: [1.29, 1.45, 680],
-  role: [1.08, 0.92, 660],
-  paragraph: [1, 0.48, 440],
-  bullet: [1, 0.5, 440],
-};
 const markerText = {
   bullet: "•",
   circle: "◦",

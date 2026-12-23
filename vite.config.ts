@@ -3,6 +3,7 @@ import { sitePage } from "./server/pages.ts";
 import { siteRoute } from "./web/routes.ts";
 import { defineConfig } from "vite";
 import { handle } from "./server/worker.ts";
+import { isPortableFontAsset } from "./packages/latex/portable-fonts.ts";
 import { database } from "./server/local-db.ts";
 
 export default defineConfig({
@@ -73,6 +74,11 @@ export default defineConfig({
             body: chunks.length ? new Uint8Array(Buffer.concat(chunks)) : undefined,
           }), {
             DB,
+            ASSETS:{async fetch(request){
+              const path=new URL(request.url).pathname;
+              if(!isPortableFontAsset(path))return new Response(null,{status:404});
+              return new Response(new Uint8Array(await readFile(new URL("./public"+path,import.meta.url))));
+            }},
             JOBOS_RESUME_TRANSFER_ORIGINS: process.env.JOBOS_RESUME_TRANSFER_ORIGINS,
             JOBOS_RESUME_TRANSFER_SECRET: process.env.JOBOS_RESUME_TRANSFER_SECRET,
           }, true);
