@@ -7,6 +7,7 @@ import { jsonObject, previewData } from "./api-contract.ts";
 import { ExternalLink, FileDown } from "lucide-react";
 import "./public-reader.css";
 import { PublicReaderFooter } from "./Attribution.tsx";
+import { captureAnalyticsEvent } from "./analytics.ts";
 
 const validSlug = /^[a-z0-9-]{1,60}$/u;
 
@@ -116,7 +117,8 @@ export default function PublicResumeReader({ slug }: { slug: string }) {
               </a>
             </Button>
             <Button asChild variant="outline">
-              <a href={result.pdfUrl} type="application/pdf" download="resume.pdf">
+              <a href={result.pdfUrl} type="application/pdf" download="resume.pdf"
+                onClick={() => captureAnalyticsEvent("resume_exported", { format: "pdf" })}>
                 <FileDown size={16} aria-hidden="true" /> Download PDF
               </a>
             </Button>

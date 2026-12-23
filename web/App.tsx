@@ -33,6 +33,7 @@ import { copyDraftBody, sameEditableDraft } from "./editor-buffer.ts";
 import { WorkspaceContent } from "./WorkspaceContent.tsx";
 import { createEditorStore } from "./workspace-redux.ts";
 import { preferredScheme } from "./appearance.ts";
+import { captureAnalyticsEvent } from "./analytics.ts";
 import Logo from "./Logo.tsx";
 type WorkspaceProps = {
   state: Workspace;
@@ -619,6 +620,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x4000));
       }
       await call("publish", { ...anchor(savedDraft), slug, pdfBase64: btoa(binary) });
+      captureAnalyticsEvent("resume_published");
       setModal(null);
       toast("Published at /r/" + slug);
     } catch (e) {
@@ -660,7 +662,10 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
             children: result.children,
             design: template,
           },
-          (s) => open(s.drafts.at(-1)),
+          (s) => {
+            captureAnalyticsEvent("resume_created", { source: "blank" });
+            open(s.drafts.at(-1));
+          },
           result.applied.length ? "Applied: " + result.applied.map(f => f.category + ": " + f.text).join("; ") : "Draft created",
         );
       }
@@ -1666,7 +1671,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               sameEditableDraft({...saved,design:input.design,photo:null},saved)&&
               sameEditableDraft({...saved,design:preview.draft.design,photo:preview.draft.photo},saved);
           }catch{/* Saving succeeded; preserve it, but never claim verification. */}
-          setImportOpen(false);open(saved);
+          setImportOpen(false);
+          if(!replace)captureAnalyticsEvent("resume_created",{source:"import"});
+          open(saved);
           if(replace)setUndo([replace]);
           if(verified){
             toast("Imported revision "+saved.revision+" · content and preview verified.");
