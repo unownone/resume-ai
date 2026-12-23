@@ -640,6 +640,7 @@ function measurePages(model: ReturnType<typeof compose>, container: HTMLElement)
   return result;
 }
 
+export type RegionParagraphMetric=ParagraphMetric & {segment:number;region:"lead"|"left"|"right"|"main";lines:number;lineHeight:number;size:number;left:number};
 export type ParagraphMetric={id:string;top:number;height:number;marginBefore:number;baseline:number;sizePt?:number;lineHeightPt?:number;singleLine?:boolean;inkAscentPt?:number;inkDescentPt?:number};
 /** Measure the ordinary unscaled flow before pagination, using the same Sheet
  * as the editor. Baseline markers are temporary, zero-sized and must not alter
@@ -660,6 +661,11 @@ export async function captureParagraphMetrics(draft:PreviewProps["draft"]):Promi
   // never the unpaginated probe whose first gap differs from both outputs.
   flushSync(()=>root.render(<Sheet model={model} groups={pages[0]}/>));
   const sheet=host.querySelector<HTMLElement>(".resume-sheet");if(!sheet)throw Error("Could not measure editable candidate page.");
+  return measureParagraphMetrics(sheet);
+ }finally{root.unmount();host.remove();}
+}
+
+function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMetric[] {
   const sheetRect=sheet.getBoundingClientRect(),pixels=72/96;
   const metric:ParagraphMetric[]=[];
   for(const block of sheet.querySelectorAll<HTMLElement>(".sheet-block")){
@@ -685,9 +691,20 @@ export async function captureParagraphMetrics(draft:PreviewProps["draft"]):Promi
      if(Number.isFinite(bounds.actualBoundingBoxAscent)&&Number.isFinite(bounds.actualBoundingBoxDescent))ink={sizePt:fs*pixels,lineHeightPt:lh*pixels,singleLine:true,inkAscentPt:bounds.actualBoundingBoxAscent*pixels,inkDescentPt:bounds.actualBoundingBoxDescent*pixels};
     }
    }
-   metric.push({id,top:(before.top-sheetRect.top)*pixels,height:before.height*pixels,marginBefore:margin*pixels,baseline:(baseline-sheetRect.top)*pixels,...ink});
+   let regional:Partial<RegionParagraphMetric>={};
+   if(segment!==undefined){
+    const parent=first.parentElement,style=parent&&getComputedStyle(parent);
+    const fs=style&&parseFloat(style.fontSize),lh=style&&parseFloat(style.lineHeight);
+    const textWalker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT),centers:number[]=[];
+    while(textWalker.nextNode()){const n=textWalker.currentNode as Text;if(!n.textContent?.trim()||n.parentElement?.closest(".sheet-dates,.sheet-marker"))continue;
+     const r=document.createRange();r.selectNodeContents(n);for(const rect of r.getClientRects()){if(rect.width<=0||rect.height<=0)continue;const center=(rect.top+rect.bottom)/2;if(!centers.some(c=>Math.abs(c-center)<2))centers.push(center);}
+    }
+    const region=block.closest(".sheet-top")?"lead":block.closest(".sheet-side")?"right":sheet.dataset.reviewedColumns?"left":"main";
+    if(typeof fs!=="number"||typeof lh!=="number"||!Number.isFinite(fs)||!Number.isFinite(lh)||!centers.length)continue;
+    regional={segment,region,lines:centers.length,lineHeight:lh*pixels,size:fs*pixels,left:(before.left-sheetRect.left)*pixels};
+   }
+   metric.push({id,top:(before.top-sheetRect.top)*pixels,height:before.height*pixels,marginBefore:margin*pixels,baseline:(baseline-sheetRect.top)*pixels,...ink,...regional});
   }return metric;
- }finally{root.unmount();host.remove();}
 }
 
 type SheetModel = ReturnType<typeof compose>;
@@ -744,6 +761,25 @@ function PageProbes({canonical, proposed, probe}: {canonical: SheetModel; propos
     <Sheet model={canonical} groups={canonical.groups} measure={() => {}} />
     {proposed.map((model, i) => <Sheet key={i} model={model} groups={model.groups} measure={() => {}} />)}
   </div>;
+}
+
+/** Measure only the actual validated regional pages. An overflow fallback,
+ * stale plan or changed page membership supplies no regional evidence. */
+export async function captureRegionParagraphMetrics(draft:PreviewProps["draft"]):Promise<RegionParagraphMetric[]> {
+ const design={...defaultDesign,...draft.design}, canonical=compose(draft.children,design,draft.photo),proposed=reviewedModels(draft,design,canonical);
+ if(!proposed.length)throw Error("Source regions require a complete reviewed flow.");
+ const host=document.createElement("div");host.inert=true;host.setAttribute("aria-hidden","true");
+ Object.assign(host.style,{position:"fixed",top:"0",left:"0",visibility:"hidden",pointerEvents:"none",zIndex:"-1"});document.body.append(host);
+ const root=createRoot(host),probe=createRef<HTMLDivElement>();
+ try {
+  flushSync(()=>root.render(<PageProbes canonical={canonical} proposed={proposed} probe={probe}/>));
+  for(const sheet of probe.current?.children??[])sheet.getBoundingClientRect();await document.fonts.ready;
+  if(!probe.current)throw Error("Could not measure source regions.");
+  const result=selectPages(canonical,proposed,probe.current,true);
+  if(result.warning||result.pages.length!==proposed.length)throw Error("Reviewed source regions overflow; keep ordinary editable flow.");
+  flushSync(()=>root.render(<>{result.pages.map(({model,groups},i)=><Sheet key={i} model={model} groups={groups}/>)}</>));
+  return Array.from(host.querySelectorAll<HTMLElement>(".resume-sheet")).flatMap((sheet,i)=>measureParagraphMetrics(sheet,i)) as RegionParagraphMetric[];
+ }finally{root.unmount();host.remove();}
 }
 
 export async function capturePrintPages(draft: PreviewProps["draft"]) {

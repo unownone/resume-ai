@@ -2,9 +2,9 @@
  * bytes or font binaries are exposed. Unsupported/clipped operations remain
  * review findings, never inferred editable decorations. */
 export type PdfBox=[number,number,number,number];
-export type PdfVisualElement={kind:"rule"|"border"|"image"|"unsupported-path";bbox:PdfBox;color?:string;strokeWidthPt?:number;pixelWidth?:number;pixelHeight?:number};
+export type PdfVisualElement={kind:"rule"|"border"|"image"|"filled-rect"|"unsupported-path";bbox:PdfBox;color?:string;strokeWidthPt?:number;pixelWidth?:number;pixelHeight?:number;paintIndex?:number};
 export type PdfVisualPage={page:number;elements:PdfVisualElement[];complete:boolean;verifiedBorderlessLinks?:import("./pdf-link-decoration-review.ts").BorderlessLink[]};
-export type PdfObservedText={text:string;bbox:PdfBox;start:number;end:number;sizePt?:number;faceName?:string;color?:string};
+export type PdfObservedText={text:string;bbox:PdfBox;start:number;end:number;sizePt?:number;faceName?:string;color?:string;wordAdvances?:import("./pdf-link-segments.ts").PdfWordAdvance[];paintIndex?:number};
 export type PdfVisualEvidence={pages:PdfVisualPage[];rows:Record<string,PdfObservedText[]>};
 type Mat=[number,number,number,number,number,number];
 type Ops=Record<string,number>;
@@ -108,11 +108,12 @@ export function readPdfVisualPage(
               const rectangular=corners.size===4&&[...corners].every(c=>!c.includes("?"))&&pp.every((p,j)=>near(p[0],pp[(j+1)%4][0])||near(p[1],pp[(j+1)%4][1]));
               if(rectangular&&stroke)kind="border";
               else if(rectangular&&fill&&Math.min(w,h)<=5&&Math.max(w,h)>=4*Math.min(w,h))kind="rule";
+              else if(rectangular&&fill&&!stroke&&w>=12&&h>=12)kind="filled-rect";
             }
           }
         }
         if(kind==="unsupported-path"||!color||stroke&&lineWeight===undefined)result.complete=false;
-        add({kind,bbox,...(color?{color}:{}),...(lineWeight!==undefined?{strokeWidthPt:lineWeight}:{})});break;
+        add({kind,bbox,...(color?{color}:{}),...(lineWeight!==undefined?{strokeWidthPt:lineWeight}:{}),...(kind==="filled-rect"?{paintIndex:i}:{})});break;
       }
       case "paintImageXObject":case "paintInlineImageXObject":{
         // Image resource metadata only: never touch image pixel buffers.

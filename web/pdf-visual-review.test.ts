@@ -51,3 +51,11 @@ test("verified black color survives reversible grouping and continuation but rej
  assert.equal(proposePdfRunColors(e,joined,stage.provenance,stage.children,[]).length,0);
  assert.deepEqual(applyPdfRunColors(stage.children,mixed)[0].richText?.map(r=>r.text),stage.children[0].richText?.map(r=>r.text));
 });
+test('heading source ink is safe only if every inheriting visible child has an independent proposed color',()=>{
+ const s=structuredClone(source);s.evidence.rows.push({sourceId:'r2',kind:'paragraph',page:1,runs:[{text:'Black'}]});s.visualEvidence!.rows.r2=[{text:'Black',start:0,end:5,color:'#000000',bbox:[20,50,30,60]}];
+ const review:import('../server/import-evidence.ts').ImportEvidence=structuredClone(s.evidence);review.rows[0].kind='heading';
+ const st=stageImport(review);const p=()=>proposePdfColors(s,review,st.provenance,st.children);
+ assert.deepEqual(p().map(p=>p.color),['#ff0000','#000000']);
+ const updated=applyPdfColors(st.children,p());assert.equal(updated[0].typography?.color,'#ff0000');assert.equal(updated[0].children?.[0].typography?.color,'#000000');
+ s.visualEvidence!.rows.r2[0].color=undefined;assert.deepEqual(p(),[]);
+});

@@ -1,3 +1,5 @@
+import {proposeRegionPitches,proposeRegionGaps,applyRegionSpacing,type RegionPitch,type RegionGap} from "./pdf-region-spacing.ts";
+import {proposePdfJustification,applyPdfJustification} from "./pdf-word-spacing-review.ts";
 import {proposePdfMarkerGeometry,applyPdfMarkerGeometry} from "./pdf-marker-review.ts";
 import {classifyPdfSourceRegions} from "./pdf-region-review.ts";
 import {proposeCompactSourceLeading,applyCompactSourceLeading,validateCompactSourceLeading,type CompactLeading} from "./pdf-compact-leading-review.ts";
@@ -33,7 +35,7 @@ import { proposePdfGroups,applyPdfGroup } from "./pdf-group-review.ts";
 import { uniformPdfPaper } from "./import-paper.ts";
 import { correctImport,importCounts,reviewFinding,importWarningKey,ImportOutcomeUnknown,pdfSourceNotice } from "./import-review.ts";
 import type { ReviewCorrection } from "./import-review.ts";
-import Preview,{captureParagraphMetrics} from "./Preview.tsx";
+import Preview,{captureParagraphMetrics,captureRegionParagraphMetrics} from "./Preview.tsx";
 
 type Candidate = { children:ResumeNode[]; design:Partial<ResumeDesign>; warnings:ImportWarning[]; detail:string; paperBasis?:"tex-declared"|"pdf-measured" };
 type Evidence=ImportEvidence;
@@ -299,10 +301,15 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [acceptedMarker,setAcceptedMarker]=useState("");
   useEffect(()=>setAcceptedMarker(""),[markerKey,pdfSource]);
   const markerChildren=emphasizedChildren&&(markerKey&&acceptedMarker===markerKey?applyPdfMarkerGeometry(emphasizedChildren,markerProposals):emphasizedChildren);
-  const pitchProposals=pdfSource&&reviewEvidence&&markerChildren&&preserveSizes&&preserveFonts?proposePdfLinePitch(pdfSource,reviewEvidence,reviewProvenance,markerChildren,continuations,datePairs,reviewedDesign?.paper):[];
-  const pitchKey=pitchProposals.length?JSON.stringify([reviewEvidence,markerChildren,pitchProposals]):"";
+  const justificationProposals=pdfSource&&reviewEvidence&&markerChildren&&preserveSizes&&preserveFonts&&reviewedDesign?.flowPlan?proposePdfJustification(pdfSource,reviewEvidence,reviewProvenance,markerChildren,continuations):[];
+  const justificationKey=justificationProposals.length?JSON.stringify([reviewEvidence,reviewedDesign,markerChildren,justificationProposals]):"";
+  const [acceptedJustification,setAcceptedJustification]=useState("");
+  useEffect(()=>setAcceptedJustification(""),[justificationKey]);
+  const justifiedChildren=markerChildren&&(justificationKey&&acceptedJustification===justificationKey?applyPdfJustification(markerChildren,justificationProposals):markerChildren);
+  const pitchProposals=pdfSource&&reviewEvidence&&justifiedChildren&&preserveSizes&&preserveFonts?proposePdfLinePitch(pdfSource,reviewEvidence,reviewProvenance,justifiedChildren,continuations,datePairs,reviewedDesign?.paper):[];
+  const pitchKey=pitchProposals.length?JSON.stringify([reviewEvidence,justifiedChildren,pitchProposals]):"";
   useEffect(()=>setAcceptedPitch(""),[pitchKey]);
-  const baseReviewedChildren=markerChildren&&(useTexType&&texProposal?applyTexTypography(markerChildren,texProposal,useTexGaps):pitchKey&&acceptedPitch===pitchKey?applyPdfLinePitch(markerChildren,pitchProposals):markerChildren);
+  const baseReviewedChildren=justifiedChildren&&(useTexType&&texProposal?applyTexTypography(justifiedChildren,texProposal,useTexGaps):pitchKey&&acceptedPitch===pitchKey?applyPdfLinePitch(justifiedChildren,pitchProposals):justifiedChildren);
   const dividerProofs=pdfSource&&reviewEvidence&&baseReviewedChildren&&reviewedDesign&&preserveSizes&&preserveFonts?proposePdfDividers(pdfSource,reviewEvidence,reviewProvenance,baseReviewedChildren,reviewedDesign):[];
   const dividerKey=dividerProofs.length?JSON.stringify([reviewEvidence,baseReviewedChildren,reviewedDesign,dividerProofs]):"";
   const [dividerReview,setDividerReview]=useState<{key:string;proposals:MeasuredDivider[];accepted:boolean}|null>(null),[dividerPending,setDividerPending]=useState(false);
@@ -341,7 +348,34 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     }catch(e){if(spacingLatest.current===key&&spacingGeneration.current===generation)setError(e instanceof Error?e.message:"Could not measure source spacing.");}
     finally{if(spacingLatest.current===key&&spacingGeneration.current===generation)setSpacingPending(false);}
   }
-  const spacingChildren=reviewedChildren&&(spacing?.accepted?applyPdfSpacing(spacing.compact?applyCompactSourceLeading(reviewedChildren,spacing.compact):reviewedChildren,spacing.gaps):reviewedChildren);
+  const regionalKey=pdfSource&&reviewEvidence&&candidate&&reviewedChildren&&reviewedDesign?.flowPlan&&preserveFonts&&preserveSizes?JSON.stringify([reviewEvidence,reviewProvenance,reviewedChildren,reviewedDesign]):"";
+  const [regionalReview,setRegionalReview]=useState<{key:string;pitch:RegionPitch[];gaps:RegionGap[];accepted:boolean}|null>(null),[regionalPending,setRegionalPending]=useState(false);
+  const regionalLatest=useRef("");regionalLatest.current=regionalKey;
+  const regional=regionalKey&&regionalReview?.key===regionalKey?regionalReview:null;
+  useEffect(()=>{setRegionalReview(null);setRegionalPending(false);},[regionalKey]);
+  async function reviewRegionalSpacing(){
+    if(!regionalKey||!pdfSource||!reviewEvidence||!candidate||!reviewedChildren||!reviewedDesign?.flowPlan||regionalPending)return;
+    const key=regionalKey;setRegionalPending(true);setError("");
+    try{
+      const input={source:pdfSource,review:reviewEvidence,provenance:reviewProvenance,proofChildren:candidate.children,children:reviewedChildren,plan:reviewedDesign.flowPlan,dates:datePairs,joins:continuations};
+      const metrics=await captureRegionParagraphMetrics({children:reviewedChildren,design:reviewedDesign});
+      if(regionalLatest.current!==key)return;
+      const pitch=proposeRegionPitches(input,metrics);let after=metrics,children=reviewedChildren;
+      if(pitch.length){children=applyRegionSpacing(children,pitch,[]);after=await captureRegionParagraphMetrics({children,design:reviewedDesign});}
+      if(regionalLatest.current!==key)return;
+      // Reject altered line counts, missing blocks and actual measured
+      // single-line ink overlap after applying bounded source pitch.
+      if(metrics.length!==after.length||metrics.some((m,i)=>m.id!==after[i].id||m.segment!==after[i].segment||m.region!==after[i].region||m.lines!==after[i].lines))throw Error("Source spacing would change the reviewed line wrapping.");
+      const checkInk=(rows:typeof metrics)=>rows.every((m,i)=>{const n=rows[i+1];return !n||m.region!==n.region||m.segment!==n.segment||m.inkDescentPt===undefined||n.inkAscentPt===undefined||n.baseline-n.inkAscentPt>=m.baseline+m.inkDescentPt-.1;});
+      if(!checkInk(after))throw Error("Source spacing would overlap measured ink.");
+      const gaps=proposeRegionGaps({...input,children},after);
+      if(gaps.length){const final=await captureRegionParagraphMetrics({children:applyRegionSpacing(children,[],gaps),design:reviewedDesign});
+        if(!checkInk(final)||after.length!==final.length||after.some((m,i)=>m.id!==final[i].id||m.lines!==final[i].lines||m.segment!==final[i].segment||m.region!==final[i].region))throw Error("Source spacing would change the reviewed line wrapping.");}
+      if(regionalLatest.current===key){setRegionalReview({key,pitch,gaps,accepted:false});setAccept(false);setConfirmReplace(false);}
+    }catch(e){if(regionalLatest.current===key)setError(e instanceof Error?e.message:"Could not measure regional spacing.");}
+    finally{if(regionalLatest.current===key)setRegionalPending(false);}
+  }
+  const spacingChildren=reviewedChildren&&(regional?.accepted?applyRegionSpacing(reviewedChildren,regional.pitch,regional.gaps):spacing?.accepted?applyPdfSpacing(spacing.compact?applyCompactSourceLeading(reviewedChildren,spacing.compact):reviewedChildren,spacing.gaps):reviewedChildren);
   const spacingDesign=reviewedDesign&&{...reviewedDesign,...(spacing?.topAccepted&&spacing.top&&(!spacing.compact||spacing.accepted)?{marginTop:spacing.top.marginTopMm}:{})};
   const observedFonts=pdfSource?[...new Set([
     ...Object.values(pdfSource.observedFaceNames??{}),
@@ -441,7 +475,9 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       </TransferFinding>)}
       {sides&&<Field><div className="row"><Checkbox id="review-source-sides" checked={acceptedSides===sidesKey} onCheckedChange={v=>{setAcceptedSides(v===true?sidesKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-sides">Use verified source side insets: {sides.leftMm} / {sides.rightMm} mm</FieldLabel></div><FieldDescription>Repeated left edge and independently reviewed aligned date cells support these physical margins. Overrides the single observed-left choice when accepted.</FieldDescription></Field>}
       {spacingKey&&<Field><FieldLabel>Source spacing review</FieldLabel><FieldDescription>Measure the editable candidate against independently verified source baselines. Only positive bounded gaps and a measured top inset are proposed.</FieldDescription><Button variant="outline" disabled={spacingPending||busy} onClick={()=>void reviewSourceSpacing()}>{spacingPending?"Measuring source spacing…":"Review measured source spacing"}</Button>{spacing&&(spacing.gaps.length||spacing.top||spacing.compact?<><TransferSummary items={[...(spacing.compact?[{label:"Compact first display rows",value:"Verified line heights "+spacing.compact.firstLineHeight+" / "+spacing.compact.secondLineHeight+"; measured nonoverlapping ink"}]:[]),...spacing.gaps.map(p=>({label:p.blockId,value:p.sourcePitch.toFixed(2)+" pt source · "+p.candidatePitch.toFixed(2)+" pt candidate · "+p.spaceBefore.toFixed(2)+" pt gap"})),...(spacing.top?[{label:"Top inset",value:spacing.top.marginTopMm+" mm"}]:[])]}/>{(!!spacing.gaps.length||!!spacing.compact)&&<div className="row"><Checkbox id="review-source-gaps" checked={spacing.accepted} onCheckedChange={v=>{setSpacingReview({...spacing,accepted:v===true,topAccepted:spacing.compact&&v!==true?false:spacing.topAccepted});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-gaps">Use reviewed source spacing ({spacing.gaps.length} gaps{spacing.compact?" + compact leading":""})</FieldLabel></div>}{spacing.top&&<div className="row"><Checkbox id="review-source-top" disabled={!!spacing.compact&&!spacing.accepted} checked={spacing.topAccepted} onCheckedChange={v=>{setSpacingReview({...spacing,topAccepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-top">Use measured source top inset: {spacing.top.marginTopMm} mm</FieldLabel></div>}</>:<FieldDescription>No adjacent rows met the measured spacing safeguards.</FieldDescription>)}</Field>}
+      {regionalKey&&<Field><FieldLabel>Regional source spacing</FieldLabel><FieldDescription>Measure each independently reviewed region on its actual editable page. Proposes bounded line spacing and nonnegative gaps only; never crops or shrinks text.</FieldDescription><Button variant="outline" disabled={regionalPending||busy} onClick={()=>void reviewRegionalSpacing()}>{regionalPending?"Measuring regional spacing…":"Review measured regional spacing"}</Button>{regional&&(regional.pitch.length||regional.gaps.length?<><TransferSummary items={[{label:"Repeated verified line pitches",value:String(regional.pitch.length)},{label:"Measured adjacent gaps",value:String(regional.gaps.length)}]}/><div className="row"><Checkbox id="review-regional-spacing" checked={regional.accepted} onCheckedChange={v=>{setRegionalReview({...regional,accepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-regional-spacing">Use reviewed regional spacing ({regional.pitch.length} pitches, {regional.gaps.length} gaps)</FieldLabel></div></>:<FieldDescription>No regional rows met the measured spacing safeguards.</FieldDescription>)}</Field>}
       {!!markerProposals.length&&<Field><div className="row"><Checkbox id="review-source-marker" checked={acceptedMarker===markerKey} onCheckedChange={v=>{setAcceptedMarker(v===true?markerKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-marker">Use verified source bullet marker geometry ({markerProposals.length} items)</FieldLabel></div><FieldDescription>Exact separate marker and body glyph boxes, unchanged reviewed bullets and verified selected face/size in the same source region. Unsupported markers keep the existing list style.</FieldDescription></Field>}
+      {!!justificationProposals.length&&<Field><div className="row"><Checkbox id="review-source-justification" checked={acceptedJustification===justificationKey} onCheckedChange={v=>{setAcceptedJustification(v===true?justificationKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-justification">Use verified source justification ({justificationProposals.length} paragraphs)</FieldLabel></div><FieldDescription>Independent exact word advances and repeated regional right edges support justification. No font resizing or forced wrapping.</FieldDescription></Field>}
       {!!pitchProposals.length&&<Field><div className="row"><Checkbox id="review-source-pitch" checked={acceptedPitch===pitchKey} onCheckedChange={v=>{setAcceptedPitch(v===true?pitchKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-pitch">Use reviewed source line pitch ({pitchProposals.length} paragraphs)</FieldLabel></div><FieldDescription>Verified source baselines of explicitly joined lines with the same measured bundled face and size. This does not force wrapping or page breaks.</FieldDescription></Field>}
       {dateFace&&<Field><div className="row"><Checkbox id="review-date-face" checked={acceptedDateFace===dateFaceKey} onCheckedChange={v=>{setAcceptedDateFace(v===true?dateFaceKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-date-face">Use verified source date typography: {dateFace.font} · {dateFace.size} pt{dateFace.italic?" · italic":""}{dateFace.color?" · "+dateFace.color:""}</FieldLabel></div><FieldDescription>Every attached date independently matches the same bundled regular face and source size. Date color is included only when every attached date has the same verified glyph ink. Mixed or edited dates keep the existing style.</FieldDescription></Field>}
       {observedFonts.length>0&&<Collapsible><CollapsibleTrigger asChild><Button variant="ghost">Review observed font mappings ({observedFonts.length})</Button></CollapsibleTrigger><CollapsibleContent>

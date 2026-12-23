@@ -98,3 +98,35 @@ test("native TeX divider is a local non-inherited editable normal-flow rule",asy
  const flatten=nodes=>nodes.flatMap(node=>[node.text,...flatten(node.children??[])]);
  assert.deepEqual(flatten(imported.nodes),["Experience","Built services.","Role"]);
 });
+
+test("native colored run boundaries preserve source interword space inside existing style/link scope",async()=>{
+ const {latexZip}=await import("./index.ts");
+ const {readTexZip,parseTexProject}=await import("./project-import.ts");
+ const draft=seed(true).drafts[0];
+ const href="https://example.test/projects?view=all&lang=en";
+ draft.children=[
+  {id:"contact",type:"paragraph",text:"Project portfolio Example City",richText:[
+   {text:"Project portfolio",href,color:"#175b83"},
+   {text:" Example City",color:"#000000"},
+  ]},
+  {id:"project",type:"paragraph",text:"Replay Lab — Demonstration",richText:[
+   {text:"Replay Lab",href,color:"#175b83"},
+   {text:" — Demonstration",color:"#000000",bold:true},
+  ]},
+  {id:"none",type:"paragraph",text:"JoinedWord already spaced",richText:[
+   {text:"Joined",href,color:"#175b83"},
+   {text:"Word ",color:"#000000"},
+   {text:"already spaced",color:"#175b83"}
+  ]},
+ ];
+ const zip=await readTexZip(latexZip(draft)),tex=new TextDecoder().decode(zip.get("main.tex"));
+ assert.match(tex,/\\textcolor\[HTML\]\{000000\}\{\\ Example City\}/u);
+ assert.match(tex,/\\textcolor\[HTML\]\{000000\}\{\\textbf\{\\ — Demonstration\}\}/u);
+ assert.match(tex,/\\textcolor\[HTML\]\{000000\}\{Word \}/u);
+ assert.doesNotMatch(tex,/\\textcolor\[HTML\]\{000000\}\{\\ Word/u);
+ const imported=parseTexProject(zip);
+ assert.deepEqual(imported.nodes.map(n=>n.text),draft.children.map(n=>n.text));
+ for(const [i,node] of imported.nodes.entries()){
+  assert.deepEqual(node.richText,draft.children[i].richText);
+ }
+});

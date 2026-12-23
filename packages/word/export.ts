@@ -1,6 +1,7 @@
 import {applicableEditableFlowPlan,resolveEditableFlowPlan} from "../domain/flow-layout.ts";
 import { cleanPortrait } from "./portrait.ts";
 import { plainInlineText, richTextForNode, safeHref } from "../domain/rich-text.ts";
+import {resumeRowMetrics,resumeRowLeading} from "../domain/row-metrics.ts";
 import { roleParts, supportsDateRow } from "../domain/role-parts.ts";
 import type { ResumeDraft, ResumeNode, ResumeDesign, RichTextRun, Typography, ListStyle } from "../domain/types.ts";
 
@@ -46,11 +47,6 @@ function zip(entries: Record<string,Uint8Array>): Uint8Array {
 export const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 type DocxDraft = Pick<ResumeDraft,"children"|"design"|"photo">;
-const metrics: Partial<Record<ResumeNode["type"], readonly [number, number, number]>> = {
-  header:[2.45,0,720], subtitle:[1.22,.48,640], experience:[1.22,.48,640],
-  contact:[.95,.45,450], section:[1.29,1.45,680], role:[1.08,.92,660],
-  paragraph:[1,.48,440], bullet:[1,.5,440],
-};
 const bounded = (n: unknown, min:number, max:number) => typeof n === "number" && Number.isFinite(n) && n>=min && n<=max ? n : undefined;
 const validColor = (color: unknown) => typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color) ? color.slice(1).toUpperCase() : undefined;
 const fontName = (value: unknown) => typeof value === "string" && value.trim() && value.length <= 100 ? value.trim() : undefined;
@@ -71,7 +67,7 @@ function planResumeDocx(draft: DocxDraft) {
   const portrait = draft.photo ? cleanPortrait(draft.photo) : undefined;
   if (draft.photo && !portrait) warnings.add("Portrait omitted: only small baseline JPEGs without external resources are accepted.");
   const rels = new Map<string,string>();
-  type List = {id:number; marker:Marker; style:ListStyle; level:number};
+  type List = {id:number; marker:Marker; style:ListStyle; level:number; markerAppearance?:string|null};
   const lists: List[] = [];
   const usedListIds = new Set<number>();
   const list = (style: ListStyle = {}, level=0): List => {
@@ -125,7 +121,7 @@ function planResumeDocx(draft: DocxDraft) {
       if(node.hidden)return "";
       const settings={...inherited,...node.style};
       const typography={...parentTypography,...node.typography};
-      const [scale,space,defaultWeight]=metrics[node.type]??metrics.paragraph!;
+      const [scale,space,defaultWeight]=resumeRowMetrics[node.type]??resumeRowMetrics.paragraph;
       const bodySize=bounded(settings.size,6,60)??11;
       const size=bounded(typography.size,6,60) ?? (node.type==="header"? bounded(settings.nameSize,6,60)??Math.min(60,bodySize*scale):Math.min(60,bodySize*scale));
       const weight=bounded(typography.weight,100,900)??defaultWeight;
@@ -133,11 +129,12 @@ function planResumeDocx(draft: DocxDraft) {
       const roleFont=fontName(typography.font)||fontName(settings.font)||font;
       families.add(roleFont);
       const accent=["section","subtitle","experience"].includes(node.type);
-      const color=validColor(typography.color)??validColor(node.style?.color)??(accent?validColor(settings.color):undefined);
+      const localColor=validColor(typography.color)??validColor(node.style?.color);
+      const color=localColor??(accent?validColor(settings.color):!design.layout?(node.type==="contact"?"455B57":"172C29"):undefined);
       const alignment=typography.align||settings.align||"left";
       const jc=alignment==="justify"?"both":["left","center","right"].includes(alignment)?alignment:"left";
       if(typography.tabWidth!==undefined)warnings.add("Custom tab widths are not reproduced; actual text tabs use Word defaults and dated rows use a right tab stop.");
-      const appearance:ResolvedRun={font:roleFont,size,weight,color,italic:typography.italic,underline:typography.underline,strike:typography.strike,tracking:bounded(typography.letterSpacing,-2,6),emphasisFont:fontName(design.typography?.emphasisFont),underlineLinks:design.typography?.underlineLinks,linkColor:validColor(design.color)};
+      const appearance:ResolvedRun={font:roleFont,size,weight,color,italic:typography.italic,underline:typography.underline,strike:typography.strike,tracking:bounded(typography.letterSpacing,-2,6)??(!design.layout?(node.type==="header"?-.035*size:node.type==="section"?-.02*size:undefined):undefined),emphasisFont:fontName(design.typography?.emphasisFont),underlineLinks:design.typography?.underlineLinks,linkColor:validColor(design.color)};
       if(node.style?.layout)warnings.add("Block-specific template positioning is not reproduced in Word.");
       if(node.style && ["paper","margin","marginTop","marginRight","marginBottom","marginLeft","typography"].some(key=>Object.hasOwn(node.style!,key)))warnings.add("Block-specific paper settings, margins and document typography use document-level Word settings.");
       let currentList=inheritedList;
@@ -153,10 +150,9 @@ function planResumeDocx(draft: DocxDraft) {
       }
       const ls=node.type==="bullet"?{...currentList?.style,...node.listStyle}:undefined;
 
-      if(node.type==="bullet" && node.listStyle?.color!==undefined)warnings.add("Item-specific marker colors use the native list's color.");
       const explicitBefore=bounded(node.typography?.spaceBefore,0,80)??bounded(ls?.gap,0,40);
       const before=explicitBefore??(hasVisibleParagraph?space*(bounded(settings.gap,0,40)??7):0);
-      const line=bounded(typography.lineHeight,1,3);
+      const line=bounded(typography.lineHeight,1,3)??(!design.layout?resumeRowLeading(node.type):undefined);
       const style=node.type==="header"?"Title":node.type==="section"?"Heading1":node.type==="role"&&parentType==="experience"?"Heading3":
         ["subtitle","role","experience"].includes(node.type)?"Heading2":"Normal";
       let title=richTextForNode(node), details:RichTextRun[]=[];
@@ -172,7 +168,7 @@ function planResumeDocx(draft: DocxDraft) {
       }
       const date=design.typography?.date;
       const dateFont=fontName(date?.font)||roleFont;
-      const dateAppearance:ResolvedRun=dated?{...appearance,font:dateFont,size:bounded(date?.size,6,60)??size*.89,italic:date?.italic??true,weight:400,color:validColor(date?.color)??appearance.color}:appearance;
+      const dateAppearance:ResolvedRun=dated?{...appearance,font:dateFont,size:bounded(date?.size,6,60)??size*.89,italic:date?.italic??true,weight:400,color:validColor(date?.color)??localColor??(!design.layout?"455B57":appearance.color)}:appearance;
       if(dated && date?.font)families.add(dateFont);
       // Match the editor's explicit standard bullet geometry as editable
       // paragraph indentation and a native numbering suffix tab. Preserve
@@ -209,6 +205,17 @@ function planResumeDocx(draft: DocxDraft) {
           if(Math.abs(width-sz/8)>1e-6||Math.abs(gap-space)>1e-6)warnings.add("Word divider widths round to eighth points and border gaps round to whole points.");
         }else warnings.add("Unsupported source divider geometry was omitted from Word.");
       }
+      // Formatting the native paragraph mark prevents the receiving Word
+      // engine from silently using the 11pt document default for empty
+      // marks and list labels. No exact line height is forced; native
+      // larger glyph boxes and edited contents can still reflow.
+      const markerInk=node.type==="bullet"?(validColor(ls?.color)??(!design.layout?validColor(design.color):undefined)):undefined;
+      const baseInk=markerInk??color;
+      const markPr=fontsXml(roleFont)+
+        (weight>=600?"<w:b/>":'<w:b w:val="0"/>')+
+        (typography.italic?"<w:i/>":'<w:i w:val="0"/>')+
+        (baseInk?`<w:color w:val="${baseInk}"/>`:"")+
+        `<w:sz w:val="${halfPt(size)}"/><w:szCs w:val="${halfPt(size)}"/>`;
       const props=`<w:pStyle w:val="${style}"/>`+
         (node.pageBreakBefore?"<w:pageBreakBefore/>":"")+
         (node.type==="bullet" && currentList ? `<w:numPr><w:ilvl w:val="${currentList.level}"/><w:numId w:val="${currentList.id}"/></w:numPr>`:"")+
@@ -217,8 +224,15 @@ function planResumeDocx(draft: DocxDraft) {
         `<w:spacing w:before="${Math.round(before*20)}" w:after="0"${line!==undefined?` w:line="${Math.round(size*line*20)}" w:lineRule="atLeast"`:""}/>${listIndent}<w:jc w:val="${jc}"/>`;
       const visible=title.some(r=>r.text.trim())||details.length;
       if(visible)hasVisibleParagraph=true;
-      if(visible && node.type==="bullet" && currentList)usedListIds.add(currentList.id);
-      const p=visible ? `<w:p><w:pPr>${props}</w:pPr>${styled(title,appearance)}${details.length?"<w:r><w:tab/></w:r>"+styled(details,dateAppearance):""}</w:p>`:"";
+      if(visible && node.type==="bullet" && currentList){
+        usedListIds.add(currentList.id);
+        if(currentList.markerAppearance===undefined)currentList.markerAppearance=markPr;
+        else if(currentList.markerAppearance!==markPr){
+          currentList.markerAppearance=null;
+          warnings.add("Mixed list marker typography uses native paragraph mark formatting; the receiving Word application may substitute marker styling.");
+        }
+      }
+      const p=visible ? `<w:p><w:pPr>${props}<w:rPr>${markPr}</w:rPr></w:pPr>${styled(title,appearance)}${details.length?"<w:r><w:tab/></w:r>"+styled(details,dateAppearance):""}</w:p>`:"";
       const sharesStyle=node.type==="section"||node.type==="header";
       return p+renderNodes(node.children??[],sharesStyle?settings:inherited,node.type,sharesStyle?typography:parentTypography,currentList);
     }).join("");
@@ -302,7 +316,7 @@ function planResumeDocx(draft: DocxDraft) {
     const levels=Array.from({length:l.level+1},(_,level)=> {
       const inset=360*level+indent;
       const label=marker==="decimal"?`%${level+1}.`:markerStyles[marker];
-      return `<w:lvl w:ilvl="${level}"><w:start w:val="1"/><w:numFmt w:val="${format}"/><w:lvlText w:val="${label}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${inset}" w:hanging="${indent?180:0}"/></w:pPr>${color?`<w:rPr><w:color w:val="${color}"/></w:rPr>`:""}</w:lvl>`;
+      return `<w:lvl w:ilvl="${level}"><w:start w:val="1"/><w:numFmt w:val="${format}"/><w:lvlText w:val="${label}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${inset}" w:hanging="${indent?180:0}"/></w:pPr>${level===l.level&&l.markerAppearance?`<w:rPr>${l.markerAppearance}</w:rPr>`:color?`<w:rPr><w:color w:val="${color}"/></w:rPr>`:""}</w:lvl>`;
     }).join("");
     return `<w:abstractNum w:abstractNumId="${l.id}"><w:multiLevelType w:val="${l.level?"multilevel":"singleLevel"}"/>${levels}</w:abstractNum>`;
   }).join("")}${activeLists.map(l=>`<w:num w:numId="${l.id}"><w:abstractNumId w:val="${l.id}"/></w:num>`).join("")}</w:numbering>`;

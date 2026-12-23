@@ -1,3 +1,4 @@
+import ralewayLatinCoverage from "../packages/fonts/raleway-latin-coverage.json" with {type:"json"};
 import type { ResumeNode, Typography } from "../packages/domain/types.ts";
 import type { ImportEvidence } from "../server/import-evidence.ts";
 import type { PdfEvidence } from "./pdf-import-evidence.ts";
@@ -13,18 +14,24 @@ const names=new Map<string,Face>();
 // These are the exact PostScript names of the existing bundled static WOFF
 // faces (name-table ID 6). No prefix matching, unknown suffixes, font-family
 // guessing, arbitrary URLs, or downloaded/embedded font binaries.
-for(const [prefix,font,min,max] of [["Inter","Inter",100,900],["InstrumentSans","Instrument Sans",400,700],["SourceSerif4","Source Serif 4",200,900],["NotoSans","Noto Sans",100,900],["SpaceGrotesk","Space Grotesk",300,700]] as const){
+for(const [prefix,font,min,max] of [["Inter","Inter",100,900],["InstrumentSans","Instrument Sans",400,700],["SourceSerif4","Source Serif 4",200,900],["NotoSans","Noto Sans",100,900],["SpaceGrotesk","Space Grotesk",300,700],["Raleway","Raleway",100,900]] as const){
   for(const [style,weight] of weights)if(weight>=min&&weight<=max){
     names.set(prefix+"-"+style,{font,weight,italic:false});
     if(font!=="Space Grotesk")names.set(prefix+"-"+(weight===400?"Italic":style+"Italic"),{font,weight,italic:true});
     // Full name (name-table ID 4) independently checked from each pinned WOFF face.
-    if(font==="Noto Sans"||font==="Space Grotesk")names.set(font+" "+style,{font,weight,italic:false});
-    if(font==="Noto Sans")names.set(font+" "+(weight===400?"Italic":style+" Italic"),{font,weight,italic:true});
+    if(font==="Noto Sans"||font==="Space Grotesk"||font==="Raleway")names.set(font+" "+style,{font,weight,italic:false});
+    if(font==="Noto Sans"||font==="Raleway")names.set(font+" "+(weight===400?"Italic":style+" Italic"),{font,weight,italic:true});
   }
 }
 export function exactBundledPdfFace(name:string):Face|undefined{
   const face=names.get(name.replace(/^[A-Z]{6}\+/,""));
   return face&&{...face};
+}
+/** Pinned Raleway is Latin-subset only: all selected characters must be in
+ * the intersection of the independently SHA-pinned 18 static faces' cmaps. */
+export function exactPdfFaceCoversText(face:Face,text:string):boolean {
+ if(face.font!=="Raleway")return true;
+ return [...text].every(char=>{const cp=char.codePointAt(0)!;return /[\t\r\n]/u.test(char)||ralewayLatinCoverage.some(([lo,hi])=>cp>=lo&&cp<=hi);});
 }
 const equalRuns=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 /** Transfer metadata only when independent bounded passes return identical rows and geometry. */
@@ -48,7 +55,7 @@ export function proposePdfFonts(source:PdfFontEvidence,review:ImportEvidence,pro
   const nodes=new Map<string,ResumeNode>();
   function walk(list:readonly ResumeNode[]){for(const n of list){nodes.set(n.id,n);walk(n.children??[]);}}
   walk(children);
-  return review.rows.flatMap(row=>{
+  const proposals=review.rows.flatMap(row=>{
     const original=source.evidence.rows.find(r=>r.sourceId===row.sourceId);
     if(!original||row.page!==original.page||row.observedFont!==original.observedFont||review.rows.filter(r=>r.sourceId===row.sourceId).length!==1)return [];
     if(row.date){
@@ -89,7 +96,7 @@ export function proposePdfFonts(source:PdfFontEvidence,review:ImportEvidence,pro
       }catch{return [];}
     }
     const matches=provenance.filter(p=>p.sourceId===row.sourceId&&p.page===row.page);
-    if(!face||matches.length!==1)return [];
+    if(!face||!exactPdfFaceCoversText(face,row.runs.map(r=>r.text).join(""))||matches.length!==1)return [];
     const {blockId}=matches[0];
     const node=nodes.get(blockId);
     // Section/header typography inherits down the tree; never let it alter an
@@ -97,10 +104,16 @@ export function proposePdfFonts(source:PdfFontEvidence,review:ImportEvidence,pro
     // role/employer labels are safe; attached role dates require the independent
     // exact replay above. The date typography remains a separate reviewed token.
     if(!node||provenance.filter(p=>p.blockId===blockId).length!==1||
-       node.hidden||(row.date&&node.type!=="role")||(row.kind==="bullet"&&node.type!=="bullet")||node.dates!==row.date?.text||node.trailingDetail||((node.type==="section"||node.type==="header")&&node.children?.length)||
+       node.hidden||(row.date&&node.type!=="role")||(row.kind==="bullet"&&node.type!=="bullet")||node.dates!==row.date?.text||node.trailingDetail||
        node.richText?.some(run=>run.bold||run.italic)||node.text!==row.runs.map(r=>r.text).join(""))return [];
     return [{sourceId:row.sourceId,blockId,name,face}];
   });
+  // A container's typography inherits. Preserve its own verified face only
+  // when every visible text-bearing descendant has an independent exact
+  // proposal, so no unknown child ever silently adopts a new source face.
+  const exactBlocks=new Set(proposals.map(p=>p.blockId));
+  const allExact=(items:readonly ResumeNode[]):boolean=>items.every(n=>n.hidden||(!n.text.trim()||exactBlocks.has(n.id))&&allExact(n.children??[]));
+  return proposals.filter(p=>{const node=nodes.get(p.blockId)!;return (node.type!=="section"&&node.type!=="header")||allExact(node.children??[]);});
 }
 export function applyPdfFonts(nodes:readonly ResumeNode[],proposals:readonly Proposal[]):ResumeNode[]{
   const faces=new Map(proposals.map(p=>[p.blockId,p.face]));

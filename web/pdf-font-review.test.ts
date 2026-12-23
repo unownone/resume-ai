@@ -141,3 +141,19 @@ test("grouped standard literal bullet retains exact bundled face and reversible 
  assert.deepEqual(proposePdfContinuations(linked,grouped),[]);
  assert.equal(proposePdfFonts(linked,grouped,staged.provenance,staged.children).some(p=>p.sourceId===group.sourceId),false);
 });
+
+import {exactPdfFaceCoversText} from './pdf-font-review.ts';
+test('SHA-pinned Raleway Latin faces use exact PostScript and full names with subset glyph coverage',()=>{
+ const f=exactBundledPdfFace('ABCDEF+Raleway-Bold')!;assert.deepEqual(f,{font:'Raleway',weight:700,italic:false});
+ assert.deepEqual(exactBundledPdfFace('Raleway Bold Italic'),{font:'Raleway',weight:700,italic:true});
+ assert.equal(exactBundledPdfFace('Raleway-Boldish'),undefined);
+ assert.equal(exactPdfFaceCoversText(f,'JORDAN EXAMPLE — résumé'),true);assert.equal(exactPdfFaceCoversText(f,'Résumé 😀'),false);
+});
+test('source heading face can be selected only when all visible descendants independently prove their own face',()=>{
+ const e=emptyPdfEvidence();appendPdfPage(e,{number:1,width:612,height:792,rotation:0,convert:(x,y)=>[x,792-y],fonts:new Map([['h','Raleway-Bold'],['n','NotoSans-Regular']]),annotations:[],items:[item('Expertise','h',40,700),item('Verified child','n',40,680)]});
+ const source={...e,observedFaceNames:{'pdf-row-1':'Raleway-Bold','pdf-row-2':'NotoSans-Regular'}};
+ const review:ImportEvidence=structuredClone(source.evidence);review.rows[0].kind='heading';const staged=stageImport(review);
+ const p=()=>proposePdfFonts(source,review,staged.provenance,staged.children);assert.deepEqual(p().map(x=>x.face.font),['Raleway','Noto Sans']);
+ const applied=applyPdfFonts(staged.children,p());assert.equal(applied[0].typography?.font,'Raleway');assert.equal(applied[0].children?.[0].typography?.font,'Noto Sans');
+ source.observedFaceNames['pdf-row-2']='Unknown';assert.deepEqual(p(),[]);
+});

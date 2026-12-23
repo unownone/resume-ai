@@ -135,7 +135,7 @@ test("native typography, hierarchical role dates and links retain editable seman
   assert.doesNotMatch(label,/<w:u /,"underlineLinks setting false honored");
   assert.match(label,/<w:b\/>/);assert.match(label,/<w:i\/>/);assert.match(label,/<w:color w:val="AA2244"\/>/);
   assert.deepEqual([...doc.matchAll(/<w:numId w:val="(\d+)"/g)].map(m=>m[1]),["1","1","2","3"]);
-  assert.match(num,/<w:lvlText w:val="◦"\/>/);assert.match(num,/<w:rPr><w:color w:val="123456"\/>/);
+  assert.match(num,/<w:lvlText w:val="◦"\/>/);assert.match(num,/<w:lvlText w:val="◦"\/>[^]*?<w:rPr>(?:(?!<\/w:rPr>).)*<w:color w:val="123456"\/>/);
 });
 
 test("empty and hidden list groups do not add unused numbering relationships",()=>{
@@ -270,4 +270,23 @@ test("right-first flow retains exact canonical order and explicit segments with 
  const fallback=encodeResumeDocx(stale),xml=storedEntries(fallback.bytes).get("word/document.xml")!;
  assert.match(xml,/New root/);assert.doesNotMatch(xml,/w:type="column"|<w:type w:val="nextPage"/);
  assert.match(fallback.warnings.join(" "),/no longer matches/);
+});
+
+test("native numbering and paragraph mark use actual resolved typography and reviewed minimum leading, not document fallback",()=>{
+ const draft={design:{font:"Instrument Sans",size:11,color:"#175b83"},children:[
+  {id:"heading",type:"header",text:"Heading",typography:{font:"Raleway",size:24.79,weight:700,color:"#000000"}},
+  {id:"list",type:"list",text:"",listStyle:{marker:"bullet",color:"#000000"},children:[
+   {id:"a",type:"bullet",text:"Long justified editable item.",typography:{font:"Noto Sans",size:9.96,weight:400,lineHeight:1.2,align:"justify",spaceBefore:2.1,color:"#000000"}},
+   {id:"b",type:"bullet",text:"Next editable item.",typography:{font:"Noto Sans",size:9.96,weight:400,lineHeight:1.2,color:"#000000"}},
+  ]},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const output=encodeResumeDocx(draft),parts=storedEntries(output.bytes),doc=parts.get("word/document.xml")!;
+ const num=parts.get("word/numbering.xml")!;
+ assert.match(num,/<w:lvlText w:val="•"\/>.*?<w:rPr><w:rFonts w:ascii="Noto Sans".*?<w:b w:val="0"\/>.*?<w:color w:val="000000"\/><w:sz w:val="20"/);
+ const pp=[...doc.matchAll(/<w:pPr>.*?<\/w:pPr>/g)].map(m=>m[0]);
+ assert.match(pp[0],/<w:rPr><w:rFonts w:ascii="Raleway".*?<w:sz w:val="50"/);
+ assert.match(pp[1],/<w:spacing w:before="42" w:after="0" w:line="239" w:lineRule="atLeast"\/><w:jc w:val="both"\/><w:rPr><w:rFonts w:ascii="Noto Sans".*?<w:sz w:val="20"/);
+ assert.doesNotMatch(doc,/w:lineRule="exact"/);
+ assert.match(doc,/<w:spacing w:val="-17"\/>/,"default browser name tracking matches native title where no template overrides");
+ assert.match(output.warnings.join(" "),/half-point increments/);
 });

@@ -19,7 +19,7 @@ const evidence=(overrides={})=>{const out=emptyPdfEvidence();appendPdfPage(out,p
 
 test("whole showText glyph advances prove exactly one partial link span in a merged text item",()=>{
   assert.equal(exact.length,3);
-  assert.deepEqual(exact[1],{text:"linked phrase",fontId:"face",size:10,x:68,y:760,endX:131});
+  assert.deepEqual(exact[1],{text:"linked phrase",fontId:"face",size:10,x:68,y:760,endX:131,paintIndex:5,wordAdvances:[{offset:6,em:.3}]});
   assert.deepEqual(exactPdfLinkSubstring(item,annotation.rect,exact),{start:6,end:19});
   const before=evidence(),after=evidence({segments:exact});
   assert(before.warnings.some(w=>w.code==="link_range_requires_review"));

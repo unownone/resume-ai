@@ -1,0 +1,85 @@
+import type { ResumeNode } from "../packages/domain/types.ts";
+import type { ImportEvidence } from "../server/import-evidence.ts";
+import type { PdfFontEvidence } from "./pdf-font-review.ts";
+import { exactBundledPdfFace } from "./pdf-font-review.ts";
+import { attachPdfContinuation, detachPdfContinuation, proposePdfContinuations, groupedPdfBullet, type ContinuationPair } from "./pdf-continuation-review.ts";
+import { classifyPdfSourceRegions } from "./pdf-region-review.ts";
+type Row=ImportEvidence["rows"][number];
+const text=(r:Row)=>r.runs.map(x=>x.text).join("");
+const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+const median=(a:readonly number[])=>[...a].sort((x,y)=>x-y)[Math.floor(a.length/2)];
+type GapProof={medianEm:number;minEm:number;maxEm:number;count:number};
+
+/** Every interior body whitespace must have an independently matched
+ * glyph/TJ width. The literal bullet marker and its following separator
+ * are excluded, as are row-leading/trailing blank characters. */
+export function exactPdfWordAdvances(source:PdfFontEvidence,id:string):GapProof|undefined{
+ const row=source.evidence.rows.find(r=>r.sourceId===id),items=source.visualEvidence?.rows[id];
+ if(!row||!items?.length)return;
+ const raw=text(row),prefix=groupedPdfBullet(row),skip=prefix?raw.length-text(prefix).length:0;
+ const wanted:number[]=[];for(let i=skip+1;i<raw.length-1;i++)if(raw[i]===" "&&!/\s/u.test(raw[i-1])&&!/\s/u.test(raw[i+1]))wanted.push(i);
+ if(wanted.length<3)return;
+ let cursor=0;const actual=new Map<number,number>();
+ for(const s of items){
+  if(!Number.isInteger(s.start)||!Number.isInteger(s.end)||s.start<cursor||s.end<=s.start||s.end>raw.length||
+    raw.slice(s.start,s.end)!==s.text||raw.slice(cursor,s.start).trim())return;
+  cursor=s.end;
+  for(const a of s.wordAdvances??[]){
+   if(!Number.isInteger(a.offset)||a.offset<=s.start||a.offset>=s.end-1||raw[a.offset]!==" "||
+      /\s/u.test(raw[a.offset-1])||/\s/u.test(raw[a.offset+1])||!Number.isFinite(a.em)||a.em<.15||a.em>.65||actual.has(a.offset))return;
+   if(a.offset>=skip)actual.set(a.offset,a.em);
+  }
+ }
+ if(raw.slice(cursor).trim()||actual.size!==wanted.length||wanted.some(i=>!actual.has(i)))return;
+ const values=wanted.map(i=>actual.get(i)!);
+ return {medianEm:median(values),minEm:Math.min(...values),maxEm:Math.max(...values),count:values.length};
+}
+export type PdfJustificationProposal={sourceId:string;blockId:string;page:number;firstSpaceEm:number;lastSpaceEm:number;rightEdgePt:number};
+const flat=(nodes:readonly ResumeNode[]):ResumeNode[]=>nodes.flatMap(n=>[n,...flat(n.children??[])]);
+
+/** Opt-in only for an exact joined two-line paragraph with normal final-line
+ * advances, a shorter final line, and repeated independent same-region
+ * nonfinal edges with substantially adjusted word advances. No inferred
+ * source style from proximity to one right margin, or a single wide blank. */
+export function proposePdfJustification(source:PdfFontEvidence,review:ImportEvidence,refs:readonly {sourceId:string;blockId:string;page?:number}[],nodes:readonly ResumeNode[],pairs:readonly ContinuationPair[]):PdfJustificationProposal[]{
+ if(review.format!=="pdf"||!source.visualEvidence||!source.observedFaceNames)return [];
+ const regions=classifyPdfSourceRegions(source);if(!regions)return [];
+ const original=source.evidence;
+ function proof(pair:ContinuationPair){
+  const page=source.pages.find(p=>p.page===pair.page&&!p.rotation),region=regions!.find(r=>r.page===pair.page);
+  if(!page||!region)return;
+  const group=region.mode==="single"?region.main:[region.left,region.right].find(ids=>ids.includes(pair.firstSourceId));
+  if(!group?.includes(pair.nextSourceId))return;
+  const rows=page.rows.filter(r=>group.includes(r.sourceId));
+  const a=rows.find(r=>r.sourceId===pair.firstSourceId),b=rows.find(r=>r.sourceId===pair.nextSourceId),size=a?.measuredSizePt;
+  const face=source.observedFaceNames![pair.firstSourceId],next=source.observedFaceNames![pair.nextSourceId];
+  if(!a||!b||!size||size!==b.measuredSizePt||!face||!next||face!==next||!exactBundledPdfFace(face))return;
+  const p=exactPdfWordAdvances(source,pair.firstSourceId),q=exactPdfWordAdvances(source,pair.nextSourceId);
+  if(!p||!q||p.maxEm-p.minEm>.03||q.maxEm-q.minEm>.01||Math.abs(p.medianEm-q.medianEm)<.04)return;
+  const right=Math.max(...rows.map(r=>r.bbox[2])),left=Math.min(...rows.map(r=>r.bbox[0]));
+  if(Math.abs(a.bbox[2]-right)>.75||right-b.bbox[2]<size*1.5||a.bbox[2]-a.bbox[0]<(right-left)*.62)return;
+  return {pair,face,size,group,right,p,q};
+ }
+ // Corroboration uses independent, exactly recoverable source joins, not
+ // the edited tree. Marker replacement preserves source punctuation.
+ const grouped={...original,rows:original.rows.map(r=>groupedPdfBullet(r)??r)};
+ const sourcePairs=proposePdfContinuations(source,grouped).flatMap(p=>{const evidence=proof(p);return evidence?[evidence]:[]});
+ const byId=new Map(flat(nodes).map(n=>[n.id,n]));
+ return pairs.flatMap(pair=>{
+  const p=proof(pair);if(!p||!sourcePairs.some(other=>other.pair.page===pair.page&&
+   other.pair.firstSourceId!==pair.firstSourceId&&other.pair.nextSourceId!==pair.nextSourceId&&
+   other.group===p.group&&other.face===p.face&&other.size===p.size&&Math.abs(other.q.medianEm-p.q.medianEm)<=.01))return [];
+  const current=review.rows.find(r=>r.sourceId===pair.firstSourceId&&r.page===pair.page),matches=refs.filter(r=>r.sourceId===pair.firstSourceId&&r.page===pair.page);
+  if(!current||current.date||matches.length!==1||!["paragraph","bullet"].includes(current.kind)||
+    pairs.filter(x=>[x.firstSourceId,x.nextSourceId].some(id=>id===pair.firstSourceId||id===pair.nextSourceId)).length!==1)return [];
+  const node=byId.get(matches[0].blockId),face=exactBundledPdfFace(p.face)!;
+  if(!node||node.hidden||node.children?.length||node.type!==current.kind||node.text!==text(current)||node.trailingDetail||
+    node.typography?.font!==face.font||node.typography.weight!==face.weight||!!node.typography.italic!==face.italic||node.typography.size!==p.size)return [];
+  try{const isolated={...review,rows:[current]};if(!same(attachPdfContinuation(source,detachPdfContinuation(source,isolated,pair),pair).rows,[current]))return [];}catch{return [];}
+  return [{sourceId:pair.firstSourceId,blockId:node.id,page:pair.page,firstSpaceEm:p.p.medianEm,lastSpaceEm:p.q.medianEm,rightEdgePt:p.right}];
+ });
+}
+export function applyPdfJustification(nodes:readonly ResumeNode[],proposals:readonly PdfJustificationProposal[]):ResumeNode[]{
+ const ids=new Set(proposals.map(p=>p.blockId));
+ return nodes.map(n=>({...n,...(ids.has(n.id)?{typography:{...n.typography,align:"justify" as const}}:{}),...(n.children?{children:applyPdfJustification(n.children,proposals)}:{})}));
+}

@@ -2,7 +2,11 @@ import { pdfColor } from "./pdf-visual-evidence.ts";
 // Optional evidence from the local PDF.js operator list. This deliberately
 // supports only absolute, horizontal text matrices with conventional glyph
 // advances. If any page command cannot be accounted for, no span is guessed.
-export type PdfTextSegment = {text:string; fontId:string; size:number; x:number; y:number; endX:number;color?:string};
+/** Observed horizontal blank advance; offset addresses the exact lexical
+ * whitespace, em is measured from PDF glyph/TJ units, never CSS inferred. */
+export type PdfWordAdvance={offset:number;em:number};
+export type PdfTextSegment = {text:string; fontId:string; size:number; x:number; y:number; endX:number;color?:string;wordAdvances?:PdfWordAdvance[];paintIndex?:number};
+
 type Glyph = {unicode?:unknown;width?:unknown;isInFont?:unknown;isRotated?:unknown;accent?:unknown};
 type FontGeometry = {fontMatrix?:readonly number[];vertical?:boolean;isType3Font?:boolean};
 type NumericOps = Record<string,number>;
@@ -82,11 +86,11 @@ export function readExactPdfLinkSegments(list:OperatorList,ops:NumericOps,font:(
         if(!f||!fm||f.vertical||f.isType3Font||!fm.every((v,j)=>approx(v,[.001,0,0,.001,0,0][j],.0000001)))return [];
         const items=args[0];
         if(!Array.isArray(items)||!items.length)return [];
-        let text="",advance=0,startAdvance=0,parts=0;
+        let text="",advance=0,startAdvance=0,parts=0,wordAdvances:PdfWordAdvance[]=[];
         const emit=()=>{
           const x=tm![4]+startAdvance*size*.001,y=tm![5],endX=tm![4]+advance*size*.001;
           if(!text||text.length>2000||!Number.isFinite(x)||!Number.isFinite(endX)||endX<=x||++parts>64)return false;
-          result.push({text,fontId,size,x,y,endX,...(color?{color}:{})});return true;
+          result.push({text,fontId,size,x,y,endX,paintIndex:i,...(color?{color}:{}),...(wordAdvances.length?{wordAdvances}: {})});return true;
         };
         for(const [index,raw] of items.entries()){
           if(++glyphs>20_000)return [];
@@ -100,17 +104,27 @@ export function readExactPdfLinkSegments(list:OperatorList,ops:NumericOps,font:(
               const previous=items[index-1] as Glyph|undefined,next=items[index+1] as Glyph|undefined;
               if(!text||/\s$/u.test(text)||!previous||typeof previous.unicode!=="string"||/\s$/u.test(previous.unicode)||
                 !next||typeof next.unicode!=="string"||/^\s/u.test(next.unicode)||!next.unicode||!emit())return [];
-              advance-=raw;startAdvance=advance;text="";continue;
+              advance-=raw;startAdvance=advance;text="";wordAdvances=[];continue;
             }
             advance-=raw;
             // A synthesis of ordinary whitespace is only accepted when the
             // reconstructed label matches a unique verbatim source span.
-            if(raw<=-150)text+=" ";
+            if(raw<=-150){
+              const previous=items[index-1] as Glyph|undefined,next=items[index+1] as Glyph|undefined;
+              if(text&&!/\s$/u.test(text)&&previous&&typeof previous.unicode==="string"&&!/\s$/u.test(previous.unicode)&&
+                next&&typeof next.unicode==="string"&&next.unicode&&!/^\s/u.test(next.unicode))
+                wordAdvances.push({offset:text.length,em:-raw*.001});
+              text+=" ";
+            }
           } else {
             const g=raw as Glyph|undefined;
             if(!g||typeof g.unicode!=="string"||!g.unicode.length||g.unicode.length>8||
                /[\u0000-\u001f\u007f]/u.test(g.unicode)||!finite(g.width)||g.width<0||g.width>3000||
                (g.isInFont!==true&&g.unicode!==" ")||g.isRotated||g.accent)return [];
+            if(g.unicode===" "&&g.width>=150&&g.width<=650&&text&&!/\s$/u.test(text)){
+              const next=items[index+1] as Glyph|undefined;
+              if(next&&typeof next.unicode==="string"&&next.unicode&&!/^\s/u.test(next.unicode))wordAdvances.push({offset:text.length,em:g.width*.001});
+            }
             text+=g.unicode;advance+=g.width;
           }
         }
@@ -160,19 +174,23 @@ export function exactPdfLinkSubstring(item:RawItem,rect:SourceRectangle,segments
  * embedded-glyph commands with exact lexical spans and measured item edges
  * can recover ink; whitespace gaps are permitted only across a positive
  * physical advance. */
-export function exactPdfItemColorSpans(item:RawItem,segments:readonly PdfTextSegment[]):{start:number;end:number;color?:string;x:number;endX:number}[]|undefined{
+export function exactPdfItemColorSpans(item:RawItem,segments:readonly PdfTextSegment[]):{start:number;end:number;color?:string;x:number;endX:number;wordAdvances?:PdfWordAdvance[];paintIndex?:number}[]|undefined{
  const t=item.transform;if(t.length!==6||!t.every(finite)||!approx(t[0],t[3],.01)||!approx(t[1],0,.01)||!approx(t[2],0,.01))return;
  const x=t[4],right=x+item.width,base=t[5];
  const touching=segments.filter(s=>Math.abs(s.y-base)<=.025&&s.x<right-.025&&s.endX>x+.025);
  if(!touching.length||touching.length>64||touching.some(s=>s.fontId!==item.fontName||!approx(s.size,t[0],.01)||s.x<x-.5||s.endX>right+.5))return;
  const ordered=[...touching].sort((a,b)=>a.x-b.x);
  if(!approx(ordered[0].x,x,.025)||!approx(ordered.at(-1)!.endX,right,.5))return;
- const spans:{start:number;end:number;color?:string;x:number;endX:number}[]=[];let cursor=0,previous=x;
+ const spans:{start:number;end:number;color?:string;x:number;endX:number;wordAdvances?:PdfWordAdvance[];paintIndex?:number}[]=[];let cursor=0,previous=x;
  for(const s of ordered){
    if(!s.text||s.endX<=s.x||s.x<previous-.025)return;
    const start=item.str.indexOf(s.text,cursor),end=start+s.text.length;
    if(start<cursor||item.str.slice(cursor,start).trim()||start>cursor&&s.x-previous<=.025)return;
-   spans.push({start,end,...(s.color?{color:s.color}:{}),x:s.x,endX:s.endX});cursor=end;previous=s.endX;
+   const advances=s.wordAdvances?.filter(a=>Number.isInteger(a.offset)&&a.offset>0&&a.offset<s.text.length-1&&s.text[a.offset]===" "&&
+      !/\s/u.test(s.text[a.offset-1])&&!/\s/u.test(s.text[a.offset+1])&&finite(a.em)&&a.em>=.15&&a.em<=.65);
+   spans.push({start,end,...(s.color?{color:s.color}:{}),x:s.x,endX:s.endX,
+     ...(Number.isInteger(s.paintIndex)&&s.paintIndex!>=0&&s.paintIndex!<20000?{paintIndex:s.paintIndex}:{}),
+     ...(advances?.length?{wordAdvances:advances.map(a=>({...a,offset:start+a.offset}))}:{})});cursor=end;previous=s.endX;
  }
  if(cursor!==item.str.length)return;
  return spans;

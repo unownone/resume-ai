@@ -7,7 +7,7 @@ import {attachPdfRoleDate,detachPdfRoleDate,type DatePair} from "./pdf-role-date
 import {exactBundledPdfFace} from "./pdf-font-review.ts";
 type ColorProposal={sourceId:string;blockId:string;page:number;color:string;markerColor?:string};
 const rowText=(row:ImportEvidence["rows"][number])=>row.runs.map(run=>run.text).join("");
-/** Apply a uniform color only to a uniquely mapped, unchanged source row, never to an inheriting container. */
+/** Apply a uniform color only to a uniquely mapped, unchanged source row, with independent exact evidence for every inheriting descendant. */
 export function proposePdfColors(source:PdfEvidence,review:ImportEvidence,provenance:readonly {sourceId:string;blockId:string;page?:number}[],nodes:readonly ResumeNode[],continuations:readonly ContinuationPair[]=[],datePairs:readonly DatePair[]=[]):ColorProposal[]{
  if(!source.visualEvidence||review.format!=="pdf")return [];
  const byId=new Map<string,ResumeNode>();
@@ -18,7 +18,7 @@ export function proposePdfColors(source:PdfEvidence,review:ImportEvidence,proven
    const original=source.evidence.rows.find(r=>r.sourceId===id),colors=exactSourceTextColors(source,id);
    return original&&colors?exactSpanColor(rowText(original),colors,skip):undefined;
  }
- return review.rows.flatMap(row=>{
+ const proposals=review.rows.flatMap(row=>{
    const original=source.evidence.rows.find(r=>r.sourceId===row.sourceId);
    if(!original||!row.page||row.page!==original.page||review.rows.filter(r=>r.sourceId===row.sourceId).length!==1)return [];
    const grouped=row.kind==="bullet"?groupedPdfBullet(original):undefined;
@@ -30,7 +30,7 @@ export function proposePdfColors(source:PdfEvidence,review:ImportEvidence,proven
    const mapping=provenance.filter(p=>p.sourceId===row.sourceId&&p.page===row.page);
    if(mapping.length!==1||provenance.filter(p=>p.blockId===mapping[0].blockId).length!==1)return [];
    const node=byId.get(mapping[0].blockId);
-   if(!node||node.hidden||node.text!==rowText(row)||node.dates!==row.date?.text||node.trailingDetail||((node.type==="section"||node.type==="header")&&node.children?.length))return [];
+   if(!node||node.hidden||node.text!==rowText(row)||node.dates!==row.date?.text||node.trailingDetail)return [];
    if(row.date){
      const pairs=datePairs.filter(p=>p.roleSourceId===row.sourceId),pair=pairs[0];
      if(pairs.length!==1||colorFor(pair.dateSourceId)!==color||row.kind!=="role"||node.type!=="role"||pair.page!==row.page||review.rows.some(r=>r.sourceId===pair.dateSourceId)||provenance.some(p=>p.sourceId===pair.dateSourceId)||datePairs.filter(p=>p.dateSourceId===pair.dateSourceId).length!==1)return [];
@@ -46,6 +46,9 @@ export function proposePdfColors(source:PdfEvidence,review:ImportEvidence,proven
    }
    return [{sourceId:row.sourceId,blockId:node.id,page:row.page,color,...(markerColor&&markerColor!==color?{markerColor}:{})}];
  });
+ const verified=new Set(proposals.map(p=>p.blockId));
+ const allExact=(items:readonly ResumeNode[]):boolean=>items.every(node=>node.hidden||(!node.text.trim()||verified.has(node.id))&&allExact(node.children??[]));
+ return proposals.filter(p=>{const node=byId.get(p.blockId)!;return node.type!=="section"&&node.type!=="header"||allExact(node.children??[]);});
 }
 export function applyPdfColors(nodes:readonly ResumeNode[],proposals:readonly ColorProposal[]):ResumeNode[]{
  const map=new Map(proposals.map(p=>[p.blockId,p]));

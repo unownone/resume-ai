@@ -1,7 +1,7 @@
 import type {ResumeNode} from "../packages/domain/types.ts";
 import type {ImportEvidence} from "../server/import-evidence.ts";
 import type {PdfEvidence} from "./pdf-import-evidence.ts";
-import {exactBundledPdfFace} from "./pdf-font-review.ts";
+import {exactBundledPdfFace,exactPdfFaceCoversText} from "./pdf-font-review.ts";
 type Marks={index:number;bold?:true;italic?:true};
 export type PdfRunProposal={sourceId:string;blockId:string;page:number;font:string;marks:Marks[]};
 /** Only unchanged source rows with exact item spans and fully covered visible
@@ -25,7 +25,7 @@ export function proposePdfRunEmphasis(source:PdfEvidence,review:ImportEvidence,p
         text.slice(span.start,span.end)!==span.text||text.slice(cursor,span.start).trim())return [];
      if(span.text.trim()){
        const face=span.faceName&&exactBundledPdfFace(span.faceName);
-       if(!face||![400,700].includes(face.weight))return [];
+       if(!face||!exactPdfFaceCoversText(face,span.text)||![400,700].includes(face.weight))return [];
        const key=[face.font,face.weight,face.italic].join("|");
        for(let i=span.start;i<span.end;i++)if(/\S/u.test(text[i]))faces[i]=key;
      }

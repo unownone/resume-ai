@@ -75,14 +75,24 @@ function escapeText(text: string) {
 }
 
 function renderRuns(runs: readonly RichTextRun[]): string {
-  return runs.map((run) => run.text.replace(/\r\n?/g, "\n").split("\n").map((chunk) => {
+  // xcolor's leading-space suppression can discard an authored word break
+  // at a scoped color boundary. Emit one native control-space only when the
+  // next colored run actually begins with an interword gap on this line.
+  // The space stays inside its existing font/mark/link scope, and remains
+  // ordinary editable glue (no fixed distance or nonbreaking character).
+  let lineHasText=false, previousEndsSpace=false;
+  return runs.map((run) => run.text.replace(/\r\n?/g, "\n").split("\n").map((chunk,index) => {
+    if(index){lineHasText=false;previousEndsSpace=false;}
     if (!chunk) return "";
-    let text = escapeText(chunk);
+    const ink=safeInlineColor(run.color);
+    const boundary=Boolean(ink&&lineHasText&&!previousEndsSpace&&/^ +/u.test(chunk));
+    let text = boundary ? "\\ "+escapeText(chunk.replace(/^ +/u,"")) : escapeText(chunk);
+    if(chunk.trim())lineHasText=true;
+    previousEndsSpace=/\s$/u.test(chunk);
     if (run.bold) text = "\\textbf{" + text + "}";
     if (run.italic) text = "\\textit{" + text + "}";
     if (run.underline) text = "\\uline{" + text + "}";
     if (run.strike) text = "\\sout{" + text + "}";
-    const ink=safeInlineColor(run.color);
     if(ink)text=String.raw`\textcolor[HTML]{${ink.slice(1).toUpperCase()}}{${text}}`;
     const target = safeHref(run.href)?.replace(/[{}^~$]/g, (ch) =>
       "%" + ch.charCodeAt(0).toString(16).toUpperCase())

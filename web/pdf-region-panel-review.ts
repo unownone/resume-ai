@@ -1,0 +1,86 @@
+import type { ResumeNode } from "../packages/domain/types.ts";
+import type { EditableFlowPlan } from "../packages/domain/flow-layout.ts";
+import type { ImportEvidence } from "../server/import-evidence.ts";
+import { classifyPdfSourceRegions, proposePdfEditableFlow } from "./pdf-region-review.ts";
+import type { ContinuationPair } from "./pdf-continuation-review.ts";
+import type { DatePair } from "./pdf-role-date-review.ts";
+import type { PdfEvidence } from "./pdf-import-evidence.ts";
+import type { PdfBox } from "./pdf-visual-evidence.ts";
+
+export type SourcePanelProof={page:number;side:"left"|"right";color:string;sourceIds:string[];bbox:PdfBox;
+ horizontalPaddingPt:[left:number,right:number];inkInsetsPt:[top:number,right:number,bottom:number,left:number];
+ outerFraction:number;outerGutterPt:number;contentLeftPt:number;contentRightPt:number;paintIndex:number};
+const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+const finiteBox=(b:PdfBox)=>b.length===4&&b.every(Number.isFinite)&&b[0]<b[2]&&b[1]<b[3];
+const within=(a:PdfBox,b:PdfBox)=>a[0]>=b[0]-.025&&a[1]>=b[1]-.025&&a[2]<=b[2]+.025&&a[3]<=b[3]+.025;
+const intersects=(a:PdfBox,b:PdfBox)=>Math.min(a[2],b[2])-Math.max(a[0],b[0])>.025&&Math.min(a[3],b[3])-Math.max(a[1],b[1])>.025;
+const round=(n:number)=>Math.round(n*1000)/1000;
+const bounds=(rows:readonly {bbox:PdfBox}[]):PdfBox=>[
+ Math.min(...rows.map(r=>r.bbox[0])),Math.min(...rows.map(r=>r.bbox[1])),Math.max(...rows.map(r=>r.bbox[2])),Math.max(...rows.map(r=>r.bbox[3]))];
+
+/** Background evidence only when a single independently solved region is
+ * covered by one verified flat paint rectangle, with no other source row
+ * intersecting it, and every enclosed visible glyph painted afterward.
+ * The ink gap is NOT a CSS padding prescription: line boxes and authored
+ * row gaps must first be measured in the editable layout. */
+export function provePdfSourcePanels(source:PdfEvidence):SourcePanelProof[]{
+ const regions=classifyPdfSourceRegions(source);if(!regions||!source.visualEvidence)return [];
+ const out:SourcePanelProof[]=[];
+ for(const region of regions){
+  if(region.mode!=="columns")continue;
+  const page=source.pages.find(p=>p.page===region.page),visual=source.visualEvidence.pages.find(p=>p.page===region.page);
+  if(!page||!visual?.complete||visual.elements.some(e=>e.kind==="unsupported-path"))continue;
+  const left=page.rows.filter(r=>region.left.includes(r.sourceId)),right=page.rows.filter(r=>region.right.includes(r.sourceId));
+  if(left.length<3||right.length<3)continue;
+  const [leftInk,rightInk]=[bounds(left),bounds(right)];
+  const candidates:SourcePanelProof[]=[];
+  for(const element of visual.elements){
+   if(element.kind!=="filled-rect"||!element.color||!/^#[0-9a-f]{6}$/iu.test(element.color)||
+      !Number.isInteger(element.paintIndex)||element.paintIndex!<0||element.paintIndex!>=20000||!finiteBox(element.bbox))continue;
+   const b=element.bbox,w=b[2]-b[0],h=b[3]-b[1],area=w*h/(page.widthPt*page.heightPt);
+   if(w<30||h<30||area<.02||area>.45||element.color.toLowerCase()==="#ffffff")continue;
+   // This lane can only recover a single flat background. Reject another
+   // intersecting filled rectangle/image; do not reconstruct paint stacks.
+   if(visual.elements.some(e=>e!==element&&["filled-rect","image","unsupported-path"].includes(e.kind)&&intersects(e.bbox,b)))continue;
+   for(const side of ["left","right"] as const){
+    const rows=side==="left"?left:right,ink=side==="left"?leftInk:rightInk;
+    if(!within(ink,b)||page.rows.some(r=>!rows.includes(r)&&intersects(r.bbox,b)))continue;
+    const padding:[number,number]=[ink[0]-b[0],b[2]-ink[2]],inkInsets:[number,number,number,number]=[ink[1]-b[1],padding[1],b[3]-ink[3],padding[0]];
+    if(padding.some(n=>!Number.isFinite(n)||n<0||n>18)||inkInsets.some(n=>!Number.isFinite(n)||n<0||n>48))continue;
+    // Verify paint ordering on every exact text span, not simply extraction
+    // order or visual containment of a rectangle that could cover text.
+    const ordered=rows.every(row=>{
+     const literal=source.evidence.rows.find(r=>r.sourceId===row.sourceId)?.runs.map(r=>r.text).join("");
+     const spans=source.visualEvidence!.rows[row.sourceId];if(!literal||!spans?.length)return false;
+     let cursor=0;
+     for(const s of spans){
+      if(!Number.isInteger(s.start)||!Number.isInteger(s.end)||s.start<cursor||s.end<=s.start||s.end>literal.length||
+        literal.slice(s.start,s.end)!==s.text||literal.slice(cursor,s.start).trim()||!finiteBox(s.bbox)||!within(s.bbox,b)||
+        !Number.isInteger(s.paintIndex)||s.paintIndex!<=element.paintIndex!)return false;
+      cursor=s.end;
+     }
+     return !literal.slice(cursor).trim();
+    });
+    if(!ordered)continue;
+    const outerLeft=side==="left"?b:leftInk,outerRight=side==="right"?b:rightInk;
+    const gutter=outerRight[0]-outerLeft[2],contentLeft=outerLeft[0],contentRight=outerRight[2],available=contentRight-contentLeft-gutter;
+    const outerFraction=(outerLeft[2]-outerLeft[0])/available;
+    if(!(available>0&&gutter>=4&&gutter<=48&&outerFraction>=.2&&outerFraction<=.8))continue;
+    candidates.push({page:page.page,side,color:element.color.toLowerCase(),sourceIds:rows.map(r=>r.sourceId),bbox:b,
+      horizontalPaddingPt:padding.map(round) as [number,number],inkInsetsPt:inkInsets.map(round) as [number,number,number,number],
+      outerFraction:Math.round(outerFraction*10000)/10000,outerGutterPt:round(gutter),contentLeftPt:round(contentLeft),contentRightPt:round(contentRight),paintIndex:element.paintIndex!});
+   }
+  }
+  if(candidates.length===1)out.push(candidates[0]);
+ }
+ return out;
+}
+
+/** Bind a panel to the same exact reviewed region plan and source tree; it is
+ * an optional presentation proposal, never an imported absolute coordinate. */
+export function proposePdfRegionPanels(source:PdfEvidence,review:ImportEvidence,refs:readonly {sourceId:string;blockId:string;page?:number}[],children:readonly ResumeNode[],
+ acceptedFlow:EditableFlowPlan|undefined,transforms:{dates?:readonly DatePair[];continuations?:readonly ContinuationPair[]}={}):SourcePanelProof[]{
+ const plan=proposePdfEditableFlow(source,review,refs,children,transforms);
+ if(!acceptedFlow||!plan||!same(plan,acceptedFlow))return [];
+ return provePdfSourcePanels(source).filter(p=>acceptedFlow[p.page-1]?.mode==="columns");
+}

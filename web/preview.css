@@ -84,6 +84,8 @@
   text-align: left;
   font-synthesis: none;
   font-kerning: normal;
+  /* Keep fractional glyph advances in measured editor and print geometry. */
+  text-rendering: geometricPrecision;
   text-size-adjust: none;
   -webkit-text-size-adjust: none;
   font-variant-numeric: normal;

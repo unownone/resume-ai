@@ -103,8 +103,9 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
     const color=visual&&horizontal&&Math.abs(pointScale-1)<=.001&&input.segments?exactPdfItemColor(item,input.segments):undefined;
     if(visual&&!color)codes.add("source_text_color_unverified");
     const colorSpans=visual&&horizontal&&Math.abs(pointScale-1)<=.001&&input.segments?exactPdfItemColorSpans(item,input.segments):undefined;
-    const observations=(start:number):PdfObservedText[]=>colorSpans&&colorSpans.length>1?colorSpans.map(span=>({text:str.slice(span.start,span.end),bbox:roundBox(projectedBox(convert(span.x,y),convert(span.endX,y+h))),start:start+span.start,end:start+span.end,...(measuredSizePt===undefined?{}:{sizePt:measuredSizePt}),...(font?{faceName:font}:{}),...(span.color?{color:span.color}:{})})):[{text:str,bbox:roundBox(box),start,end:start+str.length,
-      ...(measuredSizePt===undefined?{}:{sizePt:measuredSizePt}),...(font?{faceName:font}:{}),...(color?{color}:{})}];
+    const observations=(start:number):PdfObservedText[]=>colorSpans&&colorSpans.length>1?colorSpans.map(span=>({text:str.slice(span.start,span.end),bbox:roundBox(projectedBox(convert(span.x,y),convert(span.endX,y+h))),start:start+span.start,end:start+span.end,...(measuredSizePt===undefined?{}:{sizePt:measuredSizePt}),...(font?{faceName:font}:{}),...(span.color?{color:span.color}:{}),...(span.paintIndex!==undefined?{paintIndex:span.paintIndex}:{}),...(span.wordAdvances?.length?{wordAdvances:span.wordAdvances.map(a=>({...a,offset:start+a.offset}))}:{})})):[{text:str,bbox:roundBox(box),start,end:start+str.length,
+      ...(measuredSizePt===undefined?{}:{sizePt:measuredSizePt}),...(font?{faceName:font}:{}),...(color?{color}:{}),...(colorSpans?.[0]?.paintIndex!==undefined?{paintIndex:colorSpans[0].paintIndex}:{}),
+      ...(colorSpans?.[0]?.wordAdvances?.length?{wordAdvances:colorSpans[0].wordAdvances.map(a=>({...a,offset:start+a.offset}))}:{})}];
     if(!line) { line={runs,box,baseline,font,lastFontId:fontName,measuredSizePt,eol:hasEOL,observations:visual?observations(0):[]}; continue; }
     const last=line.runs.at(-1)!;
     if(gap>Math.max(1,h*.12)&&!/\s$/u.test(last.text)&&!/^\s/u.test(str)) line.runs.push({text:" "});
