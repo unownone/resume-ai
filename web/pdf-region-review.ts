@@ -1,3 +1,4 @@
+import {continuationSourceIds} from "./pdf-continuation-review.ts";
 import { stageImport, type ImportEvidence } from "../server/import-evidence.ts";
 import { validateEditableFlowPlan, type EditableFlowPlan } from "../packages/domain/flow-layout.ts";
 import type { ResumeNode } from "../packages/domain/types.ts";
@@ -126,7 +127,7 @@ export function proposePdfEditableFlow(source:PdfEvidence,review:ImportEvidence,
    if(join.length){
     const pair=join[0],isolated={...review,rows:[row]},detached=detachPdfContinuation(source,isolated,pair);
     if(!same(attachPdfContinuation(source,detached,pair).rows,isolated.rows))return;
-    restored=detached.rows[0];keys.push(pair.nextSourceId);supplied.add("j:"+pair.firstSourceId);
+    restored=detached.rows[0];keys.push(...continuationSourceIds(pair).slice(1));supplied.add("j:"+pair.firstSourceId);
    }
   }catch{return;}
   if(keys.some(k=>location.get(k)!==where))return;

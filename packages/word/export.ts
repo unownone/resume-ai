@@ -93,6 +93,7 @@ function planResumeDocx(draft: DocxDraft) {
     for(const run of runs){
       const link = safeHref(run.href) || undefined;
       if (run.href && !link) warnings.add("An unsupported link target was kept as plain text.");
+      if(run.spacePt!==undefined)warnings.add("Word retains reviewed fixed inline spacing as ordinary editable whitespace; its exact advance depends on the installed font and native layout.");
       const runSize=bounded(run.sizePt,6,60)??appearance.size;
       if(Math.abs(runSize-halfPt(runSize)/2)>1e-6)warnings.add("Word stores font sizes in half-point increments; sizes are rounded to the nearest valid half-point and may affect wrapping.");
       const runFont=run.bold && appearance.emphasisFont ? appearance.emphasisFont : appearance.font;

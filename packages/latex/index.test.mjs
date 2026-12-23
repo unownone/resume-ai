@@ -164,8 +164,8 @@ test("native TeX independent detail uses actual font, physical size, color and s
   {id:"plain",type:"paragraph",text:"Other record",trailingDetail:{text:"2024"}},
  ];
  const raw=latex(draft);
- assert.match(raw,/\\ResumeAIStyledTrailingDetail\{Training\}\{\\fontspec\{Raleway\}\\fontseries\{b\}\\fontshape\{n\}\\selectfont \\href\{https:\/\/example.test\/cert\}\{\\ResumeAIRunSize\{13\.7bp\}\{\\textcolor\[HTML\]\{000000\}\{2022\}\}\}\}/u);
- assert.match(raw,/\\ResumeAIPlainTrailingDetail\{Other record\}\{2024\}/u);
+ assert.match(raw,/Training\\hfill \{\\fontspec\{Raleway\}\\fontseries\{b\}\\fontshape\{n\}\\selectfont \\href\{https:\/\/example.test\/cert\}\{\\ResumeAIRunSize\{13\.7bp\}\{\\textcolor\[HTML\]\{000000\}\{2022\}\}\}\}/u);
+ assert.match(raw,/Other record\\hfill \{2024\}/u);
  assert(portableReferencedWeights(draft).get("Raleway")?.has(700));
  assert(!portableReferencedWeights(draft).has("Noto Sans"),"unused separate role date font must not be bundled");
  const zip=latexZip(draft),files=await readTexZip(zip),parsed=parseTexProject(files);
@@ -178,4 +178,41 @@ test("native TeX independent detail uses actual font, physical size, color and s
  assert.equal(stageImport(review.evidence).children[1].trailingDetail?.text,"2024");
  const tampered=new TextDecoder().decode(files.get("main.tex")).replace("\\newcommand{\\ResumeAIPlainTrailingDetail}[2]{#1\\hfill {#2}}","\\newcommand{\\ResumeAIPlainTrailingDetail}[2]{#1}");
  assert(parseTexProject(new Map([["main.tex",new TextEncoder().encode(tampered)]])).issues.some(i=>i.kind==="missing-content"&&i.message.includes("Unverified trailing-detail")));
+});
+
+test("native TeX preserves independently reviewed lexical fixed spaces without changing adjacent links",async()=>{
+ const {latexZip}=await import("./index.ts"),{readTexZip,parseTexProject}=await import("./project-import.ts");
+ const draft=seed(true).drafts[0],runs=[{text:"Contact",href:"https://example.test/contact"},{text:" ",spacePt:9.963},{text:"Portfolio",href:"https://example.test/portfolio",bold:true},{text:" ",spacePt:19.925},{text:"Location"}];
+ draft.children=[{id:"p",type:"paragraph",text:runs.map(r=>r.text).join(""),richText:runs}];
+ const files=await readTexZip(latexZip(draft)),source=new TextDecoder().decode(files.get("main.tex"));
+ assert.match(source,/\\ResumeAIRunSpace\{9\.963bp\}/);
+ assert.match(source,/\\ResumeAIRunSpace\{19\.925bp\}/);
+ assert.deepEqual(parseTexProject(files).nodes[0].richText,runs);
+ const changed=source.replace("\\hskip #1\\relax","\\hskip 1bp\\relax");
+ const fallback=parseTexProject(new Map([["main.tex",new TextEncoder().encode(changed)]]));
+ assert.equal(fallback.nodes[0].text,draft.children[0].text);
+ assert(fallback.issues.some(i=>i.message.includes("Unverified inline-space")));
+ assert(!fallback.nodes[0].richText.some(r=>r.spacePt!==undefined));
+ const invalid=source.replace("\\ResumeAIRunSpace{9.963bp}","\\ResumeAIRunSpace{999bp}");
+ assert.throws(()=>parseTexProject(new Map([["main.tex",new TextEncoder().encode(invalid)]])),/Invalid reviewed inline space width/);
+});
+
+test("native TeX groups a reviewed fixed lexical spacer inside one editable hyperlink",async()=>{
+ const {latexZip}=await import("./index.ts"),{readTexZip,parseTexProject}=await import("./project-import.ts");
+ const draft=seed(true).drafts[0],href="https://example.test/path?x=1&y=2",runs=[{text:"Visit",href,bold:true},{text:" ",href,spacePt:4.125},{text:"Portfolio",href,color:"#175b83"},{text:" today"}];
+ draft.children=[{id:"p",type:"paragraph",text:runs.map(r=>r.text).join(""),richText:runs}];
+ const files=await readTexZip(latexZip(draft)),source=new TextDecoder().decode(files.get("main.tex"));
+ assert.equal((source.match(/\\href\{/g)||[]).length,1);
+ assert.match(source,/\\href\{[^}]+\}\{\\textbf\{Visit\}\\ResumeAIRunSpace\{4\.125bp\}\\textcolor\[HTML\]\{175B83\}\{Portfolio\}\}/);
+ assert.deepEqual(parseTexProject(files).nodes[0].richText,runs);
+ const standalone=source.replace("\\textbf{Visit}\\ResumeAIRunSpace{4.125bp}\\textcolor[HTML]{175B83}{Portfolio}","\\ResumeAIRunSpace{4.125bp}X");
+ assert(!parseTexProject(new Map([["main.tex",new TextEncoder().encode(standalone)]])).nodes[0].richText.some(r=>r.spacePt!==undefined));
+});
+
+test("direct nonportable TeX trailing detail remains an ordinary native right-aligned linked value",()=>{
+ const draft=seed(true).drafts[0];
+ draft.children=[{id:"p",type:"paragraph",text:"Training",richText:[{text:"Training",href:"https://example.test/training"}],trailingDetail:{text:"Certificate",href:"https://example.test/cert"}}];
+ const value=latex(draft);
+ assert.match(value,/\\href\{https:\/\/example.test\/training\}\{Training\}\\hfill \{\\href\{https:\/\/example.test\/cert\}\{Certificate\}\}/);
+ assert.doesNotMatch(value,/ResumeAIStyledTrailingDetail/);
 });

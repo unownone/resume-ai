@@ -4,7 +4,7 @@ export type Box = { x: number; y: number; width: number; height: number };
 export type TextInk = Box & {
   text: string; family: string; fontSize: number; weight: number; italic: boolean;
   color: string; spacing: number; href?: string; underline: boolean; strike: boolean;
-  align: "left" | "right"; group: number; standalone?: boolean;
+  align: "left" | "right"; group: number; standalone?: boolean; fixedSpace?: boolean;
 };
 export type PrintPage = {
   box: Box;
@@ -125,6 +125,10 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
         range.setEnd(next!, endAt);
         const text = value.slice(startAt, endAt);
         const b = box(range.getBoundingClientRect());
+        // Fixed reviewed whitespace keeps one text character and its actual advance.
+        const fixedSpace=text===" "&&el!.dataset.inlineSpace==="true"?box(el!.getBoundingClientRect()):undefined;
+        const extraAdvance=fixedSpace?fixedSpace.width-b.width:0;
+        if(fixedSpace){b.x=fixedSpace.x;b.width=fixedSpace.width;}
         // A rich-text run can contain only a visible space between two links.
         // Keep its measured advance; collapsed spaces have no ink width.
         if (!text.trim() && (b.width < .01 || b.height <= 0)) return;
@@ -132,8 +136,8 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
         page.text.push({
           ...b, text: variant === "uppercase" ? text.toUpperCase() : variant === "lowercase" ? text.toLowerCase() : text,
           family: css.fontFamily, fontSize: number(css.fontSize) * pt, weight: number(css.fontWeight),
-          italic: css.fontStyle !== "normal", color: pdfColor(css.color), spacing: number(css.letterSpacing) * pt,
-          href: link?.getAttribute("href") ?? undefined, underline, strike, align: rightAligned ? "right" : "left", group,
+          italic: css.fontStyle !== "normal", color: pdfColor(css.color), spacing: number(css.letterSpacing) * pt + extraAdvance,
+          href: link?.getAttribute("href") ?? undefined, ...(fixedSpace?{fixedSpace:true}:{}), underline, strike, align: rightAligned ? "right" : "left", group,
         });
       }
       for (const glyph of glyphs) {
@@ -160,7 +164,7 @@ export function measurePrintPage(sheet: HTMLElement): PrintPage {
         // CSS justifies by expanding the spaces, not the word glyphs. The PDF
         // renderer lays out each captured run independently, so retain the
         // next run's browser-measured origin across expanded spaces.
-        if (glyph === " " && ordinarySpace !== undefined && r.width > ordinarySpace + .5) {
+        if (glyph === " " && el.dataset.inlineSpace!=="true" && ordinarySpace !== undefined && r.width > ordinarySpace + .5) {
           flush();
           group++;
           startAt = endAt = index = end;

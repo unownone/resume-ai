@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { IMPORT_LIMITS } from "../packages/domain/import-limits.ts";
-import { safeHref } from "../packages/domain/rich-text.ts";
+import { safeHref,hasLinkedInlineSpaceContext } from "../packages/domain/rich-text.ts";
 import { id, resumeFont, safeLink } from "./resume-contract.ts";
 import {trailingDetailMax} from "../packages/domain/trailing-detail.ts";
 import { validateExperienceTree } from "../packages/domain/experience.ts";
@@ -10,6 +10,7 @@ const evidenceRun = z.strictObject({
   text: z.string().min(1).max(2000),
   color: z.string().regex(/^#[0-9a-f]{6}$/iu).optional(),
   sizePt: z.number().min(6).max(60).optional(),
+  spacePt: z.number().min(1).max(120).optional(),
   bold: z.boolean().optional(),
   italic: z.boolean().optional(),
   underline: z.boolean().optional(),
@@ -18,7 +19,7 @@ const evidenceRun = z.strictObject({
     href: z.string().max(2048),
     evidence: z.enum(["explicit-source", "exact-annotation-span", "ambiguous"]),
   }).optional(),
-});
+}).refine(r=>r.spacePt===undefined||(r.text===" "&&r.color===undefined&&r.sizePt===undefined&&!r.bold&&!r.italic&&!r.underline&&!r.strike),"Explicit inline spacing must be a plain single space.");
 const dateEvidence = z.strictObject({
   text: z.string().min(1).max(150),
   basis: z.enum(["explicit-field", "separate-right-aligned-cell", "ambiguous"]),
@@ -33,6 +34,10 @@ const row = z.strictObject({
   detail:detailEvidence.optional(),
   observedFont: z.string().trim().min(1).max(150).optional(),
 }).superRefine((value,ctx)=>{
+  const linked=value.runs.map(r=>({text:r.text,spacePt:r.spacePt,href:r.link?.href}));
+  for(const [i,r] of value.runs.entries()){
+    if(r.spacePt!==undefined&&r.link&&(!hasLinkedInlineSpaceContext(linked,i)||[value.runs[i-1],r,value.runs[i+1]].some(s=>!s?.link||s.link.evidence==="ambiguous"||safeHref(s.link.href)!==s.link.href||!safeLink(s.link.href))))ctx.addIssue({code:"custom",path:["runs",i],message:"Fixed linked spaces require exact visible same-target source label evidence."});
+  }
   if(value.detail&&(value.kind!=="paragraph"||value.date||!value.runs.some(r=>r.text.trim())))ctx.addIssue({code:"custom",path:["detail"],message:"A reviewed right-side detail belongs to an undated nonempty paragraph."});
 });
 export const importEvidence = {

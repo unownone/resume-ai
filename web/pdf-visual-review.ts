@@ -1,3 +1,4 @@
+import {continuationSourceIds} from "./pdf-continuation-review.ts";
 import {verifiedPdfDetailReplay,type TrailingDetailPair} from "./pdf-trailing-detail-review.ts";
 import type {ResumeNode} from "../packages/domain/types.ts";
 import type {ImportEvidence} from "../server/import-evidence.ts";
@@ -41,10 +42,10 @@ export function proposePdfColors(source:PdfEvidence,review:ImportEvidence,proven
    }
    if(row.kind==="bullet"&&node.type!=="bullet")return [];
    if(!same(row.runs,original.runs)&&!(grouped&&same(row.runs,grouped.runs))){
-     const pairs=continuations.filter(p=>p.firstSourceId===row.sourceId||p.nextSourceId===row.sourceId),pair=pairs[0];
+     const pairs=continuations.filter(p=>continuationSourceIds(p).includes(row.sourceId)),pair=pairs[0];
      if(pairs.length!==1||pair.firstSourceId!==row.sourceId||pair.page!==row.page||row.date||
-       continuations.filter(p=>p.firstSourceId===pair.nextSourceId||p.nextSourceId===pair.nextSourceId).length!==1||
-       review.rows.some(r=>r.sourceId===pair.nextSourceId)||provenance.some(p=>p.sourceId===pair.nextSourceId)||colorFor(pair.nextSourceId)!==color)return [];
+       continuationSourceIds(pair).slice(1).some(id=>continuations.filter(p=>continuationSourceIds(p).includes(id)).length!==1)||
+       continuationSourceIds(pair).slice(1).some(id=>review.rows.some(r=>r.sourceId===id)||provenance.some(p=>p.sourceId===id))||continuationSourceIds(pair).slice(1).some(id=>colorFor(id)!==color))return [];
      try{const isolated={...review,rows:[row]};if(!same(attachPdfContinuation(source,detachPdfContinuation(source,isolated,pair),pair).rows,[row]))return [];}catch{return [];}
    }
    return [{sourceId:row.sourceId,blockId:node.id,page:row.page,color,...(markerColor&&markerColor!==color?{markerColor}:{})}];

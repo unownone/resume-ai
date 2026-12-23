@@ -4,6 +4,7 @@ import {stageImport} from "../server/import-evidence.ts";
 import type {TexTypographySource,TexTypographyProposal} from "./tex-typography-review.ts";
 import {richTextForNode} from "../packages/domain/rich-text.ts";
 import type {ParagraphMetric,RegionParagraphMetric} from "./Preview.tsx";
+import type {TexItemizeMeasuredProposal} from "./tex-itemize-review.ts";
 type Metric=ParagraphMetric & Partial<Pick<RegionParagraphMetric,"segment"|"region"|"lines">>;
 type Ref={sourceId:string;blockId:string;page?:number};
 export type TexMeasuredInput={source:TexTypographySource;review:ImportEvidence;refs:readonly Ref[];proofChildren:readonly ResumeNode[];children:readonly ResumeNode[];typography:TexTypographyProposal;design:Partial<ResumeDesign>};
@@ -72,4 +73,9 @@ export function proposeTexMeasuredGaps(i:TexMeasuredInput,metrics:readonly Metri
 export function applyTexMeasuredGeometry(nodes:readonly ResumeNode[],pitch:readonly TexMeasuredPitch[],gaps:readonly TexMeasuredGap[],dividers:readonly TexMeasuredDivider[]):ResumeNode[]{
  const p=new Map(pitch.map(x=>[x.blockId,x.lineHeight])),g=new Map(gaps.map(x=>[x.blockId,x.spaceBefore])),d=new Map(dividers.map(x=>[x.blockId,x.divider]));
  return nodes.map(n=>({...n,...(p.has(n.id)||g.has(n.id)?{typography:{...n.typography,...(p.has(n.id)?{lineHeight:p.get(n.id)!}:{}),...(g.has(n.id)?{spaceBefore:g.get(n.id)!}:{})}}:{}),...(d.has(n.id)?{dividerAfter:d.get(n.id)!}:{}),...(n.children?{children:applyTexMeasuredGeometry(n.children,pitch,gaps,dividers)}:{})}));
+}
+
+export function applyTexMeasuredItemize(nodes:readonly ResumeNode[],proposals:readonly TexItemizeMeasuredProposal[]):ResumeNode[]{
+ const map=new Map(proposals.map(p=>[p.listId,p]));
+ return nodes.map(n=>{const p=map.get(n.id);return {...n,...(p&&n.type==="list"&&!n.listStyle?{listStyle:{marker:"bullet" as const,indent:p.indent,markerInset:p.markerInset}}:{}),...(n.children?{children:applyTexMeasuredItemize(n.children,proposals)}:{})};});
 }

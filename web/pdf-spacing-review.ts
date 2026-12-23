@@ -1,3 +1,4 @@
+import {continuationSourceIds} from "./pdf-continuation-review.ts";
 import {proposePdfRunEmphasis} from "./pdf-run-emphasis.ts";
 import {proposePdfSideInsets} from "./pdf-side-insets-review.ts";
 import type {ResumeDesign,ResumeNode} from "../packages/domain/types.ts";
@@ -36,7 +37,7 @@ export function proposePdfSpacing(source:PdfFontEvidence,review:ImportEvidence,p
   const candidate=metrics.filter(m=>m.id===node.id);if(candidate.length!==1||![candidate[0].top,candidate[0].height,candidate[0].baseline,candidate[0].marginBefore].every(Number.isFinite))return [];
   let end=index;
   const joined=joins.filter(j=>j.firstSourceId===row.sourceId);const attached=dates.filter(d=>d.roleSourceId===row.sourceId);
-  if(joined.length){if(joined.length!==1||attached.length)return [];try{const isolated={...review,rows:[row]};if(!same(attachPdfContinuation(source,detachPdfContinuation(source,isolated,joined[0]),joined[0]).rows,[row]))return [];}catch{return [];}end=index+1;}
+  if(joined.length){if(joined.length!==1||attached.length)return [];try{const isolated={...review,rows:[row]};if(!same(attachPdfContinuation(source,detachPdfContinuation(source,isolated,joined[0]),joined[0]).rows,[row]))return [];}catch{return [];}end=index+continuationSourceIds(joined[0]).length-1;}
   else if(attached.length){if(attached.length!==1||!same(original.runs,row.runs)||node.dates!==attached[0].text)return [];try{const isolated={...review,rows:[row]};if(!same(attachPdfRoleDate(source,detachPdfRoleDate(source,isolated,attached[0]),attached[0]).rows,[row]))return [];}catch{return [];}end=index+1;}
   else if(!same(original.runs,row.runs)){
    const first=original.runs[0],marker=first&&!first.link&&/^\s*•\s+/u.exec(first.text)?.[0];

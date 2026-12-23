@@ -56,6 +56,7 @@ test("fixed list boundary glue requires adjacent role and item; never crosses ex
  const parsed=parseTexProject(map(source)),rows=flat(parsed.nodes),proof=parsed.sourceTypography!;
  const role=rows.find(n=>n.text==="Second Role")!,third=rows.find(n=>n.text==="Third native bullet.")!;
  assert.equal(proof[role.id].gapBasis,"literal-list-boundary");
+ assert.deepEqual(proof[role.id].baselinePitch,{previousSourceId:rows.find(n=>n.text==="Second native item.")?.id,distancePt:16.9365,basis:"literal-list-role-entry"});
  assert.equal(proof[role.id].previousSourceId,rows.find(n=>n.text==="Second native item.")?.id);
  assert.equal(proof[third.id].previousSourceId,role.id);
  const withGap=parseTexProject(map(source.replace("\\end{itemize}\n\\someCell{Second", "\\end{itemize}\n\\vspace{5pt}\n\\someCell{Second")));
@@ -142,4 +143,38 @@ Body\par
 Body\par
 `);
  assert.equal(inside["tex-1"]?.baselinePitch,undefined);
+});
+
+test("literal standard article quad spacing and first scoped display topskip preserve exact physical source metadata",()=>{
+ const doc=String.raw`\documentclass[letterpaper,10pt]{article}
+\usepackage{fontspec}
+\usepackage{geometry}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\geometry{letterpaper,top=14mm,bottom=16mm,left=15mm,right=15mm}
+\setmainfont{Inter}
+\definecolor{ink}{HTML}{192B3B}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2pt}
+\pagestyle{empty}
+\raggedright
+\begin{document}
+{\Huge\bfseries\color{ink} Fictional Person}\par
+\href{mailto:fictional@example.test}{Email}\quad
+\href{https://example.test/portfolio}{Portfolio}\qquad
+Location\par
+\end{document}`;
+ const p=parseTexProject(map(doc)),nodes=flat(p.nodes);
+ assert.deepEqual(p.sourceTypography?.[nodes[0].id]?.topSkip,{distancePt:9.9626,basis:"literal-article-first-display"});
+ const n=nodes[1];assert.equal(n.text,"Email Portfolio Location");
+ assert.deepEqual(n.richText?.filter(r=>r.spacePt!==undefined),[{text:" ",spacePt:9.9626},{text:" ",spacePt:19.9252}]);
+ for(const bad of [
+ doc.replace("\\begin{document}","\\renewcommand{\\quad}{\\hspace{50pt}}\n\\begin{document}"),
+ doc.replace("\\quad\n","$\\quad$\n"),
+ doc.replace("\\setmainfont{Inter}","\\setmainfont{UnknownFace}")]){
+ const result=parseTexProject(map(bad));assert(!flat(result.nodes).some(r=>r.richText?.some(s=>s.spacePt!==undefined&&s.spacePt===9.9626)));
+ }
+ for(const bad of [doc.replace("\\begin{document}","\\setlength{\\topskip}{18pt}\n\\begin{document}"),doc.replace("\\begin{document}","\\begin{document}\n\\vspace{4pt}"),doc.replace("10pt]{article}","11pt]{article}"),doc.replace("\\usepackage{geometry}","\\usepackage{geometry}\n\\usepackage{unverified}"),doc.replace("\\Huge\\bfseries","\\Huge"),doc.replace("\\begin{document}","\\begin{document}\nOrdinary first line.\\par"),doc.replace("\\setmainfont{Inter}","\\setmainfont[Scale=1.1]{Inter}")]){
+ const x=parseTexProject(map(bad));assert.equal(Object.values(x.sourceTypography??{}).some(t=>t.topSkip),false,bad);
+ }
 });

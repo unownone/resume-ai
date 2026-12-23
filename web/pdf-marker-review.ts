@@ -1,3 +1,4 @@
+import {continuationSourceIds} from "./pdf-continuation-review.ts";
 import type {ResumeNode} from "../packages/domain/types.ts";
 import type {ImportEvidence} from "../server/import-evidence.ts";
 import type {PdfFontEvidence} from "./pdf-font-review.ts";
@@ -20,8 +21,8 @@ export function proposePdfMarkerGeometry(source:PdfFontEvidence,review:ImportEvi
   if(row.kind!=="bullet"||!row.page||row.date||review.rows.filter(r=>r.sourceId===row.sourceId).length!==1)return [];
   const original=source.evidence.rows.find(r=>r.sourceId===row.sourceId),grouped=original&&groupedPdfBullet(original);
   if(!original||!grouped||original.page!==row.page)return [];
-  const claims=joins.filter(p=>p.firstSourceId===row.sourceId||p.nextSourceId===row.sourceId);
-  if(claims.length){const pair=claims[0];if(claims.length!==1||pair.firstSourceId!==row.sourceId||pair.page!==row.page||joins.filter(p=>p.firstSourceId===pair.nextSourceId||p.nextSourceId===pair.nextSourceId).length!==1||review.rows.some(r=>r.sourceId===pair.nextSourceId)||provenance.some(p=>p.sourceId===pair.nextSourceId))return [];
+  const claims=joins.filter(p=>continuationSourceIds(p).includes(row.sourceId));
+  if(claims.length){const pair=claims[0];if(claims.length!==1||pair.firstSourceId!==row.sourceId||pair.page!==row.page||continuationSourceIds(pair).slice(1).some(id=>joins.filter(p=>continuationSourceIds(p).includes(id)).length!==1)||continuationSourceIds(pair).slice(1).some(id=>review.rows.some(r=>r.sourceId===id)||provenance.some(p=>p.sourceId===id)))return [];
     try{const isolated={...review,rows:[row]};if(!same(attachPdfContinuation(source,detachPdfContinuation(source,isolated,pair),pair).rows,[row]))return [];}catch{return [];}
   }else if(!same(row.runs,grouped.runs))return [];
   const region=regions.find(r=>r.page===row.page),page=source.pages.find(p=>p.page===row.page);
@@ -43,7 +44,7 @@ export function proposePdfMarkerGeometry(source:PdfFontEvidence,review:ImportEvi
   const markerInset=m.bbox[0]-anchor,indent=(b.bbox[0]-anchor)/size;
   if(markerInset<0||markerInset>30||indent<.3||indent>8)return [];
   // A joined continuation must start at the same independently observed body edge.
-  if(claims.length){const continuation=page.rows.find(r=>r.sourceId===claims[0].nextSourceId);if(!continuation||Math.abs(continuation.bbox[0]-b.bbox[0])>.75)return [];}
+  if(claims.length&&continuationSourceIds(claims[0]).slice(1).some(id=>{const r=page.rows.find(r=>r.sourceId===id);return !r||Math.abs(r.bbox[0]-b.bbox[0])>.75;}))return [];
   const color=m.color&&/^#[0-9a-f]{6}$/iu.test(m.color)?m.color.toLowerCase():undefined;
   return [{sourceId:row.sourceId,blockId:node.id,page:row.page,markerInset:rounded(markerInset),indent:rounded(indent),...(color?{color}:{})}];
  });

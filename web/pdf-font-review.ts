@@ -1,3 +1,4 @@
+import {continuationSourceIds} from "./pdf-continuation-review.ts";
 import {verifiedPdfDetailReplay,type TrailingDetailPair} from "./pdf-trailing-detail-review.ts";
 import {proposePdfRunEmphasis} from "./pdf-run-emphasis.ts";
 import ralewayLatinCoverage from "../packages/fonts/raleway-latin-coverage.json" with {type:"json"};
@@ -82,15 +83,13 @@ export function proposePdfFonts(source:PdfFontEvidence,review:ImportEvidence,pro
       // two rows. The removed row must have exactly the same supported face;
       // replay the existing inverse and forward contracts on the selected
       // pair, including their geometry/size, source marks and link spans.
-      const claims=continuations.filter(p=>p.firstSourceId===row.sourceId||p.nextSourceId===row.sourceId);
+      const claims=continuations.filter(p=>continuationSourceIds(p).includes(row.sourceId));
       const pair=claims[0];
       if(!face||claims.length!==1||pair.firstSourceId!==row.sourceId||pair.page!==row.page||
-         continuations.filter(p=>p.firstSourceId===pair.nextSourceId||p.nextSourceId===pair.nextSourceId).length!==1||
+         continuationSourceIds(pair).slice(1).some(id=>continuations.filter(p=>continuationSourceIds(p).includes(id)).length!==1)||
          review.rows.filter(r=>r.sourceId===row.sourceId).length!==1||
-         review.rows.some(r=>r.sourceId===pair.nextSourceId)||provenance.some(p=>p.sourceId===pair.nextSourceId))return [];
-      const nextName=source.observedFaceNames![pair.nextSourceId];
-      const nextFace=nextName&&exactBundledPdfFace(nextName);
-      if(!nextFace||face.font!==nextFace.font||face.weight!==nextFace.weight||face.italic!==nextFace.italic)return [];
+         continuationSourceIds(pair).slice(1).some(id=>review.rows.some(r=>r.sourceId===id)||provenance.some(p=>p.sourceId===id)))return [];
+      if(continuationSourceIds(pair).slice(1).some(id=>{const n=source.observedFaceNames![id],f=n&&exactBundledPdfFace(n);return !f||face.font!==f.font||face.weight!==f.weight||face.italic!==f.italic;}))return [];
       try{
         const joined={...review,rows:[row]};
         const restored=detachPdfContinuation(source,joined,pair);

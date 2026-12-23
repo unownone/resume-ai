@@ -1,3 +1,5 @@
+import {measureTexMarker,type TexBlockMarkerMeasure} from "./measure-tex-marker.ts";
+import {measureNaturalWords,type NaturalWordsMetric} from "./measure-natural-words.ts";
 import {measureSourceTrackingOfBlock} from "./measure-source-tracking.ts";
 import type {SourceTrackingMetric} from "./pdf-source-tracking-review.ts";
 import { resumeRowMetrics as metrics } from "../packages/domain/row-metrics.ts";
@@ -9,6 +11,7 @@ import {
   richTextForNode,
   safeInlineColor,
   safeInlineSize,
+  safeInlineSpace,
   sliceInlineRuns,
 } from "../packages/domain/rich-text.ts";
 import { seed } from "../server/seed.ts";
@@ -258,7 +261,7 @@ function Inline({ runs }: { runs: readonly RichTextRun[] }) {
         {inlineTags.reduce<ReactNode>(
           (value, [mark, tag]) =>
             marks[mark] ? React.createElement(tag, null, value) : value,
-          (safeInlineColor(marks.color)||safeInlineSize(marks.sizePt))?<span style={{color:safeInlineColor(marks.color),fontSize:safeInlineSize(marks.sizePt)!==undefined?safeInlineSize(marks.sizePt)!*pt:undefined}}>{text}</span>:text,
+          (text===" "&&safeInlineSpace(marks.spacePt)!==undefined)?<span data-inline-space="true" style={{display:"inline-block",whiteSpace:"pre",width:safeInlineSpace(marks.spacePt)!*pt}}>{text}</span>:(safeInlineColor(marks.color)||safeInlineSize(marks.sizePt))?<span style={{color:safeInlineColor(marks.color),fontSize:safeInlineSize(marks.sizePt)!==undefined?safeInlineSize(marks.sizePt)!*pt:undefined}}>{text}</span>:text,
         )}
       </React.Fragment>
     ));
@@ -352,10 +355,10 @@ function appendMeasuredInline(element: HTMLElement, runs: readonly RichTextRun[]
     }
     const parent = anchor ?? element;
     for (const { text, ...marks } of group) {
-      const color=safeInlineColor(marks.color),size=safeInlineSize(marks.sizePt);
+      const color=safeInlineColor(marks.color),size=safeInlineSize(marks.sizePt),space=text===" "?safeInlineSpace(marks.spacePt):undefined;
       const leaf=doc.createTextNode(text);
-      const ink=color||size!==undefined?doc.createElement("span"):null;
-      if(ink){if(color)ink.style.color=color;if(size!==undefined)ink.style.fontSize=`${size*pt}px`;ink.append(leaf);}
+      const ink=color||size!==undefined||space!==undefined?doc.createElement("span"):null;
+      if(ink){if(space!==undefined){ink.dataset.inlineSpace="true";ink.style.display="inline-block";ink.style.whiteSpace="pre";ink.style.width=space*pt+"px";}if(color)ink.style.color=color;if(size!==undefined)ink.style.fontSize=`${size*pt}px`;ink.append(leaf);}
       parent.append(
         inlineTags.reduce<Node>((node, [mark, tag]) => {
           if (!marks[mark]) return node;
@@ -656,11 +659,11 @@ function measurePages(model: ReturnType<typeof compose>, container: HTMLElement)
 }
 
 export type RegionParagraphMetric=ParagraphMetric & {segment:number;region:"lead"|"left"|"right"|"main";lines:number;lineHeight:number;size:number;left:number;panelTop?:number;panelBottom?:number};
-export type ParagraphMetric={id:string;top:number;height:number;marginBefore:number;baseline:number;lastBaseline?:number;lineCount?:number;sizePt?:number;lineHeightPt?:number;singleLine?:boolean;inkAscentPt?:number;inkDescentPt?:number;tracking?:SourceTrackingMetric};
+export type ParagraphMetric={id:string;top:number;height:number;marginBefore:number;baseline:number;lastBaseline?:number;lineCount?:number;sizePt?:number;lineHeightPt?:number;singleLine?:boolean;inkAscentPt?:number;inkDescentPt?:number;tracking?:SourceTrackingMetric;naturalWords?:NaturalWordsMetric;markerGlyph?:TexBlockMarkerMeasure};
 /** Measure the ordinary unscaled flow before pagination, using the same Sheet
  * as the editor. Baseline markers are temporary, zero-sized and must not alter
  * any block geometry. Only verified observations are returned. */
-export async function captureParagraphMetrics(draft:PreviewProps["draft"]):Promise<ParagraphMetric[]>{
+export async function captureParagraphMetrics(draft:PreviewProps["draft"],options:{provisional?:boolean}={}):Promise<ParagraphMetric[]>{
  const model=compose(draft.children,{...defaultDesign,...draft.design},draft.photo);
  if(draft.design?.layout||draft.design?.flowPlan||draft.photo||model.groups[2].length)throw Error("Source spacing needs an ordinary one-column candidate.");
  const host=document.createElement("div");host.inert=true;host.setAttribute("aria-hidden","true");
@@ -671,10 +674,11 @@ export async function captureParagraphMetrics(draft:PreviewProps["draft"]):Promi
   if(!probe.current)throw Error("Could not measure editable candidate.");
   probe.current.getBoundingClientRect();await document.fonts.ready;
   const pages=measurePages(model,probe.current);
-  if(pages.length!==1)throw Error("Measured source spacing requires one complete candidate page.");
+  if(pages.length!==1&&!options.provisional)throw Error("Measured source spacing requires one complete candidate page.");
   // The paginator removes ordinary first-row gap. Measure the actual page,
   // never the unpaginated probe whose first gap differs from both outputs.
-  flushSync(()=>root.render(<Sheet model={model} groups={pages[0]}/>));
+  const naturalGroups:Groups=model.groups.map(rows=>rows.map((r,i)=>i===0?{...r,before:0}:r)) as Groups;
+  flushSync(()=>root.render(<Sheet model={model} groups={options.provisional?naturalGroups:pages[0]}/>));
   const sheet=host.querySelector<HTMLElement>(".resume-sheet");if(!sheet)throw Error("Could not measure editable candidate page.");
   return measureParagraphMetrics(sheet);
  }finally{root.unmount();host.remove();}
@@ -738,7 +742,7 @@ function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMet
     const panelRect=panel?.getBoundingClientRect();
     regional={segment,region,lines:centers.length,lineHeight:lh*pixels,size:fs*pixels,left:(before.left-sheetRect.left)*pixels,...(panelRect?{panelTop:(panelRect.top-sheetRect.top)*pixels,panelBottom:(panelRect.bottom-sheetRect.top)*pixels}:{})};
    }
-   metric.push({id,top:(before.top-sheetRect.top)*pixels,height:before.height*pixels,marginBefore:margin*pixels,baseline:(baseline-sheetRect.top)*pixels,lastBaseline,lineCount:lineCenters.length||undefined,...ink,...regional,tracking:measureSourceTrackingOfBlock(block)});
+   metric.push({id,top:(before.top-sheetRect.top)*pixels,height:before.height*pixels,marginBefore:margin*pixels,baseline:(baseline-sheetRect.top)*pixels,lastBaseline,lineCount:lineCenters.length||undefined,...ink,...regional,tracking:measureSourceTrackingOfBlock(block),naturalWords:measureNaturalWords(block),markerGlyph:measureTexMarker(block)});
   }return metric;
 }
 
@@ -815,7 +819,7 @@ function PageProbes({canonical, proposed, probe}: {canonical: SheetModel; propos
 
 /** Measure only the actual validated regional pages. An overflow fallback,
  * stale plan or changed page membership supplies no regional evidence. */
-export async function captureRegionParagraphMetrics(draft:PreviewProps["draft"]):Promise<RegionParagraphMetric[]> {
+export async function captureRegionParagraphMetrics(draft:PreviewProps["draft"],options:{provisional?:boolean}={}):Promise<RegionParagraphMetric[]> {
  const design={...defaultDesign,...draft.design}, canonical=compose(draft.children,design,draft.photo),proposed=reviewedModels(draft,design,canonical);
  if(!proposed.length)throw Error("Source regions require a complete reviewed flow.");
  const host=document.createElement("div");host.inert=true;host.setAttribute("aria-hidden","true");
@@ -826,8 +830,9 @@ export async function captureRegionParagraphMetrics(draft:PreviewProps["draft"])
   for(const sheet of probe.current?.children??[])sheet.getBoundingClientRect();await document.fonts.ready;
   if(!probe.current)throw Error("Could not measure source regions.");
   const result=selectPages(canonical,proposed,probe.current,true);
-  if(result.warning||result.pages.length!==proposed.length)throw Error("Reviewed source regions overflow; keep ordinary editable flow.");
-  flushSync(()=>root.render(<>{result.pages.map(({model,groups},i)=><Sheet key={i} model={model} groups={groups}/>)}</>));
+  if(!options.provisional&&(result.warning||result.pages.length!==proposed.length))throw Error("Reviewed source regions overflow; keep ordinary editable flow.");
+  const naturalPages=options.provisional?proposed.map(model=>({model,groups:model.groups})):result.pages;
+  flushSync(()=>root.render(<>{naturalPages.map(({model,groups},i)=><Sheet key={i} model={model} groups={groups}/>)}</>));
   return Array.from(host.querySelectorAll<HTMLElement>(".resume-sheet")).flatMap((sheet,i)=>measureParagraphMetrics(sheet,i)) as RegionParagraphMetric[];
  }finally{root.unmount();host.remove();}
 }

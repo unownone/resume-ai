@@ -1,3 +1,4 @@
+import {continuationSourceIds} from "./pdf-continuation-review.ts";
 import type { ResumeNode } from "../packages/domain/types.ts";
 import type { EditableFlowPlan } from "../packages/domain/flow-layout.ts";
 import type { ImportEvidence } from "../server/import-evidence.ts";
@@ -134,7 +135,7 @@ export function proposePdfPanelVerticalGeometry(i:PanelInput,metrics:readonly Re
   const anchors=[p.sourceIds[0],p.sourceIds.at(-1)!],firstSource=page.rows.find(r=>r.sourceId===anchors[0]),lastSource=page.rows.find(r=>r.sourceId===anchors[1]);
   if(!firstSource||!lastSource)continue;
   const boundId=(sourceId:string)=>{
-   const join=joins.find(j=>j.nextSourceId===sourceId);
+   const join=joins.find(j=>continuationSourceIds(j).slice(1).includes(sourceId));
    const original=join?.firstSourceId??sourceId;
    const ref=provenance.filter(r=>r.sourceId===original&&r.page===p.page);
    return ref.length===1?ref[0].blockId:undefined;
@@ -143,9 +144,9 @@ export function proposePdfPanelVerticalGeometry(i:PanelInput,metrics:readonly Re
   // A trailing attached detail/date is not a body baseline witness. Unknown
   // or ambiguous anchors, mixed source sizes and changed wrapped line counts
   // are not used to infer the panel edges.
-  const bodyFirst=review.rows.find(r=>r.sourceId===anchors[0]),lastJoin=joins.find(j=>j.nextSourceId===anchors[1]);
+  const bodyFirst=review.rows.find(r=>r.sourceId===anchors[0]),lastJoin=joins.find(j=>continuationSourceIds(j).at(-1)===anchors[1]);
   const bodyLast=review.rows.find(r=>r.sourceId===(lastJoin?.firstSourceId??anchors[1]));
-  if(!bodyFirst||!bodyLast||bodyFirst.date||bodyFirst.detail||bodyLast.date||bodyLast.detail||first.lines!==(joins.some(j=>j.firstSourceId===anchors[0])?2:1)||last.lines!==(lastJoin?2:1)||!close(first.size,firstSource.measuredSizePt,.1)||!close(last.size,lastSource.measuredSizePt,.1))continue;
+  if(!bodyFirst||!bodyLast||bodyFirst.date||bodyFirst.detail||bodyLast.date||bodyLast.detail||first.lines!==(joins.find(j=>j.firstSourceId===anchors[0])?continuationSourceIds(joins.find(j=>j.firstSourceId===anchors[0])!).length:1)||last.lines!==(lastJoin?continuationSourceIds(lastJoin).length:1)||!close(first.size,firstSource.measuredSizePt,.1)||!close(last.size,lastSource.measuredSizePt,.1))continue;
   const panelTop=first.panelTop!,panelBottom=first.panelBottom!,lastBaseline=last.lastBaseline??(last.lines===1?last.baseline:NaN);
   if(![panelTop,panelBottom,first.top,first.baseline,last.top,last.height,lastBaseline,first.marginBefore].every(Number.isFinite)||first.marginBefore<0||!close(first.top-panelTop,panel.paddingPt[0]+first.marginBefore)||!close(panelBottom-(last.top+last.height),panel.paddingPt[2]))continue;
   const desiredTop=p.bbox[1]+first.baseline-firstSource.bbox[3],desiredBottom=p.bbox[3]+lastBaseline-lastSource.bbox[3];

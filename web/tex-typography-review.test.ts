@@ -31,6 +31,7 @@ async function parsed():Promise<TexTypographySource>{
 test("reviewed exact staged TeX source retains all text with explicit row fonts/sizes/date/gap/margins",async()=>{
  const source=await parsed(),staged=stageImport(source.evidence),p=proposeTexTypography(source,source.evidence,staged.provenance,staged.children,"Letter");
  assert.equal(p.rows.length,5);assert.equal(p.gaps.length,3);
+ assert(p.pitches.some(x=>x.basis==="literal-list-role-entry"&&x.distancePt===16.9365));
  assert.equal(p.date?.font,"Inter");assert.equal(p.date?.size,9.9626);assert.equal(p.date?.italic,true);
  assert.equal(p.margins?.marginTop,14);assert.equal(p.design.size,9.9626);
  const styled=applyTexTypography(staged.children,p,true);
@@ -50,4 +51,15 @@ test("modified or moved rows, wrong paper and mixed date tokens fail closed",asy
  assert.equal(proposeTexTypography(mixed,mixed.evidence,staged.provenance,staged.children,"Letter").date,undefined);
  const bad=structuredClone(staged);bad.children[0].children![0].text="Forged title";
  assert.equal(proposeTexTypography(source,source.evidence,bad.provenance,bad.children,"Letter").rows.length,0);
+});
+
+test("topskip proposal is independently bound to first display, exact staged evidence and selected declared paper",async()=>{
+ const b=new TextEncoder().encode(text.replace("\\begin{document}","\\begin{document}\n{\\Huge\\bfseries Fictional Person}\\par"));
+ const parsed=await prepareTexImport({name:"source.tex",size:b.length,arrayBuffer:async()=>b.buffer});assert(parsed.evidence&&parsed.sourceTypography);
+ const source:TexTypographySource={...parsed,evidence:parsed.evidence,sourceTypography:parsed.sourceTypography},stage=stageImport(source.evidence);
+ const p=proposeTexTypography(source,source.evidence,stage.provenance,stage.children,"Letter");
+ assert.deepEqual(p.topSkip,{sourceId:source.evidence.rows[0].sourceId,blockId:stage.children[0].id,distancePt:9.9626,basis:"literal-article-first-display"});
+ assert.equal(proposeTexTypography(source,source.evidence,stage.provenance,stage.children,"A4").topSkip,undefined);
+ const changed=structuredClone(stage.children);changed[0].text="Changed";
+ assert.equal(proposeTexTypography(source,source.evidence,stage.provenance,changed,"Letter").topSkip,undefined);
 });

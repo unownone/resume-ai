@@ -1,3 +1,4 @@
+import {continuationSourceIds,continuationSeparator} from "./pdf-continuation-review.ts";
 import type { ResumeNode,RichTextRun } from "../packages/domain/types.ts";
 import type {ImportEvidence} from "../server/import-evidence.ts";
 import type {PdfEvidence} from "./pdf-import-evidence.ts";
@@ -30,14 +31,16 @@ export function proposePdfRunColors(source:PdfEvidence,review:ImportEvidence,pro
      try{const isolated={...review,rows:[row]};if(!same(attachPdfRoleDate(source,detachPdfRoleDate(source,isolated,pair),pair).rows,[row]))return [];}catch{return [];}
    }
    if(!same(row.runs,base.runs)){
-     const claims=continuations.filter(p=>p.firstSourceId===row.sourceId||p.nextSourceId===row.sourceId),pair=claims[0];
+     const claims=continuations.filter(p=>continuationSourceIds(p).includes(row.sourceId)),pair=claims[0];
      if(claims.length!==1||pair.firstSourceId!==row.sourceId||pair.page!==row.page||row.date||
-       continuations.filter(p=>p.firstSourceId===pair.nextSourceId||p.nextSourceId===pair.nextSourceId).length!==1||review.rows.some(r=>r.sourceId===pair.nextSourceId)||provenance.some(p=>p.sourceId===pair.nextSourceId))return [];
-     const next=source.evidence.rows.find(r=>r.sourceId===pair.nextSourceId),nextGlyphs=exactSourceTextColors(source,pair.nextSourceId);
-     if(!next||!nextGlyphs)return [];
-     try{const isolated={...review,rows:[row]};if(!same(attachPdfContinuation(source,detachPdfContinuation(source,isolated,pair),pair).rows,[row]))return [];}catch{return [];}
-     const gap=!/\s$/u.test(textOf(base))&&!/^\s/u.test(textOf(next))?1:0;
-     glyphs=[...glyphs,...(gap?[undefined]:[]),...nextGlyphs];
+       continuationSourceIds(pair).slice(1).some(id=>continuations.filter(p=>continuationSourceIds(p).includes(id)).length!==1)||continuationSourceIds(pair).slice(1).some(id=>review.rows.some(r=>r.sourceId===id)||provenance.some(p=>p.sourceId===id)))return [];
+          try{const isolated={...review,rows:[row]};if(!same(attachPdfContinuation(source,detachPdfContinuation(source,isolated,pair),pair).rows,[row]))return [];}catch{return [];}
+     let previous:ImportEvidence["rows"][number]=base;
+     for(const id of continuationSourceIds(pair).slice(1)){
+       const next=source.evidence.rows.find(r=>r.sourceId===id),nextGlyphs=exactSourceTextColors(source,id);
+       if(!next||!nextGlyphs)return [];
+       glyphs=[...glyphs,...(continuationSeparator(previous,next)?[undefined]:[]),...nextGlyphs];previous=next;
+     }
    }
    const maps=provenance.filter(p=>p.sourceId===row.sourceId&&p.page===row.page);
    const node=maps.length===1?byId.get(maps[0].blockId):undefined;

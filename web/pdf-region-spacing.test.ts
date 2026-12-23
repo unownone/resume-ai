@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {stageImport} from "../server/import-evidence.ts";
 import type {PdfFontEvidence} from "./pdf-font-review.ts";
 import {proposePdfEditableFlow} from "./pdf-region-review.ts";
-import {applyRegionSpacing,proposeRegionGaps,proposeRegionPitches,proposeRegionTopInsets,applyRegionTopInsets} from "./pdf-region-spacing.ts";
+import {applyRegionSpacing,proposeRegionGaps,proposeRegionPitches,proposeRegionLead,proposeRegionTopInsets,applyRegionTopInsets} from "./pdf-region-spacing.ts";
 import type {RegionParagraphMetric} from "./Preview.tsx";
 function fixture(){
  const raw=[["h",38,40,330,55],["l1",40,100,140,110],["l2",40,112,130,122],["l3",40,124,145,134],["r1",170,100,550,110],["r2",170,140,500,150],["r3",170,180,530,190],["p",40,40,550,50],["q",40,70,400,80]];
@@ -84,4 +84,46 @@ test("only terminal natural two-line wrapping may receive an independently corro
  assert.equal(proposeRegionGaps(updated,metrics).find(g=>g.blockId===target)?.spaceBefore,0);
  assert(!proposeRegionGaps(updated,metrics.slice(1)).some(g=>g.blockId===target));
  assert(!proposeRegionGaps(updated,metrics.map((m,i)=>i===2?{...m,lines:3}:m)).some(g=>g.blockId===target));
+});
+
+test("verified mixed-size successor uses measured multiline predecessor's last baseline",async()=>{
+ const {input}=fixture(),source=input.source,page=source.pages[0];
+ const at=page.rows.findIndex(r=>r.sourceId==="r1");assert(at>=0);
+ page.rows.splice(at,3,
+  {sourceId:"r1",bbox:[170,100,550,110],measuredSizePt:10},
+  {sourceId:"r1b",bbox:[170,112,550,122],measuredSizePt:10},
+  {sourceId:"r1c",bbox:[170,124,500,134],measuredSizePt:10},
+  {sourceId:"r2",bbox:[170,134,275,146]},
+  {sourceId:"r3",bbox:[170,170,550,180],measuredSizePt:10},
+  {sourceId:"r4",bbox:[170,182,420,192],measuredSizePt:10});
+ const rowIndex=source.evidence.rows.findIndex(r=>r.sourceId==="r1");
+ source.evidence.rows.splice(rowIndex,3,
+  {sourceId:"r1",page:1,kind:"paragraph",runs:[{text:"First full-width source paragraph with verified uninterrupted introductory text"}]},
+  {sourceId:"r1b",page:1,kind:"paragraph",runs:[{text:"continuing the same sentence with additional precise independent evidence"}]},
+  {sourceId:"r1c",page:1,kind:"paragraph",runs:[{text:"ending in a naturally shorter source line."}]},
+  {sourceId:"r2",page:1,kind:"paragraph",runs:[{text:"ordinary "},{text:"strong",bold:true}]},
+  {sourceId:"r3",page:1,kind:"paragraph",runs:[{text:"Another body paragraph has an independently corroborated full-width source line"}]},
+  {sourceId:"r4",page:1,kind:"paragraph",runs:[{text:"with a verified continuation."}]});
+ source.observedFaceNames={...source.observedFaceNames,r1b:"Inter-Regular",r1c:"Inter-Regular",r4:"Inter-Regular"};
+ source.warnings.push({page:1,code:"multi_column_reading_order_requires_review"});
+ source.evidence.rows.forEach(r=>{r.observedFont="Inter-Regular";});
+ source.visualEvidence={rows:{r2:[
+  {text:"ordinary ",start:0,end:9,bbox:[170,136,220,146],sizePt:10,faceName:"Inter-Regular",paintIndex:1},
+  {text:"strong",start:9,end:15,bbox:[220,134,275,146],sizePt:12,faceName:"Inter-Bold",paintIndex:2}
+  ]},pages:[]} as NonNullable<PdfFontEvidence["visualEvidence"]>;
+ for(const row of source.evidence.rows.filter(r=>["r1","r1b","r1c","r3","r4"].includes(r.sourceId))){const g=page.rows.find(g=>g.sourceId===row.sourceId)!,text=row.runs[0].text;source.visualEvidence.rows[row.sourceId]=[{text,start:0,end:text.length,bbox:g.bbox,faceName:"Inter-Regular",sizePt:10}];}
+ const {proposePdfContinuations,attachPdfContinuation}=await import("./pdf-continuation-review.ts");
+ const join=proposePdfContinuations(source,source.evidence).find(p=>p.firstSourceId==="r1");assert(join);
+ const review=attachPdfContinuation(source,source.evidence,join),stage=stageImport(review),plan=proposePdfEditableFlow(source,review,stage.provenance,stage.children,{continuations:[join]});assert(plan);
+ const id=(s:string)=>stage.provenance.find(p=>p.sourceId===s)!.blockId;
+ const children=stage.children.map(n=>({...n,typography:{font:"Inter",size:10,weight:400 as const,italic:false},...(n.id===id("r2")?{richText:[{text:"ordinary ",sizePt:10},{text:"strong",sizePt:12,bold:true}]}:{})}));
+ const data={source,review,provenance:stage.provenance,proofChildren:stage.children,children,plan,dates:[],joins:[join]};
+ const metrics:RegionParagraphMetric[]=[
+  {id:id("r1"),segment:0,region:"right",top:100,height:36,baseline:110,lastBaseline:134,lineHeight:12,lines:3,size:10,left:170,marginBefore:0},
+  {id:id("r2"),segment:0,region:"right",top:142.7,height:16.32,baseline:155.56,lineHeight:13.6,lines:1,size:10,left:170,marginBefore:6.7}];
+ const mixed=id("r2"),result=proposeRegionLead(data,metrics);
+ assert.equal(result.pitch.find(p=>p.blockId===mixed)?.lineHeight,1);
+ assert.equal(result.gaps.find(p=>p.blockId===mixed)?.spaceBefore,0);
+ assert(!proposeRegionLead(data,metrics.map((m,i)=>i===0?{...m,lastBaseline:130}:m)).pitch.some(p=>p.blockId===mixed));
+ assert(!proposeRegionLead(data,metrics.map((m,i)=>i===1?{...m,lines:2}:m)).pitch.some(p=>p.blockId===mixed));
 });

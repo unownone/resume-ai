@@ -408,3 +408,23 @@ test("reviewed panel exterior start uses a bounded empty native flow paragraph, 
  const zero=structuredClone(draft);zero.design.flowPlan[0].leftPanel.startPt=0;
  assert.match(storedEntries(encodeResumeDocx(zero).bytes).get("word/document.xml")!,/<w:body><w:tbl>/);
 });
+
+test("Word preserves reviewed fixed whitespace lexical text and adjacent hyperlinks with honest native width fallback",()=>{
+ const runs=[{text:"Contact",href:"https://example.test/contact"},{text:" ",spacePt:9.963},{text:"Portfolio",href:"https://example.test/portfolio",bold:true}];
+ const draft={design:{font:"Inter",size:10},children:[{id:"p",type:"paragraph",text:runs.map(r=>r.text).join(""),richText:runs}]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const result=encodeResumeDocx(draft),doc=storedEntries(result.bytes).get("word/document.xml")!;
+ assert.deepEqual(Array.from(doc.matchAll(/<w:t xml:space="preserve">(.*?)<\/w:t>/g),m=>m[1]),["Contact"," ","Portfolio"]);
+ assert.equal((doc.match(/<w:hyperlink /g)||[]).length,2);
+ assert.doesNotMatch(doc,/<w:spacing w:val=/);
+ assert.match(result.warnings.join(" "),/fixed inline spacing as ordinary editable whitespace/);
+});
+
+test("Word groups fixed lexical spacing fallback in the same native hyperlink",()=>{
+ const href="https://example.test/contact",runs=[{text:"Visit",href,bold:true},{text:" ",href,spacePt:9.963},{text:"Portfolio",href,color:"#175b83"}];
+ const draft={design:{font:"Inter",size:10},children:[{id:"p",type:"paragraph",text:runs.map(r=>r.text).join(""),richText:runs}]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const result=encodeResumeDocx(draft),doc=storedEntries(result.bytes).get("word/document.xml")!;
+ assert.deepEqual(Array.from(doc.matchAll(/<w:t xml:space="preserve">(.*?)<\/w:t>/g),m=>m[1]),["Visit"," ","Portfolio"]);
+ assert.equal((doc.match(/<w:hyperlink /g)||[]).length,1);
+ assert.match(doc,/<w:hyperlink [^>]*>.*?>Visit<\/w:t>.*?> <\/w:t>.*?>Portfolio<\/w:t>.*?<\/w:hyperlink>/);
+ assert.match(result.warnings.join(" "),/fixed inline spacing as ordinary editable whitespace/);
+});

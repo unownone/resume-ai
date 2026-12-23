@@ -2,6 +2,7 @@ import { uniformPdfPaper } from "./import-paper.ts";
 import { edgeMarginMm } from "../packages/domain/page-design.ts";
 import { IMPORT_LIMITS } from "../packages/domain/import-limits.ts";
 import { exactPdfItemColor, exactPdfItemColorSpans, exactPdfLinkSubstring, type PdfTextSegment } from "./pdf-link-segments.ts";
+import {readPdfSourceWordGeometry} from "./pdf-word-geometry.ts";
 import {exactPdfPlainUnderlines} from "./pdf-plain-underline.ts";
 import type { PdfVisualEvidence, PdfVisualPage, PdfObservedText } from "./pdf-visual-evidence.ts";
 export const PDF_LIMITS = Object.freeze({ bytes: 12 * 1024 * 1024, pages: 12, milliseconds: 20_000, rows: IMPORT_LIMITS.rows, pageItems: 2400, totalText: IMPORT_LIMITS.totalText });
@@ -87,6 +88,8 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
         if(line.observations.some(o=>o.text.trim()&&!o.color))codes.add("source_text_color_unverified");
         visual.rows[sourceId]=line.observations;
         if(input.segments&&input.visualPage&&rotation===0&&Math.abs(pointScale-1)<=.001){
+          const words=readPdfSourceWordGeometry(rowText,line.observations,input.segments,fonts,convert);
+          if(words)(visual.lexicalWords??=Object.create(null))[sourceId]=words;
           const marks=exactPdfPlainUnderlines(rowText,line.observations,input.segments,input.visualPage,convert,[...links,...unsupportedRects.map(rect=>({rect}))]);
           if(marks.length)(visual.plainUnderlines??=Object.create(null))[sourceId]=marks;
         }
@@ -105,7 +108,7 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
     const horizontal=rotation===0&&t[0]>0&&Math.abs(t[1])<0.01&&Math.abs(t[2])<0.01;
     if(!horizontal) codes.add("rotated_text_order_unverified");
     const physicalSize=t[3]*pointScale;
-    const measuredSizePt = horizontal && physicalSize>=6 && physicalSize<=60 && Math.abs((t[0]-t[3])*pointScale)<=.01 ? Math.round(physicalSize*100)/100 : undefined;
+    const measuredSizePt = horizontal && physicalSize>=6 && physicalSize<=60 && Math.abs((t[0]-t[3])*pointScale)<=.01 ? Math.round(physicalSize*10000)/10000 : undefined;
     const box=projectedBox(convert(x,y),convert(x+w,y+h));
     const baseline=convert(x,y)[1];
     const touching= links.filter(({rect})=>box[2]>rect[0]&&box[0]<rect[2]&&box[3]>=rect[1]&&box[1]<rect[3]);

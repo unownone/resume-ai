@@ -177,3 +177,17 @@ test('reviewed paragraph trailing detail is separate from role dates, styled and
  for(const bad of [{...detail.typography,size:61},{...detail.typography,weight:20},{...detail.typography,color:'red'},{...detail.typography,font:'Unknown Face'}])assert.equal(edit.safeParse({...updated,children:[{...updated.children[0],trailingDetail:{...detail,typography:bad}}]}).success,false);
  const {resolveTrailingDetailTypography}=await import('../packages/domain/trailing-detail.ts');assert.deepEqual(resolveTrailingDetailTypography(undefined),{});assert.deepEqual(resolveTrailingDetailTypography(detail.typography),detail.typography);assert.deepEqual(resolveTrailingDetailTypography({font:'Unknown',size:100,color:'bad',weight:20,italic:false}),{italic:false});
 });
+
+test("reviewed fixed linked whitespace survives exact saves and source projection only within confirmed same-target labels",async()=>{
+ const {importEvidence,stageImport}=await import("./import-evidence.ts"),href="https://example.test/portfolio",link={href,evidence:"exact-annotation-span"};
+ const runs=[{text:"Project",href},{text:" ",href,spacePt:3.3},{text:"portfolio",href}];
+ const draft={...input,children:[{id:"r",type:"paragraph",text:"Project portfolio",richText:runs}]};
+ assert.deepEqual(projectVisibleNodes(edit.parse(draft).children)[0].richText,runs);
+ const schema=z.strictObject(importEvidence),source={format:"pdf",rows:[{sourceId:"r",kind:"paragraph",runs:runs.map(({href,...r})=>({...r,link}))}]};
+ assert.deepEqual(stageImport(schema.parse(source)).children[0].richText,runs);
+ for(const bad of [{...link,evidence:"ambiguous"},{...link,href:"https://different.test"},undefined]){
+ const copy=structuredClone(source);copy.rows[0].runs[0].link=bad;assert.equal(schema.safeParse(copy).success,false);
+ }
+ const changed=structuredClone(draft);changed.children[0].richText[2].href="https://different.test";assert.equal(edit.safeParse(changed).success,false);
+ const locked={...draft,lockMode:"template"},variation=structuredClone(locked);variation.children[0].richText[1].spacePt=4;assert.throws(()=>assertResumeEdit(locked,variation),/Template locked/);
+});

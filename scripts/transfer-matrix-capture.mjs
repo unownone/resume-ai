@@ -80,6 +80,11 @@ try{
    console.log("Measuring source letter spacing");await tracking.click();const option=dialog.getByLabel(/Use verified source letter spacing/),none=dialog.getByText("No headings met the measured letter spacing safeguards.",{exact:true});
    await option.or(none).first().waitFor({timeout:30000});if(await option.count()&&await option.isEnabled())await option.check();
   }
+  const words=dialog.getByRole("button",{name:"Review measured source word spacing",exact:true});
+  if(await words.count()&&await words.isEnabled()){
+    await words.click();const option=dialog.getByLabel(/Use verified source word spacing/),none=dialog.getByText("No source rows met the measured word spacing safeguards.",{exact:true});
+    await option.or(none).first().waitFor({timeout:30000});if(await option.count()&&await option.isEnabled())await option.check();
+  }
   const divider=dialog.getByRole("button",{name:"Review measured source dividers",exact:true});
   if(await divider.count()&&await divider.isEnabled()){
     await divider.click();const option=dialog.getByLabel(/Use reviewed source dividers/),none=dialog.getByText("No source dividers met the measured spacing safeguards.",{exact:true});

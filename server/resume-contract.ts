@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { EXPANDED_TREE_LIMITS as treeLimits } from "../packages/domain/import-limits.ts";
-import { safeHref } from "../packages/domain/rich-text.ts";
+import { safeHref,hasLinkedInlineSpaceContext } from "../packages/domain/rich-text.ts";
 import { supportsTrailingDetail, trailingDetailMax } from "../packages/domain/trailing-detail.ts";
 import { isResumeFont } from "../packages/fonts/catalog.ts";
 import type { ResumeDesign, ResumeNode, RichTextRun } from "../packages/domain/types.ts";
@@ -42,12 +42,13 @@ const richText = z.array(z.strictObject({
   text,
   color: color.optional(),
   sizePt: z.number().min(6).max(60).optional(),
+  spacePt: z.number().min(1).max(120).optional(),
   bold: z.boolean().optional(),
   italic: z.boolean().optional(),
   underline: z.boolean().optional(),
   strike: z.boolean().optional(),
   href: z.string().max(2048).refine(safeLink, "Unsupported link URL.").optional(),
-})).max(1000);
+}).refine(r=>r.spacePt===undefined||(r.text===" "&&r.color===undefined&&r.sizePt===undefined&&!r.bold&&!r.italic&&!r.underline&&!r.strike),"Explicit inline spacing must be a plain single space.")).max(1000).refine(runs=>runs.every((_,i)=>hasLinkedInlineSpaceContext(runs,i)),"Fixed linked spaces must remain between visible same-target label runs.");
 function verifyText(node: { text: string; richText?: RichTextRun[] }, ctx: z.RefinementCtx): void {
   if (node.richText !== undefined &&
       node.richText.map((run) => run.text).join("") !== node.text) {

@@ -1,3 +1,4 @@
+import {continuationSourceIds} from "./pdf-continuation-review.ts";
 import type { ResumeNode } from "../packages/domain/types.ts";
 import type { ImportEvidence } from "../server/import-evidence.ts";
 import type { PdfFontEvidence } from "./pdf-font-review.ts";
@@ -49,15 +50,15 @@ export function proposePdfJustification(source:PdfFontEvidence,review:ImportEvid
   const page=source.pages.find(p=>p.page===pair.page&&!p.rotation),region=regions!.find(r=>r.page===pair.page);
   if(!page||!region)return;
   const group=region.mode==="single"?region.main:[region.left,region.right].find(ids=>ids.includes(pair.firstSourceId));
-  if(!group?.includes(pair.nextSourceId))return;
-  const rows=page.rows.filter(r=>group.includes(r.sourceId));
-  const a=rows.find(r=>r.sourceId===pair.firstSourceId),b=rows.find(r=>r.sourceId===pair.nextSourceId),size=a?.measuredSizePt;
-  const face=source.observedFaceNames![pair.firstSourceId],next=source.observedFaceNames![pair.nextSourceId];
-  if(!a||!b||!size||size!==b.measuredSizePt||!face||!next||face!==next||!exactBundledPdfFace(face))return;
-  const p=exactPdfWordAdvances(source,pair.firstSourceId),q=exactPdfWordAdvances(source,pair.nextSourceId);
-  if(!p||!q||p.maxEm-p.minEm>.03||q.maxEm-q.minEm>.01||Math.abs(p.medianEm-q.medianEm)<.04)return;
+  const ids=continuationSourceIds(pair);
+  if(!group||ids.some(id=>!group.includes(id)))return;
+  const rows=page.rows.filter(r=>group.includes(r.sourceId)),geometry=ids.map(id=>rows.find(r=>r.sourceId===id)),a=geometry[0],last=geometry.at(-1),size=a?.measuredSizePt,face=source.observedFaceNames![ids[0]];
+  if(!a||!last||!size||!face||!exactBundledPdfFace(face)||geometry.some(r=>!r||r.measuredSizePt!==size)||ids.some(id=>source.observedFaceNames![id]!==face))return;
+  const gaps=ids.map(id=>exactPdfWordAdvances(source,id));if(gaps.some(g=>!g))return;
+  const p=gaps[0]!,q=gaps.at(-1)!;
+  if(q.maxEm-q.minEm>.01||gaps.slice(0,-1).some(g=>g!.maxEm-g!.minEm>.03||Math.abs(g!.medianEm-q.medianEm)<.04))return;
   const right=Math.max(...rows.map(r=>r.bbox[2])),left=Math.min(...rows.map(r=>r.bbox[0]));
-  if(Math.abs(a.bbox[2]-right)>.75||right-b.bbox[2]<size*1.5||a.bbox[2]-a.bbox[0]<(right-left)*.62)return;
+  if(right-last.bbox[2]<size*1.5||geometry.slice(0,-1).some(r=>Math.abs(r!.bbox[2]-right)>.75||r!.bbox[2]-r!.bbox[0]<(right-left)*.62))return;
   return {pair,face,size,group,right,p,q};
  }
  // Corroboration uses independent, exactly recoverable source joins, not
@@ -67,11 +68,11 @@ export function proposePdfJustification(source:PdfFontEvidence,review:ImportEvid
  const byId=new Map(flat(nodes).map(n=>[n.id,n]));
  return pairs.flatMap(pair=>{
   const p=proof(pair);if(!p||!sourcePairs.some(other=>other.pair.page===pair.page&&
-   other.pair.firstSourceId!==pair.firstSourceId&&other.pair.nextSourceId!==pair.nextSourceId&&
+   !continuationSourceIds(other.pair).some(id=>continuationSourceIds(pair).includes(id))&&
    other.group===p.group&&other.face===p.face&&other.size===p.size&&Math.abs(other.q.medianEm-p.q.medianEm)<=.01))return [];
   const current=review.rows.find(r=>r.sourceId===pair.firstSourceId&&r.page===pair.page),matches=refs.filter(r=>r.sourceId===pair.firstSourceId&&r.page===pair.page);
   if(!current||current.date||matches.length!==1||!["paragraph","bullet"].includes(current.kind)||
-    pairs.filter(x=>[x.firstSourceId,x.nextSourceId].some(id=>id===pair.firstSourceId||id===pair.nextSourceId)).length!==1)return [];
+    pairs.filter(x=>continuationSourceIds(x).some(id=>continuationSourceIds(pair).includes(id))).length!==1)return [];
   const node=byId.get(matches[0].blockId),face=exactBundledPdfFace(p.face)!;
   if(!node||node.hidden||node.children?.length||node.type!==current.kind||node.text!==text(current)||node.trailingDetail||
     node.typography?.font!==face.font||node.typography.weight!==face.weight||!!node.typography.italic!==face.italic||node.typography.size!==p.size)return [];

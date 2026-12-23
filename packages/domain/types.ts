@@ -12,6 +12,8 @@ export interface RichTextRun {
   color?: ColorHex;
   /** Explicit local inline size in physical points; omitted inherits paragraph. */
   sizePt?: number;
+  /** One literal space with explicit physical advance. */
+  spacePt?: number;
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;

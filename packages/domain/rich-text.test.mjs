@@ -132,3 +132,23 @@ test('explicit physical inline size survives editor, nested colors, marks, links
  assert.deepEqual(sliceInlineRuns([{text:'AB',sizePt:12}],1),[{text:'B',sizePt:12}]);
  const {assertResumeEdit}=await import('./resume-lock.ts');const before={id:'d',name:'D',folderId:'f',revision:1,lockMode:'template',design:{},children:[{id:'n',type:'paragraph',text:'A',richText:[{text:'A',sizePt:12}]}]};const after=structuredClone(before);after.children[0].richText[0].sizePt=13;assert.throws(()=>assertResumeEdit(before,after),/Template locked/);
 });
+
+test("fixed inline space survives exact edited links, slices and template locks without creating isolated whitespace links",async()=>{
+ const {validateRichText,serializeInlineMarkdown,parseInlineMarkdown,sliceInlineRuns}=await import("./rich-text.ts"),href="https://example.test/project";
+ const plain=[{text:"Mail",href:"mailto:test@example.test"},{text:" ",spacePt:9.9626},{text:"Portfolio",href}];
+ assert.deepEqual(validateRichText(plain,"Mail Portfolio"),plain);
+ assert.deepEqual(parseInlineMarkdown(serializeInlineMarkdown(plain)),plain);
+ const runs=[{text:"Project",href},{text:" ",spacePt:3.3,href},{text:"portfolio",href}];
+ assert.deepEqual(validateRichText(runs,"Project portfolio"),runs);
+ assert.deepEqual(parseInlineMarkdown(serializeInlineMarkdown(runs)),runs);
+ assert.deepEqual(sliceInlineRuns(runs,7,8),[{text:" "}]);
+ assert.equal(sliceInlineRuns(runs,7,12)[0].spacePt,undefined);
+ for(const bad of [[runs[1]],[runs[0],runs[1]],[runs[1],runs[2]],[runs[0],runs[1],{...runs[2],href:"https://different.test"}],[{text:"Project ",href},runs[1],runs[2]],[runs[0],{...runs[1],color:"#000000"},runs[2]],[{text:"  ",spacePt:9}],[{text:" ",spacePt:0}],[{text:"x",spacePt:9}],[{text:" ",spacePt:121}]]){
+  assert.throws(()=>validateRichText(bad,bad.map(r=>r.text).join("")),/inline space/i);
+ }
+ assert.deepEqual(parseInlineMarkdown("[[ ]{space:3.3pt}](https://example.test)"),[{text:" "}]);
+ const {assertResumeEdit}=await import("./resume-lock.ts");
+ const before={id:"d",name:"D",folderId:"f",revision:1,lockMode:"template",design:{},children:[{id:"n",type:"paragraph",text:"Project portfolio",richText:runs}]};
+ const after=structuredClone(before);after.children[0].richText[1].spacePt=12;
+ assert.throws(()=>assertResumeEdit(before,after),/Template locked/);
+});

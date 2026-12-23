@@ -13,7 +13,8 @@ type RowProposal={sourceId:string;blockId:string;typography:Typography};
 type GapProposal={sourceId:string;blockId:string;previousSourceId:string;spaceBefore:number};
 export type TexPitchProposal={sourceId:string;blockId:string;previousSourceId:string;previousBlockId:string;distancePt:number;basis:NonNullable<TexSourceRowTypography["baselinePitch"]>["basis"]};
 export type TexDividerProposal={sourceId:string;blockId:string;color:string;widthPt:number;baselineDistancePt:number};
-export type TexTypographyProposal={rows:RowProposal[];gaps:GapProposal[];pitches:TexPitchProposal[];dividers:TexDividerProposal[];design:SourceDesign;margins?:SourceDesign;date?:DateTypography;linkStyle?:{color:string;underlineLinks:false}};
+export type TexTopSkipProposal={sourceId:string;blockId:string;distancePt:number;basis:"literal-article-first-display"};
+export type TexTypographyProposal={topSkip?:TexTopSkipProposal;rows:RowProposal[];gaps:GapProposal[];pitches:TexPitchProposal[];dividers:TexDividerProposal[];design:SourceDesign;margins?:SourceDesign;date?:DateTypography;linkStyle?:{color:string;underlineLinks:false}};
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const bounded=(x:unknown,min:number,max:number):x is number=>typeof x==="number"&&Number.isFinite(x)&&x>=min&&x<=max;
 const font=(x:unknown):x is string=>typeof x==="string"&&pdfSupportedFamily(x);
@@ -109,10 +110,15 @@ export function proposeTexTypography(source:TexTypographySource,review:ImportEvi
  if(paper&&paper===source.declaredPaper)for(const [i,row] of review.rows.entries()){
   const proof=source.sourceTypography[row.sourceId],ref=refs.find(r=>r.sourceId===row.sourceId),node=ref&&occurrences.get(ref.blockId)?.node;
   if(!proof||!ref||!node||!byBlock.get(ref.blockId)?.typography.size||!byBlock.get(ref.blockId)?.typography.font)continue;
+  const top=proof.topSkip;
+  const first=byBlock.get(ref.blockId)?.typography;
+  if(i===0&&children[0]?.id===ref.blockId&&result.margins&&top?.basis==="literal-article-first-display"&&bounded(top.distancePt,9.96,9.97)&&
+    first?.font===declared?.font&&bounded(first?.size,10,60)&&first?.weight===700&&!first.italic&&node.type==="paragraph"&&!node.dates&&!node.trailingDetail)
+    result.topSkip={sourceId:row.sourceId,blockId:ref.blockId,...top};
   const d=proof.divider;
   if(d&&node.type==="section"&&/^#[0-9a-f]{6}$/iu.test(d.color)&&bounded(d.widthPt,.25,3)&&bounded(d.baselineDistancePt,0,24))result.dividers.push({sourceId:row.sourceId,blockId:ref.blockId,...d});
   const pitch=proof.baselinePitch,previous=review.rows[i-1],previousRef=previous&&refs.find(r=>r.sourceId===previous.sourceId);
-  if(pitch&&previous&&previousRef&&pitch.previousSourceId===previous.sourceId&&bounded(pitch.distancePt,.1,120)&&["literal-paragraph","literal-section-entry","literal-section-exit","literal-list-section-entry"].includes(pitch.basis)&&byBlock.get(previousRef.blockId)?.typography.size&&byBlock.get(previousRef.blockId)?.typography.font)
+  if(pitch&&previous&&previousRef&&pitch.previousSourceId===previous.sourceId&&bounded(pitch.distancePt,.1,120)&&["literal-paragraph","literal-section-entry","literal-section-exit","literal-list-section-entry","literal-list-role-entry"].includes(pitch.basis)&&byBlock.get(previousRef.blockId)?.typography.size&&byBlock.get(previousRef.blockId)?.typography.font)
    result.pitches.push({sourceId:row.sourceId,blockId:ref.blockId,previousSourceId:previous.sourceId,previousBlockId:previousRef.blockId,distancePt:pitch.distancePt,basis:pitch.basis});
  }
  return result;

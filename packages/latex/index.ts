@@ -16,6 +16,7 @@ import { portableJpeg, portablePortraitPath } from "./portable-portrait.ts";
 import { applicableEditableFlowPlan, resolveEditableFlowPlan } from "../domain/flow-layout.ts";
 import {portableHangingMarkerCommand} from "./hanging-marker.ts";
 import {portablePlainDetailCommand,portableStyledDetailCommand} from "./trailing-detail.ts";
+import {portableInlineSpaceCommand} from "./inline-space.ts";
 import {portableInlineSizeCommand} from "./inline-size.ts";
 import { portableFlowCommands,portablePanelCommands,portableOffsetPanelCommand,portableTopInsetCommand } from "./portable-flow.ts";
 
@@ -84,9 +85,10 @@ function renderRuns(runs: readonly RichTextRun[]): string {
   // The space stays inside its existing font/mark/link scope, and remains
   // ordinary editable glue (no fixed distance or nonbreaking character).
   let lineHasText=false, previousEndsSpace=false;
-  return runs.map((run) => run.text.replace(/\r\n?/g, "\n").split("\n").map((chunk,index) => {
+  const bodies=runs.map((run) => run.text.replace(/\r\n?/g, "\n").split("\n").map((chunk,index) => {
     if(index){lineHasText=false;previousEndsSpace=false;}
     if (!chunk) return "";
+    if(chunk===" "&&run.spacePt!==undefined){previousEndsSpace=true;return String.raw`\ResumeAIRunSpace{${Number(run.spacePt.toFixed(4))}bp}`; }
     const ink=safeInlineColor(run.color);
     const inlineSize=typeof run.sizePt==="number"&&Number.isFinite(run.sizePt)&&run.sizePt>=6&&run.sizePt<=60?run.sizePt:undefined;
     const boundary=Boolean((ink||inlineSize)&&lineHasText&&!previousEndsSpace&&/^ +/u.test(chunk));
@@ -99,11 +101,31 @@ function renderRuns(runs: readonly RichTextRun[]): string {
     if (run.strike) text = "\\sout{" + text + "}";
     if(ink)text=String.raw`\textcolor[HTML]{${ink.slice(1).toUpperCase()}}{${text}}`;
     if(inlineSize!==undefined)text=String.raw`\ResumeAIRunSize{${length(inlineSize)}}{${text}}`;
-    const target = safeHref(run.href)?.replace(/[{}^~$]/g, (ch) =>
-      "%" + ch.charCodeAt(0).toString(16).toUpperCase())
-      .replace(/[%#&_]/g, (ch) => "\\" + ch);
-    return target ? "\\href{" + target + "}{" + text + "}" : text;
-  }).join("\\par\n")).join("");
+    return text;
+  }));
+  const linked=(href:string,body:string)=>{
+    const target=href.replace(/[{}^~$]/g,ch=>"%"+ch.charCodeAt(0).toString(16).toUpperCase()).replace(/[%#&_]/g,ch=>"\\"+ch);
+    return "\\href{"+target+"}{"+body+"}";
+  };
+  const parts:string[]=[];
+  for(let i=0;i<runs.length;){
+    const href=safeHref(runs[i].href);
+    if(!href){parts.push(bodies[i++].join("\\par\n"));continue;}
+    let end=i+1;
+    while(end<runs.length&&safeHref(runs[end].href)===href)end++;
+    const group=runs.slice(i,end);
+    // Reviewed glue is part of a contiguous native hyperlink, never alone.
+    if(group.some(run=>run.spacePt!==undefined)){
+      let line="";
+      for(const body of bodies.slice(i,end))for(let j=0;j<body.length;j++){
+        if(j){parts.push(line?linked(href,line):"", "\\par\n");line="";}
+        line+=body[j];
+      }
+      if(line)parts.push(linked(href,line));
+    }else for(let j=i;j<end;j++)parts.push(bodies[j].map(chunk=>chunk?linked(href,chunk):"").join("\\par\n"));
+    i=end;
+  }
+  return parts.join("");
 }
 
 type Metric = readonly [scale: number, spacing: number, leading: number, bold?: boolean];
@@ -229,7 +251,7 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
         : "";
       const detailCommand=node.type==="paragraph"&&!node.trailingDetail?.href&&!Object.keys(detailToken).length?"ResumeAIPlainTrailingDetail":"ResumeAIStyledTrailingDetail";
       const text = styledDate?title+"\\hfill {"+styledDate+"}":trailing?
-        "\\"+detailCommand+"{"+title+"}{"+styledTrailing+"}":title;
+        (portable?"\\"+detailCommand+"{"+title+"}{"+styledTrailing+"}":title+"\\hfill {"+styledTrailing+"}"):title;
       if(node.type==="bullet"&&counter)counter.value++;
       const marker=markerKind==="decimal"?String(counter?.value??1)+".":validMarker?markerKinds[markerKind as keyof typeof markerKinds]:"•";
       const markerInk=safeInlineColor(bulletStyle.color)??style.color;
@@ -369,7 +391,7 @@ ${edge}${semanticText}${edge}\par}`);
 ${hasPortrait ? String.raw`\usepackage{graphicx}` + "\n" : ""}\usepackage[normalem]{ulem}
 ${portable?String.raw`\definecolor{ResumeAILink}{HTML}{${design.color.slice(1)}}
 \usepackage[colorlinks=true,urlcolor=ResumeAILink]{hyperref}`:String.raw`\usepackage[hidelinks]{hyperref}`}
-${portable ? portableCommands+"\n" : ""}${rows.some(row=>row.includes("\\ResumeAIHangingBullet{"))?portableHangingMarkerCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIPlainTrailingDetail{"))?portablePlainDetailCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIStyledTrailingDetail{"))?portableStyledDetailCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIRunSize{"))?portableInlineSizeCommand+"\n":""}${nativeColumns?portableFlowCommands+"\n":""}${nativePanels?portablePanelCommands+"\n":""}${nativePanelOffsets?portableOffsetPanelCommand+"\n":""}${nativeTop?portableTopInsetCommand+"\n":""}${fontCommand("setmainfont",design.font)}${fontAliases.size?"\n"+[...fontAliases].map(([spec,name])=>spec.replace(/^\\fontspec/,"\\newfontfamily\\"+name)).join("\n"):""}
+${portable ? portableCommands+"\n" : ""}${rows.some(row=>row.includes("\\ResumeAIHangingBullet{"))?portableHangingMarkerCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIPlainTrailingDetail{"))?portablePlainDetailCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIStyledTrailingDetail{"))?portableStyledDetailCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIRunSize{"))?portableInlineSizeCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIRunSpace{"))?portableInlineSpaceCommand+"\n":""}${nativeColumns?portableFlowCommands+"\n":""}${nativePanels?portablePanelCommands+"\n":""}${nativePanelOffsets?portableOffsetPanelCommand+"\n":""}${nativeTop?portableTopInsetCommand+"\n":""}${fontCommand("setmainfont",design.font)}${fontAliases.size?"\n"+[...fontAliases].map(([spec,name])=>spec.replace(/^\\fontspec/,"\\newfontfamily\\"+name)).join("\n"):""}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0pt}

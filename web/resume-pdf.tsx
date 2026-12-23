@@ -1,9 +1,9 @@
 import React from "react";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import { Document, Font, Image, Link, Page, Text, View, pdf } from "@react-pdf/renderer";
-import { safeHref } from "../packages/domain/rich-text.ts";
 import { capturePrintPages } from "./Preview.tsx";
 import type { PrintPage, TextInk } from "./print-geometry.ts";
+import { groupFixedSpaceInkLinks } from "./pdf-inline-space.ts";
 import { pdfTextValue } from "./pdf-text.ts";
 import { defaultFontName, pdfSupportedFamily } from "../packages/fonts/catalog.ts";
 import { prepareRemoteFont, usedRemoteFamilies } from "./remote-resume-fonts.ts";
@@ -80,13 +80,17 @@ function PdfInkLine({ line, remote }: { line: TextInk[]; remote: ReadonlyMap<str
       ...inkStyle(first, remote), textDecoration: undefined, position:"absolute",
       top:Math.min(...line.map((r)=>r.y)), left:x, width, lineHeight:1, textAlign:first.align,
     }}>
-      {line.map((item,n) => {
-        const ink=inkStyle(item, remote);
-        const href=safeHref(item.href);
-        const tokens=pdfTextValue(item.text).split(/(₹+)/u).filter(Boolean).map((value,i) =>
-          /^₹+$/u.test(value) ? <Text key={i} style={{fontFamily:"Inter Latin Extended"}}>{value}</Text> : value,
-        );
-        return href ? <Link src={href} key={n} style={ink}>{tokens}</Link> : <Text key={n} style={ink}>{tokens}</Text>;
+      {groupFixedSpaceInkLinks(line).map(({items,href},n) => {
+        const content=items.map((item,m)=>{
+          const ink=inkStyle(item, remote);
+          const tokens=pdfTextValue(item.text).split(/(₹+)/u).filter(Boolean).map((value,i) =>
+            /^₹+$/u.test(value) ? <Text key={i} style={{fontFamily:"Inter Latin Extended"}}>{value}</Text> : value,
+          );
+          return {ink,tokens,key:m};
+        });
+        if(content.length===1)return href?<Link src={href} key={n} style={content[0].ink}>{content[0].tokens}</Link>:<Text key={n} style={content[0].ink}>{content[0].tokens}</Text>;
+        const children=content.map(({ink,tokens,key})=><Text key={key} style={ink}>{tokens}</Text>);
+        return href?<Link src={href} key={n} style={content[0].ink}>{children}</Link>:<Text key={n}>{children}</Text>;
       })}
     </Text>
   );

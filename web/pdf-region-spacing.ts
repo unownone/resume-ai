@@ -1,3 +1,6 @@
+import {proposePdfRunSizes} from "./pdf-run-size-review.ts";
+import {proposePdfRunEmphasis} from "./pdf-run-emphasis.ts";
+import {continuationSourceIds} from "./pdf-continuation-review.ts";
 import type {TrailingDetailPair} from "./pdf-trailing-detail-review.ts";
 import type {ResumeNode} from "../packages/domain/types.ts";
 import type {ImportEvidence} from "../server/import-evidence.ts";
@@ -25,22 +28,41 @@ function observations(i:Input,metrics:readonly RegionParagraphMetric[],allowTerm
  const assign=(ns:readonly ResumeNode[],segment:number,region:RegionParagraphMetric["region"])=>flat(ns).forEach(n=>locations.set(n.id,{segment,region}));
  resolved.forEach((s,k)=>{if(s.mode==="single")assign(s.main,k,"main");else{assign(s.lead,k,"lead");assign(s.left,k,"left");assign(s.right,k,"right");}});
  const nodes=new Map(flat(children).map(n=>[n.id,n]));
+ const mixedSizes=new Map(proposePdfRunSizes(source,review,provenance,proofChildren).map(p=>[p.blockId,p]));
+ const mixedEmphasis=new Map(proposePdfRunEmphasis(source,review,provenance,proofChildren).map(p=>[p.blockId,p]));
  return review.rows.flatMap(row=>{
   const refs=provenance.filter(p=>p.sourceId===row.sourceId&&p.page===row.page);
   if(refs.length!==1||row.page===undefined)return [];
   const id=refs[0].blockId,node=nodes.get(id),loc=locations.get(id),page=source.pages.find(p=>p.page===row.page),g=page?.rows.find(g=>g.sourceId===row.sourceId),name=source.observedFaceNames?.[row.sourceId],face=name&&exactBundledPdfFace(name);
-  if(!node||!loc||!page||loc.segment!==page.page-1||!g?.measuredSizePt||!face||node.text!==row.runs.map(r=>r.text).join("")||node.dates!==row.date?.text||node.trailingDetail?.text!==row.detail?.text||node.typography?.font!==face.font||node.typography.weight!==face.weight||!!node.typography.italic!==face.italic||node.typography.size!==g.measuredSizePt||node.richText?.some(r=>r.bold||r.italic))return [];
+  if(!node||!loc||!page||loc.segment!==page.page-1||!g||node.text!==row.runs.map(r=>r.text).join("")||node.dates!==row.date?.text||node.trailingDetail?.text!==row.detail?.text)return [];
+  let size=g.measuredSizePt,mixed=false;
+  const uniform=!!size&&!!face&&node.typography?.font===face.font&&node.typography.weight===face.weight&&!!node.typography.italic===face.italic&&node.typography.size===size&&!node.richText?.some(r=>r.bold||r.italic);
+  if(!uniform){
+   if(node.type!=="paragraph"||node.children?.length||row.date||row.detail||joins.some(j=>continuationSourceIds(j).includes(row.sourceId))||!mixedEmphasis.has(id)&&!mixedSizes.has(id)||!node.typography?.font)return [];
+   const text=node.text,spans=source.visualEvidence?.rows[row.sourceId];if(!spans?.length)return [];
+   const actual=new Array<{weight:number;italic:boolean;size:number|undefined}|undefined>(text.length);let cursor=0;
+   for(const run of richTextForNode(node)){for(let k=0;k<run.text.length;k++)if(/\S/u.test(run.text[k]))actual[cursor+k]={weight:run.bold?700:node.typography.weight??400,italic:!!(run.italic||node.typography.italic),size:run.sizePt??node.typography.size};cursor+=run.text.length;}
+   if(cursor!==text.length)return [];
+   const covered=new Set<number>();let first:{font:string;weight:number;italic:boolean;size:number}|undefined;
+   for(const span of spans){if(!span.text.trim())continue;const f=span.faceName&&exactBundledPdfFace(span.faceName),s=span.sizePt;
+    if(!f||!s||!Number.isInteger(span.paintIndex)||!Number.isInteger(span.start)||!Number.isInteger(span.end)||text.slice(span.start,span.end)!==span.text||Math.abs(span.bbox[3]-g.bbox[3])>.05||f.font!==node.typography.font)return [];
+    first??={...f,size:s};for(let k=span.start;k<span.end;k++)if(/\S/u.test(text[k])){const a=actual[k];if(covered.has(k)||!a||a.weight!==f.weight||a.italic!==f.italic||a.size!==s)return [];covered.add(k);}
+   }
+   if(!first||first.weight!==node.typography.weight||first.italic!==!!node.typography.italic||first.size!==node.typography.size||actual.some((a,k)=>a&&!covered.has(k)))return [];
+   size=first.size;mixed=true;
+  }
+  if(!size)return [];
   const matching=metrics.filter(m=>m.id===id&&m.segment===loc.segment&&m.region===loc.region);
   if(matching.length!==1)return [];
-  const m=matching[0],index=source.evidence.rows.findIndex(r=>r.sourceId===row.sourceId),join=joins.find(j=>j.firstSourceId===row.sourceId),date=dates.find(d=>d.roleSourceId===row.sourceId),detail=details?.find(d=>d.labelSourceId===row.sourceId),expectedLines=join?2:1;
+  const m=matching[0],index=source.evidence.rows.findIndex(r=>r.sourceId===row.sourceId),join=joins.find(j=>j.firstSourceId===row.sourceId),date=dates.find(d=>d.roleSourceId===row.sourceId),detail=details?.find(d=>d.labelSourceId===row.sourceId),expectedLines=join?continuationSourceIds(join).length:1;
   // A source's final independently measured one-line paragraph may still
   // wrap naturally in the editable candidate. Never force-wrap it or use it
   // as a preceding baseline for any other source row.
   const terminalWrap=allowTerminalWrap&&expectedLines===1&&m.lines===2&&!join&&!date&&!detail&&node.type==="paragraph"&&page.rows.at(-1)?.sourceId===row.sourceId;
-  if(index<0||m.lines!==expectedLines&&!terminalWrap||!close(m.size,g.measuredSizePt,.1)||![m.top,m.height,m.baseline,m.marginBefore,m.left,m.lineHeight].every(Number.isFinite)||m.marginBefore<0)return [];
+  if(index<0||m.lines!==expectedLines&&!terminalWrap||!close(m.size,size,.1)||![m.top,m.height,m.baseline,m.marginBefore,m.left,m.lineHeight].every(Number.isFinite)||m.marginBefore<0)return [];
   let internalPitch:number|undefined;
-  if(join){const next=page.rows.find(g=>g.sourceId===join.nextSourceId),nextFace=source.observedFaceNames?.[join.nextSourceId];if(!next||next.measuredSizePt!==g.measuredSizePt||nextFace!==name)return [];const d=next.bbox[3]-g.bbox[3];if(d<g.measuredSizePt||d>1.5*g.measuredSizePt)return [];internalPitch=d;}
-  return [{id,index,end:index+(join||date||detail?1:0),size:g.measuredSizePt,name,sourceLeft:g.bbox[0],sourceBaseline:g.bbox[3],lines:expectedLines,internalPitch,date:!!(date||detail),terminalWrap,m,...loc}];
+  if(join){let prior=g;for(const id of continuationSourceIds(join).slice(1)){const next=page.rows.find(r=>r.sourceId===id);if(!next||next.measuredSizePt!==g.measuredSizePt||source.observedFaceNames?.[id]!==name)return [];const d=next.bbox[3]-prior.bbox[3];if(d<size||d>1.5*size||internalPitch!==undefined&&Math.abs(d-internalPitch)>.25)return [];internalPitch??=d;prior=next;}}
+  return [{id,index,end:index+(join?expectedLines-1:date||detail?1:0),size,name,mixed,sourceLeft:g.bbox[0],sourceBaseline:g.bbox[3],lines:expectedLines,internalPitch,date:!!(date||detail),terminalWrap,m,...loc}];
  });
 }
 const neighbors=(a:ReturnType<typeof observations>[number],b:ReturnType<typeof observations>[number])=>a.segment===b.segment&&a.region===b.region&&a.end+1===b.index;
@@ -50,7 +72,7 @@ const neighbors=(a:ReturnType<typeof observations>[number],b:ReturnType<typeof o
 function terminalPairs(i:Input,metrics:readonly RegionParagraphMetric[]){
  const rows=observations(i,metrics,true),out:{a:typeof rows[number];b:typeof rows[number];p:number}[]=[];
  for(let k=1;k<rows.length;k++){const a=rows[k-1],b=rows[k],p=b.sourceBaseline-a.sourceBaseline;
-  if(!b.terminalWrap||a.terminalWrap||a.m.lines!==1||a.date||!neighbors(a,b)||a.name!==b.name||a.size!==b.size||!close(a.sourceLeft,b.sourceLeft,.75)||p<a.size||p>1.35*a.size)continue;
+  if(a.mixed||b.mixed||!b.terminalWrap||a.terminalWrap||a.m.lines!==1||a.date||!neighbors(a,b)||a.name!==b.name||a.size!==b.size||!close(a.sourceLeft,b.sourceLeft,.75)||p<a.size||p>1.35*a.size)continue;
   if(!rows.some(r=>r.id!==a.id&&r.id!==b.id&&r.segment===a.segment&&r.region===a.region&&r.name===a.name&&r.size===a.size&&r.internalPitch!==undefined&&close(r.internalPitch,p,.15)))continue;
   out.push({a,b,p});
  }return out;
@@ -60,7 +82,7 @@ export function proposeRegionPitches(i:Input,metrics:readonly RegionParagraphMet
  const push=(a:typeof rows[number],p:number)=>out.push({blockId:a.id,lineHeight:round(p/a.size,10000),sourcePitch:round(p)});
  for(const a of rows)if(a.internalPitch)push(a,a.internalPitch);
  const pairs:{a:typeof rows[number];b:typeof rows[number];p:number}[]=[];
- for(let k=0;k+1<rows.length;k++){const a=rows[k],b=rows[k+1],p=b.sourceBaseline-a.sourceBaseline;if(!neighbors(a,b)||a.lines!==1||b.lines!==1||a.date||b.date||a.name!==b.name||a.size!==b.size||!close(a.sourceLeft,b.sourceLeft,.75)||p<a.size||p>1.5*a.size)continue;pairs.push({a,b,p});}
+ for(let k=0;k+1<rows.length;k++){const a=rows[k],b=rows[k+1],p=b.sourceBaseline-a.sourceBaseline;if(a.mixed||b.mixed||!neighbors(a,b)||a.lines!==1||b.lines!==1||a.date||b.date||a.name!==b.name||a.size!==b.size||!close(a.sourceLeft,b.sourceLeft,.75)||p<a.size||p>1.5*a.size)continue;pairs.push({a,b,p});}
  for(const q of pairs){if(!pairs.some(r=>r!==q&&r.a.segment===q.a.segment&&r.a.region===q.a.region&&r.a.name===q.a.name&&r.a.size===q.a.size&&close(r.a.sourceLeft,q.a.sourceLeft,.75)&&close(r.p,q.p,.15)))continue;push(q.a,q.p);push(q.b,q.p);}
  for(const {a,b,p} of terminalPairs(i,metrics)){for(const r of [a,b])if(r.m.lineHeight>p+.05)push(r,p);}
  return out.filter((p,k)=>out.findIndex(q=>q.blockId===p.blockId)===k&&out.every(q=>q.blockId!==p.blockId||close(q.lineHeight,p.lineHeight,.015)));
@@ -72,7 +94,7 @@ export function proposeRegionLead(i:Input,metrics:readonly RegionParagraphMetric
  const rows=observations(i,metrics),pitch:RegionPitch[]=[],gaps:RegionGap[]=[];
  for(let segment=0;segment<i.plan.length;segment++){
   const leads=metrics.filter(m=>m.segment===segment&&m.region==="lead"),[a,b]=rows.filter(r=>r.segment===segment&&r.region==="lead");
-  if(!a||!b||leads[0]!==a.m||leads[1]!==b.m||!neighbors(a,b)||a.lines!==1||b.lines!==1||a.date||b.date||a.size<b.size*1.2||!close(a.sourceLeft,b.sourceLeft,.75)||
+  if(!a||!b||a.mixed||b.mixed||leads[0]!==a.m||leads[1]!==b.m||!neighbors(a,b)||a.lines!==1||b.lines!==1||a.date||b.date||a.size<b.size*1.2||!close(a.sourceLeft,b.sourceLeft,.75)||
      a.m.inkDescentPt===undefined||b.m.inkAscentPt===undefined||!close(a.m.height,a.m.lineHeight)||!close(b.m.height,b.m.lineHeight)||!close(b.m.top-a.m.top,a.m.height+b.m.marginBefore))continue;
   const sourcePitch=b.sourceBaseline-a.sourceBaseline,candidatePitch=b.m.baseline-a.m.baseline;
   if(sourcePitch<b.size*.95||sourcePitch>=a.size||candidatePitch<=sourcePitch+.3)continue;
@@ -81,7 +103,22 @@ export function proposeRegionLead(i:Input,metrics:readonly RegionParagraphMetric
   const ratio=Math.min(1,need/available);
   pitch.push({blockId:a.id,lineHeight:round(Math.max(1,(a.m.lineHeight-ea*ratio)/a.size),10000),sourcePitch:round(sourcePitch)},{blockId:b.id,lineHeight:round(Math.max(1,(b.m.lineHeight-eb*ratio)/b.size),10000),sourcePitch:round(sourcePitch)});
   gaps.push({blockId:b.id,spaceBefore:0,sourcePitch:round(sourcePitch),candidatePitch:round(candidatePitch)});
- }return {pitch,gaps};
+ }
+ for(let k=1;k<rows.length;k++){
+  const a=rows[k-1],b=rows[k],m=a.m,n=b.m;
+  if(a.mixed||!b.mixed||a.date||b.date||a.lines<2||!a.internalPitch||b.lines!==1||!neighbors(a,b)||!close(a.sourceLeft,b.sourceLeft,.75)||!close(m.left,n.left,.75)||pitch.some(p=>p.blockId===b.id)||m.lastBaseline===undefined||!Number.isFinite(m.lastBaseline)||!close(m.lastBaseline-m.baseline,(m.lines-1)*m.lineHeight,.35)||!close(n.top-m.top,m.height+n.marginBefore))continue;
+  const ordered=metrics.filter(v=>v.segment===a.segment&&v.region===a.region);
+  if(ordered.indexOf(n)!==ordered.indexOf(m)+1)continue;
+  const sourcePitch=b.sourceBaseline-(a.sourceBaseline+(a.lines-1)*a.internalPitch),candidatePitch=n.baseline-m.lastBaseline;
+  if(!close(sourcePitch,a.internalPitch,.25)||sourcePitch<b.size*.95||candidatePitch<=sourcePitch+.3||n.marginBefore<0)continue;
+  const intrinsic=candidatePitch-n.marginBefore,need=2*(intrinsic-sourcePitch),available=n.lineHeight-b.size;
+  if(!Number.isFinite(need)||need<=.05||available<=.05)continue;
+  const ratio=Math.min(1,need/available),lineHeight=round(Math.max(1,(n.lineHeight-available*ratio)/b.size),10000);
+  if(lineHeight>=n.lineHeight/b.size-.001)continue;
+  pitch.push({blockId:b.id,lineHeight,sourcePitch:round(sourcePitch)});
+  gaps.push({blockId:b.id,spaceBefore:0,sourcePitch:round(sourcePitch),candidatePitch:round(candidatePitch)});
+ }
+ return {pitch,gaps};
 }
 export function proposeRegionGaps(i:Input,metrics:readonly RegionParagraphMetric[]):RegionGap[]{
  const rows=observations(i,metrics),out:RegionGap[]=[];

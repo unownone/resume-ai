@@ -4,16 +4,18 @@ import type { ResumeDesign, Typography, DateTypography } from "../domain/types.t
 export type StaticTexTypography={
  baseSize?:number;
  normalBaselinePt?:number;
+ topSkipPt?:number;
  mainFont?:string;
  switches:ReadonlyMap<string,string>;
  size:(name:string)=>{size:number;lineHeight?:number}|undefined;
  margins?:Pick<ResumeDesign,"marginTop"|"marginRight"|"marginBottom"|"marginLeft">;
  paragraphGap?:number;
- list?:{itemGap:number;boundaryGap:number;indentPt:number};
+ list?:{itemGap:number;boundaryGap:number;indentPt:number;marker?:TexItemizeGeometry};
  ink?:{defaultColor?:string;colors:ReadonlyMap<string,string>;linkColor?:string;underlineLinks?:false};
  wrappers:ReadonlyMap<string,{kind:"section";size:string;bold:true;colorName?:string;spacing?:{prePt:number;ruleBeforePt:number;ruleAfterPt:number;ruleWidthPt:number;ruleColorName:string}}|{kind:"role";bold:true;italicDate:true}>;
 };
-export type TexSourceRowTypography=Pick<Typography,"font"|"size"|"weight"|"lineHeight"|"spaceBefore"|"italic"|"color"> & {date?:DateTypography;gapBasis?:"literal-item-gap"|"literal-list-boundary";previousSourceId?:string;baselinePitch?:{previousSourceId:string;distancePt:number;basis:"literal-paragraph"|"literal-section-entry"|"literal-section-exit"|"literal-list-section-entry"};divider?:{color:string;widthPt:number;baselineDistancePt:number}};
+export type TexItemizeGeometry={bodyIndentPt:number;labelGapPt:number;marker:"bullet";font:string;sizePt:number;weight:400;italic:false};
+export type TexSourceRowTypography=Pick<Typography,"font"|"size"|"weight"|"lineHeight"|"spaceBefore"|"italic"|"color"> & {itemize?:TexItemizeGeometry;date?:DateTypography;gapBasis?:"literal-item-gap"|"literal-list-boundary";previousSourceId?:string;baselinePitch?:{previousSourceId:string;distancePt:number;basis:"literal-paragraph"|"literal-section-entry"|"literal-section-exit"|"literal-list-section-entry"|"literal-list-role-entry"};topSkip?:{distancePt:number;basis:"literal-article-first-display"};divider?:{color:string;widthPt:number;baselineDistancePt:number}};
 const bp=(texPt:number)=>Math.round(texPt*72/72.27*10000)/10000;
 const physicalPt=(raw:string)=>{
  const match=/^([0-9]{1,3}(?:\.[0-9]{1,5})?)\s*(pt|bp|mm|cm|in)$/.exec(raw.trim());if(!match)return;
@@ -40,7 +42,7 @@ function literalMap(raw:string):Map<string,string>|undefined{
  }return out;
 }
 
-export function staticTexTypography(root:string,declarations:readonly string[],allSource:readonly string[],hasLocalArticle:boolean):StaticTexTypography{
+export function staticTexTypography(root:string,declarations:readonly string[],allSource:readonly string[],hasLocalArticle:boolean,localFiles:readonly string[]=[]):StaticTexTypography{
  const pre=declarations.join("\n"),all=allSource.join("\n");
  const switches=new Map<string,string>(),wrappers=new Map<string,StaticTexTypography["wrappers"] extends ReadonlyMap<string,infer V>?V:never>();
  const empty:StaticTexTypography={switches,wrappers,size:()=>undefined};
@@ -135,5 +137,37 @@ export function staticTexTypography(root:string,declarations:readonly string[],a
   if(kv?.size===5&&itemGap!==undefined&&top!==undefined&&indent!==undefined&&physicalPt(kv.get("parsep")??"")===0&&physicalPt(kv.get("partopsep")??"")===0&&itemGap<=40&&top+paragraphGap<=80)
    list={itemGap,boundaryGap:Math.round((top+paragraphGap)*10000)/10000,indentPt:indent};
  }
- return {baseSize:size("normalsize")?.size,normalBaselinePt:safeLeading?bp(sizes[num].normalsize[1]):undefined,mainFont,switches,size,margins,paragraphGap,list,wrappers,ink};
+ // Standard 10pt article first-level itemize labelsep=.5em (5 TeX pt).
+ const localNames=localFiles.filter(x=>/\.sty$/i.test(x)).map(x=>x.split("/").at(-1)!.slice(0,-4));
+ const allowedListPackages=new Set(["fontspec","geometry","enumitem","xcolor","hyperref","graphicx",...localNames]);
+ const safeLocalList=!localFiles.some(x=>/(?:^|\/)(?:enumitem|fontspec|article|size1[012]|latex)\.(?:sty|cls|clo|ltx)$/i.test(x));
+ const safeListPreamble=pre.split("\n").every(line=>{
+  const x=line.trim();if(!x)return true;
+  const macro=/^\\newcommand\s*\{\\([A-Za-z]+)\}/.exec(x);
+  if(macro)return wrappers.has(macro[1]);
+  return /^\\(?:documentclass|ProvidesPackage|usepackage|RequirePackage|setmainfont|newfontfamily|geometry|definecolor|hypersetup|pagestyle|raggedright|setlist)\b/.test(x)||/^\\setlength\s*\{\\(?:parindent|parskip)\}/.test(x);
+ });
+ if(list&&article&&num===10&&mainFont&&safeSize&&safeLocalList&&safeListPreamble&&
+    packageMatches.length===count(pre,"usepackage")+count(pre,"RequirePackage")&&packages.every(p=>allowedListPackages.has(p))&&
+    !/\\(?:labelsep|labelwidth|labelindent|itemindent|leftmargin(?:i{1,3}|iv|v|vi)?|rightmargin|makelabel|labelitem(?:i{1,3}|iv|font)|textbullet|setlistdepth|newlist|renewlist|setlabel|fontencoding|fontfamily|fontseries|fontshape|mathversion|AtEndPreamble|AtBeginEnvironment|BeforeBeginEnvironment|AfterEndEnvironment|AddToHook|list|trivlist|advance|multiply|divide|dimexpr|glueexpr)\b/.test(all)&&
+    !/\\begin\s*\{(?:enumerate|description|list|trivlist)\}/.test(all)&&
+    !/\\(?:newcommand|providecommand)\s*\{?\s*\\(?:item|itemize|enditemize|normalfont|normalsize|selectfont)\b/.test(all)&&
+    list.indentPt>=bp(8)&&list.indentPt<=80){
+   list.marker={bodyIndentPt:list.indentPt,labelGapPt:bp(5),marker:"bullet",font:mainFont,sizePt:bp(10),weight:400,italic:false};
+ }
+ // Standard 10pt article size10.clo initializes topskip to 10 TeX pt.
+ // Require exact known geometry, packages, and a static literal preamble.
+ const topPackages=new Set(["fontspec","geometry","enumitem","xcolor","hyperref","graphicx"]);
+ const safeTopPreamble=pre.split("\n").every(line=>{
+   const x=line.trim();if(!x)return true;
+   const macro=/^\\newcommand\s*\{\\([A-Za-z]+)\}/u.exec(x);
+   if(macro)return wrappers.has(macro[1]);
+   return /^\\(?:documentclass\s*\[[^\]{}]+\]\s*\{article\}|(?:usepackage|RequirePackage)\s*\{[A-Za-z0-9,-]+\}|setmainfont\s*\{[^{}\\]+\}|newfontfamily\s*\\[A-Za-z]+\s*\{[^{}\\]+\}|geometry\s*\{[^{}\\]+\}|definecolor\s*\{[A-Za-z][A-Za-z0-9]*\}\s*\{HTML\}\s*\{[A-Fa-f0-9]{6}\}|hypersetup\s*\{(?:[^{}\\]|\{[^{}\\]*\})*\}|pagestyle\s*\{empty\}|raggedright|setlist\s*\[itemize\]\s*\{[^{}\\]+\}|setlength\s*\{\\(?:parindent|parskip)\}\s*\{[0-9.]+(?:pt|bp|mm)\})$/u.test(x);
+ });
+ const topSkipPt=article&&num===10&&safeSize&&safeLeading&&margins&&mainFont&&safeTopPreamble&&
+   !localFiles.some(f=>/\.(?:sty|cls|clo|ltx)$/iu.test(f))&&packageMatches.length===count(pre,"usepackage")+count(pre,"RequirePackage")&&
+   packages.includes("geometry")&&packages.includes("fontspec")&&packages.every(p=>topPackages.has(p))&&
+   !/\\(?:topskip|topmargin|headheight|headsep|footskip|voffset|enlargethispage|newgeometry|restoregeometry|loadgeometry|shipout|output|AtBeginShipout|AddToHook|fontdimen|fontspec|defaultfontfeatures|addfontfeatures|DeclareFontShape|vfil|vfill|vskip|kern|raisebox|smash|nointerlineskip|offinterlineskip|maketitle|titlepage|thispagestyle|newpage|clearpage|pagebreak)\b/u.test(all)&&
+   !/\\(?:newcommand|providecommand|newfontfamily)\s*\{?\s*\\(?:topskip|Huge|huge|LARGE|Large|large|normalsize|par|raggedright|bfseries)\b/u.test(all)?bp(10):undefined;
+ return {baseSize:size("normalsize")?.size,normalBaselinePt:safeLeading?bp(sizes[num].normalsize[1]):undefined,mainFont,switches,size,margins,paragraphGap,list,wrappers,ink,...(topSkipPt!==undefined?{topSkipPt}:{})};
 }
