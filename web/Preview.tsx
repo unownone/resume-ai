@@ -1,5 +1,6 @@
 import {measureTexMarker,type TexBlockMarkerMeasure} from "./measure-tex-marker.ts";
 import {measureNaturalWords,type NaturalWordsMetric} from "./measure-natural-words.ts";
+import {exactPdfFaceCoversText} from "./pdf-font-review.ts";
 import {measureSourceTrackingOfBlock} from "./measure-source-tracking.ts";
 import type {SourceTrackingMetric} from "./pdf-source-tracking-review.ts";
 import { resumeRowMetrics as metrics } from "../packages/domain/row-metrics.ts";
@@ -659,7 +660,7 @@ function measurePages(model: ReturnType<typeof compose>, container: HTMLElement)
 }
 
 export type RegionParagraphMetric=ParagraphMetric & {segment:number;region:"lead"|"left"|"right"|"main";lines:number;lineHeight:number;size:number;left:number;panelTop?:number;panelBottom?:number};
-export type ParagraphMetric={id:string;top:number;height:number;marginBefore:number;baseline:number;lastBaseline?:number;lineCount?:number;sizePt?:number;lineHeightPt?:number;singleLine?:boolean;inkAscentPt?:number;inkDescentPt?:number;tracking?:SourceTrackingMetric;naturalWords?:NaturalWordsMetric;markerGlyph?:TexBlockMarkerMeasure};
+export type ParagraphMetric={id:string;top:number;height:number;marginBefore:number;baseline:number;lastBaseline?:number;lineCount?:number;sizePt?:number;lineHeightPt?:number;singleLine?:boolean;inkAscentPt?:number;inkDescentPt?:number;inkFace?:{font:string;weight:number;italic:boolean};tracking?:SourceTrackingMetric;naturalWords?:NaturalWordsMetric;markerGlyph?:TexBlockMarkerMeasure};
 /** Measure the ordinary unscaled flow before pagination, using the same Sheet
  * as the editor. Baseline markers are temporary, zero-sized and must not alter
  * any block geometry. Only verified observations are returned. */
@@ -717,7 +718,7 @@ function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMet
      const restored=block.getBoundingClientRect();
      if(withMarker&&Number.isFinite(measured)&&measured>=baseline-.02&&Math.abs(withMarker.height-before.height)<.02&&Math.abs(withMarker.top-before.top)<.02&&Math.abs(restored.height-before.height)<.02&&Math.abs(restored.top-before.top)<.02)lastBaseline=(measured-sheetRect.top)*pixels;
    }
-   let ink:Pick<ParagraphMetric,"sizePt"|"lineHeightPt"|"singleLine"|"inkAscentPt"|"inkDescentPt">={};
+   let ink:Pick<ParagraphMetric,"sizePt"|"lineHeightPt"|"singleLine"|"inkAscentPt"|"inkDescentPt"|"inkFace">={};
    const parent=first.parentElement,range=document.createRange();range.selectNodeContents(first);
    if(parent&&block.textContent?.trim()===first.textContent?.trim()&&range.getClientRects().length===1){
     const fontStyle=getComputedStyle(parent),ctx=document.createElement("canvas").getContext("2d");
@@ -725,7 +726,15 @@ function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMet
     if(ctx&&Number.isFinite(fs)&&Number.isFinite(lh)){
      ctx.font=`${fontStyle.fontStyle} ${fontStyle.fontWeight} ${fontStyle.fontSize} ${fontStyle.fontFamily}`;
      const bounds=ctx.measureText(first.textContent||"");
-     if(Number.isFinite(bounds.actualBoundingBoxAscent)&&Number.isFinite(bounds.actualBoundingBoxDescent))ink={sizePt:fs*pixels,lineHeightPt:lh*pixels,singleLine:true,inkAscentPt:bounds.actualBoundingBoxAscent*pixels,inkDescentPt:bounds.actualBoundingBoxDescent*pixels};
+     if(Number.isFinite(bounds.actualBoundingBoxAscent)&&Number.isFinite(bounds.actualBoundingBoxDescent)){
+      const family=fontStyle.fontFamily.split(",")[0].trim().replace(/^["']|["']$/gu,""),weight=parseFloat(fontStyle.fontWeight),font=family.endsWith(" Resume")?family.slice(0,-7):"";
+      const face={font,weight,italic:fontStyle.fontStyle==="italic"};
+      const text=first.textContent??"";
+      const loaded=["Inter","Instrument Sans","Source Serif 4","Noto Sans","Space Grotesk","Raleway"].includes(font)&&
+        ["normal","italic"].includes(fontStyle.fontStyle)&&exactPdfFaceCoversText(face,text)&&[...document.fonts].some(f=>f.status==="loaded"&&f.family.replace(/^["']|["']$/gu,"")===family&&f.weight===String(weight)&&(f.style||"normal")===fontStyle.fontStyle)&&
+        document.fonts.check(`${fontStyle.fontStyle} ${weight} ${fs}px "${family}"`,text);
+      ink={sizePt:fs*pixels,lineHeightPt:lh*pixels,singleLine:true,inkAscentPt:bounds.actualBoundingBoxAscent*pixels,inkDescentPt:bounds.actualBoundingBoxDescent*pixels,...(loaded?{inkFace:face}:{})};
+     }
     }
    }
    let regional:Partial<RegionParagraphMetric>={};

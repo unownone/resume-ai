@@ -145,5 +145,24 @@ class StrictGateTest(unittest.TestCase):
             module.audit(manifest,self.root/"out")
 
 
+
+class VerifiedLiteralWrapTest(unittest.TestCase):
+    def test_only_independently_witnessed_literal_wrap_can_pass(self):
+        dom=dict(token="month-end",left="month-",right="end",hyphenRect=[530,100,534,110],rightRect=[42,112,48,122])
+        pdf=dict(left="month-",right="end",hyphenRect=[530.2,100.1,534.1,110],rightRect=[42.1,112,48.1,122.1])
+        common=dict(links=[],images=0,size=[612,792])
+        a=dict(common,text="Reduced month-end review delays.",literalHyphenWraps=[dom])
+        b=dict(common,text="Reduced month-\nend review delays.",literalHyphenWraps=[pdf])
+        self.assertFalse(page_structure(a,b)["passed"])
+        yes=page_structure(a,b,allow_verified_dom_wraps=True)
+        self.assertTrue(yes["passed"]);self.assertEqual(len(yes["verified_literal_hyphen_wraps"]),1)
+        for actual in [dict(b,literalHyphenWraps=[]),dict(b,text="Reduced month\nend review delays."),
+                       dict(b,text="Reduced month-\nend delays."),
+                       dict(b,text="Reduced month-\nend review delays.",literalHyphenWraps=[dict(pdf,rightRect=[535,100,542,110])]),
+                       dict(b,text="Reduced month- extra end review delays."),
+                       dict(b,text="Reduced month-\nend review delays.",links=["https://other.test"])]:
+            self.assertFalse(page_structure(a,actual,allow_verified_dom_wraps=True)["passed"])
+        self.assertFalse(page_structure(dict(a,text="Reduced month-end month-end review delays."),b,allow_verified_dom_wraps=True)["passed"])
+
 if __name__=="__main__":
     unittest.main()

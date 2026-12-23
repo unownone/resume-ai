@@ -1,3 +1,5 @@
+import {proposeTexEditableFlow} from "./tex-flow-review.ts";
+import {validateEditableFlowPlan,type EditableFlowPlan} from "../packages/domain/flow-layout.ts";
 import type {ResumeNode,ResumeDesign,ParagraphDivider} from "../packages/domain/types.ts";
 import type {ImportEvidence} from "../server/import-evidence.ts";
 import {stageImport} from "../server/import-evidence.ts";
@@ -42,6 +44,10 @@ export function proposeTexCompactLeading(i:TexMeasuredInput,metrics:readonly Met
  for(let k=1;k<rows.length;k++){
   const a=rows[k-1],b=rows[k],p=i.typography.pitches.find(p=>p.blockId===b.id&&p.previousBlockId===a.id),m=a.m,n=b.m;
   if(!p||p.basis!=="literal-paragraph"||p.previousSourceId!==a.sourceId||a.index+1!==b.index||!sameRegion(m,n)||!m.singleLine||!n.singleLine||m.sizePt===undefined||n.sizePt===undefined||m.lineHeightPt===undefined||n.lineHeightPt===undefined||m.inkDescentPt===undefined||n.inkAscentPt===undefined||m.sizePt<n.sizePt*1.2||p.distancePt<n.sizePt*.95||p.distancePt>=m.sizePt||!close(n.top-m.top,m.height+n.marginBefore)||!close(m.height,m.lineHeightPt)||!close(n.height,n.lineHeightPt))continue;
+  // Different authored display/body faces may have independent ascenders.
+  // Do not compact them based on CSS/requested family alone.
+  const matchesFace=(metric:Metric,node:ResumeNode)=>!!metric.inkFace&&metric.inkFace.font===node.typography?.font&&metric.inkFace.weight===node.typography?.weight&&metric.inkFace.italic===!!node.typography?.italic;
+  if(a.node.typography?.font!==b.node.typography?.font&&(!matchesFace(m,a.node)||!matchesFace(n,b.node)))continue;
   const actual=n.baseline-m.baseline,need=2*(actual-n.marginBefore-p.distancePt),ea=Math.max(0,m.lineHeightPt-m.sizePt),eb=Math.max(0,n.lineHeightPt-n.sizePt),available=ea+eb;
   if(need<=0||available<=0||actual<=p.distancePt+.3||pitch.some(x=>x.blockId===a.id||x.blockId===b.id))continue;
   const ratio=Math.min(1,need/available);
@@ -78,4 +84,29 @@ export function applyTexMeasuredGeometry(nodes:readonly ResumeNode[],pitch:reado
 export function applyTexMeasuredItemize(nodes:readonly ResumeNode[],proposals:readonly TexItemizeMeasuredProposal[]):ResumeNode[]{
  const map=new Map(proposals.map(p=>[p.listId,p]));
  return nodes.map(n=>{const p=map.get(n.id);return {...n,...(p&&n.type==="list"&&!n.listStyle?{listStyle:{marker:"bullet" as const,indent:p.indent,markerInset:p.markerInset,...(p.color&&/^#[0-9a-f]{6}$/iu.test(p.color)?{color:p.color}:{})}}:{}),...(n.children?{children:applyTexMeasuredItemize(n.children,proposals)}:{})};});
+}
+
+
+/** The first standard article box begins at max(topskip, actual loaded
+ * glyph ascent). Recover only the first physical segment's normal-flow
+ * inset; authored margins and the exact remaining region plan stay intact. */
+export function proposeTexMeasuredTopInset(i:TexMeasuredInput,metrics:readonly Metric[]):{plan:EditableFlowPlan;expectedBaseline:number}|undefined{
+ const top=i.typography.topSkip,margin=i.typography.margins?.marginTop;
+ if(!top||!bounded(margin,0,60)||i.design.marginTop!==margin||i.design.paper!==i.source.declaredPaper)return;
+ const obs=observations(i,metrics),first=metrics[0],r=obs.find(row=>row.index===0&&row.id===top.blockId&&row.m===first);
+ if(!r||!first||!same(r.proof.topSkip,{distancePt:top.distancePt,basis:top.basis})||!bounded(top.distancePt,9.96,9.97)||i.children[0]?.id!==r.id||!first.singleLine||!first.inkFace||!bounded(first.inkAscentPt,.01,60)||!bounded(first.sizePt,6,60)||!close(first.sizePt,r.node.typography?.size??NaN,.02)||
+   first.inkFace.font!==r.node.typography?.font||first.inkFace.weight!==r.node.typography?.weight||first.inkFace.italic!==!!r.node.typography?.italic)return;
+ const existing=i.design.flowPlan;
+ if(existing){
+  if(!validateEditableFlowPlan(i.children,existing)||!same(proposeTexEditableFlow(i.source,i.review,i.refs,i.proofChildren,i.design),existing))return;
+  const segment=existing[0];
+  if(segment.topInsetMm!==undefined&&segment.topInsetMm!==margin)return;
+  if(first.segment!==0||(segment.mode==="columns"?(first.region!=="lead"||segment.lead[0]!==r.id):(first.region!=="main"||segment.blocks[0]!==r.id)))return;
+ }else if(first.segment!==undefined||first.region!==undefined)return;
+ const expectedBaseline=margin*72/25.4+Math.max(top.distancePt,first.inkAscentPt);
+ const inset=round(margin+(expectedBaseline-first.baseline)*25.4/72,1000);
+ if(!bounded(inset,0,60)||Math.abs(inset-margin)>3||Math.abs(expectedBaseline-first.baseline)<=.025)return;
+ const plan:EditableFlowPlan=existing?existing.map((segment,k)=>k===0?{...segment,topInsetMm:inset}:segment):
+   [{mode:"single",newPage:false,blocks:i.children.filter(n=>!n.hidden).map(n=>n.id),topInsetMm:inset}];
+ return validateEditableFlowPlan(i.children,plan)?{plan,expectedBaseline}:undefined;
 }

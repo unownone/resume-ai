@@ -14,6 +14,7 @@ import unicodedata
 from PIL import Image, ImageChops
 from fidelity_styles import compare_styles
 from fidelity_link_findings import bounded_link_findings
+from fidelity_literal_wraps import reconcile_literal_wraps
 
 STRICT_PERCENT = 10
 RGB_TOLERANCE = 0
@@ -65,12 +66,15 @@ def normalize_text(text):
     return " ".join(text.split())
 
 
-def page_structure(expected, actual):
+def page_structure(expected, actual, *, allow_verified_dom_wraps=False):
     """Compare evidence produced from independently rendered page artifacts."""
     failures = []
     expected_text = normalize_text(expected["text"])
     actual_text = normalize_text(actual["text"])
     text_differences = []
+    literal_wraps=[]
+    if allow_verified_dom_wraps and expected_text!=actual_text:
+        actual_text,literal_wraps=reconcile_literal_wraps(expected_text,actual_text,expected.get("literalHyphenWraps"),actual.get("literalHyphenWraps"))
     if expected_text != actual_text:
         failures.append("selectable_text_or_reading_order_differs")
         a,b = expected_text.split(),actual_text.split()
@@ -103,12 +107,13 @@ def page_structure(expected, actual):
         failures.append("physical_page_size_unavailable")
     return {"passed": not failures, "failures": failures, "text_differences": text_differences,
             "expected_text_length": len(expected_text), "actual_text_length": len(actual_text),
+            "verified_literal_hyphen_wraps":literal_wraps,
             "expected_links": len(expected["links"]), "actual_links": len(actual["links"]),
             "link_geometry_findings":geometry,
             "expected_images": expected.get("images"), "actual_images": actual.get("images")}
 
 
-def compare_documents(expected_pages, actual_pages, diff_dir=None, label="comparison", *, require_styles=False):
+def compare_documents(expected_pages, actual_pages, diff_dir=None, label="comparison", *, require_styles=False, allow_verified_dom_wraps=False):
     """Pages are ordered dictionaries with raster Path, text, links, images, size.
     Missing content or unavailable render artifacts fail rather than disappearing.
     """
@@ -126,7 +131,7 @@ def compare_documents(expected_pages, actual_pages, diff_dir=None, label="compar
             try:
                 with Image.open(expected["raster"]) as left, Image.open(actual["raster"]) as right:
                     row["raster"] = compare_raster(left, right, diff_path)
-                row["structure"] = page_structure(expected, actual)
+                row["structure"] = page_structure(expected, actual,allow_verified_dom_wraps=allow_verified_dom_wraps)
                 row["passed"] = row["raster"]["passed"] and row["structure"]["passed"]
                 if require_styles or "styleRuns" in expected or "styleRuns" in actual:
                     row["style"]=compare_styles(expected.get("styleRuns"),actual.get("styleRuns"),expected.get("text"),actual.get("text"))

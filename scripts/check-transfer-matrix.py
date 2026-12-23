@@ -66,6 +66,22 @@ def validate_artifact(path, kind):
         raise ValueError("Unsupported artifact kind")
 
 
+def pdf_literal_hyphen_wraps(page):
+    # Raw selectable characters, independently observed PDF line boundaries.
+    lines = [[c for span in line["spans"] for c in span["chars"]]
+             for block in page.get_text("rawdict")["blocks"] for line in block.get("lines",[])]
+    result=[]
+    for left,right in zip(lines,lines[1:]):
+        left=list(left);right=list(right)
+        while left and left[-1]["c"].isspace():left.pop()
+        while right and right[0]["c"].isspace():right.pop(0)
+        if not left or not right or left[-1]["c"]!="-" or left[-1].get("synthetic") or right[0].get("synthetic") or len(result)>=64:continue
+        a="".join(c["c"] for c in left).split();b="".join(c["c"] for c in right).split()
+        if not a or not b:continue
+        result.append(dict(left=a[-1],right=b[0],hyphenRect=list(left[-1]["bbox"]),rightRect=list(right[0]["bbox"])))
+    return result
+
+
 def pdf_pages(path, dest, label):
     pages = []
     with fitz.open(path) as doc:
@@ -87,7 +103,7 @@ def pdf_pages(path, dest, label):
                 except ValueError:return False
             out = dest / f"{label}-{i}.png"
             page.get_pixmap(matrix=fitz.Matrix(DPI/72,DPI/72), alpha=False).save(out)
-            pages.append(dict(raster=out, text=page.get_text(), size=[page.rect.width,page.rect.height],
+            pages.append(dict(raster=out, text=page.get_text(), literalHyphenWraps=pdf_literal_hyphen_wraps(page), size=[page.rect.width,page.rect.height],
                 links=[l["uri"] for l in page.get_links() if "uri" in l], images=len(page.get_image_info()),
                 linkRects=[dict(target=l["uri"],rect=list(l["from"])) for l in page.get_links() if "uri" in l],
                 styleRuns=[dict(text=s["text"],color=f"#{s['color']:06x}",family=s["font"],fontVerified=proven_face(s["font"]),bold=bool(s["flags"]&16),italic=bool(s["flags"]&2),sizePt=s["size"],rects=[list(s["bbox"])]) for b in page.get_text("dict")["blocks"] for l in b.get("lines",[]) for s in l["spans"]]))
@@ -107,7 +123,7 @@ def preview_pages(root, spec, expected_revision):
         if page["page"] != i:
             raise ValueError("Preview pages are not contiguous in reading order")
         result.append(dict(raster=resolve_evidence(root, rasters[i-1]), size=page["size"],
-            text=page["renderedText"],
+            text=page["renderedText"],literalHyphenWraps=page.get("literalHyphenWraps"),
             links=[l["href"] for b in page["blocks"] for l in b["links"] if l["href"]],
             images=page.get("images"),styleRuns=page.get("styleRuns"),linkRects=[dict(target=l["href"],rect=r) for b in page["blocks"] for l in b["links"] if l["href"] for r in l.get("fragments",[])]))
     return evidence, result
@@ -170,8 +186,8 @@ def audit_case(root, case, out):
             raise ValueError("No approved comparison reference for selection")
         actual_legacy = pdf_pages(rendered_path, out, kind)
         actual_pages = bind_rasters(root,documents,kind,actual_legacy,resolve_evidence)
-        outputs[kind] = compare_documents(selected_pages, actual_pages, out / "diffs", f"selected-preview-to-{kind}",require_styles=True)
-        legacy["selected_preview_to_exports"][kind]=compare_documents(selected_pages,actual_legacy,out/"legacy-diffs",f"selected-preview-to-{kind}",require_styles=True)
+        outputs[kind] = compare_documents(selected_pages, actual_pages, out / "diffs", f"selected-preview-to-{kind}",require_styles=True,allow_verified_dom_wraps=kind=="pdf")
+        legacy["selected_preview_to_exports"][kind]=compare_documents(selected_pages,actual_legacy,out/"legacy-diffs",f"selected-preview-to-{kind}",require_styles=True,allow_verified_dom_wraps=kind=="pdf")
         # Report source-to-export separately. For approved deliberate selection/reflow,
         # compare against the explicitly approved reference, not the full source.
         if selection["kind"] == "same-as-saved":

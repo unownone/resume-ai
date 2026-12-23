@@ -65,6 +65,7 @@ export async function captureSavedPreview(page, draft, dir, {guest=false}={}) {
     const renderedText = [...sheet.querySelectorAll(".sheet-block, .sheet-portrait:not(:has(img))")]
       .map(node => node.innerText).join("\n");
     let serial=0;
+    const literalHyphenWraps=[];
     const styleRuns=[...sheet.querySelectorAll('.sheet-block, .sheet-portrait:not(:has(img))')].flatMap(block=>{
       const walker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT),rows=[];
       while(walker.nextNode()){
@@ -75,10 +76,24 @@ export async function captureSavedPreview(page, draft, dir, {guest=false}={}) {
         let marker=p.getAttribute('data-fidelity-font-node');if(!marker){marker=idx+'-'+(++serial);p.setAttribute('data-fidelity-font-node',marker);}
         const leaf=p.childNodes.length===1&&p.firstChild===n,transformOK=leaf||c.textTransform==='none';
         let underline=false,strike=false;for(let e=p;e&&sheet.contains(e);e=e.parentElement){const d=getComputedStyle(e).textDecorationLine;underline||=d.includes('underline');strike||=d.includes('line-through');}
+        // A DOM logical token may wrap at its own literal hyphen. Witness
+        // the actual adjacent glyph rectangles, without rewriting any text.
+        if(c.textTransform==='none'&&r.getClientRects().length>1&&literalHyphenWraps.length<64){
+          const rectAt=(offset)=>{const q=document.createRange();q.setStart(n,offset);q.setEnd(n,offset+1);const rs=q.getClientRects();if(rs.length!==1)return;const a=rs[0];if(a.width<=0||a.height<=0)return;return [a.left-paper.left,a.top-paper.top,a.right-paper.left,a.bottom-paper.top].map(v=>v*px);};
+          for(const m of n.textContent.matchAll(/(?<!\S)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+(?!\S)/gu)){
+            if(m[0].length>80||literalHyphenWraps.length>=64)continue;
+            for(const split of m[0].matchAll(/-/gu)){
+              const at=m.index+split.index,h=rectAt(at),right=rectAt(at+1);
+              if(h&&right&&right[1]-h[1]>(h[3]-h[1])*.2&&right[0]<h[0]){
+                literalHyphenWraps.push({token:m[0],left:m[0].slice(0,split.index+1),right:m[0].slice(split.index+1),hyphenRect:h,rightRect:right});
+              }
+            }
+          }
+        }
         rows.push({text:leaf?p.innerText:n.textContent,rawText:n.textContent,marker,childIndex:[...p.childNodes].indexOf(n),transformOK,color:c.color,requestedFamily:c.fontFamily,bold:Number(c.fontWeight)>=600,italic:/italic|oblique/.test(c.fontStyle),underline,strike,sizePt:parseFloat(c.fontSize)*px,rects:[...r.getClientRects()].map(x=>[x.left-paper.left,x.top-paper.top,x.right-paper.left,x.bottom-paper.top].map(v=>v*px)),fontVerified:false});
       }return rows;
     });
-    return { page: idx + 1, renderedText, styleRuns, images: sheet.querySelectorAll("img").length, size: [paper.width * px, paper.height * px], inset: parseFloat(getComputedStyle(sheet).paddingLeft) * px,
+    return { page: idx + 1, renderedText, styleRuns, literalHyphenWraps, images: sheet.querySelectorAll("img").length, size: [paper.width * px, paper.height * px], inset: parseFloat(getComputedStyle(sheet).paddingLeft) * px,
       blocks: [...sheet.querySelectorAll(".sheet-block")].map(block => ({ id:block.dataset.blockId, ...read(block),
         dates: block.querySelector(".sheet-dates") ? read(block.querySelector(".sheet-dates")) : null,
         links: [...block.querySelectorAll("a[href]")].map((anchor) => ({

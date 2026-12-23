@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {prepareTexImport} from "./tex-import-evidence.ts";
-import {stageImport} from "../server/import-evidence.ts";
+import {stageImport,type ImportEvidence} from "../server/import-evidence.ts";
 import {proposeTexTypography,applyTexTypography,type TexTypographySource} from "./tex-typography-review.ts";
 const text=String.raw`\documentclass[letterpaper,10pt]{article}
 \usepackage{fontspec}
@@ -71,4 +71,19 @@ test("untracked verified source rows allow headings to override template trackin
  const mixed=structuredClone(source),id=source.evidence.rows[2].sourceId;delete mixed.sourceTypography[id].letterSpacing;
  const q=proposeTexTypography(mixed,mixed.evidence,staged.provenance,staged.children,"Letter");
  assert.equal(q.rows.find(r=>r.blockId===staged.children[0].id)?.typography.letterSpacing,undefined);
+});
+
+test("mixed linked bullet isolates inherited heading ink only with exact marker and complete explicit glyph colors",()=>{
+ const review={format:"latex" as const,rows:[{sourceId:"h",kind:"heading" as const,runs:[{text:"Source heading"}]},
+ {sourceId:"b",kind:"bullet" as const,runs:[{text:"Text ",color:"#000000"},{text:"link",color:"#175b83",link:{href:"https://example.test",evidence:"explicit-source" as const}},{text:" body",color:"#000000"}]}]};
+ const s=stageImport(review),source:TexTypographySource={evidence:review,sourceTypography:{h:{font:"Noto Sans",size:12,weight:700,color:"#192b3b"},b:{font:"Noto Sans",size:10,weight:400,itemize:{font:"Noto Sans",weight:400,italic:false,marker:"bullet",bodyIndentPt:14,labelGapPt:5,sizePt:10,color:"#000000"}}}};
+ const p=proposeTexTypography(source,review,s.provenance,s.children,"A4"),styled=applyTexTypography(s.children,p);
+ assert.equal(styled[0].typography?.color,"#192b3b");
+ const child=styled[0].children?.[0].children?.[0];assert(child);assert.equal(child.typography?.color,"#000000");
+ assert.deepEqual(child.richText,s.children[0].children?.[0].children?.[0].richText);
+ const unknown=structuredClone(source);delete unknown.sourceTypography.b.itemize!.color;
+ assert.equal(proposeTexTypography(unknown,review,s.provenance,s.children,"A4").rows.find(r=>r.sourceId==="h")?.typography.color,undefined);
+ const missing:ImportEvidence=structuredClone(review);delete missing.rows[1].runs[0].color;
+ const next=stageImport(missing),uncertain={...source,evidence:missing};
+ assert.equal(proposeTexTypography(uncertain,missing,next.provenance,next.children,"A4").rows.find(r=>r.sourceId==="h")?.typography.color,undefined);
 });

@@ -54,6 +54,13 @@ export function proposeTexTypography(source:TexTypographySource,review:ImportEvi
     // a verified nonitalic body separate from its parent.
     if(t.size!==undefined)t.italic=p.italic===true;
     if(p.color&&/^#[0-9a-f]{6}$/iu.test(p.color))t.color=p.color.toLowerCase();
+    // A mixed linked list item can safely isolate its inherited default ink
+    // only when the actual source marker's color is independently proved and
+    // every visible source glyph already carries its own verified color.
+    // This never recolors any literal linked or marked run.
+    if(t.color===undefined&&node.type==="bullet"&&!node.dates&&!node.trailingDetail&&!node.children?.length&&
+      p.itemize?.color&&/^#[0-9a-f]{6}$/iu.test(p.itemize.color)&&node.richText?.length&&
+      node.richText.every(r=>!r.text.trim()||!!r.color&&/^#[0-9a-f]{6}$/iu.test(r.color)))t.color=p.itemize.color.toLowerCase();
     if(p.letterSpacing===0&&t.font&&t.size!==undefined)t.letterSpacing=0;
    }
    const inherits=node.type==="section"||node.type==="header";
@@ -114,7 +121,7 @@ export function proposeTexTypography(source:TexTypographySource,review:ImportEvi
   const top=proof.topSkip;
   const first=byBlock.get(ref.blockId)?.typography;
   if(i===0&&children[0]?.id===ref.blockId&&result.margins&&top?.basis==="literal-article-first-display"&&bounded(top.distancePt,9.96,9.97)&&
-    first?.font===declared?.font&&bounded(first?.size,10,60)&&first?.weight===700&&!first.italic&&node.type==="paragraph"&&!node.dates&&!node.trailingDetail)
+    font(proof.font)&&first?.font===proof.font&&bounded(first?.size,10,60)&&first?.weight===700&&!first.italic&&node.type==="paragraph"&&!node.dates&&!node.trailingDetail)
     result.topSkip={sourceId:row.sourceId,blockId:ref.blockId,...top};
   const d=proof.divider;
   if(d&&node.type==="section"&&/^#[0-9a-f]{6}$/iu.test(d.color)&&bounded(d.widthPt,.25,3)&&bounded(d.baselineDistancePt,0,24))result.dividers.push({sourceId:row.sourceId,blockId:ref.blockId,...d});
