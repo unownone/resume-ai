@@ -1,3 +1,4 @@
+import {historicalRegularBulletAdvanceEm} from "../packages/fonts/historical.ts";
 import type {TexItemizeMarkerMeasure,TexItemizeProposal} from "./tex-itemize-review.ts";
 export type TexBlockMarkerMeasure=Omit<TexItemizeMarkerMeasure,"listId">;
 /** Actual ordinary pseudo-element marker from the selected loaded static face.
@@ -11,7 +12,8 @@ export function measureTexMarker(block:HTMLElement):TexBlockMarkerMeasure|undefi
  const family=css.fontFamily.split(",")[0].trim().replace(/^["']|["']$/gu,"");
  // The selected local static Latin faces contain the regular bullet. Unknown
  // remote/synthetic families remain unproved rather than measuring fallback.
- if(!["Inter Resume","Instrument Sans Resume","Source Serif 4 Resume","Noto Sans Resume","Space Grotesk Resume","Raleway Resume"].includes(family))return;
+ const historicalAdvance=family.endsWith(" Resume")?historicalRegularBulletAdvanceEm(family.slice(0,-7)):undefined;
+ if(!["Inter Resume","Instrument Sans Resume","Source Serif 4 Resume","Noto Sans Resume","Space Grotesk Resume","Raleway Resume"].includes(family)&&historicalAdvance===undefined)return;
  if(![...document.fonts].some(f=>f.status==="loaded"&&f.family.replace(/^["']|["']$/gu,"")===family&&f.weight==="400"&&(f.style||"normal")==="normal")||
   !document.fonts.check(`400 ${size}px "${family}"`,"•"))return;
  const probe=document.createElement("span");
@@ -22,7 +24,7 @@ export function measureTexMarker(block:HTMLElement):TexBlockMarkerMeasure|undefi
  probe.textContent="•";document.body.append(probe);
  try{
   const measured=probe.getBoundingClientRect().width*point;
-  if(!Number.isFinite(measured)||measured<=0||Math.abs(measured-width*point)>.025)return;
+  if(!Number.isFinite(measured)||measured<=0||Math.abs(measured-width*point)>.025||historicalAdvance!==undefined&&Math.abs(measured-historicalAdvance*size*point)>.05)return;
   return {font:family.slice(0,-7),sizePt:Math.round(size*point*10000)/10000,weight,italic:false,glyph:"•",widthPt:measured};
  }finally{probe.remove();}
 }

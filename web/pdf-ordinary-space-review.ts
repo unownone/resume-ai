@@ -1,3 +1,4 @@
+import {resolvePdfReviewedFace} from "./historical-font-review.ts";
 import type {PdfFontEvidence} from "./pdf-font-review.ts";
 import {exactBundledPdfFace} from "./pdf-font-review.ts";
 import {exactPdfWordAdvances} from "./pdf-word-spacing-review.ts";
@@ -21,7 +22,7 @@ export function provePdfOrdinarySpaces(source:PdfFontEvidence,review:ImportEvide
   if(raw.length!==1||reviewed.length!==1||!same(raw[0],reviewed[0])||m.text!==raw[0].runs.map(r=>r.text).join("")||
     m.text!==m.text.trim()||m.text.length>2000||raw[0].runs.some(r=>r.link)||measurements.filter(x=>x.sourceId===m.sourceId).length!==1)return [];
   const page=source.pages.find(p=>p.page===raw[0].page&&!p.rotation),geometry=page?.rows.find(r=>r.sourceId===m.sourceId);
-  const observed=source.visualEvidence!.rows[m.sourceId],face=exactBundledPdfFace(source.observedFaceNames![m.sourceId]??"");
+  const observed=source.visualEvidence!.rows[m.sourceId],face=resolvePdfReviewedFace(source,[m.sourceId],source.observedFaceNames![m.sourceId],m.face.font);
   if(!page||!geometry||!face||!same(face,m.face)||geometry.measuredSizePt!==m.sizePt||!finite(m.sizePt,6,24)||
     !finite(m.naturalWidthPt,1,10000)||!finite(m.naturalSpacePt,m.sizePt*.15,m.sizePt*.65)||!observed?.length||
     observed.some(s=>s.faceName!==source.observedFaceNames![m.sourceId]||s.sizePt!==m.sizePt))return [];

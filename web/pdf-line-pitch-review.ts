@@ -1,3 +1,4 @@
+import {resolvePdfReviewedFace} from "./historical-font-review.ts";
 import {continuationSourceIds} from "./pdf-continuation-review.ts";
 import {proposePdfSideInsets} from "./pdf-side-insets-review.ts";
 import type {DatePair} from "./pdf-role-date-review.ts";
@@ -22,9 +23,9 @@ export function proposePdfLinePitch(source:PdfFontEvidence,review:ImportEvidence
   if(!node||node.hidden||node.children?.length||node.type!==row.kind||node.text!==row.runs.map(r=>r.text).join(""))return [];
   try{const isolated={...review,rows:[row]};if(!same(attachPdfContinuation(source,detachPdfContinuation(source,isolated,pair),pair).rows,[row]))return [];}catch{return [];}
   const page=source.pages.find(p=>p.page===pair.page&&!p.rotation),ids=continuationSourceIds(pair),rows=ids.map(id=>page?.rows.find(g=>g.sourceId===id));
-  const first=source.observedFaceNames?.[ids[0]],f=first&&exactBundledPdfFace(first),size=rows[0]?.measuredSizePt;
+  const first=source.observedFaceNames?.[ids[0]],f=resolvePdfReviewedFace(source,ids,first,node.typography?.font),size=rows[0]?.measuredSizePt;
   if(size===undefined||!Number.isFinite(size)||!f||rows.some(r=>!r||size!==r.measuredSizePt)||
-    ids.some(id=>{const name=source.observedFaceNames?.[id];return !name||!same(exactBundledPdfFace(name),f);})||
+    ids.some(id=>{const name=source.observedFaceNames?.[id];return !name||!same(resolvePdfReviewedFace(source,[id],name,node.typography?.font),f);})||
     node.typography?.font!==f.font||node.typography.weight!==f.weight||!!node.typography.italic!==f.italic||node.typography.size!==size)return [];
   const pitches=rows.slice(1).map((r,k)=>r!.bbox[3]-rows[k]!.bbox[3]),pitch=pitches[0];
   if(pitches.some(v=>!Number.isFinite(v)||v<size||v>size*1.35||Math.abs(v-pitch)>.25))return [];

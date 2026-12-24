@@ -1,3 +1,4 @@
+import {matchesReviewedTexSourceFace} from "./historical-font-review.ts";
 import {stageImport,type ImportEvidence} from "../server/import-evidence.ts";
 import type {ResumeNode} from "../packages/domain/types.ts";
 import type {TexItemizeGeometry} from "../packages/latex/static-typography.ts";
@@ -13,7 +14,7 @@ const shape=(nodes:readonly ResumeNode[]):unknown=>nodes.map(n=>({id:n.id,type:n
 /** Exact unchanged source, full list membership, and independently accepted
  * regular source face/size. Geometry remains provisional until the actual
  * selected marker glyph has been measured; no partial list applies. */
-export function proposeTexItemizeGeometry(source:Source,review:ImportEvidence,refs:readonly Ref[],children:readonly ResumeNode[]):TexItemizeProposal[]{
+export function proposeTexItemizeGeometry(source:Source,review:ImportEvidence,refs:readonly Ref[],children:readonly ResumeNode[],approvedHistoricalAlias?:string):TexItemizeProposal[]{
  if(!source.evidence||review.format!=="latex"||!equal(source.evidence,review))return [];
  const staged=stageImport(review);
  const clean=(r:readonly Ref[])=>r.map(({sourceId,blockId,page})=>({sourceId,blockId,page}));
@@ -23,9 +24,9 @@ export function proposeTexItemizeGeometry(source:Source,review:ImportEvidence,re
   for(const node of nodes){
    if(node.type==="list"&&!node.hidden&&!node.listStyle&&node.children?.length&&node.children.every(x=>x.type==="bullet"&&!x.hidden&&!x.listStyle&&!x.children?.length)){
     const rows=node.children.map(n=>{const sourceId=byBlock.get(n.id),proof=sourceId&&source.sourceTypography[sourceId]?.itemize;
-     const t=n.typography;if(!sourceId||!proof||t?.font!==proof.font||t.size!==proof.sizePt||t.weight!==400||t.italic!==false||
+     const t=n.typography;if(!sourceId||!proof||!t?.font||!matchesReviewedTexSourceFace(proof.font,t.font,proof.weight,proof.italic,approvedHistoricalAlias)||t.size!==proof.sizePt||t.weight!==400||t.italic!==false||
       (t.letterSpacing??0)!==0||t.underline||t.strike||(proof.color!==undefined&&(!/^#[0-9a-f]{6}$/iu.test(proof.color)||t.color!==proof.color))||!Number.isFinite(proof.bodyIndentPt)||!Number.isFinite(proof.labelGapPt)||proof.bodyIndentPt<=proof.labelGapPt)return;
-     return {sourceId,blockId:n.id,proof};
+     return {sourceId,blockId:n.id,proof:{...proof,font:t.font}};
     });
     const first=rows[0];
     if(first&&rows.every(x=>x&&equal(x.proof,first.proof)))result.push({...first.proof,listId:node.id,blockIds:rows.map(x=>x!.blockId),sourceIds:rows.map(x=>x!.sourceId)});

@@ -119,3 +119,20 @@ export const portableOffsetPanelCommand=portablePanelCommands
 export function validPortablePanelStart(value:string){
  return /^\d{1,2}(?:\.\d{1,3})?bp$/u.test(value)&&Number(value.slice(0,-2))<=80;
 }
+
+// A reviewed positive right edge inset consumes physical width only in the
+// column region. It does not move the lead, shrink fonts or add blank rows.
+// Distinct fixed macros retain byte compatibility for older zero-inset files.
+function insetCommand(source:string,name:string,args:number){
+ const mark="\\newcommand{\\"+name+"}";
+ return source.slice(source.indexOf(mark))
+  .replace(mark+"["+args+"]","\\newcommand{\\"+name+"Inset}["+(args+1)+"]")
+  .replace(String.raw`\dimexpr\linewidth-#2\relax`,String.raw`\dimexpr\linewidth-#2-#`+(args+1)+String.raw`\relax`)
+  .replace(String.raw`\hskip#2\usebox{\ResumeAIFlowRight}`,String.raw`\hskip#2\usebox{\ResumeAIFlowRight}\hskip#`+(args+1));
+}
+export const portableFlowInsetCommand=insetCommand(portableFlowCommands,"ResumeAIFlowPage",5);
+export const portablePanelInsetCommand=insetCommand(portablePanelCommands,"ResumeAIFlowPanelPage",7);
+export const portableOffsetPanelInsetCommand=insetCommand(portableOffsetPanelCommand,"ResumeAIFlowOffsetPanelPage",8);
+export function validPortableRightEndInset(value:string){
+ return /^\d(?:\.\d{1,3})?bp$/u.test(value)&&Number(value.slice(0,-2))>0&&Number(value.slice(0,-2))<=8;
+}

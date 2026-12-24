@@ -1,3 +1,4 @@
+import {historicalPortableFamilies} from "../packages/fonts/historical.ts";
 import type {ImportEvidence} from "../server/import-evidence.ts";
 import type {ResumeNode,Typography} from "../packages/domain/types.ts";
 import type {PdfFontEvidence} from "./pdf-font-review.ts";
@@ -51,7 +52,13 @@ export function detachPdfTrailingDetail(source:PdfFontEvidence,review:ImportEvid
 }
 export type TrailingDetailTypographyProposal={sourceId:string;blockId:string;page:number;typography:Pick<Typography,"font"|"size"|"weight"|"italic"|"color">;titleTypography:Pick<Typography,"font"|"size"|"weight"|"italic"|"color">};
 const flat=(nodes:readonly ResumeNode[]):ResumeNode[]=>nodes.flatMap(n=>[n,...flat(n.children??[])]);
-export function proposePdfTrailingDetailTypography(source:PdfFontEvidence,review:ImportEvidence,refs:readonly {sourceId:string;blockId:string;page?:number}[],nodes:readonly ResumeNode[],pairs:readonly TrailingDetailPair[]):TrailingDetailTypographyProposal[]{
+export function proposePdfTrailingDetailTypography(source:PdfFontEvidence,review:ImportEvidence,refs:readonly {sourceId:string;blockId:string;page?:number}[],nodes:readonly ResumeNode[],pairs:readonly TrailingDetailPair[],explicitHistoricalFamily?:string):TrailingDetailTypographyProposal[]{
+ // Both original source cells have independently verified canonical face,
+ // size and ink. A separate explicit historical choice can be transported
+ // to each compatible reviewed face; this does not assert missing resource
+ // version evidence, and cannot alter a different family's font or style.
+ const historical=explicitHistoricalFamily&&historicalPortableFamilies[explicitHistoricalFamily];
+ const reviewedFace=<T extends {font:string;weight:number;italic:boolean}>(face:T):T=>historical&&historical.fontFamily===face.font&&historical.faces.some(f=>f.weight===face.weight&&(f.style==="italic")===face.italic)?{...face,font:explicitHistoricalFamily!}:face;
  const byId=new Map(flat(nodes).map(n=>[n.id,n])),proofs=proveRepeatedPdfRightCells(source);
  return pairs.flatMap(pair=>{
   const proof=proofs.find(p=>equalPair(p,pair)),row=review.rows.find(r=>r.sourceId===pair.labelSourceId) as Row|undefined;
@@ -60,8 +67,8 @@ export function proposePdfTrailingDetailTypography(source:PdfFontEvidence,review
   const node=byId.get(matched[0].blockId);
   if(!node||node.hidden||node.type!=="paragraph"||node.children?.length||node.text!==text(row)||node.trailingDetail?.text!==pair.text||node.trailingDetail.href||node.dates)return [];
   try{const isolated={...review,rows:[row]},restored=detachPdfTrailingDetail(source,isolated,pair);if(!same(attachPdfTrailingDetail(source,restored,pair).rows,isolated.rows))return [];}catch{return [];}
-  return [{sourceId:pair.labelSourceId,blockId:node.id,page:pair.page,typography:{...proof.detailFace,size:proof.sizePt,...(proof.detailColor?{color:proof.detailColor}:{})},
-    titleTypography:{...proof.labelFace,size:proof.sizePt,...(proof.labelColor?{color:proof.labelColor}:{})}}];
+  return [{sourceId:pair.labelSourceId,blockId:node.id,page:pair.page,typography:{...reviewedFace(proof.detailFace),size:proof.sizePt,...(proof.detailColor?{color:proof.detailColor}:{})},
+    titleTypography:{...reviewedFace(proof.labelFace),size:proof.sizePt,...(proof.labelColor?{color:proof.labelColor}:{})}}];
  });
 }
 

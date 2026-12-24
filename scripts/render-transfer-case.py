@@ -95,6 +95,40 @@ def consistent_rasters(root, case, browser):
     return result,result_ref
 
 
+def verify_implicit_zip_terminal(path, reference):
+    """Pinned dense ZIP regression: real input EOF has three natural lines.
+    This is an additional structural assertion, not a raster tolerance."""
+    import fitz
+
+    def terminal(pdf):
+        with fitz.open(pdf) as doc:
+            lines = []
+            for block in doc[-1].get_text("dict")["blocks"]:
+                for line in block.get("lines", []):
+                    spans = line["spans"]
+                    if spans:
+                        lines.append((spans[0]["origin"][1], spans[0]["origin"][0],
+                                      "".join(s["text"] for s in spans)))
+            groups = []
+            for baseline, x, text in sorted(lines):
+                if groups and abs(groups[-1][0] - baseline) <= .1:
+                    groups[-1][1].append((x, text))
+                else:
+                    groups.append((baseline, [(x, text)]))
+            rows = [" ".join(" ".join(t.strip() for _, t in sorted(parts)).split())
+                    for _, parts in groups]
+            start = next((i for i, row in enumerate(rows)
+                          if row.startswith("Organized six fictional analyst workshops")), None)
+            return rows[start:] if start is not None else []
+
+    expected = terminal(reference)
+    if len(expected) != 3 or expected[-1] != "datasets.":
+        raise ValueError("Pinned independent ZIP reference no longer has its verified three-line terminal")
+    actual = terminal(path)
+    if actual != expected:
+        raise ValueError("Implicit ZIP EOF terminal changed native source line membership")
+
+
 def capture(root):
     spec = json.loads((root/"source.json").read_text())
     browser = json.loads((root/"browser-evidence.json").read_text())
@@ -150,6 +184,8 @@ def capture(root):
                 rendered=evidence(root,"native-word/"+Path(filename).with_suffix(".pdf").name)
             else:
                 raise ValueError("Unexpected export format")
+            if spec["id"] == "fictional-finops-10y-zip":
+                verify_implicit_zip_terminal(root/rendered["path"], root/ref["path"])
             case["outputs"].append(dict(format=kind,revision=rev,renderer=renderer,
                 renderer_version=ver,artifact=artifact,rendered_pdf=rendered,selection={"kind":"same-as-saved"}))
             successes.append(kind)

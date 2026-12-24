@@ -23,6 +23,12 @@ export function contentFromFacts(facts: KnowledgeFact[]): { children: ResumeNode
   const children = startContent();
   const applied: KnowledgeFact[] = [];
   for (const fact of facts) {
+    // A hidden ancestor makes its entire semantic subtree private. In
+    // particular, applying a section fact flattens its children into a new
+    // visible default section, so copying them would lose inherited hiding.
+    // Keep hidden-root facts available for an explicit manual copy, which
+    // preserves the original hidden flag, but never automatically apply one.
+    if (fact.content?.hidden) continue;
     const category = fact.category.trim().toLowerCase();
     if (category === "header" && fact.content) {
       const header = children.find(n => n.type === "header")!;

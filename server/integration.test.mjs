@@ -470,3 +470,26 @@ test('structured knowledge is retained without presentation through the owner AP
   const read = await (await fetchFn('/api/workspace', post({}))).json();
   assert.equal(read.facts.find(f => f.id === fact.id).content.type, 'role');
 });
+
+
+test('owner structured knowledge default reuse skips hidden roots in the saved revision and public projection', async () => {
+  const {contentFromFacts}=await import('../web/knowledge-content.ts');
+  const {projectVisibleNodes}=await import('./resume-contract.ts');
+  const fetchFn=harness();
+  const privateFact = {category:'Skills',text:'Skills',content:[{id:'hidden-source-section',type:'section',text:'Skills',hidden:true,children:[{id:'private-source-leaf',type:'paragraph',text:'Owner private restricted content'}]}]};
+  let response=await fetchFn('/api/fact_save',post(privateFact));assert.equal(response.status,200,await response.clone().text());
+  response=await fetchFn('/api/fact_save',post({category:'Skills',text:'Fictional visible skill'}));assert.equal(response.status,200,await response.clone().text());
+  const ws=await response.json(),before=structuredClone(ws.facts),result=contentFromFacts(ws.facts);
+  assert.equal(result.applied.some(f=>f.text==='Fictional visible skill'),true);
+  assert.equal(result.applied.some(f=>f.content?.hidden),false);
+  response=await fetchFn('/api/draft_save',post({folderId:ws.folders[0].id,name:'Fictional knowledge draft',children:result.children,design:ws.templates[0].design}));
+  assert.equal(response.status,200,await response.clone().text());
+  const saved=await response.json(),draft=saved.drafts.find(d=>d.name==='Fictional knowledge draft');
+  assert.deepEqual(saved.facts,before);
+  assert.doesNotMatch(JSON.stringify(draft.children),/Owner private restricted content/);
+  assert.doesNotMatch(JSON.stringify(projectVisibleNodes(draft.children)),/Owner private restricted content/);
+  const preview=await fetchFn('/api/resume_preview',post({id:draft.id,revision:draft.revision}));assert.equal(preview.status,200,await preview.clone().text());
+  const projection=(await preview.json()).draft;
+  assert.doesNotMatch(JSON.stringify(projection.children),/Owner private restricted content/);
+  assert.match(JSON.stringify(projection.children),/Fictional visible skill/);
+});

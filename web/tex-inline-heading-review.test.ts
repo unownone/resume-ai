@@ -70,3 +70,17 @@ test('explicit paragraph/blank-line/comment, unsupported macro and local separat
   const {source}=await load(bad);assert.equal(Object.values(source.sourceTypography).some(r=>r.inlineAfterSourceId!==undefined),false,bad);
  }
 });
+
+test("explicit historical version retains canonical source inline semantics but an unapproved alias cannot",async()=>{
+ const {source,s,design,ty}=await load(sourceText.replace("setmainfont{Inter}","setmainfont{Noto Sans}"));
+ const {applyExplicitTexHistoricalVersion}=await import("./historical-font-review.ts");
+ const alias="Noto Sans (2.004)",effective=applyExplicitTexHistoricalVersion(ty,alias),styled=applyTexTypography(s.children,effective,true);
+ const current={...design,...effective.design,flowPlan:design.flowPlan};
+ assert.equal(proposeTexInlineHeadings(source,source.evidence,s.provenance,s.children,styled,current).length,0);
+ assert.equal(proposeTexInlineHeadings(source,source.evidence,s.provenance,s.children,styled,current,"Noto Sans").length,0);
+ const proposals=proposeTexInlineHeadings(source,source.evidence,s.provenance,s.children,styled,current,alias);
+ assert.equal(proposals.length,1);
+ const edited=applyTexInlineHeadings(styled,proposals,current);assert.equal(edited.find(n=>n.id===proposals[0].blockId)?.inlineAfter,proposals[0].previousBlockId);
+ const wrongWeight=structuredClone(styled);wrongWeight.find(n=>n.id===proposals[0].blockId)!.typography!.weight=400;
+ assert.equal(proposeTexInlineHeadings(source,source.evidence,s.provenance,s.children,wrongWeight,current,alias).length,0);
+});

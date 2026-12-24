@@ -1,3 +1,4 @@
+import {historicalPortableFamilies} from "../packages/fonts/historical.ts";
 import { pinnedGoogleFaces } from "../packages/fonts/pinned.ts";
 import { defaultFontName, getGoogleFont, isBundledFont, isResumeFont, safeGoogleFontSource } from "../packages/fonts/catalog.ts";
 import type { GoogleFontFace } from "../packages/fonts/catalog.ts";
@@ -44,6 +45,8 @@ export function usedRemoteFamilies(family: string | undefined, nodes: readonly R
 function isFace(input: unknown, family: string): input is GoogleFontFace {
   if (!input || typeof input !== "object") return false;
   const { style, weight, src } = input as Partial<GoogleFontFace>;
+  const pinned=historicalPortableFamilies[family];
+  if(pinned)return pinned.faces.some(face=>face.asset===src&&face.style===style&&face.weight===weight);
   return (style === "normal" || style === "italic") && typeof weight === "number" &&
     weight >= 100 && weight <= 900 && weight % 100 === 0 && (safeGoogleFontSource(src) ||
       pinnedGoogleFaces(family).some((face) => face.src === src && face.style === style && face.weight === weight));
@@ -62,6 +65,39 @@ export async function prepareRemoteFont(name: string): Promise<RemoteResumeFont>
       const { faces }: { faces?: unknown } = await response.json();
       if (!Array.isArray(faces) || !faces.length || faces.length > 18 || !faces.every((face) => isFace(face, name)))
         throw new Error("Could not load " + name + ".");
+      // Historical versions share a verified original static binary between
+      // browser and React-PDF. No arbitrary fonts, source font bytes or Google
+      // fallback are permitted for an immutable historical asset key.
+      const historical=historicalPortableFamilies[name];
+      if(historical){
+        if(faces.length!==historical.faces.length||new Set(faces.map(face=>face.style+":"+face.weight)).size!==historical.faces.length)throw Error("Historical font face set is incomplete.");
+        const exact=await Promise.all(historical.faces.map(async face=>{
+          const response=await fetch(face.asset,{signal:AbortSignal.timeout(10000),credentials:"same-origin"});
+          if(!response.ok)throw Error("Could not load the historical font.");
+          const size=response.headers.get("content-length");if(size&&Number(size)>2_000_000)throw Error("Historical font exceeds the asset budget.");
+          if(!response.body)throw Error("Historical font response has no bytes.");
+          const reader=response.body.getReader(),chunks:Uint8Array[]=[];let total=0;
+          try{for(;;){const {done,value}=await reader.read();if(done)break;if(!value)continue;total+=value.byteLength;if(total>2_000_000)throw Error("Historical font exceeds the asset budget.");chunks.push(value);}}
+          finally{await reader.cancel().catch(()=>{});}
+          const joined=new Uint8Array(total);let offset=0;for(const chunk of chunks){joined.set(chunk,offset);offset+=chunk.byteLength;}
+          const bytes=joined.buffer;
+          if(bytes.byteLength<12||bytes.byteLength>2_000_000||new DataView(bytes).getUint32(0)!==0x00010000)throw Error("Invalid historical TrueType asset.");
+          const sha=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(x=>x.toString(16).padStart(2,"0")).join("");
+          if(sha!==face.sha256)throw Error("Historical font integrity mismatch.");
+          return {face,bytes};
+        }));
+        const prepared:GoogleFontFace[]=[],registered:FontFace[]=[];
+        try{
+          for(const {face,bytes} of exact){
+            const src=URL.createObjectURL(new Blob([bytes],{type:"font/ttf"}));
+            prepared.push({src,style:face.style,weight:face.weight});
+            const loaded=new FontFace(name+" Resume",bytes,{style:face.style,weight:String(face.weight),display:"swap"});
+            await loaded.load();registered.push(loaded);
+          }
+          registered.forEach(face=>document.fonts.add(face));
+          return {name,faces:prepared};
+        }catch(error){prepared.forEach(face=>URL.revokeObjectURL(face.src));throw error;}
+      }
       for (const face of faces) if (face.src.startsWith("/")) face.src = new URL(face.src, location.origin).href;
       const upright = faces.filter((f) => f.style === "normal");
       const italic = faces.filter((f) => f.style === "italic");

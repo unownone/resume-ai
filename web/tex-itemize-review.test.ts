@@ -40,3 +40,16 @@ test("local list options, custom labels, overridden gap and incomplete face proo
  children[0].text+=" changed";
  assert.deepEqual(proposeTexItemizeGeometry(source,source.evidence!,staged.provenance,children),[]);
 });
+
+test("only a reviewed same-family historical alias retains whole-list source marker geometry",async()=>{
+ const {source,staged}=await data((pre+body).replace("setmainfont{Inter}","setmainfont{Noto Sans}"));
+ const {applyExplicitTexHistoricalVersion}=await import("./historical-font-review.ts");
+ const alias="Noto Sans (2.004)",p=proposeTexTypography({...source,evidence:source.evidence!},source.evidence!,staged.provenance,staged.children,source.declaredPaper);
+ const children=applyTexTypography(staged.children,applyExplicitTexHistoricalVersion(p,alias));
+ assert.deepEqual(proposeTexItemizeGeometry(source,source.evidence!,staged.provenance,children),[]);
+ const proposal=proposeTexItemizeGeometry(source,source.evidence!,staged.provenance,children,alias);assert.equal(proposal.length,1);
+ assert.equal(proposal[0].font,alias);
+ const m={listId:proposal[0].listId,font:alias,sizePt:9.9626,weight:400,italic:false,glyph:"•",widthPt:3.75};
+ assert.equal(measureTexItemizeGeometry(proposal,[m])[0].indent,1.4);
+ assert.deepEqual(measureTexItemizeGeometry(proposal,[{...m,font:"Noto Sans"}]),[]);
+});

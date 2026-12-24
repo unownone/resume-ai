@@ -1,5 +1,6 @@
 import manifest from "../fonts/pinned.json" with {type:"json"};
 import portableBundled from "../fonts/portable-bundled.json" with {type:"json"};
+import {historicalPortableFamilies} from "../fonts/historical.ts";
 import type {ResumeDraft,ResumeNode,ResumeNodeType} from "../domain/types.ts";
 import {resumeRowMetrics} from "../domain/row-metrics.ts";
 import {isResumeFont} from "../fonts/catalog.ts";
@@ -53,8 +54,9 @@ const licenseNames={
   "Space Grotesk": {stem:"spacegrotesk",asset:"/fonts/pinned/spacegrotesk-OFL.txt",sha256:"18a4de52385f6b988782639d5d0cc1326e5a8c2de9a7f01d7b20d9aedcc60943"},
   Inter:{stem:"inter",...portableBundled.Inter.license},
   Raleway:{stem:"raleway",...portableBundled.Raleway.license},
+  ...Object.fromEntries(Object.entries(historicalPortableFamilies).map(([family,f])=>[family,{stem:f.stem,...f.license}])),
 } as const;
-type PinnedFontFace={asset:string;style:string;weight:number;sha256:string};
+type PinnedFontFace={asset:string;style:string;weight:number;sha256:string;format?:"ttf"};
 export function portableLicensePath(family:string):string{
  const known=Object.hasOwn(licenseNames,family)?licenseNames[family as keyof typeof licenseNames]:undefined;
  if(!known)throw Error("Unverified portable font license");
@@ -62,6 +64,7 @@ export function portableLicensePath(family:string):string{
 }
 const allFaces:Record<string,readonly PinnedFontFace[]>={
   ...manifest,Inter:portableBundled.Inter.faces,Raleway:portableBundled.Raleway.faces,
+  ...Object.fromEntries(Object.entries(historicalPortableFamilies).map(([family,f])=>[family,f.faces])),
 };
 async function sha256(bytes:Uint8Array<ArrayBuffer>){
  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
@@ -117,6 +120,46 @@ export function isPortableFontAsset(path:string){
    allFaces[family].some(face=>face.asset===path));
 }
 export type PortableFontFetcher=(path:string,init?:RequestInit)=>Promise<Response>;
+/** Read pinned local assets under the same per-file cap before allocation.
+ * The URL and expected SHA originate only from the static licensed registry. */
+async function boundedAsset(response:Response,limit:number):Promise<Uint8Array<ArrayBuffer>>{
+ const declared=response.headers.get("content-length");
+ if(declared!==null&&(!/^\d+$/u.test(declared)||Number(declared)>limit))throw Error("Pinned asset too large");
+ const reader=response.body?.getReader();
+ if(!reader)throw Error("Missing pinned asset body");
+ const chunks:Uint8Array[]=[];let size=0;
+ try{
+   for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;
+     if(size>limit)throw Error("Pinned asset too large");
+     chunks.push(value);
+   }
+ }finally{await reader.cancel().catch(()=>{})}
+ if(!size)throw Error("Empty pinned asset");
+ const result=new Uint8Array(size);let offset=0;
+ for(const chunk of chunks){result.set(chunk,offset);offset+=chunk.length;}
+ return result;
+}
+/** Historical static assets are already TrueType. Verify their exact bytes
+ * first, then validate a conservative sfnt envelope without reconstructing or
+ * editing hinting/outlines/name tables. This is never a user font upload. */
+function pinnedStaticTrueType(bytes:Uint8Array<ArrayBuffer>):Uint8Array<ArrayBuffer>{
+ if(bytes.length<12||bytes.length>maxSize)throw Error("Invalid historical TrueType size");
+ const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+ const count=view.getUint16(4),directory=12+16*count;
+ if(view.getUint32(0)!==0x00010000||count<1||count>100||directory>bytes.length)throw Error("Invalid historical TrueType header");
+ const seen=new Map<string,{offset:number;length:number}>();
+ for(let i=0;i<count;i++){
+   const at=12+16*i,tag=String.fromCharCode(...bytes.subarray(at,at+4)),offset=view.getUint32(at+8),length=view.getUint32(at+12);
+   if(seen.has(tag)||offset<directory||offset>bytes.length||length>bytes.length-offset)throw Error("Invalid historical TrueType table");
+   seen.set(tag,{offset,length});
+ }
+ const ranges=[...seen.values()].filter(table=>table.length>0).sort((a,b)=>a.offset-b.offset);
+ if(ranges.some((table,i)=>i>0&&ranges[i-1].offset+ranges[i-1].length>table.offset))throw Error("Overlapping historical TrueType tables");
+ if(!["head","hhea","hmtx","maxp","cmap","glyf","loca","name","OS/2"].every(tag=>(seen.get(tag)?.length??0)>0))throw Error("Incomplete historical TrueType tables");
+ const os2=seen.get("OS/2")!;
+ if(os2.length<10||view.getUint16(os2.offset+8)!==0)throw Error("Historical TrueType embedding is restricted");
+ return bytes;
+}
 export async function loadPortableFonts(draft:Pick<ResumeDraft,"design"|"children">,fetcher:PortableFontFetcher=fetch):Promise<PortableFonts>{
   const files:Array<readonly [string,Uint8Array<ArrayBuffer>]>=[], families:PortableFont[]=[];
   let total=0;const addFile=(path:string,data:Uint8Array<ArrayBuffer>)=>{total+=data.byteLength;if(total>maxPortableFontProjectBytes)throw Error("Licensed fonts exceed the 6 MB project limit; select fewer faces or omit fonts.");files.push([path,data]);};
@@ -127,19 +170,19 @@ export async function loadPortableFonts(draft:Pick<ResumeDraft,"design"|"childre
       const face=faces.find(f=>f.style===style&&f.weight===weight);
       if(!face)return;
       const res=await fetcher(face.asset,{signal:AbortSignal.timeout(10000)});if(!res.ok)throw Error("Could not load "+family);
-      const raw=new Uint8Array(await res.arrayBuffer());if(raw.length>maxSize)throw Error("Font too large");
+      const raw=await boundedAsset(res,maxSize);
       const hash=await sha256(raw);
       if(hash!==face.sha256)throw Error("Pinned font integrity mismatch");
       const path=stem+"-"+style+"-"+weight+".ttf";
-      addFile("fonts/"+path,await woffToTrueType(raw));return path;
+      addFile("fonts/"+path,face.format==="ttf"?pinnedStaticTrueType(raw):await woffToTrueType(raw));return path;
     };
     const regular=await pick("normal",400),bold=await pick("normal",700);
     if(!regular||!bold)throw Error("Missing pinned regular or bold font");
     const italic=await pick("italic",400),boldItalic=await pick("italic",700);
     const license=await fetcher(licenseAsset,{signal:AbortSignal.timeout(10000)});
     if(!license.ok)throw Error("Could not load redistribution license");
-    const data=new Uint8Array(await license.arrayBuffer());
-    if(!data.length||data.length>16000||await sha256(data)!==licenseHash)throw Error("Pinned license integrity mismatch");
+    const data=await boundedAsset(license,16000);
+    if(await sha256(data)!==licenseHash)throw Error("Pinned license integrity mismatch");
     addFile("fonts/"+stem+"-OFL.txt",data);
     const weights:NonNullable<PortableFont["weights"]>[number][]=[];
     for(const weight of [...(requested.get(family)??[])].sort((a,b)=>a-b)){

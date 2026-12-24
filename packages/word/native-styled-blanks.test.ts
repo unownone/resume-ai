@@ -1,0 +1,40 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';import {unzipSync} from 'fflate';import {loadNativeAdvanceFace,nativeAdvanceVersion} from './native-advance.ts';import {planReviewedPositionedBlanks} from './native-space-planner.ts';import {prepareWordHistoricalEmbedding,encodeResumeDocx} from './export.ts';import {nativeDisplayDocumentSha256,firstDisplayNodeSha256,applicableNativeStyledBlanks,nativeStyledBulletRuns,type NativeStyledBlankRow,type NativeStyledBlankWitness} from '../domain/flow-layout.ts';import type {ResumeDraft,ResumeNode,RichTextRun} from '../domain/types.ts';import {selectResumeExport} from '../domain/export-selection.ts';
+const alias='Noto Sans (2.004)',size=9.9626,href='https://example.test/notebook';const fetcher=async(a:string)=>new Response(Uint8Array.from(await readFile(new URL('../../public'+a,import.meta.url))));
+const runs:RichTextRun[]=[{text:'notebook',href,color:'#175b83'},{text:' ',spacePt:2.3312},{text:'with',color:'#000000'},{text:' ',spacePt:2.3312},{text:'illustrative',underline:true,color:'#000000'},{text:' ',spacePt:2.3312},{text:'datasets.',color:'#000000'}];
+const node:ResumeNode={id:'marked',type:'paragraph',text:runs.map(r=>r.text).join(''),richText:runs,typography:{font:alias,size,weight:400,lineHeight:1.2,letterSpacing:0,italic:false}};
+const base:ResumeDraft={id:'styled',folderId:'folder',name:'Fictional',revision:1,children:[{id:'first',type:'paragraph',text:'First page'},node],design:{font:alias,typography:{underlineLinks:false},flowPlan:[{mode:'single',blocks:['first'],newPage:false},{mode:'single',blocks:['marked'],newPage:true}]}};
+const xml=(b:Uint8Array)=>new TextDecoder().decode(unzipSync(b)['word/document.xml']);
+test('complete exact source positioned blank planner preserves chosen paint/links and same-style leading glyph, rejects unsafe scope',async()=>{
+ const face=await loadNativeAdvanceFace({family:alias,weight:400,italic:false},fetcher);assert(face);const adv=(s:string)=>face.font.layout(s,{},'latn',null,'ltr').positions.reduce((a,p)=>a+p.xAdvance,0)/face.font.unitsPerEm*size;
+ let start=0,left=42;const words=runs.filter((_,i)=>i%2===0).map((r,i)=>{const width=adv(r.text),w={start,end:start+r.text.length,sourceWidthPt:width,sourceLeftPt:left};start+=r.text.length+1;left+=width+(runs[i*2+1]?.spacePt??0);return w;});
+ const row:NativeStyledBlankRow={blockId:node.id,blockSha256:firstDisplayNodeSha256(node),font:alias,sizePt:size,assetSha256:face.identity.sha256,version:nativeAdvanceVersion(face)!,words};
+ const plan=planReviewedPositionedBlanks(runs,row,face);assert(plan);assert.equal(plan.map(x=>x.run.text).join(''),node.text);
+ const w=plan.find(x=>x.run.text===' w'),d=plan.find(x=>x.run.text===' d');assert(w&&d);assert(w.nativeSpacing!<0&&d.nativeSpacing!<0);assert.equal(w.run.color,'#000000');assert.equal(d.run.color,'#000000');assert.equal(w.run.href,undefined);assert.equal(d.run.underline,undefined);assert.equal(plan.filter(p=>p.run.href===href).map(x=>x.run.text).join(''),'notebook');assert.equal(plan.filter(p=>p.run.underline).map(x=>x.run.text).join(''),'illustrative');
+ assert.equal(planReviewedPositionedBlanks(runs.map((r,i)=>i===2?{...r,href}:r),row,face),undefined);assert.equal(planReviewedPositionedBlanks(runs.map((r,i)=>i===6?{...r,underline:true}:r),row,face),undefined);assert.equal(planReviewedPositionedBlanks(runs,{...row,assetSha256:'0'.repeat(64)},face),undefined);
+ const witness:NativeStyledBlankWitness={basis:'verified-pdf-styled-blanks',documentSha256:nativeDisplayDocumentSha256(base.design,base.children),rows:[row]},reviewed={...base,design:{...base.design,nativeStyledBlanks:witness}};assert(applicableNativeStyledBlanks(reviewed));
+ const opts=await prepareWordHistoricalEmbedding(reviewed,fetcher),res=encodeResumeDocx(reviewed,opts);assert(res.warnings.some(x=>x.includes('Reviewed exact PDF lexical positions')));assert.match(xml(res.bytes),/<w:spacing w:val="-\d+"\/>/);assert.doesNotMatch(xml(encodeResumeDocx(reviewed).bytes),/ w:color="undefined"/);
+ const bad=structuredClone(reviewed);bad.design.nativeStyledBlanks.rows[0].blockSha256='0'.repeat(64);assert.equal(applicableNativeStyledBlanks(bad),undefined);
+ const changed=structuredClone(reviewed);changed.children[1].richText![2].href=href;assert.equal(applicableNativeStyledBlanks(changed),undefined);
+ const hidden=structuredClone(reviewed);hidden.children[1].hidden=true;assert.equal(applicableNativeStyledBlanks(hidden),undefined);
+ for(const format of ['pdf','latex'] as const)assert.equal(selectResumeExport(reviewed,{format,includeContact:true,includeLinks:true,includeImages:true}).draft.design.nativeStyledBlanks,undefined);
+ assert.equal(selectResumeExport(reviewed,{format:'docx',includeContact:true,includeLinks:false,includeImages:true}).draft.design.nativeStyledBlanks,undefined);
+});
+
+test('source-reviewed linked standard bullet keeps all original link whitespace and paint, no saved text changes',async()=>{
+ const face=await loadNativeAdvanceFace({family:alias,weight:400,italic:false},fetcher);assert(face);
+ const adv=(s:string)=>face.font.layout(s,{},'latn',null,'ltr').positions.reduce((a,p)=>a+p.xAdvance,0)/face.font.unitsPerEm*size;
+ const richText=[{text:'Published an ',color:'#000000'},{text:'illustrative method',color:'#175b83',href},{text:' for review.',color:'#000000'}];
+ const bullet:ResumeNode={id:'linked',type:'bullet',text:richText.map(r=>r.text).join(''),richText,typography:{font:alias,size,weight:400,italic:false},listStyle:{marker:'bullet',indent:1.4,markerInset:5.2}};
+ let left=56.5;const words=[...bullet.text.matchAll(/\S+/g)].map(m=>{const width=adv(m[0]),w={start:m.index!,end:m.index!+m[0].length,sourceWidthPt:width,sourceLeftPt:left};left+=width+adv(' ');return w;});
+ const row:NativeStyledBlankRow={kind:'linked-bullet',blockId:bullet.id,blockSha256:firstDisplayNodeSha256(bullet),font:alias,sizePt:size,assetSha256:face.identity.sha256,version:nativeAdvanceVersion(face)!,words};
+ const projected=nativeStyledBulletRuns(bullet,row);assert(projected);const plan=planReviewedPositionedBlanks(projected,row,face);assert(plan);
+ const marks=(xs:readonly RichTextRun[])=>xs.flatMap(r=>Array.from(r.text,c=>[c,r.href??null,c===' '?null:r.color??null]));
+ assert.deepEqual(marks(plan.map(x=>x.run)),marks(richText));
+ const draft:ResumeDraft={...base,children:[base.children[0],{id:'list',type:'list',text:'',children:[bullet]}],design:{...base.design,flowPlan:[{mode:'single',blocks:['first'],newPage:false},{mode:'single',blocks:['list'],newPage:true}]}};
+ const witness:NativeStyledBlankWitness={basis:'verified-pdf-styled-blanks',documentSha256:nativeDisplayDocumentSha256(draft.design,draft.children),rows:[row]},reviewed={...draft,design:{...draft.design,nativeStyledBlanks:witness}};
+ assert(applicableNativeStyledBlanks(reviewed));
+ const opts=await prepareWordHistoricalEmbedding(reviewed,fetcher),output=encodeResumeDocx(reviewed,opts);assert(output.warnings.some(w=>w.includes('Reviewed exact PDF lexical positions')));
+ const changed=structuredClone(reviewed);changed.children[1].children![0].listStyle!.marker='decimal';changed.design.nativeStyledBlanks.documentSha256=nativeDisplayDocumentSha256(changed.design,changed.children);changed.design.nativeStyledBlanks.rows[0].blockSha256=firstDisplayNodeSha256(changed.children[1].children![0]);assert.equal(applicableNativeStyledBlanks(changed),undefined);
+ const broken=structuredClone(bullet);broken.richText=[{text:'Published an ill',color:'#000000'},{text:'ustrative method',href,color:'#175b83'},{text:' for review.',color:'#000000'}];assert.equal(nativeStyledBulletRuns(broken,row),undefined);
+ assert.equal(selectResumeExport(reviewed,{format:'docx',includeContact:true,includeLinks:false,includeImages:true}).draft.design.nativeStyledBlanks,undefined);
+});

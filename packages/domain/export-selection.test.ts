@@ -81,3 +81,31 @@ test("inline heading relationship survives a complete export but cannot expose o
   assert.equal(source.children[1].inlineAfter,"p");
  }
 });
+
+test("imported physical contact paragraph is omitted only inside a compact verified display lead, preserving ordinary body links",()=>{
+ const source:ResumeDraft={...draft,photo:undefined,children:[
+  {id:"name",type:"paragraph",text:"Fictional Candidate",typography:{size:24}},
+  {id:"title",type:"paragraph",text:"Platform Engineer",typography:{size:14}},
+  {id:"contact",type:"paragraph",text:"candidate@example.test Portfolio Example City",typography:{size:10},richText:[
+   {text:"candidate@example.test",href:"mailto:candidate@example.test"},{text:" ",spacePt:10},
+   {text:"Portfolio",href:"https://example.test/portfolio"},{text:" ",spacePt:10},{text:"Example City"}]},
+  {id:"experience",type:"section",text:"Experience",children:[{id:"body",type:"paragraph",text:"Contact the team for documentation.",richText:[{text:"Contact the team",href:"mailto:team@example.test"},{text:" for documentation."}]}]}
+ ],design:{...draft.design,flowPlan:[{mode:"single",blocks:["name","title","contact","experience"],newPage:false}]}};
+ const original=JSON.stringify(source);
+ for(const format of ["pdf","latex","docx"] as const){
+  const result=selectResumeExport(source,{format,includeContact:false,includeLinks:true,includeImages:true});assert.equal(result.excluded.contactBlocks,1);
+  assert.deepEqual(result.draft.children.map(n=>n.id),["name","title","experience"]);assert.doesNotMatch(JSON.stringify(result),/candidate@example|example.test\/portfolio|Example City|"contact"/);
+  assert.equal(result.draft.children[2].children?.[0].richText?.[0].href,"mailto:team@example.test");
+  assert.equal(result.draft.design.flowPlan,undefined);
+  const all=selectResumeExport(source,{format,includeContact:true,includeLinks:true,includeImages:true});assert.equal(all.excluded.contactBlocks,0);
+  assert.match(JSON.stringify(all),/candidate@example/);assert.deepEqual(all.draft.design.flowPlan,source.design.flowPlan);
+ }
+ assert.equal(JSON.stringify(source),original);
+ const plain=structuredClone(source);plain.children[2].richText=undefined;plain.children[2].text="candidate@example.test | +91 98765 43210 | Example City";
+ assert.equal(selectResumeExport(plain,{format:"pdf",includeContact:false,includeLinks:true,includeImages:true}).excluded.contactBlocks,1);
+ const body=structuredClone(source);body.children.splice(2,0,{id:"summary",type:"paragraph",text:"Professional summary"});
+ // Do not reach into body after a second noncontact display row.
+ assert.equal(selectResumeExport(body,{format:"pdf",includeContact:false,includeLinks:true,includeImages:true}).excluded.contactBlocks,0);
+ const subsequent=structuredClone(source);subsequent.children.push({id:"extra",type:"paragraph",text:"team@example.test"});
+ assert(selectResumeExport(subsequent,{format:"pdf",includeContact:false,includeLinks:true,includeImages:true}).draft.children.some(n=>n.id==="extra"));
+});

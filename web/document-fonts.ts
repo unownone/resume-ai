@@ -11,7 +11,7 @@ type Usage = {
 type DocumentFont = {
   family: string;
   documentDefault: boolean;
-  source: "Bundled" | "Google Fonts" | "Unavailable";
+  source: "Bundled" | "Google Fonts" | "Historical licensed" | "Unavailable";
   uses: Usage[];
 };
 
@@ -22,7 +22,7 @@ export function documentFonts(global: string | undefined, nodes: readonly Resume
     let entry = families.get(family);
     if (!entry) {
       entry = { family, documentDefault: false, uses: [],
-        source: isBundledFont(family) ? "Bundled" : getGoogleFont(family) ? "Google Fonts" : "Unavailable" };
+        source: isBundledFont(family) ? "Bundled" : getGoogleFont(family)?.historicalVersion ? "Historical licensed" : getGoogleFont(family) ? "Google Fonts" : "Unavailable" };
       families.set(family, entry);
     }
     return entry;

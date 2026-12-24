@@ -45,26 +45,27 @@ export function measureNaturalWords(block:HTMLElement):NaturalWordsMetric|undefi
  document.body.append(clone);
  const range=document.createRange();
  try{
-  range.selectNodeContents(clone);const naturalWidthPt=range.getBoundingClientRect().width*point;
+  range.selectNodeContents(clone);const whole=range.getBoundingClientRect(),naturalWidthPt=whole.width*point;
   if(!Number.isFinite(naturalWidthPt)||naturalWidthPt<=0)return;
   const words:NonNullable<NaturalWordsMetric["words"]>=[];
   for(const match of lexical){
    const start=match.index,end=start+match[0].length,a=offsetNodes.find(n=>start>=n.start&&start<n.end),b=offsetNodes.find(n=>end>n.start&&end<=n.end);if(!a||!b)return;
    range.setStart(a.node,start-a.start);range.setEnd(b.node,end-b.start);
    const rects=[...range.getClientRects()];if(!rects.length||rects.some(r=>r.height<=0||Math.abs(r.top-rects[0].top)>.1))return;
-   const widthPt=range.getBoundingClientRect().width*point;if(!Number.isFinite(widthPt)||widthPt<=0)return;
-   words.push({start,end,text:match[0],widthPt,face,sizePt});
+   const word=range.getBoundingClientRect(),widthPt=word.width*point;if(!Number.isFinite(widthPt)||widthPt<=0)return;
+   const leftPt=(word.left-whole.left)*point,rightPt=(word.right-whole.left)*point;
+   words.push({start,end,text:match[0],widthPt,face,sizePt,leftPt,rightPt});
   }
   // Measure the actual natural blank from the same clone and face; reject
   // variable contextual advances rather than replacing them with an average.
-  const advances:number[]=[];
+  const advances:number[]=[],spaces:{offset:number;spacePt:number}[]=[];
   for(let i=0;i<text.length;i++)if(text[i]===" "){
    const n=offsetNodes.find(n=>i>=n.start&&i<n.end);if(!n)return;
    range.setStart(n.node,i-n.start);range.setEnd(n.node,i-n.start+1);
-   const width=range.getBoundingClientRect().width*point;if(!Number.isFinite(width)||width<=0)return;advances.push(width);
+   const width=range.getBoundingClientRect().width*point;if(!Number.isFinite(width)||width<=0)return;advances.push(width);spaces.push({offset:i,spacePt:width});
   }
   if(!advances.length||Math.max(...advances)-Math.min(...advances)>.025)return;
   const naturalSpacePt=advances.reduce((a,b)=>a+b,0)/advances.length;
-  return {text,face,sizePt,naturalWidthPt,naturalSpacePt,words};
+  return {text,face,sizePt,naturalWidthPt,naturalSpacePt,words,spaces};
  }finally{clone.remove();}
 }

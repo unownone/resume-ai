@@ -1,5 +1,7 @@
 import { stageImport,type ImportEvidence } from "../server/import-evidence.ts";
-import { validateEditableFlowPlan,type EditableFlowPlan } from "../packages/domain/flow-layout.ts";
+import { validateEditableFlowPlan,flowLimits,type EditableFlowPlan } from "../packages/domain/flow-layout.ts";
+import {historicalPortableFamilies} from "../packages/fonts/historical.ts";
+import registry from "../packages/fonts/source-font-versions.json" with {type:"json"};
 import type { TexSourceFlow } from "../packages/latex/static-flow.ts";
 import type { ResumeNode,ResumeDesign } from "../packages/domain/types.ts";
 type Ref={sourceId:string;blockId:string;page?:number};
@@ -32,9 +34,19 @@ export function proposeTexEditableFlow(source:Source,review:ImportEvidence,refs:
   return current===ids.length?result:undefined;
  }
  const result:EditableFlowPlan=[];
+ // A source family name is not version evidence. Only an explicitly selected
+ // licensed, pinned historical face supplies the exact ordinary space glyph
+ // advance. No default-family guess, measured fitting or source PDF required.
+ const glue=proof.columnEndGlue;
+ const selected=design.font&&historicalPortableFamilies[design.font];
+ const matching=glue&&selected&&selected.fontFamily===glue.font&&design.size===glue.sizePt?
+  registry.records.filter(f=>f.kind==="historical"&&f.versionId===selected.versionId&&f.weight===400&&f.style==="normal"&&f.fontFamily===glue.font):[];
+ const regular=matching.length===1?matching[0]:undefined;
+ const endInset=regular&&glue?Math.round(glue.sizePt*regular.widths["32"]/regular.unitsPerEm*10000)/10000:0;
  for(const segment of proof.segments){
   if(segment.mode==="single"){const blocks=roots(segment.blocks);if(!blocks)return;result.push({...segment,blocks});}
-  else {const lead=roots(segment.lead),left=roots(segment.left),right=roots(segment.right);if(!lead||!left||!right)return;result.push({...segment,lead,left,right});}
+  else {const lead=roots(segment.lead),left=roots(segment.left),right=roots(segment.right);if(!lead||!left||!right)return;const adjust=Number.isFinite(endInset)&&endInset>0&&endInset<=flowLimits.maxRightEndInsetPt&&segment.gutterPt-endInset>=flowLimits.minGutterPt;
+   result.push({...segment,lead,left,right,...(adjust?{gutterPt:Math.round((segment.gutterPt-endInset)*10000)/10000,rightEndInsetPt:endInset}:{})});}
  }
  return validateEditableFlowPlan(children,result)?result:undefined;
 }

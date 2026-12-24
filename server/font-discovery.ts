@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getGoogleFont, googleFontCatalog, isBundledFont } from "../packages/fonts/catalog.ts";
+import { getGoogleFont, resumeFontCatalog, isBundledFont } from "../packages/fonts/catalog.ts";
 import type { FontCatalogEntry } from "../packages/fonts/catalog.ts";
 
 export const fontCatalogFields = {
@@ -18,13 +18,14 @@ function describe(entry: FontCatalogEntry) {
   const bundled = isBundledFont(entry.family);
   return {
     family: entry.family,
-    source: bundled ? "bundled" : "google",
+    source: bundled ? "bundled" : entry.historicalVersion ? "historical_licensed" : "google",
+    ...(entry.historicalVersion?{versionId:entry.historicalVersion}:{}),
     variants: entry.variants.map((key) => ({
       weight: Number.parseInt(key, 10),
       style: key.endsWith("i") ? "italic" : "normal",
     })),
     pdfSupport: entry.color ? "unsupported_color_font"
-      : bundled ? "bundled_latin_faces" : "remote_static_faces_unverified",
+      : bundled ? "bundled_latin_faces" : entry.historicalVersion ? "pinned_historical_static_faces" : "remote_static_faces_unverified",
   } as const;
 }
 
@@ -40,7 +41,7 @@ export function discoverFonts(args: FontQuery) {
     const requested = args.style !== undefined || args.weight !== undefined
       ? { style: args.style ?? "normal", weight: args.weight ?? 400 } as const
       : null;
-    const entry = findExact(googleFontCatalog, args.family);
+    const entry = findExact(resumeFontCatalog, args.family);
     const font = entry ? describe(entry) : null;
     const warnings = !font
       ? ["family_not_in_catalog"]
@@ -63,7 +64,7 @@ export function discoverFonts(args: FontQuery) {
   if (args.weight !== undefined || args.style !== undefined)
     throw Error("Specify a family when checking an exact variant.");
   const query = args.query?.toLowerCase();
-  const matches = query ? googleFontCatalog.filter(({ family }) => family.toLowerCase().includes(query)) : googleFontCatalog;
+  const matches = query ? resumeFontCatalog.filter(({ family }) => family.toLowerCase().includes(query)) : resumeFontCatalog;
   const start = args.offset ?? 0;
   const end = start + (args.limit ?? 20);
   return {

@@ -1,3 +1,4 @@
+import {applyExplicitHistoricalMixedRows} from "./pdf-mixed-historical-review.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import type {PdfEvidence} from "./pdf-import-evidence.ts";
@@ -31,4 +32,18 @@ test("no marks from missing, unsupported, mixed-family or partial span evidence"
    assert.deepEqual(proposePdfRunEmphasis(clone,clone.evidence,p,[node]),[]);
  }
  assert.deepEqual(proposePdfRunEmphasis(source,{format:"pdf",rows:[{...row,runs:[{text:"Changed"}]}]},p,[node]),[]);
+});
+
+test("explicit historical mixed-face transport preserves independent marks, links and text; no implicit alias or stale evidence",()=>{
+ const proposals=proposePdfRunEmphasis(source,source.evidence,p,[node]),styled=applyPdfRunEmphasis([node],proposals);
+ const apply=(alias:string|undefined,accepted=proposals,actual=styled)=>applyExplicitHistoricalMixedRows(source,source.evidence,p,[node],actual,accepted,[],alias);
+ assert.equal(apply(undefined)[0].typography?.font,"Noto Sans");
+ assert.equal(apply("Noto Sans (2.004)",[])[0].typography?.font,"Noto Sans");
+ const selected=apply("Noto Sans (2.004)")[0];assert.equal(selected.typography?.font,"Noto Sans (2.004)");
+ assert.deepEqual(selected.richText,styled[0].richText);assert.equal(selected.text,node.text);
+ const changed=structuredClone(styled);changed[0].richText![1].href="https://other.test";
+ assert.equal(apply("Noto Sans (2.004)",proposals,changed)[0].typography?.font,"Noto Sans");
+ const wrongMark=structuredClone(styled);wrongMark[0].richText![1].bold=false;
+ assert.equal(apply("Noto Sans (2.004)",proposals,wrongMark)[0].typography?.font,"Noto Sans");
+ assert.equal(apply("unknown")[0].typography?.font,"Noto Sans");
 });

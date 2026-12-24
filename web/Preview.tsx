@@ -1,7 +1,18 @@
+import {SourceTextVectorView} from "./source-text-vector.tsx";
+import {sourceTextVector,type SourceTextVector} from "./source-text-vector-model.ts";
+import {loadSourceLexicalPreviewRows,sourceLexicalPreviewKey,verifySourceLexicalPreviewRow,type SourceLexicalPreviewRows} from "./pdf-source-lexical-preview.ts";
+import {loadMarkedPreviewRows,markedPreviewKey,verifyMarkedPreviewRow,type MarkedPreviewRows} from "./tex-marked-preview.ts";
+import {measureNativeAuthoredInk,type NativeAuthoredInkRun} from "./measure-native-authored-ink.ts";
+import {measureInlineBodyInk,loadedInlineInkFace,type InlineBodyInk} from "./measure-inline-body-ink.ts";
+import {measureMixedSourceInk,type MixedSourceInkRun} from "./measure-mixed-source-ink.ts";
+import {historicalPortableFamilies} from "../packages/fonts/historical.ts";
+import {measureRenderedJoinedWordLines} from "./measure-rendered-joined-word-lines.ts";
+import type {MeasuredJoinedWordLines} from "./pdf-joined-blank-review.ts";
 import {verifiedInlineHeadingMetric} from "./inline-heading-metrics.ts";
 import {joinInlineHeadingRows,supportsInlineHeadingAlignment} from "./inline-heading-flow.ts";
 import {measureTexMarker,type TexBlockMarkerMeasure} from "./measure-tex-marker.ts";
 import {measureNaturalWords,type NaturalWordsMetric} from "./measure-natural-words.ts";
+import {measureTexRegionLeadInk,type TexRegionLeadInk} from "./measure-tex-region-lead.ts";
 import {exactPdfFaceCoversText} from "./pdf-font-review.ts";
 import {measureSourceTrackingOfBlock} from "./measure-source-tracking.ts";
 import type {SourceTrackingMetric} from "./pdf-source-tracking-review.ts";
@@ -18,7 +29,7 @@ import {
   sliceInlineRuns,
 } from "../packages/domain/rich-text.ts";
 import { seed } from "../server/seed.ts";
-import React, { createRef, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { createRef, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, ReactNode, Ref } from "react";
 import type { ListStyle, ParagraphDivider, ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun, Typography } from "../packages/domain/types.ts";
 import { createPortal, flushSync } from "react-dom";
@@ -31,8 +42,8 @@ import { resolveDateTypography } from "../packages/domain/date-typography.ts";
 import { measurePrintPage } from "./print-geometry.ts";
 import { Copy, Minus, Plus } from "lucide-react";
 import { paginate } from "./paginate.ts";
-import { applicableEditableFlowPlan, resolveEditableFlowPlan } from "../packages/domain/flow-layout.ts";
-import { fitsReviewedFlow } from "./reviewed-flow-fit.ts";
+import { applicableEditableFlowPlan, resolveEditableFlowPlan, applicableFirstDisplayBox, type FirstDisplayBox } from "../packages/domain/flow-layout.ts";
+import { fitsReviewedFlow, reviewedColumnGridStyle, matchesReviewedColumnGeometry } from "./reviewed-flow-fit.ts";
 import "./preview.css";
 import "./resume-fonts.css";
 
@@ -65,6 +76,9 @@ type LayoutRow = {
   inlineHeading?: LayoutRow;
   fragment?: boolean;
   continuation?: boolean;
+  markedSourcePreview?:true;
+  lexicalSourcePreview?:true;
+  sourceTextVector?:SourceTextVector;
 };
 type MeasuredRow = LayoutRow & { height: number; index: number };
 type Groups = [LayoutRow[], LayoutRow[], LayoutRow[]];
@@ -273,7 +287,7 @@ function Inline({ runs }: { runs: readonly RichTextRun[] }) {
       <React.Fragment key={k}>
         {inlineTags.reduce<ReactNode>(
           (value, [mark, tag]) =>
-            marks[mark] ? React.createElement(tag, null, value) : value,
+            marks[mark] ? React.createElement(tag, (mark==="underline"||mark==="strike")&&safeInlineColor(marks.color)?{style:{color:safeInlineColor(marks.color)}}:null, value) : value,
           (text===" "&&safeInlineSpace(marks.spacePt)!==undefined)?<span data-inline-space="true" style={{display:"inline-block",whiteSpace:"pre",width:safeInlineSpace(marks.spacePt)!*pt}}>{text}</span>:(safeInlineColor(marks.color)||safeInlineSize(marks.sizePt))?<span style={{color:safeInlineColor(marks.color),fontSize:safeInlineSize(marks.sizePt)!==undefined?safeInlineSize(marks.sizePt)!*pt:undefined}}>{text}</span>:text,
         )}
       </React.Fragment>
@@ -296,6 +310,10 @@ function Inline({ runs }: { runs: readonly RichTextRun[] }) {
 
 function Block({ row, selected, headingSelected, onSelect, reading = false }: { row: LayoutRow; selected: boolean; headingSelected?:boolean; onSelect?: BlockHandler; reading?: boolean }) {
   const { id, type, text, runs, style, before } = row;
+  const vectorKey=row.sourceTextVector?JSON.stringify(row.sourceTextVector):"";
+  const [unsupportedVector,setUnsupportedVector]=useState<string>();
+  const vector=row.sourceTextVector&&unsupportedVector!==vectorKey?row.sourceTextVector:undefined;
+  const rejectVector=useCallback(()=>setUnsupportedVector(vectorKey),[vectorKey]);
   const trailing = !row.continuation ? row.trailing ?? [] : [];
   const { title, dates } = supportsDateRow(type) && !row.fragment && !trailing.length
     ? roleParts(text, runs, row.dates)
@@ -312,6 +330,8 @@ function Block({ row, selected, headingSelected, onSelect, reading = false }: { 
         .filter(Boolean)
         .join(" ")}
       data-block-id={id}
+      data-marked-source-preview={row.markedSourcePreview}
+      data-lexical-source-preview={row.lexicalSourcePreview}
       data-proof-size-pt={!row.fragment&&!row.continuation?row.exactSourceSizePt:undefined}
       data-dated-row={dates.length > 0 || undefined}
       data-trailing-row={trailing.length > 0 || undefined}
@@ -328,6 +348,7 @@ function Block({ row, selected, headingSelected, onSelect, reading = false }: { 
         ...style,
         ...(heading&&style.textAlign==="justify"?{textAlignLast:"left"}:{}),
         marginTop: before,
+        ...(vector?{position:"relative",height:vector.height}:{}),
         ...(reading && { "--public-row-size": style.fontSize + "px" }),
       }}
       data-inline-heading-row={!!heading||undefined}
@@ -354,7 +375,7 @@ function Block({ row, selected, headingSelected, onSelect, reading = false }: { 
         },
       })}
     >
-      <span className={dates.length ? "sheet-dated-title" : undefined}><Inline runs={title} /></span>
+      {vector?<SourceTextVectorView model={vector} style={style} onUnsupported={rejectVector}/>:<span className={dates.length ? "sheet-dated-title" : undefined}><Inline runs={title} /></span>}
       {heading&&<>{title.length>0&&<span data-inline-heading-separator="true"> </span>}<span
         className="sheet-inline-heading sheet-section"
         data-block-id={heading.id} data-inline-heading-id={heading.id}
@@ -388,6 +409,7 @@ function appendMeasuredInline(element: HTMLElement, runs: readonly RichTextRun[]
         inlineTags.reduce<Node>((node, [mark, tag]) => {
           if (!marks[mark]) return node;
           const wrapper = doc.createElement(tag);
+          if((mark==="underline"||mark==="strike")&&color)wrapper.style.color=color;
           wrapper.append(node);
           return wrapper;
         }, ink??leaf),
@@ -464,6 +486,7 @@ type SheetStyle = CSSProperties & {
   "--emphasis-font"?: string;
   "--tracks": string;
   "--reviewed-gutter"?: string;
+  "--reviewed-right-end-inset"?: string;
   "--reviewed-left-panel-color"?: string;
   "--reviewed-left-panel-padding"?: string;
   "--reviewed-left-panel-start"?: string;
@@ -719,8 +742,8 @@ function measurePages(model: ReturnType<typeof compose>, container: HTMLElement)
   return result;
 }
 
-export type RegionParagraphMetric=ParagraphMetric & {segment:number;region:"lead"|"left"|"right"|"main";lines:number;lineHeight:number;size:number;left:number;panelTop?:number;panelBottom?:number};
-export type ParagraphMetric={id:string;inlineHeadingOf?:string;top:number;height:number;marginBefore:number;baseline:number;lastBaseline?:number;lineCount?:number;sizePt?:number;lineHeightPt?:number;singleLine?:boolean;inkAscentPt?:number;inkDescentPt?:number;inkFace?:{font:string;weight:number;italic:boolean};tracking?:SourceTrackingMetric;naturalWords?:NaturalWordsMetric;markerGlyph?:TexBlockMarkerMeasure};
+export type RegionParagraphMetric=ParagraphMetric & {segment:number;region:"lead"|"left"|"right"|"main";lines:number;lineHeight:number;size:number;left:number;panelTop?:number;panelBottom?:number;texRegionLeadInk?:TexRegionLeadInk;nativeAuthoredInk?:NativeAuthoredInkRun[];dateBaselinePt?:number;mixedSourceInk?:MixedSourceInkRun[];markedSourcePreview?:true};
+export type ParagraphMetric={id:string;inlineHeadingOf?:string;top:number;height:number;marginBefore:number;baseline:number;lastBaseline?:number;lineCount?:number;sizePt?:number;lineHeightPt?:number;singleLine?:boolean;inkAscentPt?:number;inkDescentPt?:number;inkFace?:{font:string;weight:number;italic:boolean};tracking?:SourceTrackingMetric;naturalWords?:NaturalWordsMetric;actualWordLines?:MeasuredJoinedWordLines;markerGlyph?:TexBlockMarkerMeasure;inlineBodyInk?:InlineBodyInk};
 /** Measure the ordinary unscaled flow before pagination, using the same Sheet
  * as the editor. Baseline markers are temporary, zero-sized and must not alter
  * any block geometry. Only verified observations are returned. */
@@ -745,11 +768,11 @@ export async function captureParagraphMetrics(draft:PreviewProps["draft"],option
  }finally{root.unmount();host.remove();}
 }
 
-function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMetric[] {
+function measureParagraphMetrics(sheet:HTMLElement,segment?:number,onlyIds?:ReadonlySet<string>,nativePitchInk=false,nativeAdjacentInk=false):ParagraphMetric[] {
   const sheetRect=sheet.getBoundingClientRect(),pixels=72/96;
   const metric:ParagraphMetric[]=[];
   for(const block of sheet.querySelectorAll<HTMLElement>(".sheet-block")){
-   const id=block.dataset.blockId;if(!id)continue;
+   const id=block.dataset.blockId;if(!id||onlyIds&&!onlyIds.has(id))continue;
    const walker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT);let first:Text|undefined;
    while(walker.nextNode()){const n=walker.currentNode as Text;if(n.textContent?.trim()&&n.parentElement&&!n.parentElement.closest(".sheet-dates,.sheet-inline-heading,.sheet-marker")){first=n;break;}}
    if(!first?.parentNode)continue;
@@ -790,7 +813,7 @@ function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMet
       const family=fontStyle.fontFamily.split(",")[0].trim().replace(/^["']|["']$/gu,""),weight=parseFloat(fontStyle.fontWeight),font=family.endsWith(" Resume")?family.slice(0,-7):"";
       const face={font,weight,italic:fontStyle.fontStyle==="italic"};
       const text=first.textContent??"";
-      const loaded=["Inter","Instrument Sans","Source Serif 4","Noto Sans","Space Grotesk","Raleway"].includes(font)&&
+      const loaded=(["Inter","Instrument Sans","Source Serif 4","Noto Sans","Space Grotesk","Raleway"].includes(font)||Object.hasOwn(historicalPortableFamilies,font))&&
         ["normal","italic"].includes(fontStyle.fontStyle)&&exactPdfFaceCoversText(face,text)&&[...document.fonts].some(f=>f.status==="loaded"&&f.family.replace(/^["']|["']$/gu,"")===family&&f.weight===String(weight)&&(f.style||"normal")===fontStyle.fontStyle)&&
         document.fonts.check(`${fontStyle.fontStyle} ${weight} ${fs}px "${family}"`,text);
       ink={sizePt:fs*pixels,lineHeightPt:lh*pixels,singleLine:true,inkAscentPt:bounds.actualBoundingBoxAscent*pixels,inkDescentPt:bounds.actualBoundingBoxDescent*pixels,...(loaded?{inkFace:face}:{})};
@@ -809,9 +832,30 @@ function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMet
     if(typeof fs!=="number"||typeof lh!=="number"||!Number.isFinite(fs)||!Number.isFinite(lh)||!centers.length)continue;
     const panel=region==="left"&&sheet.dataset.reviewedLeftPanel?block.closest<HTMLElement>(".sheet-main"):undefined;
     const panelRect=panel?.getBoundingClientRect();
-    regional={segment,region,lines:centers.length,lineHeight:lh*pixels,size:fs*pixels,left:(before.left-sheetRect.left)*pixels,...(panelRect?{panelTop:(panelRect.top-sheetRect.top)*pixels,panelBottom:(panelRect.bottom-sheetRect.top)*pixels}:{})};
+    // Exact one-line date baseline, only on explicit native ink review.
+    // The temporary marker may not change either row or date geometry.
+    let dateBaselinePt:number|undefined;
+    if(nativePitchInk&&block.dataset.datedRow&&centers.length===1){
+      const date=block.querySelector<HTMLElement>(":scope > .sheet-dates");
+      if(date){
+       const walker=document.createTreeWalker(date,NodeFilter.SHOW_TEXT),leaves:Text[]=[];
+       while(walker.nextNode()){const n=walker.currentNode as Text;if(n.data.trim())leaves.push(n);}
+       const leaf=leaves.length===1?leaves[0]:undefined;
+       if(leaf?.parentNode){
+        const r=document.createRange();r.selectNodeContents(leaf);const rects=r.getClientRects(),dateBefore=date.getBoundingClientRect();
+        if(rects.length===1&&rects[0].width>0){
+         leaf.parentNode.insertBefore(marker,leaf);
+         let measured=NaN,duringRow:DOMRect|undefined,duringDate:DOMRect|undefined;
+         try{measured=marker.getBoundingClientRect().bottom;duringRow=block.getBoundingClientRect();duringDate=date.getBoundingClientRect();}finally{marker.remove();}
+         const stable=(a:DOMRect,b:DOMRect|undefined)=>!!b&&["x","y","width","height"].every(k=>Math.abs(a[k as keyof DOMRect] as number-(b[k as keyof DOMRect] as number))<.02);
+         if(Number.isFinite(measured)&&stable(before,duringRow)&&stable(dateBefore,duringDate)&&stable(before,block.getBoundingClientRect())&&stable(dateBefore,date.getBoundingClientRect()))dateBaselinePt=(measured-sheetRect.top)*pixels;
+        }
+       }
+      }
+    }
+    regional={segment,region,dateBaselinePt,...(block.dataset.markedSourcePreview==="true"?{markedSourcePreview:true as const}:{}),...(region==="main"||nativePitchInk?{nativeAuthoredInk:measureNativeAuthoredInk(block,nativeAdjacentInk)}:{}),mixedSourceInk:measureMixedSourceInk(block,sheetRect.top),...((region==='lead'||region==='main')&&centers.length===1?{texRegionLeadInk:measureTexRegionLeadInk(block,region==='main')}:{}),lines:centers.length,lineHeight:lh*pixels,size:fs*pixels,left:(before.left-sheetRect.left)*pixels,...(panelRect?{panelTop:(panelRect.top-sheetRect.top)*pixels,panelBottom:(panelRect.bottom-sheetRect.top)*pixels}:{})};
    }
-   const body:ParagraphMetric={id,top:(before.top-sheetRect.top)*pixels,height:before.height*pixels,marginBefore:margin*pixels,baseline:(baseline-sheetRect.top)*pixels,lastBaseline,lineCount:lineCenters.length||undefined,...ink,...regional,tracking:block.dataset.inlineHeadingRow?undefined:measureSourceTrackingOfBlock(block),naturalWords:block.dataset.inlineHeadingRow?undefined:measureNaturalWords(block),markerGlyph:measureTexMarker(block)};
+   const body:ParagraphMetric={...(block.dataset.inlineHeadingRow&&block.firstElementChild instanceof HTMLElement&&lastBaseline!==undefined?{inlineBodyInk:measureInlineBodyInk(block.firstElementChild,(baseline-sheetRect.top)*pixels,lastBaseline)}:{}),id,top:(before.top-sheetRect.top)*pixels,height:before.height*pixels,marginBefore:margin*pixels,baseline:(baseline-sheetRect.top)*pixels,lastBaseline,lineCount:lineCenters.length||undefined,...ink,...regional,tracking:block.dataset.inlineHeadingRow?undefined:measureSourceTrackingOfBlock(block),naturalWords:block.dataset.inlineHeadingRow?undefined:measureNaturalWords(block),actualWordLines:block.dataset.inlineHeadingRow?undefined:measureRenderedJoinedWordLines(block),markerGlyph:measureTexMarker(block)};
    metric.push(body);
    if(block.dataset.inlineHeadingRow&&last&&last.parentNode&&lastBaseline!==undefined){
     const heading=block.querySelector<HTMLElement>("[data-inline-heading-id]");
@@ -843,23 +887,23 @@ function measureParagraphMetrics(sheet:HTMLElement,segment?:number):ParagraphMet
       unchanged=!!tailAfter&&rectSame(before,blockAfter)&&rectSame(hr,headAfter)&&rectSame(tr,tailAfter);
     }finally{marker.remove();}
     if(!unchanged)continue;
-    const measured=verifiedInlineHeadingMetric(body,{id:headingId,top:(hr.top-sheetRect.top)*pixels,bottom:(before.bottom-sheetRect.top)*pixels,baseline:(headBaseline-sheetRect.top)*pixels,left:(hr.left-sheetRect.left)*pixels,bodyRight:(tr.right-sheetRect.left)*pixels,inkAscentPt:bounds.actualBoundingBoxAscent*pixels,inkDescentPt:bounds.actualBoundingBoxDescent*pixels,sizePt:fontSize*pixels,lineHeightPt:lineHeight*pixels});
+    const measured=verifiedInlineHeadingMetric(body,{id:headingId,top:(hr.top-sheetRect.top)*pixels,bottom:(before.bottom-sheetRect.top)*pixels,baseline:(headBaseline-sheetRect.top)*pixels,left:(hr.left-sheetRect.left)*pixels,bodyRight:(tr.right-sheetRect.left)*pixels,inkAscentPt:bounds.actualBoundingBoxAscent*pixels,inkDescentPt:bounds.actualBoundingBoxDescent*pixels,sizePt:fontSize*pixels,lineHeightPt:lineHeight*pixels,inkFace:loadedInlineInkFace(hs,leaf.textContent??"")});
     if(measured)metric.push({...regional,...measured,...(segment!==undefined?{lines:1,lineHeight:lineHeight*pixels,size:fontSize*pixels,left:(hr.left-sheetRect.left)*pixels}:{})});
    }
   }return metric;
 }
 
-type SheetModel = ReturnType<typeof compose>;
+type SheetModel = ReturnType<typeof compose> & {columnGeometry?:{leftFraction:number;gutterPt:number;rightEndInsetPt?:number};firstDisplayBox?:FirstDisplayBox;ordinaryDisplayModel?:ReturnType<typeof compose>;markedPreviewRows?:MarkedPreviewRows;lexicalPreviewRows?:SourceLexicalPreviewRows};
 type PlannedPage = {model: SheetModel; groups: Groups};
 type PageResult = {pages: PlannedPage[]; warning?: string};
 
-function reviewedModels(draft: PreviewProps["draft"], design: ResumeDesign, canonical: SheetModel): SheetModel[] {
+function reviewedModels(draft: PreviewProps["draft"], design: ResumeDesign, canonical: SheetModel, markedRows:MarkedPreviewRows=new Map(),lexicalRows:SourceLexicalPreviewRows=new Map()): SheetModel[] {
   const plan = applicableEditableFlowPlan({ ...draft, design });
   const segments = plan && resolveEditableFlowPlan(draft.children, plan);
   if (!segments) return [];
   const first = (rows: LayoutRow[], retain = false) =>
     rows.map((row, i) => i === 0 && !retain ? { ...row, before: 0 } : row);
-  return segments.map(segment => {
+  return segments.map((segment,index):SheetModel => {
     // This segment starts a distinct physical page. Override only its top
     // inset, using the same dimensions for hidden measurement and print.
     const base=segment.topInsetMm===undefined?canonical:(()=>{
@@ -868,21 +912,26 @@ function reviewedModels(draft: PreviewProps["draft"], design: ResumeDesign, cano
       return {...canonical,verticalInsets:(segment.topInsetMm!+bottom)*mm,
         style:{...canonical.style,padding:next.join(" "),"--inset-top":next[0]}};
     })();
-    if (segment.mode === "single") return {
-      ...base, groups: [[], first(rowsFor(segment.main, design,false,true)), []],
-    };
+    if (segment.mode === "single") {
+      const rows=first(rowsFor(segment.main,design,false,true)), ordinary:SheetModel={...base,groups:[[],rows,[]]};
+      const applicable=new Map(rows.flatMap(r=>{const proof=markedRows.get(r.id);return proof&&!r.inlineHeading&&!r.dates&&!r.trailing?.length&&!r.marker&&r.text===proof.runs.map(run=>run.text).join("")?[[r.id,proof] as const]:[];}));
+      const lexical=new Map(rows.flatMap(r=>{const proof=lexicalRows.get(r.id);return proof&&!r.inlineHeading&&(!r.dates||proof.title)&&!r.trailing?.length&&r.text===proof.runs.map(run=>run.text).join("")?[[r.id,proof] as const]:[];}));
+      if(!applicable.size&&!lexical.size)return ordinary;
+      const corrected=rows.map(r=>{const p=applicable.get(r.id),l=lexical.get(r.id);return p?{...r,runs:p.runs,markedSourcePreview:true as const}:l?{...r,runs:l.runs,lexicalSourcePreview:true as const}:r;});
+      return {...ordinary,groups:[[],corrected,[]],...(applicable.size?{markedPreviewRows:applicable}:{}),...(lexical.size?{lexicalPreviewRows:lexical}:{}),ordinaryDisplayModel:ordinary};
+    }
     const lead = first(rowsFor(segment.lead, design,false,true));
     const left = first(rowsFor(segment.left, design,false,true), Boolean(lead.length));
     const right = first(rowsFor(segment.right, design,false,true), Boolean(lead.length));
-    return {
+    const ordinary:SheetModel={
       ...base,
       groups: [lead, left, right],
       reviewedColumns: segment.readingOrder,
       reviewedLeftPanel: !!segment.leftPanel,
+      columnGeometry:segment,
       style: {
         ...base.style,
-        "--tracks": "minmax(0," + segment.leftFraction + "fr) minmax(0," + (1 - segment.leftFraction) + "fr)",
-        "--reviewed-gutter": segment.gutterPt * pt + "px",
+        ...reviewedColumnGridStyle(segment),
         ...(segment.leftPanel?{
           "--reviewed-left-panel-color":segment.leftPanel.color,
           "--reviewed-left-panel-start":(segment.leftPanel.startPt??0)*pt+"px",
@@ -890,23 +939,85 @@ function reviewedModels(draft: PreviewProps["draft"], design: ResumeDesign, cano
         }:{}),
       },
     };
+    const raw=plan![index],token=raw.mode==="columns"?applicableFirstDisplayBox(design,raw,segment.lead[0],segment.lead[1]):undefined;
+    if(!token||lead[0]?.id!==token.firstId||lead[1]?.id!==token.nextId)return ordinary;
+    const [,rightMm,bottomMm,leftMm]=resolvePageMargins(design);
+    const next=[token.compensatedTopInsetMm,rightMm,bottomMm,leftMm].map(v=>v*mm+"px");
+    const compactLead=lead.map((r,i)=>i===0?{...r,style:{...r.style,lineHeight:token.heightPt*pt+"px"}}:r);
+    return {...ordinary,groups:[compactLead,left,right],verticalInsets:(token.compensatedTopInsetMm+bottomMm)*mm,
+      style:{...ordinary.style,padding:next.join(" "),"--inset-top":next[0]},firstDisplayBox:token,ordinaryDisplayModel:ordinary};
   });
 }
 
-function selectPages(canonical: SheetModel, proposed: SheetModel[], container: HTMLElement, reviewed: boolean): PageResult {
-  const [base, ...probes] = Array.from(container.querySelectorAll<HTMLElement>(":scope > .resume-sheet"));
-  if (!base) throw Error("Could not measure the resume.");
-  if (proposed.length && probes.length === proposed.length && proposed.every((model, i) => {
-    const probe = probes[i], [top, columns] = Array.from(probe.children) as HTMLElement[];
+/** Even valid revision-bound tokens need actual loaded glyph and line-box
+ * validation. If font/layout differs, ordinary reviewed flow remains safe. */
+function measuredFirstDisplayBox(model:SheetModel,compact:HTMLElement,normal:HTMLElement):boolean{
+ const token=model.firstDisplayBox;if(!token)return false;
+ const ids=new Set([token.firstId,token.nextId]),[a,b]=measureParagraphMetrics(compact,undefined,ids),[x,y]=measureParagraphMetrics(normal,undefined,ids);
+ if(!a||!b||!x||!y||a.id!==token.firstId||b.id!==token.nextId||a.id!==x.id||b.id!==y.id||
+ ![a,b,x,y].every(m=>m.lineCount===1&&m.singleLine&&m.inkFace&&Number.isFinite(m.inkAscentPt)&&Number.isFinite(m.inkDescentPt)))return false;
+ const close=(u:number,v:number,t=.05)=>Math.abs(u-v)<=t;
+ return JSON.stringify(a.inkFace)===JSON.stringify(x.inkFace)&&JSON.stringify(b.inkFace)===JSON.stringify(y.inkFace)&&
+ close(a.height,token.heightPt)&&close(x.height,token.normalHeightPt)&&close(a.sizePt!,x.sizePt!)&&close(b.sizePt!,y.sizePt!)&&
+ a.height>=a.inkAscentPt!+a.inkDescentPt!+.25&&
+ close(a.baseline,token.sourceFirstBaselinePt,.25)&&close(b.baseline,token.sourceNextBaselinePt,.25)&&
+ close(a.baseline,x.baseline,.25)&&b.baseline-b.inkAscentPt!>=a.baseline+a.inkDescentPt!+.25&&
+ a.baseline-a.inkAscentPt!>=0&&b.baseline+b.inkDescentPt!<=model.style.height/pt;
+}
+
+function selectPages(canonical: SheetModel, proposed: SheetModel[], container: HTMLElement, reviewed: boolean, vectorText=false): PageResult {
+  const [base, ...allProbes] = Array.from(container.querySelectorAll<HTMLElement>(":scope > .resume-sheet"));
+  const probes=allProbes.slice(0,proposed.length),fallback=allProbes.slice(proposed.length);
+  const fits=({model,probe}:{model:SheetModel;probe?:HTMLElement})=>{
+    if(!probe)return false;
+    const [top, columns] = Array.from(probe.children) as HTMLElement[];
     // Natural heights only; every row must fit on its reviewed source page.
     // The additional 2 CSS px uses the same safety allowance as paginate().
     const columnsTop=columns.getBoundingClientRect().top;
     const regionHeight = Math.max(...Array.from(columns.children, el => el.getBoundingClientRect().bottom-columnsTop));
     const overflow = [top, ...Array.from(columns.children) as HTMLElement[]].some(el => el.scrollWidth > el.clientWidth + 1);
     const used = top.getBoundingClientRect().height + regionHeight;
+    // The measured PDF capture and editor share this physical grid. A CSS
+    // change that shifts the lead, shrinks either track or loses the end
+    // inset must fall back rather than silently distort reviewed source flow.
+    if(model.columnGeometry?.rightEndInsetPt!==undefined){
+      const left=columns.querySelector<HTMLElement>(":scope > .sheet-main"),right=columns.querySelector<HTMLElement>(":scope > .sheet-side");
+      const bounds=(element:HTMLElement)=>{const r=element.getBoundingClientRect();return {left:r.left/pt,right:r.right/pt};};
+      if(!left||!right||!matchesReviewedColumnGeometry(model.columnGeometry,bounds(columns),bounds(top),bounds(left),bounds(right)))return false;
+    }
     return !overflow && model.groups[1].length > 0 && (!model.reviewedColumns || model.groups[2].length > 0) &&
       fitsReviewedFlow(used, model.style.height - model.verticalInsets - 2);
-  })) return {pages: proposed.map(model => ({model, groups: model.groups}))};
+  };
+  let ordinaryIndex=0;
+  const accepted:{model:SheetModel;probe:HTMLElement|undefined}[]=proposed.map((m,i)=>{
+    if(!m.ordinaryDisplayModel)return {model:m,probe:probes[i]};
+    const normal=fallback[ordinaryIndex++],candidate=probes[i];
+    const markedOK=m.markedPreviewRows&&candidate?[...m.markedPreviewRows].every(([id,proof])=>{
+      const found=[...candidate.querySelectorAll<HTMLElement>("[data-marked-source-preview]")].filter(b=>b.dataset.blockId===id);
+      return found.length===1&&verifyMarkedPreviewRow(found[0],proof);
+    }):undefined;
+    const lexicalOK=m.lexicalPreviewRows&&candidate&&normal?[...m.lexicalPreviewRows].every(([id,proof])=>{
+      const found=[...candidate.querySelectorAll<HTMLElement>("[data-lexical-source-preview]")].filter(b=>b.dataset.blockId===id);
+      const previous=[...normal.querySelectorAll<HTMLElement>("[data-block-id]")].filter(b=>b.dataset.blockId===id);
+      return found.length===1&&previous.length===1&&verifySourceLexicalPreviewRow(found[0],previous[0],proof);
+    }):undefined;
+    const valid=m.firstDisplayBox&&candidate&&normal?measuredFirstDisplayBox(m,candidate,normal):(markedOK===undefined||markedOK===true)&&(lexicalOK===undefined||lexicalOK===true)&&(markedOK===true||lexicalOK===true);
+    return candidate&&normal&&valid&&fits({model:m,probe:candidate})?{model:m,probe:candidate}:{model:m.ordinaryDisplayModel,probe:normal};
+  });
+  if(!base)throw Error("Could not measure the resume.");
+  if(proposed.length&&probes.length===proposed.length&&accepted.every(fits))return {pages:accepted.map(({model,probe})=>{
+    if(!vectorText||!probe||!model.lexicalPreviewRows)return {model,groups:model.groups};
+    const ids=new Set([...model.lexicalPreviewRows].filter(([,p])=>p.plainRagged).map(([id])=>id));
+    if(!ids.size)return {model,groups:model.groups};
+    const metrics=measureParagraphMetrics(probe,undefined,ids),paper=probe.getBoundingClientRect();
+    const groups=model.groups.map(rows=>rows.map(row=>{
+      const proof=model.lexicalPreviewRows?.get(row.id),metric=metrics.find(m=>m.id===row.id),block=Array.from(probe.querySelectorAll<HTMLElement>("[data-block-id]")).find(b=>b.dataset.blockId===row.id);
+      if(!proof?.plainRagged||!proof.lineEnds||!metric?.actualWordLines||!block||!["paragraph","bullet"].includes(row.type)||row.runs.some(r=>r.href||r.bold||r.italic||r.underline||r.strike||r.color||r.sizePt!==undefined))return row;
+      const vector=sourceTextVector(row.text,metric.actualWordLines,metric,block.getBoundingClientRect(),paper,proof.lineEnds);
+      return vector?{...row,sourceTextVector:vector}:row;
+    })) as Groups;
+    return {model,groups};
+  })};
   return {
     pages: measurePages(canonical, base).map(groups => ({model: canonical, groups})),
     warning: reviewed ? "Reviewed source layout no longer fits · using normal flow" : undefined,
@@ -917,13 +1028,14 @@ function PageProbes({canonical, proposed, probe}: {canonical: SheetModel; propos
   return <div ref={probe} aria-hidden="true" className="reviewed-flow-probes">
     <Sheet model={canonical} groups={canonical.groups} measure={() => {}} />
     {proposed.map((model, i) => <Sheet key={i} model={model} groups={model.groups} measure={() => {}} />)}
+    {proposed.flatMap((model,i)=>model.ordinaryDisplayModel?[<Sheet key={"ordinary-"+i} model={model.ordinaryDisplayModel} groups={model.ordinaryDisplayModel.groups} measure={()=>{}}/>]:[])}
   </div>;
 }
 
 /** Measure only the actual validated regional pages. An overflow fallback,
  * stale plan or changed page membership supplies no regional evidence. */
-export async function captureRegionParagraphMetrics(draft:PreviewProps["draft"],options:{provisional?:boolean}={}):Promise<RegionParagraphMetric[]> {
- const design={...defaultDesign,...draft.design}, canonical=compose(draft.children,design,draft.photo),proposed=reviewedModels(draft,design,canonical);
+export async function captureRegionParagraphMetrics(draft:PreviewProps["draft"],options:{provisional?:boolean;nativePitchInk?:boolean;nativeAdjacentInk?:boolean}={}):Promise<RegionParagraphMetric[]> {
+ const design={...defaultDesign,...draft.design}, canonical=compose(draft.children,design,draft.photo),proposed=reviewedModels(draft,design,canonical,await loadMarkedPreviewRows(draft),await loadSourceLexicalPreviewRows(draft));
  if(!proposed.length)throw Error("Source regions require a complete reviewed flow.");
  const host=document.createElement("div");host.inert=true;host.setAttribute("aria-hidden","true");
  Object.assign(host.style,{position:"fixed",top:"0",left:"0",visibility:"hidden",pointerEvents:"none",zIndex:"-1"});document.body.append(host);
@@ -934,16 +1046,16 @@ export async function captureRegionParagraphMetrics(draft:PreviewProps["draft"],
   if(!probe.current)throw Error("Could not measure source regions.");
   const result=selectPages(canonical,proposed,probe.current,true);
   if(!options.provisional&&(result.warning||result.pages.length!==proposed.length))throw Error("Reviewed source regions overflow; keep ordinary editable flow.");
-  const naturalPages=options.provisional?proposed.map(model=>({model,groups:model.groups})):result.pages;
+  const naturalPages=options.provisional?proposed.map(model=>{const measured=model.markedPreviewRows||model.lexicalPreviewRows?model.ordinaryDisplayModel??model:model;return {model:measured,groups:measured.groups};}):result.pages;
   flushSync(()=>root.render(<>{naturalPages.map(({model,groups},i)=><Sheet key={i} model={model} groups={groups}/>)}</>));
-  return Array.from(host.querySelectorAll<HTMLElement>(".resume-sheet")).flatMap((sheet,i)=>measureParagraphMetrics(sheet,i)) as RegionParagraphMetric[];
+  return Array.from(host.querySelectorAll<HTMLElement>(".resume-sheet")).flatMap((sheet,i)=>measureParagraphMetrics(sheet,i,undefined,options.nativePitchInk===true,options.nativeAdjacentInk===true)) as RegionParagraphMetric[];
  }finally{root.unmount();host.remove();}
 }
 
 export async function capturePrintPages(draft: PreviewProps["draft"]) {
   const design = { ...defaultDesign, ...draft.design };
   const model = compose(draft.children, design, draft.photo);
-  const proposed = reviewedModels(draft, design, model);
+  const proposed = reviewedModels(draft, design, model,await loadMarkedPreviewRows(draft),await loadSourceLexicalPreviewRows(draft));
   const host = document.createElement("div");
   host.setAttribute("aria-hidden", "true");
   host.inert = true;
@@ -962,7 +1074,7 @@ export async function capturePrintPages(draft: PreviewProps["draft"]) {
       face.status === "error" && face.family.replace(/^["']|["']$/gu, "") === name + " Resume"));
     if (failed) throw Error("Could not load " + failed + " for the PDF. Try again or choose a different family.");
     if (!probe.current) throw Error("Could not measure the resume.");
-    const {pages} = selectPages(model, proposed, probe.current, Boolean(design.flowPlan));
+    const {pages} = selectPages(model, proposed, probe.current, Boolean(design.flowPlan),true);
     flushSync(() => root.render(<>{pages.map(({model, groups}, i) => <Sheet key={i} model={model} groups={groups} />)}</>));
     return Array.from(host.querySelectorAll<HTMLElement>(".resume-sheet"), measurePrintPage);
   } finally {
@@ -996,7 +1108,27 @@ export default function Preview({
     () => compose(draft.children, design, draft.photo),
     [draft.children, draft.design, draft.photo],
   );
-  const proposed = useMemo(() => reviewedModels(draft, design, model), [model]);
+  const markedKey=useMemo(()=>markedPreviewKey(draft),[draft.children,draft.design,draft.photo]);
+  const [markedState,setMarkedState]=useState<{key:string;rows:MarkedPreviewRows}|null>(null);
+  useLayoutEffect(()=>{
+    if(!markedKey)return;
+    let current=true;
+    void loadMarkedPreviewRows(draft).then(rows=>{if(current)setMarkedState({key:markedKey,rows});});
+    return ()=>{current=false;};
+  },[markedKey]);
+  const markedPending=!!markedKey&&markedState?.key!==markedKey;
+  const markedRows=markedState?.key===markedKey?markedState.rows:undefined;
+  const lexicalKey=useMemo(()=>sourceLexicalPreviewKey(draft),[draft.children,draft.design,draft.photo]);
+  const [lexicalState,setLexicalState]=useState<{key:string;rows:SourceLexicalPreviewRows}|null>(null);
+  useLayoutEffect(()=>{
+    if(!lexicalKey)return;
+    let current=true;
+    void loadSourceLexicalPreviewRows(draft).then(rows=>{if(current)setLexicalState({key:lexicalKey,rows});});
+    return ()=>{current=false;};
+  },[lexicalKey]);
+  const lexicalPending=!!lexicalKey&&lexicalState?.key!==lexicalKey;
+  const lexicalRows=lexicalState?.key===lexicalKey?lexicalState.rows:undefined;
+  const proposed = useMemo(() => reviewedModels(draft, design, model,markedRows,lexicalRows), [model,markedRows,lexicalRows]);
   const { width, height } = model.style;
   const fontFamilyKey = JSON.stringify(usedRemoteFamilies(design.font, draft.children, design.typography?.date?.font, design.typography?.emphasisFont));
   const [fontStatus, setFontStatus] = useState<{ key: string; unavailable: string[] } | null>(null);
@@ -1031,7 +1163,7 @@ export default function Preview({
     if (!container) return;
     function refresh() {
       if (!container) return;
-      setPageResult(selectPages(model, proposed, container, Boolean(design.flowPlan)));
+      setPageResult(selectPages(model, proposed, container, Boolean(design.flowPlan),true));
     }
     refresh();
     const observer = new ResizeObserver(refresh);
@@ -1081,7 +1213,7 @@ export default function Preview({
     />
   );
   return (
-    <div className={publicPages ? "resume-preview public-pages" : "resume-preview"}>
+    <div className={publicPages ? "resume-preview public-pages" : "resume-preview"} data-marked-preview-pending={markedPending||undefined} data-source-lexical-preview-pending={lexicalPending||undefined}>
       {!publicPages && <div
         className="preview-bar"
         style={{ maxWidth: Math.max(width * fit, 340) }}
@@ -1093,6 +1225,7 @@ export default function Preview({
         <span className="preview-fit" aria-live="polite">
           {fontWarning ? "Selected font unavailable · preview uses a fallback"
             : fontPending ? "Loading Google Fonts…"
+            : markedPending||lexicalPending ? "Verifying source spacing…"
             : warning ? warning
             : model.pageBreaksSuppressed ? "Section breaks require a one-column layout"
             : pages.length === 1

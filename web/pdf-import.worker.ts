@@ -3,7 +3,9 @@ import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { appendPdfPage, emptyPdfEvidence, finishPdfEvidence, PDF_LIMITS } from "./pdf-import-evidence.ts";
 import { readPdfVisualPage, type PdfVisualPage } from "./pdf-visual-evidence.ts";
 import { verifiedBorderlessLinks } from "./pdf-link-decoration-review.ts";
-import { readExactPdfLinkSegments, type PdfTextSegment } from "./pdf-link-segments.ts";
+import { readExactPdfLinkSegments, readExactPdfGlyphSignatures, type PdfTextSegment } from "./pdf-link-segments.ts";
+
+import {readConvertedPdfFontVersion,validatePdfFontResourceEvidence,type PdfFontVersionEvidence,type PdfFontResourceEvidence} from "./pdf-font-version.ts";
 
 type Request={id:1|2;bytes:ArrayBuffer;readFontNames:boolean};
 let port:Worker|undefined,worker:PDFWorker|undefined;
@@ -59,7 +61,7 @@ async function read(request:Request){
       const viewport=page.getViewport({scale:1});
       const reader=page.streamTextContent().getReader();
       const items:Parameters<typeof appendPdfPage>[1]["items"]=[];
-      const fonts=new Map<string,string>();
+      const fonts=new Map<string,string>(),versions=new Map<string,PdfFontVersionEvidence>(),fontResources=new Map<string,PdfFontResourceEvidence>();
       try{
         for(;;){
           const {done,value}=await reader.read();
@@ -89,21 +91,28 @@ async function read(request:Request){
           for(let tries=0;tries<10&&!page.commonObjs.has(id);tries++)
             await new Promise(resolve=>setTimeout(resolve,10));
           if(!page.commonObjs.has(id))continue;
-          const face=page.commonObjs.get(id) as {name?:unknown;missingFile?:unknown;isType3Font?:unknown;isInvalidPDFjsFont?:unknown};
-          // Name evidence only for an actual embedded, valid font. Do not read,
-          // transfer or persist font bytes, PDF.js substitute names or flags.
+          const face=page.commonObjs.get(id) as {name?:unknown;missingFile?:unknown;isType3Font?:unknown;isInvalidPDFjsFont?:unknown;data?:unknown};
+          // Metadata only for an actual embedded, valid font. Inspect only
+          // bounded converted SFNT version scalars in this local worker;
+          // never transfer/persist font bytes or report substitute names.
           if(face&&face.missingFile===false&&!face.isType3Font&&!face.isInvalidPDFjsFont&&
              typeof face.name==="string"&&/^[A-Za-z0-9+_. -]{1,150}$/.test(face.name))
-            fonts.set(id,face.name);
+            {fonts.set(id,face.name);const version=readConvertedPdfFontVersion(face.data);if(version)versions.set(id,version);}
         }
         if(viewport.rotation===0){
           segments=readExactPdfLinkSegments(operators,OPS,id=>fonts.has(id)?page.commonObjs.get(id):undefined);
+          for(const [resourceId,glyphWidths] of readExactPdfGlyphSignatures(segments)){
+            const faceName=fonts.get(resourceId)?.replace(/^[A-Z]{6}\+/u,"").trim();
+            if(!faceName)continue;
+            const version=versions.get(resourceId),resource={page:number,resourceId,faceName,...(version?{version}:{}),glyphWidths};
+            if(validatePdfFontResourceEvidence(resource))fontResources.set(resourceId,resource);
+          }
           const borderless=verifiedBorderlessLinks(annotations,segments,(x,y)=>viewport.convertToViewportPoint(x,y),viewport.rotation);
           if(borderless)visualPage.verifiedBorderlessLinks=borderless;
         }
         }catch{/* Keep text-only evidence; operator inspection is advisory. */}
       }
-      appendPdfPage(out,{number,width:viewport.width,height:viewport.height,rotation:viewport.rotation,items,annotations,fonts,segments,visualPage,
+      appendPdfPage(out,{number,width:viewport.width,height:viewport.height,rotation:viewport.rotation,items,annotations,fonts,segments,visualPage,fontResources,
         convert:(x,y)=>viewport.convertToViewportPoint(x,y)});
       page.cleanup();
     }

@@ -109,3 +109,29 @@ test("bounded wide TJ gap splits exact glyph segments before matching coalesced 
  for(const raw of [[-826,glyph("A")],[glyph("A"),-826],[glyph("A"),-826,-800,glyph("B")],[glyph("A"),-1001,glyph("B")],[glyph("A"),-826,glyph(" ")]])
   assert.deepEqual(readExactPdfLinkSegments(operatorList(commands.map(([op,args])=>[op,op==="showText"?[raw]:args])),OPS,font),[]);
 });
+
+import {readExactPdfGlyphSignatures} from "./pdf-link-segments.ts";
+import {mergeVerifiedVisualEvidence} from "./pdf-import-evidence.ts";
+test("resource signature records actual single Unicode glyph advances, never TJ blanks or forged segment data",()=>{
+ const sig=readExactPdfGlyphSignatures(exact).get("face");assert(sig?.some(g=>g.unicode==="F"&&g.widthEm===.5));
+ assert(!sig.some(g=>g.unicode===" "));
+ assert.deepEqual(readExactPdfGlyphSignatures(exact.map(s=>({...s}))).size,0);
+ const conflict=segmentCommands.map(([op,args],i)=>op==="showText"&&i===5?[op,[[...args[0],{unicode:"F",width:510,isInFont:true}]]]:[op,args]);
+ assert.equal(readExactPdfGlyphSignatures(readExactPdfLinkSegments(operatorList(conflict),OPS,font)).has("face"),false);
+});
+test("single-resource source rows bind local scalar metadata only across exact independent geometry and text",()=>{
+ const items=[{str:"First",transform:[10,0,0,10,40,760],fontName:"face",width:25,height:10,hasEOL:true}],fonts=new Map([["face","Subset+NotoSans-Regular"]]);
+ // Real subset tags have six uppercase letters.
+ fonts.set("face","ABCDEF+NotoSans-Regular");
+ const resource={page:1,resourceId:"face",faceName:"NotoSans-Regular",version:{version:"2.004",headRevisionFixed:Math.round(2.004*65536),evidence:"converted-sfnt-name-head"},glyphWidths:readExactPdfGlyphSignatures(exact).get("face")};
+ const before=evidence({items,annotations:[]}),after=evidence({items,annotations:[],fonts,segments:exact,visualPage:{page:1,elements:[],complete:true},fontResources:new Map([["face",resource]])});
+ const verified=mergeVerifiedVisualEvidence(before,after);
+ assert.equal(verified.visualEvidence?.rowFontResources?.["pdf-row-1"],"1:face");
+ assert.deepEqual(verified.visualEvidence?.fontResources?.["1:face"],resource);
+ const forged=structuredClone(after);forged.visualEvidence.fontResources["1:face"].fontBytes=[1,2,3];
+ assert.equal(mergeVerifiedVisualEvidence(before,forged).visualEvidence,undefined);
+ const badBinding=structuredClone(after);badBinding.visualEvidence.rowFontResources["pdf-row-1"]="2:face";
+ assert.equal(mergeVerifiedVisualEvidence(before,badBinding).visualEvidence,undefined);
+ const altered=structuredClone(after);altered.pages[0].rows[0].bbox[0]++;
+ assert.equal(mergeVerifiedVisualEvidence(before,altered).visualEvidence,undefined);
+});

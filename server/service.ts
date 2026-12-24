@@ -1,10 +1,10 @@
 import { factContent } from "../web/knowledge-content.ts";
-import { applicableEditableFlowPlan, flowLimits } from "../packages/domain/flow-layout.ts";
+import { applicableEditableFlowPlan, flowLimits, validateFirstDisplayBox, validateThirdLeadBaseline,validateNativeDisplayBaselines,applicableNativeDisplayBaselines,validateNativeAdvanceWitnesses,applicableNativeAdvanceWitnesses,sourceLexicalPreviewWitness,validateNativeMixedBaselines,applicableNativeMixedBaselines,validateNativePitchWitness,applicableNativePitchWitness,validateNativeAuthoredRegions,applicableNativeAuthoredRegions,validateNativePdfAdjacent,applicableNativePdfAdjacent,validateNativeStyledBlanks,applicableNativeStyledBlanks } from "../packages/domain/flow-layout.ts";
 import { assertResumeEdit, assertResumeWritable, resumeLockModes } from "../packages/domain/resume-lock.ts";
 import { importEvidence, stageImport } from "./import-evidence.ts";
 import { semanticTypographySchema } from "../packages/domain/date-typography-schema.ts";
 import { edgeMarginMm, nameSizePt } from "../packages/domain/page-design.ts";
-import { encodeResumeDocx, inspectResumeDocx } from "../packages/word/export.ts";
+import { encodeResumeDocx, inspectResumeDocx, inspectWordHistoricalRequirements, prepareWordHistoricalEmbedding,prepareWordNativeAdvances,hasWordNativeAdvances,type WordDocxOptions } from "../packages/word/export.ts";
 import { latex, latexZip, importTemplate } from "../packages/latex/index.ts";
 import { loadPortableFonts, requestedPortableFamilies, maxPortableFontProjectBytes, type PortableFontFetcher } from "../packages/latex/portable-fonts.ts";
 import { z } from "zod";
@@ -42,14 +42,32 @@ const flowPad=z.number().min(0).max(flowLimits.maxPanelPaddingPt);
 const editableFlowPanelSchema=z.strictObject({color:z.string().regex(/^#[0-9a-f]{6}$/i),
   startPt:z.number().min(0).max(flowLimits.maxPanelStartPt).optional(),paddingPt:z.tuple([flowPad,flowPad,flowPad,flowPad]).refine(p=>p[1]+p[3]<=flowLimits.maxPanelHorizontalPaddingPt)});
 const flowTopInset=z.number().min(flowLimits.minTopInsetMm).max(flowLimits.maxTopInsetMm).optional();
+const displayBoxSchema=z.strictObject({firstId:id,nextId:id,firstSha256:z.string().regex(/^[a-f0-9]{64}$/),nextSha256:z.string().regex(/^[a-f0-9]{64}$/),geometrySha256:z.string().regex(/^[a-f0-9]{64}$/),normalHeightPt:z.number(),heightPt:z.number(),baseTopInsetMm:z.number(),compensatedTopInsetMm:z.number(),sourceFirstBaselinePt:z.number(),sourceNextBaselinePt:z.number()}).refine(validateFirstDisplayBox);
+const thirdLeadSchema=z.strictObject({previousId:id,nextId:id,previousSha256:z.string().regex(/^[a-f0-9]{64}$/),nextSha256:z.string().regex(/^[a-f0-9]{64}$/),geometrySha256:z.string().regex(/^[a-f0-9]{64}$/),sourcePreviousBaselinePt:z.number(),sourceNextBaselinePt:z.number(),ordinaryGapPt:z.number()}).refine(validateThirdLeadBaseline);
 const editableFlowPlanSchema=z.array(z.discriminatedUnion("mode",[
   z.strictObject({mode:z.literal("single"),blocks:flowRoots.min(1),newPage:z.boolean(),topInsetMm:flowTopInset}),
   z.strictObject({mode:z.literal("columns"),lead:flowRoots,left:flowRoots.min(1),right:flowRoots.min(1),
     leftFraction:z.number().min(flowLimits.minFraction).max(flowLimits.maxFraction),
     gutterPt:z.number().min(flowLimits.minGutterPt).max(flowLimits.maxGutterPt),
-    readingOrder:z.enum(["left-first","right-first"]),newPage:z.boolean(),leftPanel:editableFlowPanelSchema.optional(),topInsetMm:flowTopInset}),
+    rightEndInsetPt:z.number().min(0).max(flowLimits.maxRightEndInsetPt).optional(),
+    readingOrder:z.enum(["left-first","right-first"]),newPage:z.boolean(),leftPanel:editableFlowPanelSchema.optional(),topInsetMm:flowTopInset,firstDisplayBox:displayBoxSchema.optional(),thirdLeadBaseline:thirdLeadSchema.optional()}),
 ])).min(1).max(flowLimits.segments);
+const nativeDisplaySchema=z.strictObject({authoredFlow:z.strictObject({basis:z.literal("literal-tex-flow"),rows:z.array(z.strictObject({blockId:id,blockSha256:z.string().regex(/^[a-f0-9]{64}$/),lineCount:z.number(),sourcePitchPt:z.number(),basis:z.enum(["literal-paragraph","literal-section-entry","literal-section-exit","literal-list-section-entry","literal-list-role-entry","literal-role-list-entry","literal-paragraph-list-entry","literal-list-paragraph-entry","literal-item-gap"]),sourceLineHeight:z.number().optional()})).max(128)}).optional(),third:z.strictObject({blockId:id,followingId:id,blockSha256:z.string().regex(/^[a-f0-9]{64}$/),followingSha256:z.string().regex(/^[a-f0-9]{64}$/),sourceBaselinePt:z.number(),sourceFollowingBaselinePt:z.number()}).optional(),firstId:id,nextId:id,firstSha256:z.string().regex(/^[a-f0-9]{64}$/),nextSha256:z.string().regex(/^[a-f0-9]{64}$/),documentSha256:z.string().regex(/^[a-f0-9]{64}$/),paper:z.enum(["A4","Letter"]),baseTopInsetMm:z.number(),sourceFirstBaselinePt:z.number(),sourceNextBaselinePt:z.number()}).refine(validateNativeDisplayBaselines);
+const nativeAdvanceSchema=z.strictObject({texPlainPreview:z.literal(true).optional(),texLinkedBullets:z.array(z.strictObject({blockId:id,blockSha256:z.string().regex(/^[a-f0-9]{64}$/),font:resumeFont,weight:z.literal(400),italic:z.literal(false),sizePt:z.number(),assetSha256:z.string().regex(/^[a-f0-9]{64}$/),version:z.string(),widthPt:z.number()})).min(1).max(4).optional(),texSentenceGaps:z.strictObject({model:z.literal("luaotfload-article-sentence-gap-v1"),preview:z.literal(true).optional(),rows:z.array(z.strictObject({blockId:id,blockSha256:z.string().regex(/^[a-f0-9]{64}$/),font:resumeFont,sizePt:z.number(),assetSha256:z.string().regex(/^[a-f0-9]{64}$/),version:z.string(),widthPt:z.number(),offsets:z.array(z.number()).min(1).max(4)})).min(1).max(4)}).optional(),sourcePreview:z.literal(true).optional(),titleRows:z.array(z.strictObject({blockId:id,blockSha256:z.string().regex(/^[a-f0-9]{64}$/),font:resumeFont,weight:z.literal(700),italic:z.literal(false),sizePt:z.number(),assetSha256:z.string().regex(/^[a-f0-9]{64}$/),version:z.string(),tailWidthPt:z.number(),tokens:z.array(z.strictObject({start:z.number(),end:z.number(),sourceWidthPt:z.number(),sourceAdvancePt:z.number()})).max(24)})).min(1).max(12).optional(),texMarkedGlue:z.strictObject({model:z.literal("luaotfload-article-ragged-marked-v1"),preview:z.literal(true).optional(),rows:z.array(z.strictObject({blockId:id,blockSha256:z.string().regex(/^[a-f0-9]{64}$/),font:resumeFont,weight:z.literal(400),italic:z.literal(false),sizePt:z.number(),assetSha256:z.string().regex(/^[a-f0-9]{64}$/),version:z.string(),widthPt:z.number()})).min(1).max(4)}).optional(),texGlue:z.strictObject({model:z.literal("luaotfload-article-firstpass-v1"),rows:z.array(z.strictObject({blockId:id,blockSha256:z.string().regex(/^[a-f0-9]{64}$/),font:resumeFont,weight:z.literal(400),italic:z.literal(false),sizePt:z.number(),assetSha256:z.string().regex(/^[a-f0-9]{64}$/),version:z.string(),widthPt:z.number()})).min(1).max(4)}).optional(),basis:z.literal("reviewed-adopted-font").optional(),documentSha256:z.string().regex(/^[a-f0-9]{64}$/),rows:z.array(z.strictObject({blockId:id,blockSha256:z.string().regex(/^[a-f0-9]{64}$/),font:resumeFont,weight:z.union([z.literal(400),z.literal(700)]),italic:z.boolean(),sizePt:z.number(),assetSha256:z.string().regex(/^[a-f0-9]{64}$/),version:z.string(),adoptedListWidthPt:z.number().optional(),plainRaggedWidthPt:z.number().optional(),tokens:z.array(z.strictObject({start:z.number(),end:z.number(),sourceWidthPt:z.number(),sourceAdvancePt:z.number()})).max(128)})).max(16)}).refine(validateNativeAdvanceWitnesses);
+const nativeMixedSchema=z.strictObject({documentSha256:z.string().regex(/^[a-f0-9]{64}$/),rows:z.array(z.strictObject({previousId:id,blockId:id,nextId:id,previousSha256:z.string().regex(/^[a-f0-9]{64}$/),blockSha256:z.string().regex(/^[a-f0-9]{64}$/),nextSha256:z.string().regex(/^[a-f0-9]{64}$/),previousLines:z.number(),sourcePreviousPitchPt:z.number(),sourceNextPitchPt:z.number(),previousJustified:z.literal(true).optional(),entry:z.strictObject({headingId:id,headingSha256:z.string().regex(/^[a-f0-9]{64}$/),sourcePitchPt:z.number()}).optional(),exit:z.literal(true).optional(),exitDateBasis:z.literal("explicit-adopted-date").optional()})).max(8)}).refine(validateNativeMixedBaselines);
+const nativePitchSchema=z.strictObject({basis:z.literal("verified-pdf-source-lines"),documentSha256:z.string().regex(/^[a-f0-9]{64}$/),groups:z.array(z.strictObject({segment:z.number(),region:z.enum(["left","right","main"]),rows:z.array(z.strictObject({blockId:id,blockSha256:z.string().regex(/^[a-f0-9]{64}$/),sourceLines:z.number(),previewLines:z.number(),sourcePitchPt:z.number(),sourceFirstBaselinePt:z.number(),sourceLastBaselinePt:z.number(),sourceLexicalSha256:z.string().regex(/^[a-f0-9]{64}$/).optional()})).max(32)})).max(24)}).refine(validateNativePitchWitness);
+const nativeAuthoredRegionsSchema=z.strictObject({basis:z.literal("literal-tex-region"),rightEntries:z.array(z.strictObject({segment:z.number(),headingId:id,headingSha256:z.string().regex(/^[a-f0-9]{64}$/),bodyId:id,bodySha256:z.string().regex(/^[a-f0-9]{64}$/),inlineId:id,inlineSha256:z.string().regex(/^[a-f0-9]{64}$/),sourcePitchPt:z.number(),bodyLines:z.number(),exit:z.strictObject({roleId:id,roleSha256:z.string().regex(/^[a-f0-9]{64}$/),sourcePitchPt:z.number()}).optional()})).min(1).max(8).optional(),documentSha256:z.string().regex(/^[a-f0-9]{64}$/),groups:z.array(z.strictObject({segment:z.number(),region:z.literal("left").optional(),anchorId:id,anchorSha256:z.string().regex(/^[a-f0-9]{64}$/),terminalEntry:z.strictObject({blockId:id,blockSha256:z.string().regex(/^[a-f0-9]{64}$/),sourcePitchPt:z.number(),basis:z.literal("literal-section-exit"),sourceLineHeight:z.number(),naturalPrefix:z.strictObject({end:z.number(),assetSha256:z.string().regex(/^[a-f0-9]{64}$/)}).optional()}).optional(),terminalMarked:z.strictObject({previewLineCount:z.union([z.literal(2),z.literal(3)]),row:z.strictObject({blockId:id,blockSha256:z.string().regex(/^[a-f0-9]{64}$/),lineCount:z.literal(2),sourcePitchPt:z.number(),basis:z.literal("literal-section-exit"),sourceLineHeight:z.number()})}).optional(),rows:z.array(z.strictObject({blockId:id,blockSha256:z.string().regex(/^[a-f0-9]{64}$/),lineCount:z.number(),sourcePitchPt:z.number(),basis:z.enum(["literal-paragraph","literal-section-entry","literal-section-exit","literal-list-section-entry","literal-list-role-entry","literal-role-list-entry","literal-paragraph-list-entry","literal-list-paragraph-entry","literal-item-gap"]),sourceLineHeight:z.number().optional()})).max(48)})).max(8)}).refine(validateNativeAuthoredRegions);
+const nativePdfAdjacentRowSchema=z.strictObject({id,sha256:z.string().regex(/^[a-f0-9]{64}$/),sourceLines:z.number(),previewLines:z.number(),firstBaselinePt:z.number(),lastBaselinePt:z.number(),rightCellBasis:z.literal("explicit-adopted-face").optional()});
+const nativePdfAdjacentSchema=z.strictObject({basis:z.literal("verified-pdf-adjacent-rows"),documentSha256:z.string().regex(/^[a-f0-9]{64}$/),pairs:z.array(z.strictObject({segment:z.number(),previous:nativePdfAdjacentRowSchema,next:nativePdfAdjacentRowSchema})).max(64)}).refine(validateNativePdfAdjacent);
+const nativeStyledBlanksSchema=z.strictObject({basis:z.literal("verified-pdf-styled-blanks"),documentSha256:z.string().regex(/^[a-f0-9]{64}$/),rows:z.array(z.strictObject({kind:z.literal("linked-bullet").optional(),blockId:id,blockSha256:z.string().regex(/^[a-f0-9]{64}$/),font:resumeFont,sizePt:z.number(),assetSha256:z.string().regex(/^[a-f0-9]{64}$/),version:z.string(),words:z.array(z.strictObject({start:z.number(),end:z.number(),sourceWidthPt:z.number(),sourceLeftPt:z.number()})).max(80)})).max(8)}).refine(validateNativeStyledBlanks);
 const style = z.object({
+  nativeStyledBlanks:nativeStyledBlanksSchema.optional(),
+  nativePdfAdjacent:nativePdfAdjacentSchema.optional(),
+  nativeAuthoredRegions:nativeAuthoredRegionsSchema.optional(),
+  nativeMixedBaselines:nativeMixedSchema.optional(),
+  nativePitchWitness:nativePitchSchema.optional(),
+  nativeAdvanceWitnesses:nativeAdvanceSchema.optional(),
+  nativeDisplayBaselines:nativeDisplaySchema.optional(),
   flowPlan: editableFlowPlanSchema.optional(),
   layout: z.enum(layoutIds).optional(),
   font: resumeFont,
@@ -68,7 +86,7 @@ const style = z.object({
 });
 // Physical page and semantic tokens are document-level, not node style.
 const children = childrenSchema(style.omit({
-  marginTop: true, marginRight: true, marginBottom: true, marginLeft: true, typography: true, flowPlan: true,
+  marginTop: true, marginRight: true, marginBottom: true, marginLeft: true, typography: true, flowPlan: true,nativeDisplayBaselines:true,nativeAdvanceWitnesses:true,nativeMixedBaselines:true,nativePitchWitness:true,nativeAuthoredRegions:true,nativePdfAdjacent:true,nativeStyledBlanks:true,
 }));
 const edit = { id: id.optional(), name },
   head = { id, revision };
@@ -100,10 +118,10 @@ export const catalog = {
     "read",
   ),
   export_docx: schema(
-    "Export an exact owned revision as one editable Word document. Use preflightOnly first to review compatibility and font warnings. Portraits require explicit opt-in. Never saves or publishes.",
+    "Export an exact owned revision as one editable Word document. Use preflightOnly first to review compatibility and font warnings. Portraits and exact reviewed historical font embedding require explicit opt-in. Never saves or publishes.",
     { ...head, sectionIds: z.array(id).max(500).optional(), includeContact: z.boolean().optional(), includeLinks: z.boolean().optional(),
       includeImages: z.boolean().optional(), paper: z.enum(["A4", "Letter"]).optional(), filename: z.string().max(150).optional(),
-      preflightOnly: z.boolean().optional() }, "read",
+      preflightOnly: z.boolean().optional(), includeExactReviewedFonts: z.boolean().optional() }, "read",
   ),
   export_latex: schema(
     "Export a visible resume revision as LuaLaTeX.",
@@ -243,8 +261,8 @@ export const catalog = {
 export function project(d: StoredDraft) {
   // Stale historical plans may refer to a now-hidden root. Never expose its
   // identifier through the public/selected projection or partially render it.
-  const {flowPlan:_,...ordinary}=d.design;
-  const design=applicableEditableFlowPlan(d)?d.design:ordinary;
+  const {flowPlan:_,nativeDisplayBaselines:__,nativeAdvanceWitnesses:___,nativeMixedBaselines:____,nativePitchWitness:_____,nativeAuthoredRegions:______,nativePdfAdjacent:_______,nativeStyledBlanks:________,...ordinary}=d.design;
+  const applicable=applicableEditableFlowPlan(d),nativeAnchor=applicableNativeDisplayBaselines(d),nativeAdvance=applicableNativeAdvanceWitnesses(d),nativeMixed=applicableNativeMixedBaselines(d),nativePitch=applicableNativePitchWitness(d),nativeRegions=applicableNativeAuthoredRegions(d),nativePdfAdjacent=applicableNativePdfAdjacent(d),nativeStyledBlanks=applicableNativeStyledBlanks(d),design={...ordinary,...(applicable?{flowPlan:applicable}:{}),...(nativeAnchor?{nativeDisplayBaselines:nativeAnchor}:{}),...(nativeAdvance?{nativeAdvanceWitnesses:nativeAdvance}:{}),...(nativeMixed?{nativeMixedBaselines:nativeMixed}:{}),...(nativePitch?{nativePitchWitness:nativePitch}:{}),...(nativeRegions?{nativeAuthoredRegions:nativeRegions}:{}),...(nativePdfAdjacent?{nativePdfAdjacent}:{}),...(nativeStyledBlanks?{nativeStyledBlanks}:{})};
   return {
     id: d.id,
     revision: d.revision,
@@ -252,6 +270,22 @@ export function project(d: StoredDraft) {
     ...(d.photo && d.design.layout !== undefined && layouts[d.design.layout]?.photo ? { photo: d.photo } : {}),
     children: projectVisibleNodes(d.children),
   };
+}
+/** Public HTML/PDF preview only needs the separately authorized marked
+ * preview model, never ordinary Word-only source witnesses. Revalidate on
+ * the actual visible projection to avoid exposing hidden-content hashes.
+ * Owner/MCP projections retain their own reviewed evidence unchanged. */
+export function projectPublic(d:StoredDraft){
+  const visible=project({...d,children:projectVisibleNodes(d.children)});
+  const {nativeDisplayBaselines:_,nativeAdvanceWitnesses:witness,nativeMixedBaselines:___,
+    nativePitchWitness:____,nativeAuthoredRegions:_____,nativePdfAdjacent:______,nativeStyledBlanks:_______,...ordinary}=visible.design;
+  const marked=witness?.texMarkedGlue?.preview===true?{basis:"reviewed-adopted-font" as const,documentSha256:witness.documentSha256,rows:[],texMarkedGlue:witness.texMarkedGlue}:undefined;
+  const lexical=sourceLexicalPreviewWitness(visible);
+  const sentence=witness?.texSentenceGaps?.preview===true||witness?.texPlainPreview===true?{basis:"reviewed-adopted-font" as const,documentSha256:witness.documentSha256,rows:witness.rows.filter(r=>witness.texSentenceGaps?.preview===true&&witness.texSentenceGaps.rows.some(g=>g.blockId===r.blockId)||witness.texPlainPreview===true&&r.plainRaggedWidthPt!==undefined),...(witness.texSentenceGaps?.preview===true?{texSentenceGaps:witness.texSentenceGaps}:{}),...(witness.texPlainPreview===true?{texPlainPreview:true as const,...(witness.titleRows?{titleRows:witness.titleRows}:{}),...(witness.texLinkedBullets?{texLinkedBullets:witness.texLinkedBullets}:{})}:{})}:undefined;
+  const selected=sentence?{...sentence,...(marked?{texMarkedGlue:marked.texMarkedGlue}:{})}:marked??lexical;
+  const preview=selected&&applicableNativeAdvanceWitnesses({...visible,design:{...ordinary,nativeAdvanceWitnesses:selected}});
+  const design:typeof visible.design=preview?{...ordinary,nativeAdvanceWitnesses:preview}:ordinary;
+  return {...visible,design};
 }
 function find<T extends { id: string }>(list: readonly T[], id: string): T {
   const x = list.find((x) => x.id === id);
@@ -331,7 +365,7 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
     // They never initialise or modify a workspace, including an unavailable owner.
     if (command.key === "export_docx") {
       const { id, revision, includeContact = true, includeLinks = true, includeImages = false,
-        filename = "resume-word", preflightOnly = false, ...options } = command.args;
+        filename = "resume-word", preflightOnly = false, includeExactReviewedFonts=false, ...options } = command.args;
       const draft = await at(id, revision);
       if (options.sectionIds?.some(sectionId => !draft.children.some(node =>
         node.id === sectionId && node.type === "section" && !node.hidden)))
@@ -339,8 +373,18 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
       const selected = selectResumeExport(draft, { ...options, filename, includeContact, includeLinks, includeImages, format: "docx" });
       if (selected.empty) throw Error("Select content to export");
       const meta = { filename: selected.filename, mimeType: selected.mime, revision: selected.revision };
-      if (preflightOnly) return { ...meta, warnings: inspectResumeDocx(selected.draft) };
-      const result = encodeResumeDocx(selected.draft);
+      let embedding:WordDocxOptions|undefined;
+      if(hasWordNativeAdvances(selected.draft)&&fontAssets){embedding=await prepareWordNativeAdvances(selected.draft,fontAssets);await at(id,revision);}
+      if(includeExactReviewedFonts){
+        if(!inspectWordHistoricalRequirements(selected.draft).length)throw Error("No exact reviewed historical font is selected.");
+        if(!fontAssets)throw Error("Licensed historical Word font assets unavailable. Try again or explicitly omit embedding.");
+        embedding={...embedding,...await prepareWordHistoricalEmbedding(selected.draft,fontAssets)};
+        // Font assets are public but asynchronous; recheck this owner's exact
+        // immutable revision before returning any private preflight or bytes.
+        await at(id,revision);
+      }
+      if (preflightOnly) return { ...meta, warnings: inspectResumeDocx(selected.draft,embedding) };
+      const result = encodeResumeDocx(selected.draft,embedding);
       if (result.bytes.length > 1_000_000) throw Error("Word export exceeds the 1 MB transfer limit");
       return { ...meta, warnings: result.warnings, base64: Buffer.from(result.bytes).toString("base64") };
     }
@@ -484,6 +528,49 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
           if(!d||d.lockMode==="template"||JSON.stringify(design.flowPlan)!==JSON.stringify(d.design.flowPlan))
             throw Error("Reviewed source flow no longer matches the visible roots or conflicts with the template or portrait.");
           const {flowPlan:_,...ordinary}=design;design=ordinary;
+        }
+        // The editor's independently reviewed display evidence has the
+        // same owner-only creation/change boundary as other source witnesses.
+        // Ordinary MCP flow changes/removal and unchanged stored (including
+        // stale) evidence remain legal; renderers still validate applicability.
+        if(!signedInEditor&&design.flowPlan){
+          const previous=d?.design.flowPlan?.filter(s=>s.mode==="columns")??[];
+          for(const segment of design.flowPlan){
+            if(segment.mode!=="columns")continue;
+            if(segment.firstDisplayBox&&!previous.some(s=>JSON.stringify(s.firstDisplayBox)===JSON.stringify(segment.firstDisplayBox))||
+               segment.thirdLeadBaseline&&!previous.some(s=>JSON.stringify(s.thirdLeadBaseline)===JSON.stringify(segment.thirdLeadBaseline)))
+              throw Error("New display geometry witnesses require the owner's explicit source review in the editor.");
+          }
+        }
+        if(design.nativeDisplayBaselines&&(!d||JSON.stringify(design.nativeDisplayBaselines)!==JSON.stringify(d.design.nativeDisplayBaselines))){
+          if(!signedInEditor)throw Error("New native display baseline witnesses require the owner's explicit source review in the editor.");
+          if(!applicableNativeDisplayBaselines({children:a.children,design,photo}))throw Error("Reviewed native display baseline witness does not match the complete editable source projection.");
+          // Preserve unchanged stale witness on stored locked documents; all
+          // native/public/selected projections independently strip it.
+        }
+        if(design.nativeAdvanceWitnesses&&(!d||JSON.stringify(design.nativeAdvanceWitnesses)!==JSON.stringify(d.design.nativeAdvanceWitnesses))){
+          if(!signedInEditor)throw Error("New native lexical advance witnesses require the owner's explicit source review in the editor.");
+          if(!applicableNativeAdvanceWitnesses({children:a.children,design,photo}))throw Error("Reviewed native lexical advance witness does not match complete editable source projection.");
+        }
+        if(design.nativeMixedBaselines&&(!d||JSON.stringify(design.nativeMixedBaselines)!==JSON.stringify(d.design.nativeMixedBaselines))){
+          if(!signedInEditor)throw Error("New native mixed baseline witnesses require the owner’s explicit source review in the editor.");
+          if(!applicableNativeMixedBaselines({children:a.children,design,photo}))throw Error("Reviewed native mixed baseline witness does not match complete editable source projection.");
+        }
+        if(design.nativePitchWitness&&(!d||JSON.stringify(design.nativePitchWitness)!==JSON.stringify(d.design.nativePitchWitness))){
+          if(!signedInEditor)throw Error("New native PDF line pitch witnesses require the owner's explicit source review in the editor.");
+          if(!applicableNativePitchWitness({children:a.children,design,photo}))throw Error("Reviewed native PDF line pitch witness does not match complete editable source projection.");
+        }
+        if(design.nativeAuthoredRegions&&(!d||JSON.stringify(design.nativeAuthoredRegions)!==JSON.stringify(d.design.nativeAuthoredRegions))){
+          if(!signedInEditor)throw Error("New native authored region witnesses require the owner’s explicit source review in the editor.");
+          if(!applicableNativeAuthoredRegions({children:a.children,design,photo}))throw Error("Reviewed native authored region witness does not match complete editable source projection.");
+        }
+        if(design.nativePdfAdjacent&&(!d||JSON.stringify(design.nativePdfAdjacent)!==JSON.stringify(d.design.nativePdfAdjacent))){
+          if(!signedInEditor)throw Error("New native PDF adjacent witnesses require the owner’s explicit source review in the editor.");
+          if(!applicableNativePdfAdjacent({children:a.children,design,photo}))throw Error("Reviewed native PDF adjacent witness does not match complete editable source projection.");
+        }
+        if(design.nativeStyledBlanks&&(!d||JSON.stringify(design.nativeStyledBlanks)!==JSON.stringify(d.design.nativeStyledBlanks))){
+          if(!signedInEditor)throw Error("New styled PDF lexical witnesses require the owner’s explicit source review in the editor.");
+          if(!applicableNativeStyledBlanks({children:a.children,design,photo}))throw Error("Reviewed styled PDF lexical witness does not match complete editable source projection.");
         }
         const data = createDraft({ ...a, design, photo, id: a.id || uuid() });
         if (!d) s.drafts.push(data);

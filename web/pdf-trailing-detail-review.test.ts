@@ -56,3 +56,41 @@ test("single coincidence, different face, wrong right edge, linked/mutated detai
  r.rows.find(x=>x.sourceId===pair.labelSourceId)!.runs=[{text:"Changed"}];
  assert.throws(()=>detachPdfTrailingDetail(s,r,pair),/no longer matches/);
 });
+
+test("explicit historical choice preserves independent title and right detail typography without changing text or marks",()=>{
+ const s=source(),pairs=proposePdfTrailingDetails(s,s.evidence);let review:ImportEvidence=s.evidence;
+ for(const pair of pairs)review=attachPdfTrailingDetail(s,review,pair);
+ const staged=stageImport(review),ordinary=proposePdfTrailingDetailTypography(s,review,staged.provenance,staged.children,pairs);
+ const alias="Noto Sans (2.004)",selected=proposePdfTrailingDetailTypography(s,review,staged.provenance,staged.children,pairs,alias);
+ assert.equal(selected.length,2);assert(selected.every(p=>p.titleTypography.font===alias&&p.typography.font===alias));
+ for(let i=0;i<selected.length;i++)assert.deepEqual(selected[i],{...ordinary[i],typography:{...ordinary[i].typography,font:alias},titleTypography:{...ordinary[i].titleTypography,font:alias}});
+ const applied=applyPdfTrailingDetailTypography(staged.children,selected);
+ for(const p of selected){const n=applied.find(x=>x.id===p.blockId),old=staged.children.find(x=>x.id===p.blockId);assert.equal(n?.text,old?.text);assert.deepEqual(n?.richText,old?.richText);assert.equal(n?.trailingDetail?.text,old?.trailingDetail?.text);assert.equal(n?.trailingDetail?.typography?.font,alias);}
+ assert.deepEqual(proposePdfTrailingDetailTypography(s,review,staged.provenance,staged.children,pairs,"Noto Sans"),ordinary);
+ assert.deepEqual(proposePdfTrailingDetailTypography(s,review,staged.provenance,staged.children,pairs,"__proto__"),ordinary);
+ // A different independently verified title family must not be substituted.
+ for(const id of ["a","b"]){s.observedFaceNames![id]="Inter-Bold";s.visualEvidence!.rows[id][0].faceName="Inter-Bold";}
+ const different=proposePdfTrailingDetailTypography(s,review,staged.provenance,staged.children,pairs,alias);
+ assert.equal(different.length,2);assert(different.every(p=>p.titleTypography.font==="Inter"&&p.typography.font===alias));
+});
+
+test('adjacent native PDF review accepts only complete independently measured right-cell static source/preview rows',async()=>{
+ const s=source(),versions=(await import('../packages/fonts/source-font-versions.json',{with:{type:'json'}})).default,alias='Noto Sans (2.004)';
+ const visual=s.visualEvidence!;visual.fontResources={};visual.rowFontResources={};visual.paintFontResources={};
+ for(const [j,sr] of s.evidence.rows.entries()){
+  if(sr.page!==2)continue;const face=versions.records.find(f=>f.version==='2.004'&&f.postScript===s.observedFaceNames![sr.sourceId])!;
+  const resourceId=face.postScript,key=sr.page+':'+resourceId;
+  visual.fontResources[key]={page:sr.page,resourceId,faceName:face.postScript,version:{version:face.version,headRevisionFixed:face.headRevisionFixed,evidence:'converted-sfnt-name-head'},glyphWidths:[...new Set('ailmnrbcdh')].sort().map(unicode=>({unicode,widthEm:(face.widths as Record<string,number>)[String(unicode.codePointAt(0)!)]!/face.unitsPerEm}))};
+  visual.rowFontResources[sr.sourceId]=key;visual.paintFontResources[sr.page+':'+j]={sourceId:sr.sourceId,resourceKey:key};visual.rows[sr.sourceId][0].paintIndex=j;
+ }
+ const details=proposePdfTrailingDetails(s,s.evidence);assert.equal(details.length,2);let review:ImportEvidence=s.evidence;for(const pair of details)review=attachPdfTrailingDetail(s,review,pair);
+ const staged=stageImport(review),typography=proposePdfTrailingDetailTypography(s,review,staged.provenance,staged.children,details,alias),children=applyPdfTrailingDetailTypography(staged.children,typography);
+ const rows=children.filter(n=>n.trailingDetail);rows[0].typography={...rows[0].typography,letterSpacing:0};rows[1].typography={...rows[1].typography,letterSpacing:0,spaceBefore:.45};
+ const plan=proposePdfEditableFlow(s,review,staged.provenance,staged.children,{details});assert(plan);const design={flowPlan:plan,paper:'A4' as const};
+ const metrics:import('./Preview.tsx').RegionParagraphMetric[]=rows.map((n,j)=>({id:n.id,segment:1,region:'main',lines:1,lineCount:1,size:10,lineHeight:13.55,top:50+j*14,height:13.55,baseline:60+j*14,lastBaseline:60+j*14,left:40,marginBefore:j?.45:0,nativeAuthoredInk:[{part:'body',text:n.text,face:{font:alias,weight:700,italic:false},sizePt:10,ascentPt:7,descentPt:2},{part:'detail',text:n.trailingDetail!.text,face:{font:alias,weight:400,italic:true},sizePt:10,ascentPt:7,descentPt:2}]}));
+ const {proposeNativePdfAdjacent}=await import('./pdf-region-spacing.ts');const input={source:s,review,provenance:staged.provenance,proofChildren:staged.children,children,plan,dates:[],joins:[],details};
+ const result=proposeNativePdfAdjacent(input,metrics,design);assert(result);assert.equal(result.pairs.length,1);
+ const wrong=structuredClone(metrics);wrong[1].nativeAuthoredInk![1].face.italic=false;assert.equal(proposeNativePdfAdjacent(input,wrong,design),undefined);
+ const wrapped=structuredClone(metrics);wrapped[1].lines=2;assert.equal(proposeNativePdfAdjacent(input,wrapped,design),undefined);
+ const changed=structuredClone(input);changed.children.find(n=>n.id===rows[1].id)!.trailingDetail!.href='https://example.test';assert.equal(proposeNativePdfAdjacent(changed,metrics,design),undefined);
+});

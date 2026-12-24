@@ -1,4 +1,4 @@
-import type { EditableFlowPlan } from "./flow-layout.ts";
+import type { EditableFlowPlan, NativeDisplayBaselines, NativeAdvanceWitnesses, NativeMixedBaselines, NativePitchWitness, NativeAuthoredRegions, NativePdfAdjacentWitness, NativeStyledBlankWitness } from "./flow-layout.ts";
 import type { ResumeLockMode } from "./resume-lock.ts";
 
 /** Durable resume document contract. Runtime schema validation still belongs at trust boundaries. */
@@ -30,6 +30,18 @@ export interface ResumeDesign {
   layout?: string;
   /** Explicit reviewed normal-flow layout, separate from built-in templates. */
   flowPlan?: EditableFlowPlan;
+  /** Explicit source-reviewed native display baselines; never a browser layout instruction. */
+  nativeDisplayBaselines?:NativeDisplayBaselines;
+  /** Explicit reviewed exact source lexical advances, native Word only. */
+  nativeAdvanceWitnesses?:NativeAdvanceWitnesses;
+  /** Reviewed source mixed native baseline pitch only. */
+  nativeMixedBaselines?:NativeMixedBaselines;
+  /** Owner-reviewed, independently observed PDF line pitch; native Word only. */
+  nativePitchWitness?:NativePitchWitness;
+  /** Reviewed literal authored regional intervals, native Word only. */
+  nativeAuthoredRegions?:NativeAuthoredRegions;
+  nativePdfAdjacent?:NativePdfAdjacentWitness;
+  nativeStyledBlanks?:NativeStyledBlankWitness;
   font: FontFamily;
   size: number;
   gap: number;
