@@ -135,3 +135,66 @@ test("actual multi-run line count, not a single-node ink witness, validates expl
  assert(!validateMeasuredPdfExplicitSpaces(p,before,[{...after[0],region:"left"},after[1]]));
  assert(!validateMeasuredPdfExplicitSpaces(p,before,[{...after[0],lineCount:undefined},after[1]]));
 });
+
+test("pinned historical wide separators require exact source shape and actual word edges, without relaxing ordinary .10pt proof",async()=>{
+ const {readFileSync}=await import("node:fs"),{measurePinnedHistoricalWords}=await import("./measure-pinned-historical-words.ts"),{historicalPortableFamilies}=await import("../packages/fonts/historical.ts");
+ const {proveCompletePdfWordWidths,validateMeasuredPdfExplicitSpaces}=await import("./pdf-explicit-space-review.ts");
+ const registry=(await import("../packages/fonts/source-font-versions.json",{with:{type:"json"}})).default;
+ const alias="Noto Sans (2.004)",historicalFace={font:alias,weight:400,italic:false},f=historicalPortableFamilies[alias].faces.find(f=>f.weight===400&&f.style==="normal")!;
+ const fetcher=(async(path:string)=>new Response(readFileSync(new URL("../public"+path,import.meta.url)))) as typeof fetch;
+ const {source,stage,m}=wideFixture(),shape=await measurePinnedHistoricalWords(m.text,historicalFace,10,fetcher);assert(shape);
+ assert.equal(await measurePinnedHistoricalWords(m.text,historicalFace,10,(async()=>new Response(new Uint8Array(100))) as typeof fetch),undefined);
+ const version=registry.records.find(r=>r.sha256===f.sha256)!;
+ source.visualEvidence!.fontResources={"1:regular":{page:1,resourceId:"regular",faceName:"NotoSans-Regular",version:{version:version.version,headRevisionFixed:version.headRevisionFixed,evidence:"converted-sfnt-name-head"},glyphWidths:[...new Set("ailmnrbcdh")].sort().map(unicode=>({unicode,widthEm:(version.widths as Record<string,number>)[String(unicode.codePointAt(0)!)]/version.unitsPerEm}))}};
+ source.visualEvidence!.rowFontResources={contact:"1:regular"};
+ const src=source.visualEvidence!.lexicalWords!.contact,gaps=[10,2.6,10,2.6];let x=40;
+ for(let i=0;i<src.length;i++){src[i].widthPt=shape.words[i].widthPt;src[i].leftPt=x;src[i].rightPt=x+src[i].widthPt;x=src[i].rightPt+(gaps[i]??0);}
+ source.pages[0].rows[0].bbox[2]=src.at(-1)!.rightPt;
+ for(const [i,[a,b]] of [[0,0],[1,2],[3,4]].entries()){const o=source.visualEvidence!.rows.contact[i];o.bbox[0]=src[a].leftPt;o.bbox[2]=src[b].rightPt;}
+ stage.children[0].typography={...historicalFace,size:10};
+ let left=0;
+ const words=shape.words.map((w,i)=>{const widthPt=w.widthPt-(i===0?.13:0),word={...w,widthPt,leftPt:left,rightPt:left+widthPt,face:historicalFace,sizePt:10};left=word.rightPt+(i<src.length-1?2.6:0);return word;});
+ const metric={...m,face:historicalFace,words,naturalWidthPt:words.at(-1)!.rightPt,spaces:src.slice(0,-1).map(w=>({offset:w.end,spacePt:2.6}))};
+ const proof=provePdfSourceSpaces(source,"contact");assert(proof);assert.equal(proveCompletePdfWordWidths(source,proof,metric),undefined);
+ const make=(s=shape,measured=metric)=>proposePdfExplicitSpaces(source,source.evidence,stage.provenance,stage.children,[measured],new Map([[metric.blockId,s]]));
+ assert.equal(proposePdfExplicitSpaces(source,source.evidence,stage.provenance,stage.children,[metric]).length,0);
+ const p=make();assert.equal(p.length,1);assert.equal(p[0].wordEvidence?.basis,"historical-pinned-word-advances");assert.deepEqual(p[0].spaces.map(x=>x.spacePt),[10,10]);assert(p[0].historicalWideEdges);
+ const wrong=structuredClone(shape);wrong.words[0].widthPt+=.11;assert.equal(make(wrong).length,0);
+ const wrongAsset={...shape,assetSha256:"0".repeat(64)};assert.equal(make(wrongAsset).length,0);
+ const wrongBrowser=structuredClone(metric);wrongBrowser.words[0].rightPt+=1;assert.equal(make(shape,wrongBrowser).length,0);
+ const before=[{id:metric.blockId,lineCount:1,segment:0,region:"lead"}],after=[{...before[0],actualWordLines:{text:m.text,face:historicalFace,sizePt:10,lines:[{start:0,end:m.text.length,words:src.map(w=>({start:w.start,end:w.end,text:w.text,leftPt:w.leftPt,rightPt:w.rightPt}))}]}}];
+ assert(validateMeasuredPdfExplicitSpaces(p,before,after));
+ assert(!validateMeasuredPdfExplicitSpaces(p,before,before));
+ const moved=structuredClone(after);moved[0].actualWordLines.lines[0].words[1].leftPt+=.8;assert(!validateMeasuredPdfExplicitSpaces(p,before,moved));
+});
+
+test("canonical pinned wide spaces require verified source version, complete glyph signatures and exact static outline advances",async()=>{
+ const {readFileSync}=await import("node:fs"),{loadNativeAdvanceFace,nativeAdvanceVersion}=await import("../packages/word/native-advance.ts");
+ const {measurePinnedVersionedWords,matchesCanonicalWideVersion}=await import("./measure-pinned-historical-words.ts");
+ const {proveCompletePdfWordWidths,validateMeasuredPdfExplicitSpaces}=await import("./pdf-explicit-space-review.ts");
+ const fetcher=(async(path:string)=>new Response(readFileSync(new URL("../public"+path,import.meta.url)))) as typeof fetch;
+ const inter={font:"Inter",weight:400,italic:false},exact=await loadNativeAdvanceFace({family:"Inter",weight:400,italic:false},fetcher);assert(exact);
+ const {source,stage,m}=wideFixture(),font=exact.font,version=nativeAdvanceVersion(exact);assert(version);assert.equal(version,"4.001");
+ source.evidence.rows[0].observedFont="Inter-Regular";
+ const words=source.visualEvidence!.lexicalWords!.contact,spans=source.visualEvidence!.rows.contact;
+ for(const v of [...words,...spans])v.faceName="Inter-Regular";
+ const glyphWidths=[...new Set([...m.text].filter(c=>/\S/u.test(c)))].sort().map(unicode=>({unicode,widthEm:font.glyphForCodePoint(unicode.codePointAt(0)!).advanceWidth/font.unitsPerEm}));
+ const resource={page:1,resourceId:"regular",faceName:"Inter-Regular",version:{version,headRevisionFixed:Math.round(Number(version)*65536),evidence:"converted-sfnt-name-head" as const},glyphWidths};
+ source.visualEvidence!.fontResources={"1:regular":resource};source.visualEvidence!.rowFontResources={contact:"1:regular"};
+ const shape=await measurePinnedVersionedWords(source,"contact",m.text,inter,10,fetcher);assert(shape);assert(matchesCanonicalWideVersion(source,"contact",shape));
+ const gaps=[10,2.6,10,2.6];let x=40;
+ for(let i=0;i<words.length;i++){words[i].widthPt=shape.words[i].widthPt;words[i].leftPt=x;words[i].rightPt=x+words[i].widthPt;x=words[i].rightPt+(gaps[i]??0);}
+ source.pages[0].rows[0].bbox[2]=words.at(-1)!.rightPt;
+ for(const [i,[a,b]] of [[0,0],[1,2],[3,4]].entries()){spans[i].bbox[0]=words[a].leftPt;spans[i].bbox[2]=words[b].rightPt;}
+ stage.children[0].typography={...inter,size:10};
+ let left=0;const actual=shape.words.map((w,i)=>{const widthPt=w.widthPt-(i===0?.13:0),word={...w,widthPt,leftPt:left,rightPt:left+widthPt,face:inter,sizePt:10};left=word.rightPt+(i<words.length-1?2.6:0);return word;});
+ const metric={...m,face:inter,words:actual,naturalWidthPt:actual.at(-1)!.rightPt,spaces:words.slice(0,-1).map(w=>({offset:w.end,spacePt:2.6}))};
+ const proof=provePdfSourceSpaces(source,"contact");assert(proof);assert.equal(proveCompletePdfWordWidths(source,proof,metric),undefined);
+ const make=(s=shape)=>proposePdfExplicitSpaces(source,source.evidence,stage.provenance,stage.children,[metric],new Map([[metric.blockId,s]]));
+ const p=make();assert.equal(p.length,1);assert.equal(p[0].wordEvidence?.basis,"version-pinned-word-advances");assert.deepEqual(p[0].spaces.map(x=>x.spacePt),[10,10]);
+ const before=[{id:metric.blockId,lineCount:1,segment:0,region:"lead"}],after=[{...before[0],actualWordLines:{text:m.text,face:inter,sizePt:10,lines:[{start:0,end:m.text.length,words:words.map(w=>({start:w.start,end:w.end,text:w.text,leftPt:w.leftPt,rightPt:w.rightPt}))}]}}];
+ assert(validateMeasuredPdfExplicitSpaces(p,before,after));const {versionProof:_,...without}=shape;assert.equal(make(without).length,0);
+ const bad=structuredClone(shape);bad.versionProof!.glyphWidths[0].widthEm+=.01;assert.equal(make(bad).length,0);
+ const wrongSource=structuredClone(source);wrongSource.visualEvidence!.fontResources!["1:regular"].version!.version="4.000";assert.equal(await measurePinnedVersionedWords(wrongSource,"contact",m.text,inter,10,fetcher),undefined);
+ const absent=structuredClone(source);delete absent.visualEvidence!.rowFontResources;assert.equal(await measurePinnedVersionedWords(absent,"contact",m.text,inter,10,fetcher),undefined);
+});

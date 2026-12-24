@@ -1,3 +1,4 @@
+import { isHistoricalFontAsset } from "../packages/fonts/historical.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport as Transport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createRemoteJWKSet, jwtVerify } from "jose";
@@ -6,7 +7,7 @@ import { oauth, authenticate, challenge } from "./oauth.ts";
 import { currentPublication, maxPublishedPdfBase64, publicPdf, warmPublishedPdf } from "./published-pdf.ts";
 import type { PdfEdge } from "./published-pdf.ts";
 import { isPortableFontAsset, type PortableFontFetcher } from "../packages/latex/portable-fonts.ts";
-import { operations, catalog, project, parseStoredDraft } from "./service.ts";
+import { operations, catalog, projectPublic, parseStoredDraft } from "./service.ts";
 import { serveGoogleFont } from "./google-fonts.ts";
 import { jobosTransferOrigins, jobosTransferReceipt } from "./jobos-transfer.ts";
 import { isRecord } from "./contracts.ts";
@@ -126,7 +127,7 @@ export async function handle(
   }
   // Static asset binding only; never proxy a user-supplied or remote URL.
   const fontAssets:PortableFontFetcher|undefined=env.ASSETS?(path,init)=>{
-    if(!isPortableFontAsset(path))throw Error("Unknown licensed font asset");
+    if(!isPortableFontAsset(path)&&!isHistoricalFontAsset(path))throw Error("Unknown licensed font asset");
     return env.ASSETS!.fetch(new Request(new URL(path,origin),{method:"GET",signal:init?.signal}));
   }:undefined;
   if (path === "/mcp") return mcp(req, db, origin, local, edge,fontAssets);
@@ -144,7 +145,7 @@ export async function handle(
       return publicPdf(req, db, row, edge?.cache, edge?.waitUntil);
     }
     return json({
-      ...project(parseStoredDraft(row.data)),
+      ...projectPublic(parseStoredDraft(row.data)),
       ...(row.artifact && { pdfUrl: "/api/public/" + route[1] + "/pdf?revision=" + row.revision }),
     });
   }

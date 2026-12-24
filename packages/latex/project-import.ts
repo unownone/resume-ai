@@ -1,12 +1,18 @@
-import { proveTexSourceFlow, type TexFlowEvent } from "./static-flow.ts";
+import {proveLiteralLinkedBullet} from "./literal-linked-bullet.ts";
+import {proveLiteralSentenceSpaces} from "./literal-sentence-space.ts";
+import {proveLiteralMarkedRagged} from "./literal-marked-ragged.ts";
+import { proveTexSourceFlow, type TexFlowEvent, type TexLiteralInputSite } from "./static-flow.ts";
 import type { ResumeNode, ResumeNodeType, RichTextRun, PaperSize } from "../domain/types.ts";
 import {portableHangingMarkerCommand,validPortableHangingMarker} from "./hanging-marker.ts";
+import {portableWholeWordFlowCommand} from "./whole-word-flow.ts";
+import {portableLeadBaselineGapCommand,validPortableLeadBaselineGap} from "./lead-baseline-gap.ts";
+import {historicalZipFontProof} from "./historical-import-proof.ts";
 import {portablePlainDetailCommand,portableStyledDetailCommand} from "./trailing-detail.ts";
 import {trailingDetailMax} from "../domain/trailing-detail.ts";
 import {portableInlineSpaceCommand,portableInlineSpaceValue} from "./inline-space.ts";
 import {portableInlineSizeCommand,portableInlineSizeValue} from "./inline-size.ts";
 import {portableInlineHeadingCommand} from "./inline-heading.ts";
-import {portableFlowCommands,validPortableFlowDimensions,portablePanelCommands,validPortablePanelDimensions,portableOffsetPanelCommand,validPortablePanelStart,portableTopInsetCommand,validPortableTopInsets} from "./portable-flow.ts";
+import {portableFlowCommands,validPortableFlowDimensions,portablePanelCommands,validPortablePanelDimensions,portableOffsetPanelCommand,validPortablePanelStart,portableTopInsetCommand,validPortableTopInsets,portableFlowInsetCommand,portablePanelInsetCommand,portableOffsetPanelInsetCommand,validPortableRightEndInset} from "./portable-flow.ts";
 
 import { defaultFontName, pdfSupportedFamily } from "../fonts/catalog.ts";
 import { safeHref, hasLinkedInlineSpaceContext } from "../domain/rich-text.ts";
@@ -134,6 +140,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const entries = [...sources].filter(([path, text]) => /\.tex$/i.test(path) && /\\begin\s*\{document\}/.test(text)).map(([path]) => path).sort();
   if (requested && !entries.includes(requested)) throw new Error("Invalid TeX document entry");
   const entry = requested ?? (entries.length === 1 ? entries[0] : undefined);
+  const historicalFontMatch=historicalZipFontProof(files);
   const nodes: ResumeNode[] = [];
   const issues: TexProjectIssue[] = [];
   const paperHints = new Set<PaperSize>();
@@ -176,6 +183,12 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const recognizedInlineHeading=preambleLines.includes(portableInlineHeadingCommand)&&
     allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|def|gdef|let|edef|xdef|futurelet)\s*\{?\\ResumeAIInlineHeading\b/g)?.length===1&&
     !dynamicallyDefinedMacros.has("ResumeAIInlineHeading");
+  const recognizedLeadBaselineGap=preamble.includes(uncomment(portableLeadBaselineGapCommand))&&decoder.decode(files.get(entry)!).includes(portableLeadBaselineGapCommand)&&
+    allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|def|gdef|let|edef|xdef|futurelet)\s*\{?\\ResumeAILeadGapPair\b/g)?.length===1&&
+    !/\\(?:ResumeAILeadPriorBox|ResumeAILeadNextBox|ResumeAILeadGap|ifResumeAILeadGapValid|ResumeAILeadGapValidtrue|ResumeAILeadGapValidfalse)\b/u.test(allFlowSources.replace(uncomment(portableLeadBaselineGapCommand),""));
+  const recognizedWholeWordFlow=preambleLines.includes(portableWholeWordFlowCommand)&&
+    allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|def|gdef|let|edef|xdef|futurelet)\s*\{?\\ResumeAIPreferWholeWords\b/g)?.length===1&&
+    !dynamicallyDefinedMacros.has("ResumeAIPreferWholeWords");
   const recognizedHangingMarker=preamble.includes(uncomment(portableHangingMarkerCommand))&&decoder.decode(files.get(entry)!).includes(portableHangingMarkerCommand)&&
     allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|def|gdef|let|edef|xdef|futurelet)\s*\{?\\ResumeAIHangingBullet\b/g)?.length===1;
   const recognizedPlainDetail=preambleLines.includes(portablePlainDetailCommand)&&
@@ -187,16 +200,28 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
     allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|def|let|edef)\s*\{?\\ResumeAIFlowSetPanelPadding\b/g)?.length===1;
   const portableOffsetPanel=portablePanel&&preamble.includes(portableOffsetPanelCommand)&&
     allFlowSources.match(/\\(?:newcommand|renewcommand|providecommand|def|let|edef)\s*\{?\\ResumeAIFlowOffsetPanelPage\b/g)?.length===1;
+  const portableInsetMacros=new Set<string>();
+  for(const [name,definition,allowed] of [
+    ["ResumeAIFlowPageInset",portableFlowInsetCommand,portableFlow],
+    ["ResumeAIFlowPanelPageInset",portablePanelInsetCommand,portablePanel],
+    ["ResumeAIFlowOffsetPanelPageInset",portableOffsetPanelInsetCommand,portableOffsetPanel],
+  ] as const){
+    const definitions=new RegExp(String.raw`\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|def|gdef|let|edef|xdef|futurelet)\s*\{?\\`+name+String.raw`\b`,"g");
+    if(allowed&&preamble.includes(definition)&&allFlowSources.match(definitions)?.length===1&&!dynamicallyDefinedMacros.has(name))
+      portableInsetMacros.add(name);
+  }
+
   for(const name of Object.keys(knownDialect) as DialectName[]){
     const declarations=preambleLines.filter(line=>/\\(?:newcommand|renewcommand|providecommand|def|let|edef)\b/.test(line)&&line.includes("\\"+name));
     if(declarations.length===1&&declarations[0]===knownDialect[name].decl)dialect.add(name);
   }
   const reachableDeclarations=new Map<string,string>();
   let staticSource:StaticTexTypography|undefined;
-  let standardMinipageZero=false,standardMinipageJustified=false;
+  let standardMinipageZero=false,standardMinipageJustified=false,standardMainRagged=false;
   type RowBoundary={id:string;end:number};
   type ParagraphBoundary=RowBoundary&{kind:"regular"|"section";exitPitchPt?:number;ordinaryBody?:true};
-  type LiteralInputCarry={paragraph?:ParagraphBoundary;role?:RowBoundary;list?:RowBoundary};
+  type LiteralColumnSkip=RowBoundary&{skipPt:number};
+  type LiteralInputCarry={paragraph?:ParagraphBoundary;role?:RowBoundary;list?:RowBoundary;columnSkip?:LiteralColumnSkip};
   const sourceTypography:Record<string,TexSourceRowTypography>=Object.create(null);
   type SourceMarks={sourceFont?:string;sourceSize?:number;sourceLeading?:number;sourceColor?:string};
   const runSource=new WeakMap<RichTextRun,SourceMarks>();
@@ -214,6 +239,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   let section: ResumeNode | undefined;
   let expandedNodes = 0;
   const flowEvents:TexFlowEvent[]=[];
+  const literalInputSites:TexLiteralInputSite[]=[];
   let tokenCount = 0;
   const emit = (type: ResumeNodeType, richText: RichTextRun[], extra?: Pick<ResumeNode,"kind"|"dates"|"trailingDetail">, proof?:TexSourceRowTypography) => {
     const first = richText.findIndex((run) => run.text.trim() !== "");
@@ -313,6 +339,12 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       }
       for (const name of [family, ...[...(option??"").matchAll(/(?:^|,)\s*(?:BoldFont|ItalicFont|BoldItalicFont|UprightFont)\s*=\s*\{?([^,{}]+)\}?/gi)].map(m=>m[1].trim())]) {
         const asset = resolve(prefix+name, ["", ".otf", ".ttf"]);
+        const historical=asset.found&&historicalFontMatch(asset.found);
+        if(historical&&pdfSupportedFamily(historical)){
+          report(index,"unsupported",`Font ${asset.found} · exact licensed historical static face; review this version before use`,
+            asset.found,{fontMatch:historical});
+          continue;
+        }
         const extra = { proposedFallback: defaultFontName };
         report(index, asset.found ? "unsupported" : "missing-asset",
           `Font ${asset.found??name} ${asset.found?"found":"missing"} · proposed fallback: ${defaultFontName}; source font not automatically applied`,
@@ -382,7 +414,8 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           const line=source.slice(index,source.indexOf("\n",index)<0?declarationEnd:Math.min(declarationEnd,source.indexOf("\n",index))).trim();
           const declared=(Object.keys(knownDialect) as DialectName[]).find(name=>line.includes("\\"+name));
           if (declared && (file!==entry||line!==knownDialect[declared].decl))dialect.delete(declared);
-          if (!declared || !dialect.has(declared))report(index,"unsupported","Preamble macro definition not expanded: "+command.name);
+          const exactWholeWord=file===entry&&recognizedWholeWordFlow&&line===portableWholeWordFlowCommand;
+          if ((!declared || !dialect.has(declared))&&!exactWholeWord)report(index,"unsupported","Preamble macro definition not expanded: "+command.name);
           if(arg&&/^(newcommand|renewcommand|providecommand|DeclareRobustCommand)$/.test(command.name)){
             const macro=/^\\([a-zA-Z]+)$/.exec(value(arg).trim())?.[1];
             if(macro){
@@ -440,12 +473,21 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       const authoredRagged=(Array.from(reachableDeclarations.values()).join("\n").match(/\\raggedright(?![A-Za-z])/g)??[]).length;
       standardMinipageJustified=standardMinipageZero&&commandCount("raggedright")===authoredRagged&&
         [...allFlowSources.matchAll(/\\(?:begin|end)\s*\{([^{}]+)\}/g)].every(m=>["document","minipage","itemize"].includes(m[1]));
+      // A standard top-level ragged-right paragraph has infinite
+      // rightskip, default first-pass line penalties and ordinary source
+      // spaces. Ulem/other underline implementations are not equivalent
+      // to the kernel single-word underline box.
+      standardMainRagged=standardMinipageJustified&&authoredRagged===1&&
+        !/\\(?:uline|sout|url)(?![A-Za-z])/u.test(allFlowSources)&&
+        !!staticSource.ink?.linkColor&&staticSource.ink.underlineLinks===false;
+
     }
     let runs: RichTextRun[] = [];
     let kind: ResumeNodeType = "paragraph";
     let previousBoundary:ParagraphBoundary|undefined=incoming?.paragraph?{...incoming.paragraph,end:offset}:undefined;
+    let previousColumnSkip:LiteralColumnSkip|undefined=incoming?.columnSkip?{...incoming.columnSkip,end:offset}:undefined;
     let scopedDisplay:{start:number;end:number;font:string}|undefined;
-    let inlinePlainStart:number|undefined;
+    let inlinePlainStart:number|undefined,literalItemStart:number|undefined;
     let literalBoldTitle:{start:number;end:number;text:string}|undefined;
     const literalPitch=(id:string,distancePt:number,basis:NonNullable<TexSourceRowTypography["baselinePitch"]>["basis"])=>Number.isFinite(distancePt)&&distancePt>0&&distancePt<=120?{previousSourceId:id,distancePt:Math.round(distancePt*10000)/10000,basis}:undefined;
     let layoutReported=false;
@@ -469,7 +511,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
     // provenance remain those actually emitted by the ordinary parser.
     const carryAt=(position:number):LiteralInputCarry=>{
       const last=lastId(),valid=(b:RowBoundary|undefined)=>b!==undefined&&b.id===last&&literalWhitespaceOnly(b.end,position);
-      return {...(valid(previousBoundary)?{paragraph:previousBoundary}:{}),...(valid(previousRole)?{role:previousRole}:{}),...(valid(previousList)?{list:previousList}:{})};
+      return {...(valid(previousBoundary)?{paragraph:previousBoundary}:{}),...(valid(previousRole)?{role:previousRole}:{}),...(valid(previousList)?{list:previousList}:{}),...(valid(previousColumnSkip)?{columnSkip:previousColumnSkip}:{})};
     };
     const implicitOrdinaryEnd=(index:number,depth:number,inline:boolean,raw:boolean,math:boolean)=>
       standardMinipageZero&&depth===0&&!inline&&!raw&&!math&&kind==="paragraph"&&!!previousBoundary&&previousBoundary.id===lastId()&&
@@ -480,7 +522,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       const literal=original.slice(inlinePlainStart,end);
       return !/[\\{}$%~]/u.test(literal)&&!!literal.trim()&&runs.map(r=>r.text).join("").trim()===literal.trim().replace(/\s+/gu," ");
     };
-    const flush = (explicitEnd?:number,parContext?:{index:number;depth:number;marks:Marks}) => {
+    const flush = (explicitEnd?:number,parContext?:{index:number;depth:number;marks:Marks},firstBaselineOnly=false,markedParagraphClosed=false,literalItemEnd?:number) => {
       const list=environmentStack.at(-1),normalPitch=normalPitchForScope(),listBoundaryGap=listBoundaryGapForScope();
       const previous=lastId(),style=uniformSource(runs);
       const sameBase=style.size!==undefined&&style.size===staticSource?.baseSize&&style.lineHeight!==undefined;
@@ -493,7 +535,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       // explicit outer \par runs uses the ordinary article paragraph
       // baseline. The display size must never become an inferred baseline.
       const scoped=!!(scopedDisplay&&parContext?.depth===0&&style.size!==undefined&&style.size!==staticSource?.baseSize&&style.font===scopedDisplay.font&&parContext.marks.sourceSize===staticSource?.baseSize&&parContext.marks.sourceLeading!==undefined&&whitespaceOnly(scopedDisplay.end,parContext.index));
-      const visible=runs.some(r=>r.text.trim()),ordinary=visible&&kind==="paragraph"&&(sameBase||scoped)&&explicitEnd!==undefined&&!environmentStack.some(scope=>/^(itemize|enumerate|description|tabular|multicols|array|math)$/.test(scope.name));
+      const visible=runs.some(r=>r.text.trim()),ordinary=visible&&kind==="paragraph"&&(sameBase||scoped)&&(explicitEnd!==undefined||firstBaselineOnly)&&!environmentStack.some(scope=>/^(itemize|enumerate|description|tabular|multicols|array|math)$/.test(scope.name));
       const pitch=ordinary&&previousBoundary&&previous===previousBoundary.id&&normalPitch!==undefined?literalPitch(previousBoundary.id,previousBoundary.kind==="section"?(previousBoundary.exitPitchPt??NaN):normalPitch,previousBoundary.kind==="section"?"literal-section-exit":"literal-paragraph"):undefined;
       // The literal body must really end at this paragraph boundary; an
       // unsupported or locally positioned trailing command cannot certify
@@ -501,6 +543,21 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       // discretionary commands and arbitrary manual line breaks.
       const plainBody=ordinary&&sameBase&&!!style.font&&standardMinipageZero&&inlinePlainStart!==undefined&&minipageScope()!==false&&environmentStack.every(s=>s.name==="minipage")&&
         explicitEnd!==undefined&&literalBodyAt(parContext?.index??explicitEnd);
+      // A synthetic file-EOF boundary carries baseline context but is not
+      // a literal paragraph termination for the ragged marked line model.
+      // TeX may retain a different paragraph fill when returning from input.
+      const markedLiteralGrammar=ordinary&&sameBase&&style.font===staticSource?.mainFont&&style.weight===400&&!style.italic&&
+        standardMainRagged&&minipageScope()===undefined&&environmentStack.length===0&&inlinePlainStart!==undefined&&explicitEnd!==undefined&&
+        proveLiteralMarkedRagged(original.slice(inlinePlainStart,parContext?.index??explicitEnd),runs);
+      const literalMarkedRagged=markedParagraphClosed&&markedLiteralGrammar;
+      const literalMarkedNaturalPrefix=!markedParagraphClosed&&markedLiteralGrammar&&pitch?.basis==="literal-section-exit";
+      // A standard literal itemize entrance invokes kernel unskip/par; unlike
+      // input-file EOF it really closes the preceding ordinary paragraph.
+      // Only the exact plain top-level ragged body can prove natural sentence
+      // glue, never arbitrary local spacefactor or a guessed line boundary.
+      const literalListClosure=explicitEnd!==undefined&&/^\\begin\s*\{itemize\}(?!\s*\[)/u.test(original.slice(explicitEnd));
+      const sentenceSpaces=plainBody&&(markedParagraphClosed||literalListClosure)&&standardMainRagged&&minipageScope()===undefined&&environmentStack.length===0&&
+        style.font===staticSource?.mainFont&&style.weight===400&&!style.italic?proveLiteralSentenceSpaces(original.slice(inlinePlainStart!,parContext?.index??explicitEnd),runs):[];
       const samePrior=previous&&style.font&&sourceTypography[previous]?.font===style.font&&sourceTypography[previous]?.size===style.size&&sourceTypography[previous]?.lineHeight===style.lineHeight;
       const paragraphListPitch=kind==="bullet"&&list?.name==="itemize"&&list.listProof&&sameBase&&standardMinipageZero&&minipageScope()!==false&&list.items===1&&list.firstBoundary&&
         list.entranceParagraph===previous&&previous!==undefined&&samePrior&&listBoundaryGap!==undefined&&staticSource?.normalBaselinePt!==undefined?
@@ -525,9 +582,17 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
       const justified=standardMinipageJustified&&minipageScope()===true&&sameBase&&!!style.font&&
         (kind==="paragraph"&&environmentStack.every(s=>s.name==="minipage")||kind==="bullet"&&list?.name==="itemize"&&list.listProof&&!!staticSource?.list&&environmentStack.filter(s=>s.name==="itemize").length===1)&&
         runs.map(r=>r.text).join("").trim().split(/\s+/u).length>1&&runs.every(r=>r.spacePt===undefined&&r.sizePt===undefined)?{align:"justify" as const}:undefined;
-      emit(kind,runs,undefined,{...proof,...justified,...(topSkip?{topSkip}:{}),...(roleListPitch||paragraphListPitch||listParagraphPitch||pitch?{baselinePitch:roleListPitch??paragraphListPitch??listParagraphPitch??pitch}:{}),...(itemize?{itemize}:{})});
-      if(visible)previousBoundary=ordinary&&lastId()?{id:lastId()!,end:explicitEnd!,kind:"regular",...(plainBody?{ordinaryBody:true as const}:{})}:undefined;
-      runs = []; kind = "paragraph";scopedDisplay=undefined;inlinePlainStart=undefined;literalBoldTitle=undefined;
+      const literalItem=literalItemStart!==undefined&&literalItemEnd!==undefined?original.slice(literalItemStart,literalItemEnd):"";
+      const literalLinked=standardMainRagged&&minipageScope()===undefined&&kind==="bullet"&&environmentStack.length===1&&list?.name==="itemize"&&list.listProof&&
+        itemize&&sameBase&&style.font===staticSource?.mainFont&&style.weight===400&&!style.italic&&proveLiteralLinkedBullet(literalItem,runs);
+      const literalPlainRagged=standardMainRagged&&minipageScope()===undefined&&sameBase&&style.font===staticSource?.mainFont&&style.weight===400&&!style.italic&&
+        (kind==="bullet"&&environmentStack.length===1&&itemize||kind==="paragraph"&&plainBody&&(markedParagraphClosed||literalListClosure)&&environmentStack.length===0)&&
+        (()=>{const raw=(kind==="bullet"?literalItem:original.slice(inlinePlainStart!,parContext?.index??explicitEnd)).trim(),text=runs.map(r=>r.text).join("").trim();
+          return /^[A-Za-z0-9.,:;!?()'"\- \t\r\n]+$/u.test(raw)&&!/\n[ \t\r]*\n/u.test(raw)&&raw.replace(/\s+/gu," ")===text&&
+            runs.every(r=>!r.href&&!r.bold&&!r.italic&&!r.underline&&!r.strike&&!r.color&&r.sizePt===undefined&&r.spacePt===undefined);})();
+      emit(kind,runs,undefined,{...proof,...justified,...(literalPlainRagged?{literalPlainRagged:true as const}:{}),...(literalLinked?{literalLinkedBullet:true as const}:{}),...(literalMarkedRagged?{literalRaggedMarked:true as const}:{}),...(literalMarkedNaturalPrefix?{literalMarkedNaturalPrefix:true as const}:{}),...(sentenceSpaces.length?{literalSentenceSpaces:sentenceSpaces}:{}),...(topSkip?{topSkip}:{}),...(roleListPitch||paragraphListPitch||listParagraphPitch||pitch?{baselinePitch:roleListPitch??paragraphListPitch??listParagraphPitch??pitch}:{}),...(itemize?{itemize}:{})});
+      if(visible)previousBoundary=ordinary&&explicitEnd!==undefined&&lastId()?{id:lastId()!,end:explicitEnd,kind:"regular",...(plainBody?{ordinaryBody:true as const}:{})}:undefined;
+      runs = []; kind = "paragraph";scopedDisplay=undefined;inlinePlainStart=undefined;literalItemStart=undefined;literalBoldTitle=undefined;
     };
     function put(text: string, marks: Marks) {
       text=text.replace(/\s+/g," ");
@@ -568,7 +633,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           let tokenEnd=i;
           for(const token of source.slice(i,stop).split(/(\n[ \t\r]*\n)/)){
             tokenEnd+=token.length;
-            if(!inline && /^\n[ \t\r]*\n$/.test(token))flush(tokenEnd);
+            if(!inline && /^\n[ \t\r]*\n$/.test(token))flush(tokenEnd,undefined,false,literalWhitespaceOnly(tokenEnd-token.length,tokenEnd)&&depth===0&&!raw&&!math);
             else {
              if(depth===0&&!inline&&!raw&&!math&&kind==="paragraph"&&inlinePlainStart===undefined&&runs.every(r=>!r.text.trim())&&token.trim()&&!/^\s*\$/u.test(token))inlinePlainStart=tokenEnd-token.length+token.search(/\S/u);
              for(const part of token.split(/(\$\$|\$)/)){
@@ -612,6 +677,12 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           emit("paragraph",title);const prior=lastId();emit("section",heading,undefined,{...(prior?{inlineAfterSourceId:prior}:{})});
           previousBoundary=previousRole=previousList=undefined;inlinePlainStart=undefined;
           report(index,"unsupported","Portable inline section content recovered · same-region layout requires explicit review");continue;
+        }
+        if(cmd==="ResumeAIPreferWholeWords"){
+          if(!recognizedWholeWordFlow||option||raw||math){
+            report(index,"missing-content","Unverified native whole-word preference cannot be safely recovered");continue;
+          }
+          layoutNotice(index);continue;
         }
         if(cmd==="ResumeAIHangingBullet"){
           if(!recognizedHangingMarker||inline){
@@ -742,15 +813,17 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
             typeof childOriginal==="string"&&uncomment(childOriginal.trimEnd().split(/\r?\n/).at(-1)??"")===(childOriginal.trimEnd().split(/\r?\n/).at(-1)??"")&&
             !/\\(?:begin|end)\s*\{document\}/.test(child);
           const outgoing=literal?carryAt(index):undefined;
-          previousBoundary=previousRole=previousList=undefined;
+          previousBoundary=previousRole=previousList=previousColumnSkip=undefined;
           if(!asset.found||!sources.has(asset.found)||!/\.tex$/i.test(asset.found))report(index,"missing-content","Referenced TeX content was not imported",asset.found??asset.expected);
           else {
             const issueStart=issues.length;
             const resumed=visit(asset.found,false,false,first,scope===undefined?undefined:cmd==="input"&&!!g&&scope===true,literal,outgoing);
             if(literal&&resumed&&!issues.slice(issueStart).some(issue=>issue.kind==="missing-content"||issue.kind==="missing-asset")){
+              if(bodyOnly&&environmentStack.length===0)literalInputSites.push({parent:file,child:asset.found,lineStart,lineEnd});
               previousBoundary=resumed.paragraph?{...resumed.paragraph,end:i}:undefined;
               previousRole=resumed.role?{...resumed.role,end:i}:undefined;
               previousList=resumed.list?{...resumed.list,end:i}:undefined;
+              previousColumnSkip=resumed.columnSkip?{...resumed.columnSkip,end:i}:undefined;
             }
           }
           continue;
@@ -780,7 +853,14 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
             runs.every(r=>!r.href&&!r.bold&&!r.italic&&!r.underline&&!r.strike&&r.spacePt===undefined&&r.sizePt===undefined)&&
             !!literalPrior&&!!separator&&(separator.match(/\n/g)??[]).length<=1&&!/[\\{}$%~]/u.test(literalPrior)&&!/\n[ \t\r]*\n/u.test(literalPrior)&&
             priorVisible.trim()===literalPrior.trim().replace(/\s+/gu," ")&&priorVisible.endsWith(" ");
-          const before=expandedNodes;flush();
+          // The preceding section's first-prose baseline is independent
+          // of the eventual inline heading. This literal paragraph is still
+          // in horizontal mode: preserve only its first-baseline pitch,
+          // never synthesize a paragraph ending or a subsequent role/list
+          // boundary. The existing inline relation must remain unchanged.
+          const firstBaselineOnly=horizontal&&previousBoundary?.kind==="section"&&previousBoundary.id===lastId()&&
+            inlinePlainStart!==undefined&&literalWhitespaceOnly(previousBoundary.end,inlinePlainStart);
+          const before=expandedNodes;flush(undefined,undefined,firstBaselineOnly);
           const inlinePredecessor=horizontal&&expandedNodes===before+1?lastId():undefined;
           const normalPitch=normalPitchForScope(),listBoundaryGap=listBoundaryGapForScope();
           if(wrapper.kind==="section"){
@@ -839,6 +919,21 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           }else {report(index,"unsupported","Forwarded right cell is not a verified literal date; retained visibly");emit("paragraph",[...title,{text:" "},...dateRuns]);previousRole=undefined;}
           continue;
         }
+        if(["ResumeAIFlowPageInset","ResumeAIFlowPanelPageInset","ResumeAIFlowOffsetPanelPageInset"].includes(cmd)){
+          const panel=cmd!=="ResumeAIFlowPageInset",offset=cmd==="ResumeAIFlowOffsetPanelPageInset";
+          if(!portableInsetMacros.has(cmd)||inline||raw||math||option){
+            for(let n=0;n<(offset?9:panel?8:6);n++)if(!arg())break;
+            report(index,"missing-content","Unverified reviewed-column right inset cannot be safely recovered");continue;
+          }
+          flush();const fraction=value(requireArg()),gutter=value(requireArg());
+          if(!validPortableFlowDimensions(fraction,gutter))throw Error("Invalid reviewed TeX column geometry");
+          if(panel&&!validPortablePanelDimensions(value(requireArg()),value(requireArg())))throw Error("Invalid reviewed TeX panel geometry");
+          if(offset&&!validPortablePanelStart(value(requireArg())))throw Error("Invalid reviewed exterior panel offset");
+          const bodies=Array.from({length:3},()=>requireArg());
+          if(!validPortableRightEndInset(value(requireArg())))throw Error("Invalid reviewed right edge inset");
+          for(const body of bodies){parseRange(body.start,body.end,marks,depth+1,false,raw||math);flush();}
+          report(index,"unsupported","Reviewed portable columns recovered · right edge inset and source regions require explicit layout review");continue;
+        }
         if(cmd==="ResumeAIFlowPanelPage"||cmd==="ResumeAIFlowOffsetPanelPage"){
           const offset=cmd==="ResumeAIFlowOffsetPanelPage";
           if(!(offset?portableOffsetPanel:portablePanel)||inline){
@@ -854,6 +949,18 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           }
           report(index,"unsupported","Reviewed portable panel content recovered · source regions and color require explicit layout review");
           continue;
+        }
+        if(cmd==="ResumeAILeadGapPair"){
+          if(!recognizedLeadBaselineGap||!portableFlow||inline||raw||math||option){
+            for(let n=0;n<5;n++)if(!arg())break;
+            report(index,"missing-content","Unverified reviewed native lead gap cannot be safely recovered");continue;
+          }
+          flush();const pitch=value(requireArg()),ordinary=value(requireArg()),before=value(requireArg());
+          if(!validPortableLeadBaselineGap(pitch,ordinary,before))throw Error("Invalid reviewed native lead gap");
+          for(let part=0;part<2;part++){
+            const body=requireArg();parseRange(body.start,body.end,marks,depth+1,false,raw||math);flush();
+          }
+          report(index,"unsupported","Reviewed native lead rows recovered · physical baseline spacing requires review");continue;
         }
         if(cmd==="ResumeAIFlowTop"){
           if(!portableTop||inline){for(let n=0;n<4;n++)if(!arg())break;report(index,"missing-content","Unverified reviewed-page margin command cannot be safely recovered");continue;}
@@ -912,8 +1019,8 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         if(cmd==="item"||cmd==="par"||cmd==="textbullet"||cmd==="\\"||cmd==="newline"||cmd==="linebreak"||cmd==="newpage"||cmd==="clearpage"){
           if(cmd==="textbullet"){const empty=group(source,i,end);if(empty&&empty.start===empty.end)i=empty.next;}
           if(inline)put(" ",marks);
-          else {flush(cmd==="par"?i:undefined,cmd==="par"?{index,depth,marks}:undefined);if(cmd!=="par")previousBoundary=undefined;if(cmd==="item"||cmd==="textbullet"){kind="bullet";const scope=environmentStack.at(-1);if(scope?.name==="itemize"){scope.items=(scope.items??0)+1;scope.markerColor=cmd==="item"?marks.sourceColor:undefined;if(option)scope.listProof=false;
-              if(scope.items===1){scope.firstBoundary=scope.beginOffset!==undefined&&whitespaceOnly(scope.beginOffset,index);if(cmd!=="item"||scope.beginOffset===undefined||!literalWhitespaceOnly(scope.beginOffset,index))scope.entranceParagraph=undefined;}}if(option)parseArg(option);}}
+          else {flush(cmd==="par"?i:undefined,cmd==="par"?{index,depth,marks}:undefined,false,cmd==="par"&&command.name===cmd&&!option&&depth===0&&!raw&&!math,cmd==="item"&&command.name===cmd&&!option&&depth===0&&!raw&&!math?index:undefined);if(cmd!=="par")previousBoundary=undefined;if(cmd==="item"||cmd==="textbullet"){kind="bullet";const scope=environmentStack.at(-1);if(scope?.name==="itemize"){scope.items=(scope.items??0)+1;scope.markerColor=cmd==="item"?marks.sourceColor:undefined;if(option)scope.listProof=false;
+              if(scope.items===1){scope.firstBoundary=scope.beginOffset!==undefined&&whitespaceOnly(scope.beginOffset,index);if(cmd!=="item"||scope.beginOffset===undefined||!literalWhitespaceOnly(scope.beginOffset,index))scope.entranceParagraph=undefined;}}if(option)parseArg(option);if(cmd==="item"&&command.name===cmd&&!option&&depth===0&&!raw&&!math&&scope?.name==="itemize"&&scope.listProof)literalItemStart=i;}}
           if(cmd==="newpage"&&command.name===cmd&&!option&&depth===0&&!inline&&!raw&&!math&&!environmentStack.length)flowEvents.push({kind:"page",file,offset:index,row:expandedNodes});
           if(cmd==="newpage"||cmd==="clearpage")report(index,"unsupported","Explicit page break requires layout review");
           continue;
@@ -942,7 +1049,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
             // Don't infer an unrelated earlier pitch from that boundary.
             const bodyEnd=ordinaryList&&standardMinipageZero&&depth===0&&!raw&&!math&&kind==="paragraph"&&environmentStack.every(s=>s.name==="minipage")&&minipageScope()!==false&&literalBodyAt(index)?index:undefined;
             if(priorPitchEnd===undefined&&bodyEnd!==undefined)previousBoundary=undefined;
-            flush(priorPitchEnd??bodyEnd);
+            flush(priorPitchEnd??bodyEnd,undefined,false,false,ending&&command.name==="end"&&!option&&depth===0&&!raw&&!math?index:undefined);
             if(ordinaryList&&standardMinipageZero&&depth===0&&!raw&&!math&&minipageScope()!==false&&environmentStack.every(s=>s.name==="minipage")&&previousBoundary?.ordinaryBody&&previousBoundary.id===lastId()&&literalWhitespaceOnly(previousBoundary.end,index))entranceParagraph=previousBoundary.id;
             previousBoundary=undefined;
           }
@@ -977,7 +1084,11 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
               const width=value(requireArg()).trim();
               const scope=environmentStack.at(-1);
               if(scope?.name==="minipage")scope.minipageZero=standardMinipageZero&&count===1&&position==="t"&&/^0?\.\d{1,5}\s*\\linewidth$/.test(width)&&Number.parseFloat(width)>0&&Number.parseFloat(width)<=1;
-              if(depth===0&&!inline&&environmentStack.length===1)flowEvents.push({kind:"begin",file,offset:index,row:expandedNodes,width,placement:count===1?position:""});
+              if(depth===0&&!inline&&environmentStack.length===1){
+                const skip=previousColumnSkip&&previousColumnSkip.id===lastId()&&/^\s*\\noindent[ \t]*$/.test(original.slice(previousColumnSkip.end,index))?previousColumnSkip.skipPt:undefined;
+                flowEvents.push({kind:"begin",file,offset:index,row:expandedNodes,width,placement:count===1?position:"",...(skip===undefined?{}:{entranceSkipPt:skip})});
+                previousColumnSkip=undefined;
+              }
             }
             else if(environment==="tabular"||environment==="array"){placements(1);requireArg();}
             else if(environment==="tabular*"||environment==="tabularx"){requireArg();placements(1);requireArg();}
@@ -1034,6 +1145,16 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         if(cmd==="normalcolor"){
           marks.sourceColor=staticSource?.ink?.defaultColor;delete marks.color;if(!marks.sourceColor)layoutNotice(index);continue;
         }
+        if(cmd==="vspace"&&standardMinipageZero&&command.name==="vspace"&&!option&&!raw&&!math&&!inline&&depth===0&&!environmentStack.length&&minipageScope()===undefined){
+          const before=previousBoundary,gap=requireArg(),rawValue=value(gap).trim(),m=/^([0-9]{1,3}(?:\.[0-9]{1,5})?)\s*(pt|bp|mm)$/.exec(rawValue);
+          const lineStart=original.lastIndexOf("\n",index-1)+1,lineEnd=original.indexOf("\n",i);
+          if(before?.kind==="regular"&&before.id===lastId()&&original.slice(0,before.end).endsWith("\\par")&&literalWhitespaceOnly(before.end,index)&&
+             literalWhitespaceOnly(lineStart,index)&&lineEnd>=0&&literalWhitespaceOnly(i,lineEnd)&&m){
+            const skipPt=Math.round(Number(m[1])*({pt:72/72.27,bp:1,mm:72/25.4}[m[2] as "pt"|"bp"|"mm"])*10000)/10000;
+            if(skipPt>0&&skipPt<=24)previousColumnSkip={id:before.id,end:i,skipPt};
+          }
+          layoutNotice(index);continue;
+        }
         if(Object.hasOwn(layoutArguments,cmd)){
           layoutNotice(index);
           for(let n=0;n<layoutArguments[cmd];n++)requireArg();
@@ -1088,7 +1209,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const declaredPaper=!paperAmbiguous&&supportedClassCount===1&&paperHints.size===1?[...paperHints][0]:undefined;
   const paperWarning=(!declaredPaper&&(paperHints.size>0||paperAmbiguous))
     ?"TeX paper declaration is unsupported or conflicting; keep the current paper until reviewed.":undefined;
-  const sourceFlow=issues.some(issue=>issue.kind==="missing-content")?undefined:proveTexSourceFlow(flowEvents,sources,[...reachableDeclarations.values()],expandedNodes,declaredPaper,staticSource?.margins);
+  const sourceFlow=issues.some(issue=>issue.kind==="missing-content")?undefined:proveTexSourceFlow(flowEvents,sources,[...reachableDeclarations.values()],expandedNodes,declaredPaper,staticSource?.margins,standardMinipageZero?staticSource:undefined,literalInputSites,file=>files.has(file)?decoder.decode(files.get(file)!):undefined);
   return { entries, entry, nodes, issues, declaredPaper, paperWarning, sourceTypography, sourceFlow, sourceDesign:staticSource?{font:staticSource.mainFont,size:staticSource.baseSize,...(declaredPaper?staticSource.margins:{}),...(staticSource.ink?.linkColor&&staticSource.ink.underlineLinks===false?{linkStyle:{color:staticSource.ink.linkColor,underlineLinks:false as const}}:{})}:undefined };
 }
 

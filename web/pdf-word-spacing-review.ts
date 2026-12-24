@@ -1,3 +1,4 @@
+import {resolvePdfReviewedFace} from "./historical-font-review.ts";
 import {continuationSourceIds} from "./pdf-continuation-review.ts";
 import type { ResumeNode } from "../packages/domain/types.ts";
 import type { ImportEvidence } from "../server/import-evidence.ts";
@@ -87,8 +88,8 @@ export function proposePdfJustification(source:PdfFontEvidence,review:ImportEvid
   const current=review.rows.find(r=>r.sourceId===pair.firstSourceId&&r.page===pair.page),matches=refs.filter(r=>r.sourceId===pair.firstSourceId&&r.page===pair.page);
   if(!current||current.date||matches.length!==1||!["paragraph","bullet"].includes(current.kind)||
     pairs.filter(x=>continuationSourceIds(x).some(id=>continuationSourceIds(pair).includes(id))).length!==1)return [];
-  const node=byId.get(matches[0].blockId),face=exactBundledPdfFace(p.face)!;
-  if(!node||node.hidden||node.children?.length||node.type!==current.kind||node.text!==text(current)||node.trailingDetail||
+  const node=byId.get(matches[0].blockId),face=resolvePdfReviewedFace(source,continuationSourceIds(pair),p.face,node?.typography?.font);
+  if(!node||!face||node.hidden||node.children?.length||node.type!==current.kind||node.text!==text(current)||node.trailingDetail||
     node.typography?.font!==face.font||node.typography.weight!==face.weight||!!node.typography.italic!==face.italic||node.typography.size!==p.size)return [];
   try{const isolated={...review,rows:[current]};if(!same(attachPdfContinuation(source,detachPdfContinuation(source,isolated,pair),pair).rows,[current]))return [];}catch{return [];}
   return [{sourceId:pair.firstSourceId,blockId:node.id,page:pair.page,firstSpaceEm:p.p.medianEm,lastSpaceEm:p.q.medianEm,rightEdgePt:p.right}];

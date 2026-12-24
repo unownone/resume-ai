@@ -1,0 +1,20 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {loadNativeAdvanceFace} from "./native-advance.ts";
+import {planOpenNaturalPrefix} from "./tex-open-natural-prefix.ts";
+import type {NativeAuthoredTerminalEntry} from "../domain/flow-layout.ts";
+import type {RichTextRun} from "../domain/types.ts";
+test("open ordinary prefix compensates exact adopted glyphs without changing complete native flow or marks",async()=>{
+ const face=await loadNativeAdvanceFace({family:"Noto Sans (2.004)",weight:400,italic:false},async p=>new Response(readFileSync(new URL("../../public"+p,import.meta.url))));assert(face);
+ const runs:RichTextRun[]=[{text:"Organized six fictional analyst workshops covering spreadsheet review, plain-language reporting and responsible data handling. Maintained a ",color:"#000000"},{text:"mentoring notebook",href:"https://example.test/jordan/mentoring",color:"#175b83"},{text:" with sample questions and ",color:"#000000"},{text:"illustrative",underline:true,color:"#000000"},{text:" datasets.",color:"#000000"}];
+ const entry:NativeAuthoredTerminalEntry={blockId:"synthetic",blockSha256:"a".repeat(64),basis:"literal-section-exit",sourcePitchPt:26.8992,sourceLineHeight:1.2,naturalPrefix:{end:runs[0].text.trimEnd().length,assetSha256:face.identity.sha256}};
+ const result=planOpenNaturalPrefix(runs,entry,9.9626,510.2362,face);assert(result);assert.equal(result.filter(p=>p.nativeSpacing===-1).length,13);
+ assert(result.filter(p=>p.nativeSpacing!==undefined).every(p=>p.nativeSpacing===-1&&/^[A-Za-z0-9]{2,6}$/u.test(p.run.text)&&!p.run.href&&!p.run.underline));
+ assert.equal(result.map(p=>p.run.text).join(""),runs.map(r=>r.text).join(""));
+ assert.deepEqual(result.slice(-4).map(p=>p.run),runs.slice(1));
+ assert.equal(planOpenNaturalPrefix(runs,{...entry,naturalPrefix:{...entry.naturalPrefix!,assetSha256:"b".repeat(64)}},9.9626,510.2362,face),undefined);
+ assert.equal(planOpenNaturalPrefix(runs,{...entry,naturalPrefix:{...entry.naturalPrefix!,end:99}},9.9626,510.2362,face),undefined);
+ assert.equal(planOpenNaturalPrefix(runs,entry,10,510.2362,face),undefined);
+ assert.equal(planOpenNaturalPrefix(runs,entry,9.9626,20,face),undefined);
+});

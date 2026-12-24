@@ -1,3 +1,4 @@
+import {resolvePdfReviewedFace} from "./historical-font-review.ts";
 import {continuationSourceIds} from "./pdf-continuation-review.ts";
 import {proposePdfRunEmphasis} from "./pdf-run-emphasis.ts";
 import {proposePdfSideInsets} from "./pdf-side-insets-review.ts";
@@ -28,7 +29,7 @@ export function proposePdfSpacing(source:PdfFontEvidence,review:ImportEvidence,p
  const page=source.pages[0],all=flat(nodes),mixedFaces=new Map(proposePdfRunEmphasis(source,review,provenance,nodes).map(p=>[p.blockId,p])),observed=review.rows.flatMap(row=>{
   if(row.page!==page.page)return [];
   const original=source.evidence.rows.find(r=>r.sourceId===row.sourceId),index=source.evidence.rows.findIndex(r=>r.sourceId===row.sourceId),geom=page.rows.find(r=>r.sourceId===row.sourceId);
-  const name=source.observedFaceNames?.[row.sourceId],face=name&&exactBundledPdfFace(name),p=provenance.filter(x=>x.sourceId===row.sourceId&&x.page===row.page),node=p.length===1&&all.find(n=>n.id===p[0].blockId);
+  const name=source.observedFaceNames?.[row.sourceId],p=provenance.filter(x=>x.sourceId===row.sourceId&&x.page===row.page),node=p.length===1&&all.find(n=>n.id===p[0].blockId),claim=joins.find(j=>j.firstSourceId===row.sourceId),face=resolvePdfReviewedFace(source,claim?continuationSourceIds(claim):[row.sourceId],name,node?node.typography?.font:undefined);
   if(!original||!geom?.measuredSizePt||!node||node.hidden||node.text!==row.runs.map(r=>r.text).join("")||node.typography?.size!==geom.measuredSizePt)return [];
   const exactFace=!!face&&node.typography.font===face.font&&node.typography.weight===face.weight&&!!node.typography.italic===face.italic;
   const mixed=mixedFaces.get(node.id),marks=new Map(mixed?.marks.map(m=>[m.index,m]));

@@ -4,6 +4,7 @@ import {applicableEditableFlowPlan,resolveEditableFlowPlan,validateEditableFlowP
 import type {ResumeNode} from "./types.ts";
 import {createDraft} from "./index.ts";
 import {assertResumeEdit} from "./resume-lock.ts";
+import {selectResumeExport} from "./export-selection.ts";
 const children:ResumeNode[]=[
  {id:"head",type:"header",text:"Example"},
  {id:"s1",type:"section",text:"Skills",children:[{id:"nested",type:"paragraph",text:"Go"}]},
@@ -96,4 +97,41 @@ test("reviewed segment top is explicit physical page geometry on either layout a
  const before=createDraft({id:"draft",folderId:"folder",name:"Source page inset",children,design:{flowPlan:changed}});before.lockMode="template";
  const next=structuredClone(before);next.design.flowPlan![1].topInsetMm=14;
  assert.throws(()=>assertResumeEdit(before,next),/Template locked/);
+});
+
+import {firstDisplayNodeSha256,firstDisplayGeometrySha256,applicableFirstDisplayBox,validateFirstDisplayBox} from "./flow-layout.ts";
+test("first display box is revision-bound; text, face or geometry edits retain the unmodified normal flow",()=>{
+ const nodes:ResumeNode[]=[
+  {id:"title",type:"paragraph",text:"Fictional Professional",typography:{font:"Raleway",size:24.7871,weight:700,italic:false,lineHeight:1}},
+  {id:"subtitle",type:"paragraph",text:"Specialist",typography:{font:"Raleway",size:14.346,weight:400,italic:false,lineHeight:1}},
+  {id:"left",type:"paragraph",text:"Skills"},{id:"right",type:"paragraph",text:"Experience"}];
+ const base={mode:"columns" as const,lead:["title","subtitle"],left:["left"],right:["right"],leftFraction:.3,gutterPt:24,readingOrder:"left-first" as const,newPage:false,topInsetMm:16};
+ const design={flowPlan:[base],paper:"A4" as const,margin:16};
+ const box={firstId:"title",nextId:"subtitle",firstSha256:firstDisplayNodeSha256(nodes[0]),nextSha256:firstDisplayNodeSha256(nodes[1]),geometrySha256:firstDisplayGeometrySha256(design,base),normalHeightPt:24.7871,heightPt:20.5404,baseTopInsetMm:16,compensatedTopInsetMm:16+(24.7871-20.5404)*25.4/144,sourceFirstBaselinePt:57.408,sourceNextBaselinePt:71.356};
+ const seg={...base,firstDisplayBox:box},draft={children:nodes,design:{...design,flowPlan:[seg]}};
+ assert(validateFirstDisplayBox(box));assert(validateEditableFlowPlan(nodes,[seg]));assert.deepEqual(applicableFirstDisplayBox(draft.design,seg,nodes[0],nodes[1]),box);
+ assert.deepEqual(applicableEditableFlowPlan(draft)?.[0],seg);
+ const normal=(changed:typeof draft)=>assert.deepEqual(applicableEditableFlowPlan(changed)?.[0],base);
+ const textEdit=structuredClone(draft);textEdit.children[0].text+=" changed";normal(textEdit);
+ const sizeEdit=structuredClone(draft);sizeEdit.children[0].typography!.size=25;normal(sizeEdit);
+ const marginEdit={...draft,design:{...draft.design,margin:17}};normal(marginEdit);
+ const linked=structuredClone(draft);linked.children[0].richText=[{text:nodes[0].text,href:"https://example.test"}];normal(linked);
+ for(const invalid of [{...box,heightPt:12},{...box,compensatedTopInsetMm:0},{...box,firstSha256:"bad"},{...box,sourceNextBaselinePt:55},{...box,unexpected:1}])assert(!validateFirstDisplayBox(invalid));
+ const malformed={...seg,firstDisplayBox:{...box,nextId:"right"}};assert(!validateEditableFlowPlan(nodes,[malformed]));
+ const before=createDraft({id:"draft",folderId:"folder",name:"Display proof",children:nodes,design:draft.design});
+ const options={format:"docx" as const,includeContact:true,includeLinks:true,includeImages:true};
+ const full=selectResumeExport(before,options);assert.deepEqual(full.draft.design.flowPlan?.[0],seg);
+ const otherPaper=selectResumeExport(before,{...options,paper:"Letter"});assert.deepEqual(otherPaper.draft.design.flowPlan?.[0],base);
+ const hidden=structuredClone(before);hidden.children[0].hidden=true;assert.equal(selectResumeExport(hidden,options).draft.design.flowPlan,undefined);
+ before.lockMode="template";
+ const changed=structuredClone(before),first=changed.design.flowPlan![0];assert(first.mode==="columns");delete (first as Partial<typeof first>).firstDisplayBox;
+ assert.throws(()=>assertResumeEdit(before,changed),/Template locked/);
+});
+
+import {firstDisplayNodeSha256 as canonicalNodeHash} from "./flow-layout.ts";
+test("native node hash treats only absent and empty descendant child arrays as equivalent",()=>{
+ const leaf={id:"leaf",type:"bullet" as const,text:"Stable"},role={id:"role",type:"role" as const,text:"Role",children:[leaf]};
+ assert.equal(canonicalNodeHash(role),canonicalNodeHash({...role,children:[{...leaf,children:[]}]}));
+ assert.notEqual(canonicalNodeHash(role),canonicalNodeHash({...role,children:[{...leaf,text:"Changed",children:[]}]}));
+ assert.notEqual(canonicalNodeHash(role),canonicalNodeHash({...role,children:[{...leaf,typography:{weight:700}}]}));
 });

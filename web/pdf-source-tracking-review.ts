@@ -1,3 +1,4 @@
+import {resolvePdfReviewedFace} from "./historical-font-review.ts";
 import type { ResumeNode, ResumeDesign } from "../packages/domain/types.ts";
 import type { ImportEvidence } from "../server/import-evidence.ts";
 import { exactBundledPdfFace, exactPdfFaceCoversText, type PdfFontEvidence } from "./pdf-font-review.ts";
@@ -41,7 +42,7 @@ export function proposePdfSourceTracking(source:PdfFontEvidence,review:ImportEvi
    row.kind!==(node.type==="header"?"header":row.kind==="experience-heading"?"experience-heading":"heading")||
    node.typography?.letterSpacing!==undefined||entry?.inheritedTracking!==undefined||nestedDefaultTracking(node.children??[])||
    node.dates||node.trailingDetail||node.text!==text(row)||node.text!==node.text.trim()||/[\t\r\n]/u.test(node.text))return [];
-  const faceName=source.observedFaceNames![row.sourceId],face=faceName&&exactBundledPdfFace(faceName);
+  const faceName=source.observedFaceNames![row.sourceId],face=resolvePdfReviewedFace(source,[row.sourceId],faceName,node.typography?.font);
   if(!face||!exactPdfFaceCoversText(face,node.text)||node.typography?.font!==face.font||node.typography.weight!==face.weight||
    !!node.typography.italic!==face.italic||!finite(node.typography.size))return [];
   const page=source.pages.find(p=>p.page===row.page&&!p.rotation),geometry=page?.rows.filter(r=>r.sourceId===row.sourceId);
@@ -55,7 +56,7 @@ export function proposePdfSourceTracking(source:PdfFontEvidence,review:ImportEvi
   for(const s of spans){
    if(!Number.isInteger(s.start)||!Number.isInteger(s.end)||s.start<cursor||s.end<=s.start||s.end>node.text.length||
       node.text.slice(s.start,s.end)!==s.text||node.text.slice(cursor,s.start).trim()||
-      !s.faceName||!same(exactBundledPdfFace(s.faceName),face)||!finite(s.sizePt)||!close(s.sizePt,size,.02))return [];
+      !s.faceName||!same(resolvePdfReviewedFace(source,[row.sourceId],s.faceName,node.typography?.font),face)||!finite(s.sizePt)||!close(s.sizePt,size,.02))return [];
    cursor=s.end;
   }
   if(node.text.slice(cursor).trim())return [];

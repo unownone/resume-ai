@@ -1,6 +1,6 @@
 import { Button, Input, Label, NativeSelect, NativeSelectOption } from "@unownone/destiny";
 import { useEffect, useId, useMemo, useState } from "react";
-import { bundledFontNames, defaultFontName, getGoogleFont, googleFontCatalog, isResumeFont, pdfSupportedFamily } from "../packages/fonts/catalog.ts";
+import { bundledFontNames, defaultFontName, getGoogleFont, resumeFontCatalog, isResumeFont, pdfSupportedFamily } from "../packages/fonts/catalog.ts";
 import { previewRemoteFont, resumeCssFont } from "./remote-resume-fonts.ts";
 import "./document-fonts.css";
 
@@ -48,11 +48,11 @@ export default function GoogleFontPicker({
   const selected = value || (inherit ? "" : defaultFontName);
   const search = query.trim().toLowerCase();
   const matching = useMemo(() => search
-    ? googleFontCatalog.filter(({ family }) => family.toLowerCase().includes(search))
-    : googleFontCatalog, [search]);
+    ? resumeFontCatalog.filter(({ family }) => family.toLowerCase().includes(search))
+    : resumeFontCatalog, [search]);
   const selectedEntry = getGoogleFont(selected);
   const browsing = !!search || showAll;
-  const count = browsing ? matching.length : googleFontCatalog.length;
+  const count = browsing ? matching.length : resumeFontCatalog.length;
   const start = Math.min(page, Math.max(0, Math.ceil(matching.length / pageSize) - 1)) * pageSize;
   const visible = browsing ? matching.slice(start, start + pageSize).map(({ family }) => family) : [...bundledFontNames];
   // Keep the current choice mounted so search and pagination don't visually
@@ -79,8 +79,9 @@ export default function GoogleFontPicker({
     </Label>
     <div className="row wrap">
       <small className="muted" id={note} aria-live="polite">
-        {search ? count + " matching families" : count + " Google Fonts families"}
+        {search ? count + " matching families" : count + " available font families"}
         {selected && !selectedEntry ? " · Font unavailable in the catalogue." : ""}
+        {selectedEntry?.historicalVersion ? " · Historical licensed static version." : ""}
         {selectedEntry && !pdfSupportedFamily(selected) ? " · Color font: preview only; select a different family for PDF." : ""}
       </small>
       {!search && <Button type="button" size="sm" variant="link"

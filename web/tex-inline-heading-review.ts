@@ -1,3 +1,4 @@
+import {matchesReviewedTexSourceFace} from './historical-font-review.ts';
 import type {ResumeDesign,ResumeNode} from '../packages/domain/types.ts';
 import {resolveEditableFlowPlan} from '../packages/domain/flow-layout.ts';
 import {inlineHeadingPair} from '../packages/domain/inline-heading.ts';
@@ -25,7 +26,7 @@ function pairInRegion(grouped:ResumeNode[][],previous:string,heading:string){
 /** Independent source semantics only, after exact accepted authored flow and
  * verified source typography. Region ordering, source row identity, content
  * and provenance must still equal the unedited staged evidence. */
-export function proposeTexInlineHeadings(source:TexTypographySource,review:ImportEvidence,refs:readonly Ref[],proofChildren:readonly ResumeNode[],styledChildren:readonly ResumeNode[],design:Partial<ResumeDesign>):TexInlineHeadingProposal[]{
+export function proposeTexInlineHeadings(source:TexTypographySource,review:ImportEvidence,refs:readonly Ref[],proofChildren:readonly ResumeNode[],styledChildren:readonly ResumeNode[],design:Partial<ResumeDesign>,approvedHistoricalAlias?:string):TexInlineHeadingProposal[]{
  if(review.format!=='latex'||!same(source.evidence,review)||!same(shape(proofChildren),shape(styledChildren)))return [];
  const plan=proposeTexEditableFlow(source,review,refs,proofChildren,design);if(!plan||!same(plan,design.flowPlan))return [];
  const grouped=regions(styledChildren,design);if(!grouped)return [];
@@ -36,7 +37,8 @@ export function proposeTexInlineHeadings(source:TexTypographySource,review:Impor
   if(h.length!==1||p.length!==1)return [];
   const pair=pairInRegion(grouped,p[0].blockId,h[0].blockId);if(!pair)return [];
   const {heading,previous:prev}=pair;
-  const verified=(n:ResumeNode,s:TexSourceRowTypography)=>!!s.font&&!!s.size&&!!s.weight&&!!s.color&&n.typography?.font===s.font&&n.typography.size===s.size&&n.typography.weight===s.weight&&n.typography.color===s.color&&!!n.typography.italic===!!s.italic;
+  const verified=(n:ResumeNode,s:TexSourceRowTypography)=>{const t=n.typography;return !!t&&!!s.font&&!!s.size&&!!s.weight&&!!s.color&&
+    matchesReviewedTexSourceFace(s.font,t.font,s.weight,!!s.italic,approvedHistoricalAlias)&&t.size===s.size&&t.weight===s.weight&&t.color===s.color&&!!t.italic===!!s.italic;};
   if(!verified(heading,proof)||!verified(prev,prior)||!/^#[0-9a-f]{6}$/iu.test(proof.divider.color)||!Number.isFinite(proof.divider.widthPt)||proof.divider.widthPt<.25||proof.divider.widthPt>3||!Number.isFinite(proof.divider.baselineDistancePt)||proof.divider.baselineDistancePt<0||proof.divider.baselineDistancePt>24||heading.inlineAfter||
     !inlineHeadingPair(prev,{...heading,inlineAfter:prev.id,typography:{...heading.typography,spaceBefore:0}}))return [];
   return [{sourceId:row.sourceId,blockId:heading.id,previousSourceId:previous.sourceId,previousBlockId:prev.id,originalHeading:structuredClone(heading),originalPrevious:structuredClone(prev),planKey:designKey(design)}];

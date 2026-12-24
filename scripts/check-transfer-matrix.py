@@ -14,7 +14,11 @@ import zipfile
 import fitz
 
 from fidelity_gate import compare_documents, DPI, RGB_TOLERANCE, STRICT_PERCENT
+from fidelity_printed_native import compare_printed_native
 from fidelity_styles import family as canonical_face
+from fidelity_word_sizes import native_word_size_pages
+from fidelity_native_reconciliation import reconcile_native_comparisons
+from fidelity_word_literal_reconciliation import reconcile_word_comparisons
 from consistent_raster import POLICY as VISUAL_POLICY, validate_policy, bind_rasters
 
 INPUTS = {"pdf", "tex", "zip"}
@@ -68,7 +72,8 @@ def validate_artifact(path, kind):
 
 def pdf_literal_hyphen_wraps(page):
     # Raw selectable characters, independently observed PDF line boundaries.
-    lines = [[c for span in line["spans"] for c in span["chars"]]
+    lines = [[dict(c,sourceFont=span["font"],sourceSizePt=span["size"],sourceBold=bool(span["flags"]&16),sourceItalic=bool(span["flags"]&2))
+              for span in line["spans"] for c in span["chars"]]
              for block in page.get_text("rawdict")["blocks"] for line in block.get("lines",[])]
     result=[]
     for left,right in zip(lines,lines[1:]):
@@ -78,7 +83,12 @@ def pdf_literal_hyphen_wraps(page):
         if not left or not right or left[-1]["c"]!="-" or left[-1].get("synthetic") or right[0].get("synthetic") or len(result)>=64:continue
         a="".join(c["c"] for c in left).split();b="".join(c["c"] for c in right).split()
         if not a or not b:continue
-        result.append(dict(left=a[-1],right=b[0],hyphenRect=list(left[-1]["bbox"]),rightRect=list(right[0]["bbox"])))
+        h,r=left[-1],right[0]
+        result.append(dict(left=a[-1],right=b[0],realGlyphs=True,hyphenRect=list(h["bbox"]),rightRect=list(r["bbox"]),
+            hyphenOrigin=list(h["origin"]),rightOrigin=list(r["origin"]),
+            hyphenFont=h["sourceFont"],rightFont=r["sourceFont"],
+            hyphenSizePt=h["sourceSizePt"],rightSizePt=r["sourceSizePt"],
+            hyphenBold=h["sourceBold"],rightBold=r["sourceBold"],hyphenItalic=h["sourceItalic"],rightItalic=r["sourceItalic"]))
     return result
 
 
@@ -154,6 +164,9 @@ def audit_case(root, case, out):
     names = set()
     outputs = {}
     source_outputs = {}
+    native_literal_candidate = None
+    printed_native_evidence = {}
+    word_wrap_evidence=[]
     for output in case["outputs"]:
         kind = output["format"]
         if kind not in OUTPUTS or kind in names:
@@ -186,17 +199,42 @@ def audit_case(root, case, out):
             raise ValueError("No approved comparison reference for selection")
         actual_legacy = pdf_pages(rendered_path, out, kind)
         actual_pages = bind_rasters(root,documents,kind,actual_legacy,resolve_evidence)
-        outputs[kind] = compare_documents(selected_pages, actual_pages, out / "diffs", f"selected-preview-to-{kind}",require_styles=True,allow_verified_dom_wraps=kind=="pdf")
+        if kind=="latex-zip" and selection["kind"]=="same-as-saved":
+            native_literal_candidate=(actual_pages,output)
+        word_sizes=native_word_size_pages(artifact,actual_pages) if kind=="docx" and selection["kind"]=="same-as-saved" else None
+        printed_native_evidence[kind] = dict(manifest=output, rendered_pdf=rendered_path, pages=actual_pages, word_sizes=word_sizes)
+        outputs[kind] = compare_documents(selected_pages, actual_pages, out / "diffs", f"selected-preview-to-{kind}",require_styles=True,allow_verified_dom_wraps=kind=="pdf",word_half_point_pages=word_sizes)
         legacy["selected_preview_to_exports"][kind]=compare_documents(selected_pages,actual_legacy,out/"legacy-diffs",f"selected-preview-to-{kind}",require_styles=True,allow_verified_dom_wraps=kind=="pdf")
         # Report source-to-export separately. For approved deliberate selection/reflow,
         # compare against the explicitly approved reference, not the full source.
         if selection["kind"] == "same-as-saved":
-            source_outputs[kind] = compare_documents(reference, actual_pages, out / "diffs", f"source-to-{kind}",require_styles=True)
+            source_outputs[kind] = compare_documents(reference, actual_pages, out / "diffs", f"source-to-{kind}",require_styles=True,word_half_point_pages=word_sizes)
             legacy["source_to_exports"][kind]=compare_documents(reference_legacy,actual_legacy,out/"legacy-diffs",f"source-to-{kind}",require_styles=True)
+            if kind=="docx":
+                outputs[kind],word_wrap_evidence=reconcile_word_comparisons(
+                    reference,saved_pages,actual_pages,fixture["children"],source_gate,outputs[kind],source_outputs[kind],artifact,
+                    source_format=case["source_format"],renderer=output["renderer"],source_revision=rev,
+                    preview_revision=preview["revision"],native_revision=output["revision"],selection=selection["kind"])
+    native_wrap_evidence=[]
+    if native_literal_candidate is not None:
+        native_pages,native_output=native_literal_candidate
+        source_gate,outputs["latex-zip"],native_wrap_evidence=reconcile_native_comparisons(
+            reference,saved_pages,native_pages,fixture["children"],source_gate,outputs["latex-zip"],source_outputs["latex-zip"],
+            source_format=case["source_format"],renderer=native_output["renderer"],source_revision=rev,
+            preview_revision=preview["revision"],native_revision=native_output["revision"],selection=native_output["selection"]["kind"])
+    # Keep the legacy cross-engine report entirely raw. The only corrected
+    # comparisons require immutable same-revision source/DOM/native proof.
     missing = sorted(OUTPUTS - names)
-    return dict(passed=source_gate["passed"] and not missing and all(v["passed"] for v in outputs.values()) and all(v["passed"] for v in source_outputs.values()),
+    # The previous HTML/editor gate remains exactly as before. The printed
+    # document is now an additional independent native comparison, never a
+    # replacement reference for the editor or source comparisons above.
+    editor_gate_passed=source_gate["passed"] and not missing and all(v["passed"] for v in outputs.values()) and all(v["passed"] for v in source_outputs.values())
+    printed_native_gate=compare_printed_native(printed_native_evidence,rev,out/"print-diffs")
+    return dict(passed=editor_gate_passed and printed_native_gate["passed"],
+                editor_gate_passed=editor_gate_passed, printed_pdf_native_gate=printed_native_gate,
                 source_to_saved_preview=source_gate, selected_preview_to_exports=outputs,
-                source_to_exports=source_outputs, missing_outputs=missing, visual_policy=VISUAL_POLICY, legacy_cross_engine=legacy)
+                source_to_exports=source_outputs, missing_outputs=missing, visual_policy=VISUAL_POLICY, legacy_cross_engine=legacy,
+                native_literal_separator_evidence=native_wrap_evidence,word_literal_separator_evidence=word_wrap_evidence)
 
 
 def validate_pinned_cases(spec, pins):
@@ -277,6 +315,9 @@ def audit(manifest_path, output_dir, pins=None):
                     and all(r["passed"] for r in rejection_results.values()),
             "schemaVersion": 1, "dpi": DPI, "rgb_tolerance": RGB_TOLERANCE,
             "strict_percent_exclusive": STRICT_PERCENT, "visual_policy":VISUAL_POLICY, "failures": failures, "cases": results,
+            "printed_pdf_native_gate": {"passed":bool(results) and not failures and all(r.get("printed_pdf_native_gate",{}).get("passed") is True for r in results.values()),
+                "passed_cases":sum(r.get("printed_pdf_native_gate",{}).get("passed") is True for r in results.values()),
+                "total_cases":len(results),"policy":"independent-actual-printed-pdf-to-native"},
             "rejections": rejection_results}
 
 

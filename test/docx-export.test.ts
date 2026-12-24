@@ -455,3 +455,175 @@ test("inline semantic root heading remains one editable paragraph with independe
  assert.doesNotMatch(doc2,/ResumeAIInlineHeading/);
  assert.match(doc2,/<w:pStyle w:val="Heading1"\/>/);
 });
+
+test("Word compact display proof only affects the exact reviewed display pair as editable proportional spacing", async()=>{
+ const {reviewedLeadingFixture}=await import("./fixtures/word-reviewed-leading.mjs");
+ const draft=reviewedLeadingFixture() as Parameters<typeof encodeResumeDocx>[0];
+ const original=structuredClone(draft);
+ const candidate=encodeResumeDocx(draft);
+ const doc=storedEntries(candidate.bytes).get("word/document.xml")!;
+ assert.match(doc,/w:line="181" w:lineRule="auto"/);
+ assert.match(doc,/w:line="148" w:lineRule="auto"/);
+ assert.equal((doc.match(/w:lineRule="auto"/g)||[]).length,2);
+ assert.doesNotMatch(doc,/<w:w\s|<w:position|<w:fitText/);
+ assert.match(doc,/w:sz w:val="50"/);assert.match(doc,/w:sz w:val="29"/);
+ assert.match(doc,/w:hyperlink/);
+ assert.ok(candidate.warnings.some(w=>w.includes("reviewed single-line display pair")));
+ assert.deepEqual(draft,original);
+ const stale=structuredClone(draft);stale.children[0].text+=" edited";
+ assert.doesNotMatch(storedEntries(encodeResumeDocx(stale).bytes).get("word/document.xml")!,/w:lineRule="auto"/);
+ const changed=structuredClone(draft);changed.design.marginTop=20;
+ assert.doesNotMatch(storedEntries(encodeResumeDocx(changed).bytes).get("word/document.xml")!,/w:lineRule="auto"/);
+});
+
+test("reviewed Word flow uses safe proportional physical body pitch only on uniform supported runs",()=>{
+ const draft:Parameters<typeof encodeResumeDocx>[0]={
+  design:{paper:"A4",size:9.9626,margin:15,font:"Noto Sans",flowPlan:[{mode:"single",blocks:["safe","mixed","link","unsupported"],newPage:false}]},
+  children:[
+   {id:"safe",type:"paragraph",text:"Verified body line pitch across wrapped editable text.",typography:{font:"Noto Sans",size:9.9626,weight:400,lineHeight:1.2}},
+   {id:"mixed",type:"paragraph",text:"Mixed small and large.",typography:{font:"Noto Sans",size:9.9626,weight:400,lineHeight:1.2},richText:[{text:"Mixed small and "},{text:"large.",sizePt:15,bold:true}]},
+   {id:"link",type:"paragraph",text:"Underlined link",typography:{font:"Noto Sans",size:9.9626,weight:400,lineHeight:1.2},richText:[{text:"Underlined link",href:"https://example.test",underline:true}]},
+   {id:"unsupported",type:"paragraph",text:"unknown unsupported 文字",typography:{font:"Noto Sans",size:9.9626,weight:400,lineHeight:1.2}},
+  ]
+ };
+ const result=encodeResumeDocx(draft);
+ const doc=storedEntries(result.bytes).get("word/document.xml")!;
+ assert.equal((doc.match(/w:lineRule="auto"/g)||[]).length,1);
+ assert.match(doc,/w:line="211" w:lineRule="auto"/);
+ assert.equal((doc.match(/w:line="239" w:lineRule="atLeast"/g)||[]).length,3);
+ assert.match(doc,/w:hyperlink/);
+ assert.ok(result.warnings.some(w=>w.includes("Explicit reviewed body line pitch")));
+ const ordinary=structuredClone(draft);delete ordinary.design.flowPlan;
+ assert.doesNotMatch(storedEntries(encodeResumeDocx(ordinary).bytes).get("word/document.xml")!,/w:lineRule="auto"/);
+});
+
+test("reviewed right end inset preserves two editable column widths and applies only right-column paragraph indentation",()=>{
+ const original={design:{paper:"Letter",margin:10,flowPlan:[
+  {mode:"columns",newPage:false,lead:["h"],left:["l"],right:["r"],leftFraction:.3,gutterPt:24,readingOrder:"left-first"},
+  {mode:"single",newPage:true,blocks:["p2"]},
+ ]},children:[
+  {id:"h",type:"header",text:"Full lead"},
+  {id:"l",type:"paragraph",text:"Left column"},
+  {id:"r",type:"section",text:"Right column",children:[
+   {id:"b",type:"bullet",text:"Right bullet",typography:{size:10},listStyle:{marker:"bullet",indent:1,markerInset:2}},
+   {id:"role",type:"role",text:"Right role",dates:"2024–2026"},
+  ]},
+  {id:"p2",type:"paragraph",text:"Second page"},
+ ]} satisfies Parameters<typeof encodeResumeDocx>[0];
+ const reviewed=structuredClone(original);
+ reviewed.design.flowPlan[0]={...reviewed.design.flowPlan[0],gutterPt:21.4,rightEndInsetPt:2.6} as typeof reviewed.design.flowPlan[0];
+ const result=encodeResumeDocx(reviewed),d=storedEntries(result.bytes).get("word/document.xml")!,base=storedEntries(encodeResumeDocx(original).bytes).get("word/document.xml")!;
+ const widths=(s:string)=>[...s.matchAll(/<w:col w:w="(\d+)" w:space="(\d+)"/g)].map(m=>m.slice(1).map(Number));
+ const old=widths(base),next=widths(d);assert.deepEqual(next,[[old[0][0],old[0][1]-52],[old[1][0]+52,0]]);
+ assert.match(d,new RegExp('<w:tab w:val="right" w:pos="'+old[1][0]+'"/>'));
+ const ps=[...d.matchAll(/<w:p>.*?<\/w:p>/g)].map(m=>m[0]);
+ for(const text of ["Full lead","Left column","Second page"])assert.doesNotMatch(ps.find(p=>p.includes(text))!,/<w:ind[^>]*w:right/);
+ for(const text of ["Right column","Right role"])assert.match(ps.find(p=>p.includes(text))!,/<w:ind w:right="52"\/>/);
+ assert.match(ps.find(p=>p.includes("Right bullet"))!,/<w:ind w:left="200" w:hanging="160" w:right="52"\/>/);
+ assert.equal((d.match(/<w:br w:type="column"\/>/g)??[]).length,1);
+ assert.equal((d.match(/<w:cols w:num="2"/g)??[]).length,1);
+ assert.deepEqual(inspectResumeDocx(reviewed),result.warnings);
+ assert.match(result.warnings.join(" "),/trailing inset is editable native paragraph indentation/);
+});
+
+import {applicableNativeDisplayBaselines,applicableNativeAdvanceWitnesses,firstDisplayNodeSha256,nativeDisplayDocumentSha256,type NativeDisplayBaselines} from "../packages/domain/flow-layout.ts";
+import {latex} from "../packages/latex/index.ts";
+test("native-only baseline witness changes only the two exact editable Word rows and strips on incompatible export selections",()=>{
+ const draft:ResumeDraft={id:"native-anchor",folderId:"folder",name:"Fictional",revision:1,design:{font:"Inter",paper:"Letter",margin:16,marginTop:12.16,size:11,gap:14,color:"#006b58",align:"left"},
+ children:[
+ {id:"a",type:"paragraph",text:"MIRA EXAMPLE",typography:{font:"Inter",weight:700,size:24.7871,lineHeight:1.0198,italic:false}},
+ {id:"b",type:"paragraph",text:"Platform Engineer",typography:{font:"Inter",weight:400,size:11.9552,lineHeight:1.0198,spaceBefore:0,italic:false}},
+ {id:"contact",type:"contact",text:"example.test",richText:[{text:"example.test",href:"https://example.test"}]},
+ {id:"work",type:"section",text:"Work",children:[{id:"p",type:"paragraph",text:"Fictional experience"}]}
+ ]};
+ const [a,b]=draft.children,witness:NativeDisplayBaselines={firstId:a.id,nextId:b.id,firstSha256:firstDisplayNodeSha256(a),nextSha256:firstDisplayNodeSha256(b),documentSha256:nativeDisplayDocumentSha256(draft.design,draft.children),paper:"Letter",baseTopInsetMm:12.16,sourceFirstBaselinePt:55.474,sourceNextBaselinePt:69.422};
+ const reviewed={...draft,design:{...draft.design,nativeDisplayBaselines:witness}};
+ const output=encodeResumeDocx(reviewed),plain=encodeResumeDocx(draft),document=storedEntries(output.bytes).get("word/document.xml")!;
+ const ps=[...document.matchAll(/<w:p>.*?<\/w:p>/g)].map(m=>m[0]);
+ assert.match(ps[0],/w:line="208" w:lineRule="auto"/);assert.match(ps[1],/w:line="180" w:lineRule="auto"/);
+ assert.doesNotMatch(ps[2],/w:lineRule="auto"/);assert.doesNotMatch(document,/<w:br w:type="column"/);
+ assert.equal(latex(draft),latex(reviewed));
+ const selection=selectResumeExport(reviewed,{format:"docx",includeLinks:true,includeContact:true,includeImages:false});
+ assert.ok(applicableNativeDisplayBaselines(selection.draft));
+ assert.deepEqual(encodeResumeDocx(selection.draft).bytes,output.bytes);
+ for(const options of [{includeLinks:false},{includeContact:false},{paper:"A4" as const},{sectionIds:[]}]){
+  const selected=selectResumeExport(reviewed,{format:"docx",includeLinks:true,includeContact:true,includeImages:false,...options});
+  assert.equal(selected.draft.design.nativeDisplayBaselines,undefined);
+ }
+ const modified=structuredClone(reviewed);modified.children[3].children![0].text="Changed";
+ assert.equal(applicableNativeDisplayBaselines(modified),undefined);
+ assert.deepEqual(encodeResumeDocx({...draft,design:{...draft.design,nativeDisplayBaselines:{...witness,documentSha256:"a".repeat(64)}}}).bytes,plain.bytes);
+});
+
+test("native-only display witness also retains existing reviewed single TeX page plan without changing LaTeX flow",()=>{
+ const draft:ResumeDraft={id:"native-tex",folderId:"folder",name:"Fictional",revision:1,design:{font:"Inter",paper:"Letter",margin:16,marginTop:13.208,size:9.9626,gap:14,color:"#006b58",align:"left",flowPlan:[{mode:"single",blocks:["a","b","body"],newPage:false,topInsetMm:12.165}]},
+ children:[{id:"a",type:"paragraph",text:"MIRA EXAMPLE",typography:{font:"Inter",weight:700,size:24.787,lineHeight:1.0198,italic:false}},
+ {id:"b",type:"paragraph",text:"Platform Engineer",typography:{font:"Inter",weight:400,size:11.9552,lineHeight:1.0198,spaceBefore:0,italic:false}},
+ {id:"body",type:"paragraph",text:"Fictional"}]};
+ const [a,b]=draft.children,witness:NativeDisplayBaselines={firstId:a.id,nextId:b.id,firstSha256:firstDisplayNodeSha256(a),nextSha256:firstDisplayNodeSha256(b),documentSha256:nativeDisplayDocumentSha256(draft.design,draft.children),paper:"Letter",baseTopInsetMm:12.165,sourceFirstBaselinePt:55.474,sourceNextBaselinePt:69.422};
+ const reviewed={...draft,design:{...draft.design,nativeDisplayBaselines:witness}};
+ const output=encodeResumeDocx(reviewed),doc=storedEntries(output.bytes).get("word/document.xml")!;
+ assert.match(doc,/w:line="208" w:lineRule="auto"/);assert.match(doc,/w:line="180" w:lineRule="auto"/);
+ assert.match(doc,/<w:pgMar w:top="690"/);assert.equal(latex(draft),latex(reviewed));assert.deepEqual(reviewed.design.flowPlan,draft.design.flowPlan);
+});
+
+test("native-only third source row applies exact calibrated gap, preserves hyperlinks and other formats, rejects stale source and selection",()=>{
+ const draft:ResumeDraft={id:"native-third",folderId:"folder",name:"Fictional",revision:1,design:{font:"Inter",paper:"Letter",margin:16,marginTop:12.16,size:11,gap:14,color:"#006b58",align:"left",typography:{underlineLinks:false}},
+ children:[
+ {id:"a",type:"paragraph",text:"MIRA EXAMPLE",typography:{font:"Inter",weight:700,size:24.7871,lineHeight:1.0198,italic:false}},
+ {id:"b",type:"paragraph",text:"Platform Engineer",typography:{font:"Inter",weight:400,size:11.9552,lineHeight:1.0198,spaceBefore:0,italic:false}},
+ {id:"c",type:"paragraph",text:"mira@example.test Project portfolio Example City",typography:{font:"Inter",size:9.9626,weight:400,italic:false,spaceBefore:1.76},richText:[{text:"mira@example.test",href:"mailto:mira@example.test"},{text:" "},{text:"Project portfolio",href:"https://example.test/mira"},{text:" Example City"}]},
+ {id:"d",type:"paragraph",text:"Summary",typography:{font:"Inter",size:11.9552,weight:700,italic:false,spaceBefore:3.14}}
+ ]};
+ const [a,b,c,d]=draft.children,witness:NativeDisplayBaselines={firstId:a.id,nextId:b.id,firstSha256:firstDisplayNodeSha256(a),nextSha256:firstDisplayNodeSha256(b),documentSha256:nativeDisplayDocumentSha256(draft.design,draft.children),paper:"Letter",baseTopInsetMm:12.16,sourceFirstBaselinePt:55.474,sourceNextBaselinePt:69.422,third:{blockId:c.id,followingId:d.id,blockSha256:firstDisplayNodeSha256(c),followingSha256:firstDisplayNodeSha256(d),sourceBaselinePt:83.369,sourceFollowingBaselinePt:102.298}};
+ const reviewed={...draft,design:{...draft.design,nativeDisplayBaselines:witness}},result=encodeResumeDocx(reviewed),parts=storedEntries(result.bytes),doc=parts.get("word/document.xml")!;
+ const target=[...doc.matchAll(/<w:p>.*?<\/w:p>/g)].map(m=>m[0]).find(p=>p.includes("mira@example.test"))!;
+ assert.match(target,/w:before="42" w:after="0" w:line="240" w:lineRule="auto"/);
+ assert.equal((target.match(/<w:hyperlink /g)??[]).length,2);
+ assert.match(parts.get("word/_rels/document.xml.rels")!,/mailto:mira@example\.test/);
+ assert.equal(latex(reviewed),latex(draft));
+ assert.equal(selectResumeExport(reviewed,{format:"docx",includeLinks:false,includeContact:true,includeImages:false}).draft.design.nativeDisplayBaselines,undefined);
+ const stale=structuredClone(reviewed);stale.children[3].text="Changed";assert.equal(applicableNativeDisplayBaselines(stale),undefined);
+ assert.match(storedEntries(encodeResumeDocx(stale).bytes).get("word/document.xml")!,/w:before="35"/);
+});
+
+test("complete literal authored Word flow applies only legal adopted-font relative line boxes and exact source-derived positive gaps",()=>{
+ const draft:ResumeDraft={id:"native-authored",folderId:"folder",name:"Fictional",revision:1,
+ design:{font:"Inter",paper:"Letter",margin:16,marginTop:13.208,marginRight:15.748,marginLeft:15.748,size:9.9626,gap:14,color:"#006b58",align:"left",typography:{underlineLinks:false},flowPlan:[{mode:"single",blocks:["a","b","c","d"],newPage:false,topInsetMm:12.165}]},
+ children:[
+ {id:"a",type:"paragraph",text:"MIRA EXAMPLE",typography:{font:"Inter",weight:700,size:24.787,lineHeight:1.0198,italic:false,letterSpacing:0}},
+ {id:"b",type:"paragraph",text:"Platform Engineer",typography:{font:"Inter",weight:400,size:11.9552,lineHeight:1.0198,spaceBefore:0,italic:false,letterSpacing:0}},
+ {id:"c",type:"paragraph",text:"mira@example.test Project portfolio Example City",typography:{font:"Inter",weight:400,size:9.9626,lineHeight:1.2,spaceBefore:3.27,italic:false,letterSpacing:0},richText:[{text:"mira@example.test",href:"mailto:mira@example.test"},{text:" ",spacePt:9.9626},{text:"Project portfolio",href:"https://example.test/mira"},{text:" ",spacePt:9.9626},{text:"Example City"}]},
+ {id:"d",type:"section",text:"Summary",typography:{font:"Inter",weight:700,size:11.9552,italic:false,spaceBefore:4.73,letterSpacing:0},dividerAfter:{color:"#175b83",widthPt:.5479,gapPt:7.81},children:[{id:"e",type:"paragraph",text:"Fictional editable source paragraph",typography:{font:"Inter",weight:400,size:9.9626,lineHeight:1.2,italic:false,letterSpacing:0},richText:[{text:"Fictional editable source paragraph",underline:true}]}]}
+ ]};
+ const [a,b,c,d]=draft.children,e=d.children![0],witness:NativeDisplayBaselines={firstId:a.id,nextId:b.id,firstSha256:firstDisplayNodeSha256(a),nextSha256:firstDisplayNodeSha256(b),documentSha256:nativeDisplayDocumentSha256(draft.design,draft.children),paper:"Letter",baseTopInsetMm:12.165,sourceFirstBaselinePt:55.4735,sourceNextBaselinePt:69.4212,authoredFlow:{basis:"literal-tex-flow",rows:[
+  {blockId:c.id,blockSha256:firstDisplayNodeSha256(c),lineCount:1,sourcePitchPt:13.9477,basis:"literal-paragraph",sourceLineHeight:1.2},
+  {blockId:d.id,blockSha256:firstDisplayNodeSha256(d),lineCount:1,sourcePitchPt:18.929,basis:"literal-section-entry"},
+  {blockId:e.id,blockSha256:firstDisplayNodeSha256(e),lineCount:1,sourcePitchPt:26.8992,basis:"literal-section-exit",sourceLineHeight:1.2},
+ ]}};
+ const reviewed={...draft,design:{...draft.design,nativeDisplayBaselines:witness}},doc=storedEntries(encodeResumeDocx(reviewed).bytes).get("word/document.xml")!;
+ const rows=[...doc.matchAll(/<w:p>.*?<\/w:p>/g)].map(m=>m[0]);
+ assert.match(rows[2],/w:before="44" w:after="0" w:line="237" w:lineRule="auto"/);
+ assert.match(rows[3],/w:before="105" w:after="0" w:line="233" w:lineRule="auto"/);
+ assert.match(rows[4],/w:before="120" w:after="0" w:line="237" w:lineRule="auto"/);
+ assert.match(rows[4],/<w:u w:val="single"/);assert.equal(latex(reviewed),latex(draft));
+ assert.equal((rows[2].match(/<w:hyperlink /g)??[]).length,2);
+ const unsupported=structuredClone(reviewed);unsupported.design.nativeDisplayBaselines!.authoredFlow!.rows[2].sourcePitchPt=9;
+ const ordinary=storedEntries(encodeResumeDocx(unsupported).bytes).get("word/document.xml")!;
+ assert.doesNotMatch(ordinary,/w:before="44" w:after="0" w:line="237"/);
+ const stale=structuredClone(reviewed);stale.children[3].children![0].text="Changed";
+ assert.equal(applicableNativeDisplayBaselines(stale),undefined);
+ assert.equal(selectResumeExport(reviewed,{format:"docx",includeLinks:false,includeContact:true,includeImages:false}).draft.design.nativeDisplayBaselines,undefined);
+ const wrongBoundary=structuredClone(reviewed);wrongBoundary.design.nativeDisplayBaselines!.authoredFlow!.rows[0].basis="literal-list-role-entry";
+ assert.equal(applicableNativeDisplayBaselines(wrongBoundary),undefined);
+ // Independent adopted-font lexical advance is relative to the same exact
+ // current paragraph, not absolute source line positioning. It can coexist.
+ const sameSource=structuredClone(reviewed),body=sameSource.children[3].children![0];body.richText=[{text:body.text}];
+ const stamp=nativeDisplayDocumentSha256(sameSource.design,sameSource.children);
+ sameSource.design.nativeDisplayBaselines!.documentSha256=stamp;
+ sameSource.design.nativeDisplayBaselines!.authoredFlow!.rows[1].blockSha256=firstDisplayNodeSha256(sameSource.children[3]);
+ sameSource.design.nativeDisplayBaselines!.authoredFlow!.rows[2].blockSha256=firstDisplayNodeSha256(body);
+ sameSource.design.nativeAdvanceWitnesses={basis:"reviewed-adopted-font",documentSha256:stamp,rows:[{blockId:body.id,blockSha256:firstDisplayNodeSha256(body),font:"Inter",weight:400,italic:false,sizePt:9.9626,assetSha256:"e20fa0b4fd2dd26e4d14b3ac3cc922509c3a63fa5e910e90c614544aa042dd45",version:"4.001",tokens:[{start:0,end:10,sourceWidthPt:40,sourceAdvancePt:42}]}]};
+ assert.ok(applicableNativeDisplayBaselines(sameSource));assert.ok(applicableNativeAdvanceWitnesses(sameSource));
+ delete sameSource.design.nativeAdvanceWitnesses.basis;assert.equal(applicableNativeDisplayBaselines(sameSource),undefined);
+});

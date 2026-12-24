@@ -15,6 +15,7 @@ import subprocess
 import sys
 
 from fidelity_gate import DPI, RGB_TOLERANCE
+from historical_fixture_fonts import historical_review
 
 REPO=Path(__file__).resolve().parent.parent
 
@@ -106,10 +107,11 @@ def main():
         filename="source."+item["source_format"]
         pin(root,item["source_input"],case/filename)
         pin(root,item["source_reference_pdf"],case/"reference.pdf")
+        historical=historical_review(case/"reference.pdf",item["source_reference_pdf"]["sha256"],root, spec.get("font_provenance"),REPO/"packages/fonts/source-font-versions.json")
         write(case/"source.json",dict(fictional=True,id=cid,source_format=item["source_format"],
             source_input=filename,source_sha256=item["source_input"]["sha256"],
             reference_sha256=item["source_reference_pdf"]["sha256"],coverage=item["coverage"],
-            provenance=item["provenance"]))
+            provenance=item["provenance"],historical_font_review=historical))
         browser=run(["node","scripts/ci-browser.mjs","transfer-matrix-capture"],case/"browser.log",
                     env={**os.environ,"TRANSFER_CASE_DIR":str(case)})
         native=None

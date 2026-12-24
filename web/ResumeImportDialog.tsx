@@ -1,18 +1,28 @@
+import {reviewTexNativeAdoptedAdvances} from "./tex-native-adopted-advance-review.ts";
+import {reviewPdfNativeAdvances} from "./pdf-native-advance-review.ts";
+import {canonicalWideResource,measurePinnedVersionedWords,measurePinnedHistoricalWords} from "./measure-pinned-historical-words.ts";
+import {applyExplicitHistoricalMixedRows} from "./pdf-mixed-historical-review.ts";
+import {measurePinnedTexOutline} from "./measure-pinned-tex-outline.ts";
+import {applyThirdLeadBaselines} from "./third-lead-baseline.ts";
+import {refineFirstDisplayBox} from "./first-display-measurement.ts";
+import {historicalPortableFamilies} from "../packages/fonts/historical.ts";
+import {proposePdfHistoricalSourceRows,applyReviewedHistoricalProposals,applyExplicitTexHistoricalVersion} from "./historical-font-review.ts";
+import {proposePdfJoinedBlanks,applyPdfJoinedBlanks,validateMeasuredPdfJoinedBlanks,type PdfJoinedBlankProposal} from "./pdf-joined-blank-review.ts";
 import {sharesInlineHeadingBaseline} from "./inline-heading-metrics.ts";
 import {collectTexMarkerMeasurements} from "./measure-tex-marker.ts";
 import {proposeTexItemizeGeometry,measureTexItemizeGeometry,type TexItemizeMeasuredProposal} from "./tex-itemize-review.ts";
 import {applyTexMeasuredItemize} from "./tex-measured-spacing.ts";
-import {proposePdfExplicitSpaces,applyPdfExplicitSpaces,validateMeasuredPdfExplicitSpaces,type PdfExplicitSpaceProposal} from "./pdf-explicit-space-review.ts";
-import {validateEditableFlowPlan,type EditableFlowPlan} from "../packages/domain/flow-layout.ts";
+import {proposePdfExplicitSpaces,provePdfSourceSpaces,proveCompletePdfWordWidths,applyPdfExplicitSpaces,validateMeasuredPdfExplicitSpaces,type PdfExplicitSpaceProposal} from "./pdf-explicit-space-review.ts";
+import {validateEditableFlowPlan,type EditableFlowPlan,type NativeDisplayBaselines,type NativeAdvanceWitnesses,type NativeMixedBaselines,type NativePitchWitness,type NativeAuthoredRegions,type NativePdfAdjacentWitness,type NativeStyledBlankWitness} from "../packages/domain/flow-layout.ts";
 import {proposePdfPlainUnderlines,applyPdfPlainUnderlines} from "./pdf-plain-underline-review.ts";
-import {proposeTexCompactLeading,proposeTexMeasuredDividers,proposeTexMeasuredGaps,proposeTexMeasuredTopInsets,applyTexMeasuredGeometry,type TexMeasuredPitch,type TexMeasuredGap,type TexMeasuredDivider} from "./tex-measured-spacing.ts";
+import {proposeNativeAuthoredRegions,proposeTexNativeDisplayBaselines,proposeTexCompactLeading,proposeTexInlineLeading,validateTexInlineLeading,proposeTexMeasuredDividers,proposeTexMeasuredGaps,proposeTexMeasuredTopInsets,proposeTexColumnEntrance,proposeTexFirstDisplayBox,proposeTexThirdLeadBaseline,applyTexMeasuredGeometry,type TexMeasuredInput,type TexMeasuredPitch,type TexMeasuredGap,type TexMeasuredDivider} from "./tex-measured-spacing.ts";
 import {proposeTexEditableFlow,texFlowConsentKey} from "./tex-flow-review.ts";
 import {proposeTexInlineHeadings,applyTexInlineHeadings} from "./tex-inline-heading-review.ts";
 import {proposePdfTrailingDetails,attachPdfTrailingDetail,detachPdfTrailingDetail,proposePdfTrailingDetailTypography,applyPdfTrailingDetailTypography,type TrailingDetailPair} from "./pdf-trailing-detail-review.ts";
 import {proposePdfSourceTracking,applyPdfSourceTracking,type SourceTrackingProposal} from "./pdf-source-tracking-review.ts";
 import {proposePdfRunSizes,applyPdfRunSizes} from "./pdf-run-size-review.ts";
 import {proposePdfRegionPanels,proposePdfPanelInsets,proposePdfPanelVerticalGeometry,applyPdfPanelVerticalGeometry,type PanelVerticalGeometry} from "./pdf-region-panel-review.ts";
-import {proposeRegionPitches,proposeRegionLead,proposeRegionGaps,applyRegionSpacing,proposeRegionTopInsets,applyRegionTopInsets,type RegionPitch,type RegionGap,type RegionTop} from "./pdf-region-spacing.ts";
+import {proposeNativeStyledBlanks,proposeNativePdfAdjacent,proposeNativeMixedBaselines,proposeNativePitchWitness,proposeNativeSourceDisplayBaselines,proposeRegionPitches,proposeRegionLead,proposeRegionGaps,applyRegionSpacing,proposeRegionTopInsets,applyRegionTopInsets,proposeRegionFirstDisplayBoxes,proposeRegionThirdLeadBaselines,applyRegionFirstDisplayBoxes,type RegionPitch,type RegionGap,type RegionTop} from "./pdf-region-spacing.ts";
 import {proposePdfJustification,applyPdfJustification} from "./pdf-word-spacing-review.ts";
 import {proposePdfMarkerGeometry,applyPdfMarkerGeometry} from "./pdf-marker-review.ts";
 import {classifyPdfSourceRegions} from "./pdf-region-review.ts";
@@ -49,7 +59,7 @@ import { proposePdfGroups,applyPdfGroup } from "./pdf-group-review.ts";
 import { uniformPdfPaper } from "./import-paper.ts";
 import { correctImport,importCounts,reviewFinding,importWarningKey,ImportOutcomeUnknown,pdfSourceNotice } from "./import-review.ts";
 import type { ReviewCorrection } from "./import-review.ts";
-import Preview,{captureParagraphMetrics,captureRegionParagraphMetrics} from "./Preview.tsx";
+import Preview,{captureParagraphMetrics,captureRegionParagraphMetrics,type RegionParagraphMetric} from "./Preview.tsx";
 
 type Candidate = { evidence:Evidence;provenance:ReturnType<typeof match>["provenance"];children:ResumeNode[]; design:Partial<ResumeDesign>; warnings:ImportWarning[]; detail:string; paperBasis?:"tex-declared"|"pdf-measured" };
 type Evidence=ImportEvidence;
@@ -93,7 +103,10 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [acceptedTexMargins,setAcceptedTexMargins]=useState("");
   const [acceptedTexDate,setAcceptedTexDate]=useState("");
   const [acceptedTexGaps,setAcceptedTexGaps]=useState("");
-  const clearTexReview=()=>{setAcceptedTexType("");setAcceptedTexMargins("");setAcceptedTexDate("");setAcceptedTexGaps("");};
+  const [texHistoricalChoice,setTexHistoricalChoice]=useState("");
+  const [acceptedHistorical,setAcceptedHistorical]=useState("");
+  const [explicitHistorical,setExplicitHistorical]=useState<{key:string;family:string}|null>(null);
+  const clearTexReview=()=>{setTexHistoricalChoice("");setAcceptedTexType("");setAcceptedTexMargins("");setAcceptedTexDate("");setAcceptedTexGaps("");};
   const [pdfSource,setPdfSource]=useState<PdfFontEvidence|null>(null);
   const [preserveSizes,setPreserveSizes]=useState(false),[preserveFonts,setPreserveFonts]=useState(false),[preserveColors,setPreserveColors]=useState(false),[preserveEmphasis,setPreserveEmphasis]=useState(false);
   const [datePairs,setDatePairs]=useState<DatePair[]>([]);
@@ -103,7 +116,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [acceptedPitch,setAcceptedPitch]=useState("");
   const [continuations,setContinuations]=useState<ContinuationPair[]>([]);
   const [preserveInset,setPreserveInset]=useState(false),[adjustInset,setAdjustInset]=useState<string|null>(null);
-  const clearPdfReview=()=>{setAcceptedSides("");setAcceptedPitch("");setAcceptedDateFace("");setDatePairs([]);setDetailPairs([]);setContinuations([]);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);};
+  const clearPdfReview=()=>{setAcceptedHistorical("");setExplicitHistorical(null);setAcceptedSides("");setAcceptedPitch("");setAcceptedDateFace("");setDatePairs([]);setDetailPairs([]);setContinuations([]);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);};
   const [restaged,setRestaged]=useState(false);
   const [paperWarning,setPaperWarning]=useState<string|undefined>(undefined);
   useEffect(()=>()=>active.current?.abort(),[]);
@@ -278,6 +291,11 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   },[candidate,rawMeasured,measuredMap,independentRunSizeIds]);
   const sizes=useMemo(()=>new Map(measured.map(item=>[item.blockId,item.sizePt])),[measured]);
   const fontProposals=useMemo(()=>pdfSource&&reviewEvidence&&candidate?proposePdfFonts(pdfSource,reviewEvidence,reviewProvenance,candidate.children,continuations,datePairs,preserveEmphasis,detailPairs):[],[pdfSource,reviewEvidence,reviewProvenance,candidate,continuations,datePairs,preserveEmphasis,detailPairs]);
+  const historicalProposals=useMemo(()=>pdfSource&&candidate?proposePdfHistoricalSourceRows(pdfSource,fontProposals,continuations,candidate.children):[],[pdfSource,candidate,fontProposals,continuations]);
+  const historicalOptions=useMemo(()=>Object.entries(historicalPortableFamilies).filter(([,family])=>fontProposals.some(p=>p.face.font===family.fontFamily)).map(([key])=>key),[fontProposals]);
+  const historicalKey=useMemo(()=>historicalOptions.length?JSON.stringify([reviewEvidence,reviewProvenance,fontProposals,historicalProposals,pdfSource?.visualEvidence?.rowFontResources,pdfSource?.visualEvidence?.fontResources]):"",[reviewEvidence,reviewProvenance,fontProposals,historicalProposals,historicalOptions,pdfSource]);
+  const explicitHistoricalFamily=preserveFonts&&historicalKey&&explicitHistorical?.key===historicalKey&&historicalOptions.includes(explicitHistorical.family)?explicitHistorical.family:undefined;
+  const reviewedFontProposals=useMemo(()=>applyReviewedHistoricalProposals(fontProposals,historicalProposals,!!historicalKey&&acceptedHistorical===historicalKey,explicitHistoricalFamily),[fontProposals,historicalProposals,historicalKey,acceptedHistorical,explicitHistoricalFamily]);
   const uniformSized=useMemo(()=>{
     const applySizes=(nodes:ResumeNode[]):ResumeNode[]=>nodes.map(node=>({
       ...node,...(sizes.has(node.id)?{typography:{...node.typography,size:sizes.get(node.id)!}}:{}),
@@ -286,17 +304,22 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     return candidate&&(preserveSizes?applySizes(candidate.children):candidate.children);
   },[candidate,preserveSizes,sizes]);
   const sized=useMemo(()=>uniformSized&&(acceptedRunSizes.length?applyPdfRunSizes(uniformSized,acceptedRunSizes):uniformSized),[uniformSized,acceptedRunSizes]);
-  const styledChildren=useMemo(()=>sized&&(preserveFonts?applyPdfFonts(sized,fontProposals):sized),[sized,preserveFonts,fontProposals]);
+  const styledChildren=useMemo(()=>sized&&(preserveFonts?applyPdfFonts(sized,reviewedFontProposals):sized),[sized,preserveFonts,reviewedFontProposals]);
   const observedInset=useMemo(()=>pdfSource ? proposePdfLeftInset(pdfSource) : undefined,[pdfSource]);
   const chosenInset=adjustInset===null ? observedInset : adjustInset.trim()==="" ? undefined : Number(adjustInset);
   const insetValid=chosenInset!==undefined&&Number.isFinite(chosenInset)&&chosenInset>=edgeMarginMm.min&&chosenInset<=edgeMarginMm.max;
-  const dateFace=useMemo(()=>pdfSource&&reviewEvidence&&candidate?proposePdfDateTypography(pdfSource,reviewEvidence,datePairs,reviewProvenance,candidate.children):undefined,[pdfSource,reviewEvidence,candidate,datePairs,reviewProvenance]);
+  const baseDateFace=useMemo(()=>pdfSource&&reviewEvidence&&candidate?proposePdfDateTypography(pdfSource,reviewEvidence,datePairs,reviewProvenance,candidate.children):undefined,[pdfSource,reviewEvidence,candidate,datePairs,reviewProvenance]);
+  const dateFace=useMemo(()=>baseDateFace&&explicitHistoricalFamily&&historicalPortableFamilies[explicitHistoricalFamily]?.fontFamily===baseDateFace.font?
+    {...baseDateFace,font:explicitHistoricalFamily}:baseDateFace,[baseDateFace,explicitHistoricalFamily]);
   const dateFaceKey=useMemo(()=>dateFace?JSON.stringify([reviewEvidence,datePairs,dateFace]):"",[reviewEvidence,datePairs,dateFace]);
   useEffect(()=>setAcceptedDateFace(""),[dateFaceKey]);
   const selectedPaper=candidate&&(preservePaper?candidate.design.paper:design.paper);
-  const texProposal=useMemo(()=>texSource&&reviewEvidence&&candidate?proposeTexTypography(texSource,reviewEvidence,reviewProvenance,candidate.children,selectedPaper||undefined):undefined,[texSource,reviewEvidence,reviewProvenance,candidate,selectedPaper]);
+  const baseTexProposal=useMemo(()=>texSource&&reviewEvidence&&candidate?proposeTexTypography(texSource,reviewEvidence,reviewProvenance,candidate.children,selectedPaper||undefined):undefined,[texSource,reviewEvidence,reviewProvenance,candidate,selectedPaper]);
+  const texHistoricalOptions=useMemo(()=>baseTexProposal?Object.entries(historicalPortableFamilies).filter(([,family])=>baseTexProposal.design.font===family.fontFamily||baseTexProposal.rows.some(r=>r.typography.font===family.fontFamily)||baseTexProposal.date?.font===family.fontFamily).map(([key])=>key):[],[baseTexProposal]);
+  const texProposal=useMemo(()=>baseTexProposal&&texHistoricalOptions.includes(texHistoricalChoice)?applyExplicitTexHistoricalVersion(baseTexProposal,texHistoricalChoice):baseTexProposal,[baseTexProposal,texHistoricalOptions,texHistoricalChoice]);
   const texKey=useMemo(()=>texProposal?JSON.stringify([reviewEvidence,texProposal,selectedPaper,reviewFont]):"",[reviewEvidence,texProposal,selectedPaper,reviewFont]);
   const useTexType=!!texKey&&acceptedTexType===texKey;
+  const approvedTexHistoricalAlias=useTexType&&texHistoricalOptions.includes(texHistoricalChoice)?texHistoricalChoice:undefined;
   const useTexMargins=!!texKey&&acceptedTexMargins===texKey;
   const useTexDate=!!texKey&&acceptedTexDate===texKey;
   const [acceptedTexLinks,setAcceptedTexLinks]=useState("");
@@ -350,8 +373,12 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const colorProposals=useMemo(()=>pdfSource&&reviewEvidence&&candidate?proposePdfColors(pdfSource,reviewEvidence,reviewProvenance,candidate.children,continuations,datePairs,!!runColorKey&&acceptedRunColor===runColorKey,detailPairs):[],[pdfSource,reviewEvidence,reviewProvenance,candidate,continuations,datePairs,runColorKey,acceptedRunColor,detailPairs]);
   const uniformColoredChildren=useMemo(()=>styledChildren&&(preserveColors?applyPdfColors(styledChildren,colorProposals):styledChildren),[styledChildren,preserveColors,colorProposals]);
   const coloredChildren=useMemo(()=>uniformColoredChildren&&(runColorKey&&acceptedRunColor===runColorKey?applyPdfRunColors(uniformColoredChildren,runColorProposals):uniformColoredChildren),[uniformColoredChildren,runColorKey,acceptedRunColor,runColorProposals]);
-  const emphasizedChildren=useMemo(()=>coloredChildren&&(preserveEmphasis?applyPdfRunEmphasis(coloredChildren,emphasisProposals):coloredChildren),[coloredChildren,preserveEmphasis,emphasisProposals]);
-  const detailStyleProposals=useMemo(()=>pdfSource&&reviewEvidence&&candidate?proposePdfTrailingDetailTypography(pdfSource,reviewEvidence,reviewProvenance,candidate.children,detailPairs):[],[pdfSource,reviewEvidence,reviewProvenance,candidate,detailPairs]);
+  const emphasizedChildren=useMemo(()=>{
+    if(!coloredChildren)return coloredChildren;
+    const emphasis=preserveEmphasis?emphasisProposals:[],styled=preserveEmphasis?applyPdfRunEmphasis(coloredChildren,emphasis):coloredChildren;
+    return pdfSource&&reviewEvidence&&candidate&&explicitHistoricalFamily?applyExplicitHistoricalMixedRows(pdfSource,reviewEvidence,reviewProvenance,candidate.children,styled,emphasis,acceptedRunSizes,explicitHistoricalFamily):styled;
+  },[coloredChildren,preserveEmphasis,emphasisProposals,pdfSource,reviewEvidence,reviewProvenance,candidate,explicitHistoricalFamily,acceptedRunSizes]);
+  const detailStyleProposals=useMemo(()=>pdfSource&&reviewEvidence&&candidate?proposePdfTrailingDetailTypography(pdfSource,reviewEvidence,reviewProvenance,candidate.children,detailPairs,explicitHistoricalFamily):[],[pdfSource,reviewEvidence,reviewProvenance,candidate,detailPairs,explicitHistoricalFamily]);
   const detailStyleKey=useMemo(()=>detailStyleProposals.length?JSON.stringify([reviewEvidence,reviewProvenance,detailStyleProposals]):"",[reviewEvidence,reviewProvenance,detailStyleProposals]);
   const [acceptedDetailStyle,setAcceptedDetailStyle]=useState("");
   useEffect(()=>setAcceptedDetailStyle(""),[detailStyleKey]);
@@ -376,7 +403,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const pitchKey=useMemo(()=>pitchProposals.length?JSON.stringify([reviewEvidence,justifiedChildren,pitchProposals]):"",[reviewEvidence,justifiedChildren,pitchProposals]);
   useEffect(()=>setAcceptedPitch(""),[pitchKey]);
   const sourceTypedChildren=useMemo(()=>justifiedChildren&&(useTexType&&texProposal?applyTexTypography(justifiedChildren,texProposal,useTexGaps):pitchKey&&acceptedPitch===pitchKey?applyPdfLinePitch(justifiedChildren,pitchProposals):justifiedChildren),[justifiedChildren,useTexType,texProposal,useTexGaps,pitchKey,acceptedPitch,pitchProposals]);
-  const texInlineProposals=useMemo(()=>texSource&&reviewEvidence&&candidate&&sourceTypedChildren&&reviewedDesign&&useTexType&&useTexMargins&&texFlowKey&&acceptedTexFlow===texFlowKey?proposeTexInlineHeadings(texSource,reviewEvidence,reviewProvenance,candidate.children,sourceTypedChildren,reviewedDesign):[],[texSource,reviewEvidence,reviewProvenance,candidate,sourceTypedChildren,reviewedDesign,useTexType,useTexMargins,texFlowKey,acceptedTexFlow]);
+  const texInlineProposals=useMemo(()=>texSource&&reviewEvidence&&candidate&&sourceTypedChildren&&reviewedDesign&&useTexType&&useTexMargins&&texFlowKey&&acceptedTexFlow===texFlowKey?proposeTexInlineHeadings(texSource,reviewEvidence,reviewProvenance,candidate.children,sourceTypedChildren,reviewedDesign,approvedTexHistoricalAlias):[],[texSource,reviewEvidence,reviewProvenance,candidate,sourceTypedChildren,reviewedDesign,useTexType,useTexMargins,texFlowKey,acceptedTexFlow,approvedTexHistoricalAlias]);
   const texInlineKey=useMemo(()=>texInlineProposals.length?JSON.stringify([reviewEvidence,reviewProvenance,texFlowKey,texInlineProposals]):"",[reviewEvidence,reviewProvenance,texFlowKey,texInlineProposals]);
   const [acceptedTexInline,setAcceptedTexInline]=useState("");
   useEffect(()=>setAcceptedTexInline(""),[texInlineKey]);
@@ -404,7 +431,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   }
   const trackedChildren=useMemo(()=>pitchReviewedChildren&&(tracking?.accepted?applyPdfSourceTracking(pitchReviewedChildren,tracking.proposals):pitchReviewedChildren),[pitchReviewedChildren,tracking]);
   const wordSpaceKey=useMemo(()=>pdfSource&&reviewEvidence&&trackedChildren&&reviewedDesign&&preserveFonts&&preserveSizes?JSON.stringify([reviewEvidence,reviewProvenance,trackedChildren,reviewedDesign]):"",[pdfSource,reviewEvidence,reviewProvenance,trackedChildren,reviewedDesign,preserveFonts,preserveSizes]);
-  const [wordSpaceReview,setWordSpaceReview]=useState<{key:string;proposals:PdfExplicitSpaceProposal[];measured:number;eligible:number;accepted:boolean}|null>(null),[wordSpacePending,setWordSpacePending]=useState(false);
+  const [wordSpaceReview,setWordSpaceReview]=useState<{key:string;proposals:PdfExplicitSpaceProposal[];joined:PdfJoinedBlankProposal[];measured:number;eligible:number;joinedEligible:number;accepted:boolean}|null>(null),[wordSpacePending,setWordSpacePending]=useState(false);
   const wordSpaceLatest=useRef("");wordSpaceLatest.current=wordSpaceKey;
   const wordSpaces=wordSpaceKey&&wordSpaceReview?.key===wordSpaceKey?wordSpaceReview:null;
   useEffect(()=>{setWordSpaceReview(null);setWordSpacePending(false);},[wordSpaceKey]);
@@ -419,16 +446,43 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
         const refs=reviewProvenance.filter(r=>r.blockId===m.id);
         return m.naturalWords&&refs.length===1?[{...m.naturalWords,sourceId:refs[0].sourceId,blockId:m.id}]:[];
       });
-      let proposals=proposePdfExplicitSpaces(pdfSource,reviewEvidence,reviewProvenance,trackedChildren,measurements);const eligible=proposals.length;
+      const wideCandidates=measurements.filter(m=>(Object.hasOwn(historicalPortableFamilies,m.face.font)||!!canonicalWideResource(pdfSource,m.sourceId,m.face))&&(()=>{const proof=provePdfSourceSpaces(pdfSource,m.sourceId);return !!proof?.wideSeparators?.length&&!proveCompletePdfWordWidths(pdfSource,proof,m);})());
+      const pinnedShapes=new Map<string,NonNullable<Awaited<ReturnType<typeof measurePinnedHistoricalWords>>>>();
+      if(wideCandidates.length<=8)for(const m of wideCandidates){const shape=await (Object.hasOwn(historicalPortableFamilies,m.face.font)?measurePinnedHistoricalWords(m.text,m.face,m.sizePt):measurePinnedVersionedWords(pdfSource,m.sourceId,m.text,m.face,m.sizePt));if(shape)pinnedShapes.set(m.blockId,shape);}
+      if(wordSpaceLatest.current!==key)return;
+      let proposals=proposePdfExplicitSpaces(pdfSource,reviewEvidence,reviewProvenance,trackedChildren,measurements,pinnedShapes);const eligible=proposals.length;
       if(proposals.length){try{
         const after=await measure({children:applyPdfExplicitSpaces(trackedChildren,proposals),design:reviewedDesign});
         if(!validateMeasuredPdfExplicitSpaces(proposals,metrics,after))proposals=[];
       }catch{proposals=[];}}
-      if(wordSpaceLatest.current===key){setWordSpaceReview({key,proposals,measured:measurements.length,eligible,accepted:false});setAccept(false);setConfirmReplace(false);}
+      const joinedProposals=proposePdfJoinedBlanks(pdfSource,reviewEvidence,reviewProvenance,trackedChildren,continuations,measurements);
+      const joinedEligible=joinedProposals.length;
+      let joined:PdfJoinedBlankProposal[]=[];
+      if(joinedEligible&&joinedEligible<=8){
+        try{
+          const base=applyPdfExplicitSpaces(trackedChildren,proposals),before=proposals.length?await measure({children:base,design:reviewedDesign}):metrics;
+          const verify=async(candidates:PdfJoinedBlankProposal[])=>{
+            const after=await measure({children:applyPdfJoinedBlanks(base,candidates),design:reviewedDesign});
+            return validateMeasuredPdfJoinedBlanks(candidates,before,after);
+          };
+          if(await verify(joinedProposals))joined=joinedProposals;
+          else {
+            // Positive sentence-gap evidence is independently repeated across
+            // rows: verify that cohort together; never retain an isolated
+            // positive change after another member fails live remeasurement.
+            const cohort=joinedProposals.filter(p=>p.basis==="repeated-sentence-gap");
+            for(const group of [...joinedProposals.filter(p=>!p.basis).map(p=>[p]),...(cohort.length?[cohort]:[])]){
+              if(wordSpaceLatest.current!==key)return;
+              const current=[...joined,...group];if(await verify(current))joined=current;
+            }
+          }
+        }catch{joined=[];}
+      }
+      if(wordSpaceLatest.current===key){setWordSpaceReview({key,proposals,joined,measured:measurements.length,eligible,joinedEligible,accepted:false});setAccept(false);setConfirmReplace(false);}
     }catch(e){if(wordSpaceLatest.current===key)setError(e instanceof Error?e.message:"Could not measure source word spacing.");}
     finally{if(wordSpaceLatest.current===key)setWordSpacePending(false);}
   }
-  const baseReviewedChildren=useMemo(()=>trackedChildren&&(wordSpaces?.accepted?applyPdfExplicitSpaces(trackedChildren,wordSpaces.proposals):trackedChildren),[trackedChildren,wordSpaces]);
+  const baseReviewedChildren=useMemo(()=>trackedChildren&&(wordSpaces?.accepted?applyPdfJoinedBlanks(applyPdfExplicitSpaces(trackedChildren,wordSpaces.proposals),wordSpaces.joined):trackedChildren),[trackedChildren,wordSpaces]);
   const dividerProofs=useMemo(()=>pdfSource&&reviewEvidence&&baseReviewedChildren&&reviewedDesign&&preserveSizes&&preserveFonts?proposePdfDividers(pdfSource,reviewEvidence,reviewProvenance,baseReviewedChildren,reviewedDesign):[],[pdfSource,reviewEvidence,reviewProvenance,baseReviewedChildren,reviewedDesign,preserveSizes,preserveFonts]);
   const dividerKey=useMemo(()=>dividerProofs.length?JSON.stringify([reviewEvidence,baseReviewedChildren,reviewedDesign,dividerProofs]):"",[reviewEvidence,baseReviewedChildren,reviewedDesign,dividerProofs]);
   const [dividerReview,setDividerReview]=useState<{key:string;proposals:MeasuredDivider[];accepted:boolean}|null>(null),[dividerPending,setDividerPending]=useState(false);
@@ -473,7 +527,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     finally{if(spacingLatest.current===key&&spacingGeneration.current===generation)setSpacingPending(false);}
   }
   const regionalKey=useMemo(()=>pdfSource&&reviewEvidence&&candidate&&reviewedChildren&&reviewedDesign?.flowPlan&&preserveFonts&&preserveSizes?JSON.stringify([reviewEvidence,reviewProvenance,reviewedChildren,reviewedDesign]):"",[pdfSource,reviewEvidence,candidate,reviewProvenance,reviewedChildren,reviewedDesign,preserveFonts,preserveSizes]);
-  const [regionalReview,setRegionalReview]=useState<{key:string;pitch:RegionPitch[];gaps:RegionGap[];top:RegionTop[];panel:PanelVerticalGeometry[];accepted:boolean}|null>(null),[regionalPending,setRegionalPending]=useState(false);
+  const [regionalReview,setRegionalReview]=useState<{key:string;pitch:RegionPitch[];gaps:RegionGap[];top:RegionTop[];panel:PanelVerticalGeometry[];display:ReturnType<typeof proposeRegionFirstDisplayBoxes>;third:ReturnType<typeof proposeRegionThirdLeadBaselines>;accepted:boolean}|null>(null),[regionalPending,setRegionalPending]=useState(false);
   const regionalLatest=useRef("");regionalLatest.current=regionalKey;
   const regional=regionalKey&&regionalReview?.key===regionalKey?regionalReview:null;
   useEffect(()=>{setRegionalReview(null);setRegionalPending(false);},[regionalKey]);
@@ -502,6 +556,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
         if(!sameMetrics(final,measured)||!checkInk(measured)||top.some(p=>Math.abs((measured.find(m=>m.segment===p.segment)?.baseline??Infinity)-p.sourceBaseline)>.25))top=[];
         else{actualPlan=candidatePlan;finalMetrics=measured;}
       }catch{top=[];}}
+      let displayChildren=finalChildren;
       let panel=proposePdfPanelVerticalGeometry({...input,children:finalChildren,actualPlan},finalMetrics);
       if(panel.length){try{
         const adjusted=applyPdfPanelVerticalGeometry(finalChildren,actualPlan,panel);
@@ -509,12 +564,33 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
         if(!sameMetrics(finalMetrics,measured)||!checkInk(measured)||finalMetrics.some((m,i)=>Math.abs(m.baseline-measured[i].baseline)>.25||
            m.lastBaseline!==undefined&&measured[i].lastBaseline!==undefined&&Math.abs(m.lastBaseline-measured[i].lastBaseline!)>.25)||
            panel.some(p=>{const m=measured.find(m=>m.segment===p.segment&&m.region==="left");return Math.abs((m?.panelTop??Infinity)-p.desiredTop)>.25||Math.abs((m?.panelBottom??Infinity)-p.desiredBottom)>.25;}))panel=[];
+        else{displayChildren=adjusted.children;actualPlan=adjusted.flowPlan;finalMetrics=measured;}
       }catch{panel=[];}}
-      if(regionalLatest.current===key){setRegionalReview({key,pitch,gaps,top,panel,accepted:false});setAccept(false);setConfirmReplace(false);}
+      let display=proposeRegionFirstDisplayBoxes({...input,children:displayChildren},finalMetrics,{...reviewedDesign,flowPlan:actualPlan});
+      if(display.length){try{
+        const initial=display;
+        // Probe the independently source-pitched initial physical box.
+        // A small actual baseline residual may be caused by the browser's
+        // quantized baseline offset, not by font or source layout changes.
+        // Only source baseline evidence may correct that residual, twice.
+        for(let attempt=0;attempt<2&&display.length;attempt++){
+          const candidatePlan=applyRegionFirstDisplayBoxes(actualPlan,display),provisional=await captureRegionParagraphMetrics({children:displayChildren,design:{...reviewedDesign,flowPlan:candidatePlan}},{provisional:true});
+          if(regionalLatest.current!==key)return;
+          if(!sameMetrics(finalMetrics,provisional)||!checkInk(provisional)){display=[];break;}
+          const refined=display.flatMap(({segment,box})=>{const original=initial.find(x=>x.segment===segment);
+            const corrected=original&&refineFirstDisplayBox(original.box,box,finalMetrics,provisional);return corrected?[{segment,box:corrected}]:[];});
+          const unchanged=JSON.stringify(refined)===JSON.stringify(display);display=refined;if(unchanged)break;
+        }
+        const compactPlan=applyRegionFirstDisplayBoxes(actualPlan,display),measured=await captureRegionParagraphMetrics({children:displayChildren,design:{...reviewedDesign,flowPlan:compactPlan}});
+        if(!sameMetrics(finalMetrics,measured)||!checkInk(measured)||display.some(({segment,box})=>{const a=measured.find(m=>m.segment===segment&&m.id===box.firstId),b=measured.find(m=>m.segment===segment&&m.id===box.nextId);return !a||!b||Math.abs(a.height-box.heightPt)>.05||Math.abs(a.baseline-box.sourceFirstBaselinePt)>.25||Math.abs(b.baseline-box.sourceNextBaselinePt)>.25;}))display=[];
+        else{actualPlan=compactPlan;finalMetrics=measured;}
+      }catch{display=[];}}
+      const third=proposeRegionThirdLeadBaselines({...input,children:displayChildren},finalMetrics,{...reviewedDesign,flowPlan:actualPlan});
+      if(regionalLatest.current===key){setRegionalReview({key,pitch,gaps,top,panel,display,third,accepted:false});setAccept(false);setConfirmReplace(false);}
     }catch(e){if(regionalLatest.current===key)setError(e instanceof Error?e.message:"Could not measure regional spacing.");}
     finally{if(regionalLatest.current===key)setRegionalPending(false);}
   }
-  const texGeometryKey=useMemo(()=>texSource&&reviewEvidence&&candidate&&reviewedChildren&&reviewedDesign&&useTexType&&useTexMargins&&texProposal&&(texProposal.pitches.length||texProposal.dividers.length||texProposal.topSkip||texProposal.pageTopSkips?.length)?JSON.stringify([reviewEvidence,reviewProvenance,reviewedChildren,reviewedDesign,texProposal.pitches,texProposal.dividers,texProposal.topSkip,texProposal.pageTopSkips]):"",[texSource,reviewEvidence,candidate,reviewProvenance,reviewedChildren,reviewedDesign,useTexType,useTexMargins,texProposal]);
+  const texGeometryKey=useMemo(()=>texSource&&reviewEvidence&&candidate&&reviewedChildren&&reviewedDesign&&useTexType&&useTexMargins&&texProposal&&(texProposal.pitches.length||texProposal.dividers.length||texProposal.topSkip||texProposal.pageTopSkips?.length)?JSON.stringify([reviewEvidence,reviewProvenance,reviewedChildren,reviewedDesign,texProposal.pitches,texProposal.dividers,texProposal.topSkip,texProposal.pageTopSkips,texSource.sourceFlow?.columnEntrance]):"",[texSource,reviewEvidence,candidate,reviewProvenance,reviewedChildren,reviewedDesign,useTexType,useTexMargins,texProposal]);
   const [texGeometryReview,setTexGeometryReview]=useState<{key:string;pitch:TexMeasuredPitch[];gaps:TexMeasuredGap[];dividers:TexMeasuredDivider[];itemize?:TexItemizeMeasuredProposal[];plan?:EditableFlowPlan;accepted:boolean}|null>(null),[texGeometryPending,setTexGeometryPending]=useState(false);
   const texGeometryLatest=useRef("");texGeometryLatest.current=texGeometryKey;
   const texGeometry=texGeometryKey&&texGeometryReview?.key===texGeometryKey?texGeometryReview:null;
@@ -527,10 +603,16 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       const provisional=(draft:Parameters<typeof captureParagraphMetrics>[0])=>measure(draft,{provisional:true});
       const original=await provisional({children:reviewedChildren,design:reviewedDesign});
       if(texGeometryLatest.current!==key)return;
-      const input={source:texSource,review:reviewEvidence,refs:reviewProvenance,proofChildren:candidate.children,children:reviewedChildren,typography:texProposal,design:reviewedDesign};
+      const input:TexMeasuredInput={source:texSource,review:reviewEvidence,refs:reviewProvenance,proofChildren:candidate.children,children:reviewedChildren,typography:texProposal,design:reviewedDesign};
+      const firstId=texProposal.topSkip?.blockId,firstNode=reviewedChildren[0],firstMetric=original.find(m=>m.id===firstId);
+      if(firstId&&firstNode?.id===firstId&&firstNode.typography?.size!==undefined&&firstMetric?.singleLine&&firstMetric.inkFace){
+        input.firstOutline=await measurePinnedTexOutline(firstNode.text,firstMetric.inkFace,firstNode.typography.size);
+        if(texGeometryLatest.current!==key)return;
+      }
       const sameLines=(a:typeof original,b:typeof original)=>a.length===b.length&&a.every((m,i)=>m.id===b[i].id&&m.lineCount===b[i].lineCount&&m.inlineHeadingOf===b[i].inlineHeadingOf);
       const inkSafe=(a:typeof original)=>a.every((m,i)=>{const n=a[i+1];return !n||("region" in m&&"region" in n&&"segment" in m&&"segment" in n&&(m.region!==n.region||m.segment!==n.segment))||sharesInlineHeadingBaseline(m,n)||m.inkDescentPt===undefined||n.inkAscentPt===undefined||n.baseline-n.inkAscentPt>=m.baseline+m.inkDescentPt-.1;});
-      let itemize=measureTexItemizeGeometry(proposeTexItemizeGeometry(texSource,reviewEvidence,reviewProvenance,reviewedChildren),collectTexMarkerMeasurements(proposeTexItemizeGeometry(texSource,reviewEvidence,reviewProvenance,reviewedChildren),original));
+      const itemizeProposals=proposeTexItemizeGeometry(texSource,reviewEvidence,reviewProvenance,reviewedChildren,approvedTexHistoricalAlias);
+      let itemize=measureTexItemizeGeometry(itemizeProposals,collectTexMarkerMeasurements(itemizeProposals,original));
       let children=reviewedChildren,metrics=original;
       if(itemize.length){try{
         const test=applyTexMeasuredItemize(children,itemize),after=await provisional({children:test,design:reviewedDesign});
@@ -542,6 +624,12 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
         if(sameLines(metrics,after)&&inkSafe(after)){children=test;metrics=after;}else compact={pitch:[],gaps:[]};
       }catch{compact={pitch:[],gaps:[]};}}
       if(texGeometryLatest.current!==key)return;
+      const inline=proposeTexInlineLeading({...input,children},metrics);
+      if(inline.length&&inline.length<=4){try{
+        const test=applyTexMeasuredGeometry(children,inline,[],[]),after=await provisional({children:test,design:reviewedDesign});
+        if(sameLines(metrics,after)&&inkSafe(after)&&validateTexInlineLeading(inline,metrics,after)){children=test;metrics=after;compact={...compact,pitch:[...compact.pitch,...inline.map(({blockId,lineHeight})=>({blockId,lineHeight}))]};}
+      }catch{/* keep actual ordinary inline layout if source leading is not independently verified */}}
+      if(texGeometryLatest.current!==key)return;
       let dividers=proposeTexMeasuredDividers({...input,children},metrics);
       if(dividers.length){try{
         const test=applyTexMeasuredGeometry(children,[],[],dividers),after=await provisional({children:test,design:reviewedDesign});
@@ -552,7 +640,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       if(gaps.length){try{const after=await provisional({children:applyTexMeasuredGeometry(children,[],gaps,[]),design:reviewedDesign});if(!sameLines(metrics,after)||!inkSafe(after))gaps=[];}catch{gaps=[];}}
       const combined=[...compact.gaps.filter(g=>!gaps.some(p=>p.blockId===g.blockId)),...gaps];
       let plan:EditableFlowPlan|undefined;
-      const finalChildren=applyTexMeasuredGeometry(applyTexMeasuredItemize(reviewedChildren,itemize),compact.pitch,combined,dividers);
+      let finalChildren=applyTexMeasuredGeometry(applyTexMeasuredItemize(reviewedChildren,itemize),compact.pitch,combined,dividers);
       let finalMetrics=await provisional({children:finalChildren,design:reviewedDesign});
       const top=proposeTexMeasuredTopInsets({...input,children:finalChildren},finalMetrics);
       if(top){
@@ -561,6 +649,58 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
           const sameRegion=(a:typeof finalMetrics,b:typeof actual)=>a.every((m,i)=>!("region" in m)||"segment" in m&&m.region===b[i].region&&m.segment===b[i].segment);
           if(sameLines(finalMetrics,actual)&&sameRegion(finalMetrics,actual)&&inkSafe(actual)&&top.anchors.every(anchor=>{const row=actual.find(m=>m.id===anchor.blockId&&m.segment===anchor.segment);return !!row&&Math.abs(row.baseline-anchor.expectedBaseline)<=.25;})){plan=top.plan;finalMetrics=actual;}
         }catch{/* ordinary source geometry retained if exact top cannot fit */}
+      }
+      const actualPlan=plan??reviewedDesign.flowPlan;
+      if(actualPlan&&finalMetrics.every(m=>"region" in m&&"segment" in m)){
+        const column=proposeTexColumnEntrance({...input,children:finalChildren},finalMetrics as RegionParagraphMetric[],actualPlan);
+        if(column){
+          try{
+            const nextCombined=[...combined.filter(g=>!column.gaps.some(p=>p.blockId===g.blockId)),...column.gaps];
+            const proposed=applyTexMeasuredGeometry(applyTexMeasuredItemize(reviewedChildren,itemize),compact.pitch,nextCombined,dividers);
+            const measured=await captureRegionParagraphMetrics({children:proposed,design:{...reviewedDesign,flowPlan:column.plan}});
+            const sameRegion=finalMetrics.every((m,index)=>"region" in m&&"segment" in m&&measured[index]?.region===m.region&&measured[index]?.segment===m.segment);
+            if(sameLines(finalMetrics,measured)&&sameRegion&&inkSafe(measured)&&column.anchors.every(anchor=>{
+              const row=measured.find(m=>m.id===anchor.blockId&&m.segment===anchor.segment);
+              return !!row&&Math.abs(row.baseline-anchor.expectedBaseline)<=.25&&(anchor.expectedPanelTop===undefined||Math.abs((row.panelTop??Infinity)-anchor.expectedPanelTop)<=.25);
+            })){
+              combined.splice(0,combined.length,...nextCombined);plan=column.plan;finalChildren=proposed;finalMetrics=measured;
+            }
+          }catch{/* retain the independently checked ordinary spacing */}
+        }
+      }
+      const displayPlan=plan??reviewedDesign.flowPlan;
+      if(displayPlan&&finalMetrics.every(m=>"region" in m&&"segment" in m)){
+        const display=proposeTexFirstDisplayBox({...input,children:finalChildren},finalMetrics as RegionParagraphMetric[],displayPlan);
+        if(display)try{
+          let box=display.box,candidatePlan=display.plan;
+          for(let attempt=0;attempt<2;attempt++){
+            const provisional=await captureRegionParagraphMetrics({children:finalChildren,design:{...reviewedDesign,flowPlan:candidatePlan}},{provisional:true});
+            if(texGeometryLatest.current!==key)return;
+            const sameRegion=finalMetrics.every((m,index)=>"region" in m&&"segment" in m&&provisional[index]?.region===m.region&&provisional[index]?.segment===m.segment);
+            if(!sameLines(finalMetrics,provisional)||!sameRegion||!inkSafe(provisional))throw Error("Compact display would change the reviewed flow.");
+            const refined=refineFirstDisplayBox(display.box,box,finalMetrics as RegionParagraphMetric[],provisional);
+            if(!refined)throw Error("Compact display needs ordinary flow.");
+            if(JSON.stringify(refined)===JSON.stringify(box))break;
+            box=refined;candidatePlan=display.plan.map((s,index)=>index===0&&s.mode==="columns"?{...s,firstDisplayBox:box}:s);
+          }
+          const measured=await captureRegionParagraphMetrics({children:finalChildren,design:{...reviewedDesign,flowPlan:candidatePlan}});
+          const first=measured.find(m=>m.id===box.firstId),next=measured.find(m=>m.id===box.nextId);
+          const oldNext=finalMetrics.find(m=>m.id===box.nextId);
+          const delta=next&&oldNext?next.baseline-oldNext.baseline:NaN;
+          const stable=Number.isFinite(delta)&&finalMetrics.every((m,index)=>{
+            const n=measured[index];if(!n||n.id!==m.id||!("region" in m)||!("segment" in m)||m.region!==n.region||m.segment!==n.segment)return false;
+            const shift=n.segment===0&&n.id!==box.firstId?delta:0;
+            return Math.abs(n.baseline-m.baseline-shift)<=.25&&
+              (m.lastBaseline===undefined||n.lastBaseline!==undefined&&Math.abs(n.lastBaseline-m.lastBaseline-shift)<=.25)&&
+              (!("panelTop" in m)||typeof m.panelTop!=="number"||n.panelTop!==undefined&&Math.abs(n.panelTop-m.panelTop-shift)<=.25);
+          });
+          if(sameLines(finalMetrics,measured)&&stable&&inkSafe(measured)&&first&&next&&Math.abs(first.baseline-box.sourceFirstBaselinePt)<=.25&&
+            Math.abs(next.baseline-box.sourceNextBaselinePt)<=.25&&Math.abs(first.height-box.heightPt)<=.05){plan=candidatePlan;finalMetrics=measured;}
+        }catch{/* ordinary reviewed layout is retained */}
+      }
+      if(plan&&finalMetrics.every(m=>"region" in m&&"segment" in m)){
+        const token=proposeTexThirdLeadBaseline({...input,children:finalChildren},finalMetrics as RegionParagraphMetric[],plan);
+        if(token)plan=applyThirdLeadBaselines(plan,[{segment:0,token}]);
       }
       try{
         const actual=plan?finalMetrics:await measure({children:finalChildren,design:reviewedDesign});
@@ -574,7 +714,143 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const spacingDesignBase=useMemo(()=>reviewedDesign&&{...reviewedDesign,...(texGeometry?.accepted&&texGeometry.plan?{flowPlan:texGeometry.plan}:{}),...(regional?.accepted&&reviewedDesign.flowPlan?{flowPlan:applyRegionTopInsets(reviewedDesign.flowPlan,regional.top)}:{}),...(spacing?.topAccepted&&spacing.top&&(!spacing.compact||spacing.accepted)?{marginTop:spacing.top.marginTopMm}:{})},[reviewedDesign,texGeometry,regional,spacing]);
   const panelResult=useMemo(()=>regional?.accepted&&regional.panel.length&&spacingChildrenBase&&spacingDesignBase?.flowPlan?applyPdfPanelVerticalGeometry(spacingChildrenBase,spacingDesignBase.flowPlan,regional.panel):undefined,[regional,spacingChildrenBase,spacingDesignBase]);
   const spacingChildren=panelResult?.children??spacingChildrenBase;
-  const spacingDesign=useMemo(()=>spacingDesignBase&&{...spacingDesignBase,...(panelResult?{flowPlan:panelResult.flowPlan}:{})},[spacingDesignBase,panelResult]);
+  const layoutDesign=useMemo(()=>{if(!spacingDesignBase)return spacingDesignBase;const plan=panelResult?.flowPlan??spacingDesignBase.flowPlan;return {...spacingDesignBase,...(plan?{flowPlan:regional?.accepted?applyThirdLeadBaselines(applyRegionFirstDisplayBoxes(plan,regional.display),regional.third):plan}:{})};},[spacingDesignBase,panelResult,regional]);
+  // A native-only witness is useful when the unmodified web renderer already
+  // matches source baselines. No source page plan or compact box is persisted.
+  const nativeAnchorPlan=useMemo(()=>{
+    if(!reviewEvidence||!candidate||!spacingChildren||!layoutDesign||layoutDesign.layout)return;
+    if(texSource&&texProposal&&useTexType&&useTexMargins&&texGeometry?.accepted&&layoutDesign.flowPlan?.length===1&&layoutDesign.flowPlan[0].mode==="single")return layoutDesign.flowPlan;
+    if(!pdfSource||layoutDesign.flowPlan||!preserveFonts||!preserveSizes)return;
+    const plan=proposePdfEditableFlow(pdfSource,reviewEvidence,reviewProvenance,candidate.children,{dates:datePairs,continuations,details:detailPairs,allowSinglePage:true});
+    return plan?.length===1&&plan[0].mode==="single"?plan:undefined;
+  },[pdfSource,texSource,texProposal,useTexType,useTexMargins,texGeometry,reviewEvidence,candidate,spacingChildren,layoutDesign,preserveFonts,preserveSizes,reviewProvenance,datePairs,continuations,detailPairs]);
+  const nativeAnchorKey=useMemo(()=>nativeAnchorPlan&&reviewEvidence&&spacingChildren&&layoutDesign?JSON.stringify([reviewEvidence,reviewProvenance,spacingChildren,layoutDesign,nativeAnchorPlan,texProposal]):"",[nativeAnchorPlan,reviewEvidence,reviewProvenance,spacingChildren,layoutDesign,texProposal]);
+  const [nativeAnchorReview,setNativeAnchorReview]=useState<{key:string;witness?:NativeDisplayBaselines;accepted:boolean}|null>(null),[nativeAnchorPending,setNativeAnchorPending]=useState(false);
+  const nativeAnchorLatest=useRef("");nativeAnchorLatest.current=nativeAnchorKey;
+  const nativeAnchor=nativeAnchorKey&&nativeAnchorReview?.key===nativeAnchorKey?nativeAnchorReview:null;
+  useEffect(()=>{setNativeAnchorReview(null);setNativeAnchorPending(false);},[nativeAnchorKey]);
+  async function reviewNativeAnchor(){
+    if(!nativeAnchorKey||!nativeAnchorPlan||(!pdfSource&&!texSource)||!reviewEvidence||!candidate||!spacingChildren||!layoutDesign||nativeAnchorPending)return;
+    const key=nativeAnchorKey;setNativeAnchorPending(true);setError("");
+    try{
+      const regional=await captureRegionParagraphMetrics({children:spacingChildren,design:{...layoutDesign,flowPlan:nativeAnchorPlan}});
+      const normal=layoutDesign.flowPlan?regional:await captureParagraphMetrics({children:spacingChildren,design:layoutDesign});
+      if(nativeAnchorLatest.current!==key)return;
+      const same=normal.length===regional.length&&normal.every((m,i)=>m.id===regional[i].id&&m.lineCount===regional[i].lineCount&&m.inlineHeadingOf===regional[i].inlineHeadingOf&&regional[i].segment===0&&regional[i].region==="main"&&Math.abs(m.baseline-regional[i].baseline)<=.05&&Math.abs(m.height-regional[i].height)<=.05);
+      const ink=regional.every((m,i)=>{const n=regional[i+1];return !n||sharesInlineHeadingBaseline(m,n)||m.inkDescentPt===undefined||n.inkAscentPt===undefined||n.baseline-n.inkAscentPt>=m.baseline+m.inkDescentPt-.1;});
+      let witness:NativeDisplayBaselines|undefined;
+      if(same&&ink&&pdfSource)witness=proposeNativeSourceDisplayBaselines({source:pdfSource,review:reviewEvidence,provenance:reviewProvenance,proofChildren:candidate.children,children:spacingChildren,plan:nativeAnchorPlan,dates:datePairs,joins:continuations,details:detailPairs},regional,layoutDesign);
+      else if(same&&ink&&texSource&&texProposal&&useTexType&&useTexMargins&&texGeometry?.accepted){
+        const first=spacingChildren[0],metric=regional[0];
+        const outline=first?.typography?.size!==undefined&&metric?.inkFace?await measurePinnedTexOutline(first.text,metric.inkFace,first.typography.size):undefined;
+        if(nativeAnchorLatest.current!==key)return;
+        witness=proposeTexNativeDisplayBaselines({source:texSource,review:reviewEvidence,refs:reviewProvenance,proofChildren:candidate.children,children:spacingChildren,typography:texProposal,design:layoutDesign,firstOutline:outline},regional);
+      }
+      setNativeAnchorReview({key,witness,accepted:false});setAccept(false);setConfirmReplace(false);
+    }catch(e){if(nativeAnchorLatest.current===key){setNativeAnchorReview({key,accepted:false});setError(e instanceof Error?e.message:"Could not verify native display baselines.");}}
+    finally{if(nativeAnchorLatest.current===key)setNativeAnchorPending(false);}
+  }
+  const nativeAdvanceDesign=useMemo(()=>layoutDesign?{...layoutDesign,...(nativeAnchor?.accepted&&nativeAnchor.witness?{nativeDisplayBaselines:nativeAnchor.witness}:{})}:layoutDesign,[layoutDesign,nativeAnchor]);
+  const nativeAdvanceKind=pdfSource&&preserveFonts&&preserveSizes?"source":texSource&&useTexType&&texProposal?"adopted":undefined;
+  const nativeAdvanceKey=useMemo(()=>nativeAdvanceKind&&reviewEvidence&&spacingChildren&&nativeAdvanceDesign?JSON.stringify([nativeAdvanceKind,reviewEvidence,reviewProvenance,spacingChildren,nativeAdvanceDesign,nativeAdvanceKind==="source"?continuations:texProposal,approvedTexHistoricalAlias]):"",[nativeAdvanceKind,reviewEvidence,reviewProvenance,spacingChildren,nativeAdvanceDesign,continuations,texProposal,approvedTexHistoricalAlias]);
+  const [nativeAdvanceReview,setNativeAdvanceReview]=useState<{key:string;witness?:NativeAdvanceWitnesses;accepted:boolean;previewAccepted?:boolean}|null>(null),[nativeAdvancePending,setNativeAdvancePending]=useState(false);
+  const nativeAdvanceLatest=useRef("");nativeAdvanceLatest.current=nativeAdvanceKey;
+  const nativeAdvance=nativeAdvanceKey&&nativeAdvanceReview?.key===nativeAdvanceKey?nativeAdvanceReview:null;
+  const selectedNativeAdvance=useMemo(()=>{
+    const w=nativeAdvance?.accepted?nativeAdvance.witness:undefined;
+    if(w&&w.basis===undefined&&w.rows.length&&nativeAdvance?.previewAccepted)return {...w,sourcePreview:true as const};
+    if(!w?.texMarkedGlue?.preview&&!w?.texSentenceGaps&&!w?.rows.some(r=>r.plainRaggedWidthPt!==undefined))return w;
+    const result={...w};
+    if(nativeAdvance?.previewAccepted&&w.rows.some(r=>r.plainRaggedWidthPt!==undefined))result.texPlainPreview=true;
+    if(w.texSentenceGaps)result.texSentenceGaps=nativeAdvance?.previewAccepted?{...w.texSentenceGaps,preview:true}:w.texSentenceGaps;
+    if(w.texMarkedGlue?.preview&&!nativeAdvance?.previewAccepted){const {preview:_,...marked}=w.texMarkedGlue;result.texMarkedGlue=marked;}
+    return result;
+  },[nativeAdvance]);
+  useEffect(()=>{setNativeAdvanceReview(null);setNativeAdvancePending(false);},[nativeAdvanceKey]);
+  async function reviewNativeAdvances(){
+    if(!nativeAdvanceKey||!nativeAdvanceKind||!reviewEvidence||!spacingChildren||!nativeAdvanceDesign||nativeAdvancePending)return;
+    const key=nativeAdvanceKey;setNativeAdvancePending(true);setError("");
+    try{const witness=nativeAdvanceKind==="source"&&pdfSource?await reviewPdfNativeAdvances(pdfSource,reviewEvidence,reviewProvenance,spacingChildren,continuations,nativeAdvanceDesign):
+        nativeAdvanceKind==="adopted"&&texSource&&texProposal&&useTexType?await reviewTexNativeAdoptedAdvances(texSource,reviewEvidence,reviewProvenance,spacingChildren,nativeAdvanceDesign,texProposal,approvedTexHistoricalAlias,undefined,nativeAdvanceDesign.flowPlan?await captureRegionParagraphMetrics({children:spacingChildren,design:nativeAdvanceDesign},{nativePitchInk:true,nativeAdjacentInk:true}):[]):undefined;
+      if(nativeAdvanceLatest.current===key){setNativeAdvanceReview({key,witness,accepted:false});setAccept(false);setConfirmReplace(false);}
+    }catch(e){if(nativeAdvanceLatest.current===key){setNativeAdvanceReview({key,accepted:false});setError(e instanceof Error?e.message:"Could not verify native lexical advances.");}}
+    finally{if(nativeAdvanceLatest.current===key)setNativeAdvancePending(false);}
+  }
+  const nativeMixedDesign=useMemo(()=>layoutDesign?{...layoutDesign,...(selectedNativeAdvance?{nativeAdvanceWitnesses:selectedNativeAdvance}:{})}:layoutDesign,[layoutDesign,selectedNativeAdvance]);
+  const nativeMixedKey=useMemo(()=>pdfSource&&reviewEvidence&&candidate&&spacingChildren&&layoutDesign?.flowPlan&&regionPlan&&regional?.accepted?JSON.stringify([reviewEvidence,reviewProvenance,spacingChildren,nativeMixedDesign,regionPlan,explicitHistoricalFamily,acceptedDateFace]):"",[pdfSource,reviewEvidence,candidate,reviewProvenance,spacingChildren,layoutDesign,nativeMixedDesign,regionPlan,regional,explicitHistoricalFamily,acceptedDateFace]);
+  const [nativeMixedReview,setNativeMixedReview]=useState<{key:string;witness?:NativeMixedBaselines;accepted:boolean}|null>(null),[nativeMixedPending,setNativeMixedPending]=useState(false);
+  const nativeMixedLatest=useRef("");nativeMixedLatest.current=nativeMixedKey;
+  const nativeMixed=nativeMixedKey&&nativeMixedReview?.key===nativeMixedKey?nativeMixedReview:null;
+  useEffect(()=>{setNativeMixedReview(null);setNativeMixedPending(false);},[nativeMixedKey]);
+  async function reviewNativeMixed(){
+    if(!nativeMixedKey||!pdfSource||!reviewEvidence||!candidate||!spacingChildren||!layoutDesign||!nativeMixedDesign||!regionPlan||nativeMixedPending)return;
+    const key=nativeMixedKey;setNativeMixedPending(true);setError("");
+    try{
+      const metrics=await captureRegionParagraphMetrics({children:spacingChildren,design:layoutDesign},{nativePitchInk:true});
+      const witness=proposeNativeMixedBaselines({source:pdfSource,review:reviewEvidence,provenance:reviewProvenance,proofChildren:candidate.children,children:spacingChildren,plan:regionPlan,dates:datePairs,joins:continuations,details:detailPairs},metrics,nativeMixedDesign,dateFaceKey&&acceptedDateFace===dateFaceKey?explicitHistoricalFamily:undefined);
+      if(nativeMixedLatest.current===key){setNativeMixedReview({key,witness,accepted:false});setAccept(false);setConfirmReplace(false);}
+    }catch(e){if(nativeMixedLatest.current===key){setNativeMixedReview({key,accepted:false});setError(e instanceof Error?e.message:"Could not verify native mixed source baseline.");}}
+    finally{if(nativeMixedLatest.current===key)setNativeMixedPending(false);}
+  }
+  const nativePitchDesign=useMemo(()=>layoutDesign?{...layoutDesign,...(nativeAnchor?.accepted&&nativeAnchor.witness?{nativeDisplayBaselines:nativeAnchor.witness}:{}),...(selectedNativeAdvance?{nativeAdvanceWitnesses:selectedNativeAdvance}:{}),...(nativeMixed?.accepted&&nativeMixed.witness?{nativeMixedBaselines:nativeMixed.witness}:{})}:layoutDesign,[layoutDesign,nativeAnchor,selectedNativeAdvance,nativeMixed]);
+  const nativePitchKey=useMemo(()=>pdfSource&&reviewEvidence&&candidate&&spacingChildren&&nativePitchDesign?.flowPlan&&regionPlan&&regional?.accepted?JSON.stringify([reviewEvidence,reviewProvenance,spacingChildren,nativePitchDesign,regionPlan]):"",[pdfSource,reviewEvidence,candidate,reviewProvenance,spacingChildren,nativePitchDesign,regionPlan,regional]);
+  const [nativePitchReview,setNativePitchReview]=useState<{key:string;witness?:NativePitchWitness;accepted:boolean}|null>(null),[nativePitchPending,setNativePitchPending]=useState(false);
+  const nativePitchLatest=useRef("");nativePitchLatest.current=nativePitchKey;
+  const nativePitch=nativePitchKey&&nativePitchReview?.key===nativePitchKey?nativePitchReview:null;
+  useEffect(()=>{setNativePitchReview(null);setNativePitchPending(false);},[nativePitchKey]);
+  async function reviewNativePitch(){
+    if(!nativePitchKey||!pdfSource||!reviewEvidence||!candidate||!spacingChildren||!layoutDesign||!nativePitchDesign||!regionPlan||nativePitchPending)return;
+    const key=nativePitchKey;setNativePitchPending(true);setError("");
+    try{
+      const metrics=await captureRegionParagraphMetrics({children:spacingChildren,design:layoutDesign},{nativePitchInk:true});
+      const witness=proposeNativePitchWitness({source:pdfSource,review:reviewEvidence,provenance:reviewProvenance,proofChildren:candidate.children,children:spacingChildren,plan:regionPlan,dates:datePairs,joins:continuations,details:detailPairs},metrics,nativePitchDesign);
+      if(nativePitchLatest.current===key){setNativePitchReview({key,witness,accepted:false});setAccept(false);setConfirmReplace(false);}
+    }catch(e){if(nativePitchLatest.current===key){setNativePitchReview({key,accepted:false});setError(e instanceof Error?e.message:"Could not verify native PDF line pitch.");}}
+    finally{if(nativePitchLatest.current===key)setNativePitchPending(false);}
+  }
+  const regionNativeKey=useMemo(()=>texSource&&texProposal&&useTexType&&useTexMargins&&texGeometry?.accepted&&reviewEvidence&&candidate&&spacingChildren&&nativePitchDesign?.flowPlan&&(nativePitchDesign.flowPlan.length>1||nativePitchDesign.flowPlan.some(s=>s.mode==="columns"))?JSON.stringify([reviewEvidence,reviewProvenance,spacingChildren,nativePitchDesign,texProposal]):"",[texSource,texProposal,useTexType,useTexMargins,texGeometry,reviewEvidence,candidate,reviewProvenance,spacingChildren,nativePitchDesign]);
+  const [regionNativeReview,setRegionNativeReview]=useState<{key:string;witness?:NativeAuthoredRegions;accepted:boolean}|null>(null),[regionNativePending,setRegionNativePending]=useState(false);
+  const regionNativeLatest=useRef("");regionNativeLatest.current=regionNativeKey;
+  const regionNative=regionNativeKey&&regionNativeReview?.key===regionNativeKey?regionNativeReview:null;
+  useEffect(()=>{setRegionNativeReview(null);setRegionNativePending(false);},[regionNativeKey]);
+  async function reviewNativeRegion(){
+    if(!regionNativeKey||!texSource||!texProposal||!reviewEvidence||!candidate||!spacingChildren||!layoutDesign||!nativePitchDesign||regionNativePending)return;
+    const key=regionNativeKey;setRegionNativePending(true);setError("");
+    try{const metrics=await captureRegionParagraphMetrics({children:spacingChildren,design:nativePitchDesign},{nativePitchInk:true});
+      const witness=proposeNativeAuthoredRegions({source:texSource,review:reviewEvidence,refs:reviewProvenance,proofChildren:candidate.children,children:spacingChildren,typography:texProposal,design:nativePitchDesign,approvedHistoricalAlias:approvedTexHistoricalAlias},metrics);
+      if(regionNativeLatest.current===key){setRegionNativeReview({key,witness,accepted:false});setAccept(false);setConfirmReplace(false);}
+    }catch(e){if(regionNativeLatest.current===key){setRegionNativeReview({key,accepted:false});setError(e instanceof Error?e.message:"Could not verify native authored intervals.");}}
+    finally{if(regionNativeLatest.current===key)setRegionNativePending(false);}
+  }
+  const adjacentDesign=useMemo(()=>nativePitchDesign?{...nativePitchDesign,...(nativePitch?.accepted&&nativePitch.witness?{nativePitchWitness:nativePitch.witness}:{}),...(regionNative?.accepted&&regionNative.witness?{nativeAuthoredRegions:regionNative.witness}:{})}:nativePitchDesign,[nativePitchDesign,nativePitch,regionNative]);
+  const adjacentKey=useMemo(()=>pdfSource&&reviewEvidence&&candidate&&spacingChildren&&adjacentDesign?.flowPlan&&adjacentDesign.flowPlan.length>1&&regionPlan&&regional?.accepted?JSON.stringify([reviewEvidence,reviewProvenance,spacingChildren,adjacentDesign,regionPlan,explicitHistoricalFamily]):"",[pdfSource,reviewEvidence,candidate,reviewProvenance,spacingChildren,adjacentDesign,regionPlan,regional,explicitHistoricalFamily]);
+  const [adjacentReview,setAdjacentReview]=useState<{key:string;witness?:NativePdfAdjacentWitness;accepted:boolean}|null>(null),[adjacentPending,setAdjacentPending]=useState(false);
+  const adjacentLatest=useRef("");adjacentLatest.current=adjacentKey;const adjacent=adjacentKey&&adjacentReview?.key===adjacentKey?adjacentReview:null;
+  useEffect(()=>{setAdjacentReview(null);setAdjacentPending(false);},[adjacentKey]);
+  async function reviewNativeAdjacent(){
+    if(!adjacentKey||!pdfSource||!reviewEvidence||!candidate||!spacingChildren||!layoutDesign||!adjacentDesign||!regionPlan||adjacentPending)return;
+    const key=adjacentKey;setAdjacentPending(true);setError("");
+    try{const metrics=await captureRegionParagraphMetrics({children:spacingChildren,design:layoutDesign},{nativePitchInk:true,nativeAdjacentInk:true});
+      const witness=proposeNativePdfAdjacent({source:pdfSource,review:reviewEvidence,provenance:reviewProvenance,proofChildren:candidate.children,children:spacingChildren,plan:regionPlan,dates:datePairs,joins:continuations,details:detailPairs},metrics,adjacentDesign,explicitHistoricalFamily);
+      if(adjacentLatest.current===key){setAdjacentReview({key,witness,accepted:false});setAccept(false);setConfirmReplace(false);}
+    }catch(e){if(adjacentLatest.current===key){setAdjacentReview({key,accepted:false});setError(e instanceof Error?e.message:"Could not verify adjacent PDF rows.");}}
+    finally{if(adjacentLatest.current===key)setAdjacentPending(false);}
+  }
+  const styledBlankDesign=useMemo(()=>adjacentDesign?{...adjacentDesign,...(adjacent?.accepted&&adjacent.witness?{nativePdfAdjacent:adjacent.witness}:{})}:adjacentDesign,[adjacentDesign,adjacent]);
+  const styledBlankKey=useMemo(()=>pdfSource&&reviewEvidence&&candidate&&spacingChildren&&styledBlankDesign?.flowPlan&&regionPlan&&regional?.accepted?JSON.stringify([reviewEvidence,reviewProvenance,spacingChildren,styledBlankDesign,regionPlan]):"",[pdfSource,reviewEvidence,candidate,reviewProvenance,spacingChildren,styledBlankDesign,regionPlan,regional]);
+  const [styledBlankReview,setStyledBlankReview]=useState<{key:string;witness?:NativeStyledBlankWitness;accepted:boolean}|null>(null),[styledBlankPending,setStyledBlankPending]=useState(false);
+  const styledBlankLatest=useRef("");styledBlankLatest.current=styledBlankKey;const styledBlank=styledBlankKey&&styledBlankReview?.key===styledBlankKey?styledBlankReview:null;
+  useEffect(()=>{setStyledBlankReview(null);setStyledBlankPending(false);},[styledBlankKey]);
+  async function reviewStyledBlanks(){
+    if(!styledBlankKey||!pdfSource||!reviewEvidence||!candidate||!spacingChildren||!layoutDesign||!styledBlankDesign||!regionPlan||styledBlankPending)return;
+    const key=styledBlankKey;setStyledBlankPending(true);setError("");
+    try{const metrics=await captureRegionParagraphMetrics({children:spacingChildren,design:layoutDesign},{nativePitchInk:true});
+      const witness=proposeNativeStyledBlanks({source:pdfSource,review:reviewEvidence,provenance:reviewProvenance,proofChildren:candidate.children,children:spacingChildren,plan:regionPlan,dates:datePairs,joins:continuations,details:detailPairs},metrics,styledBlankDesign);
+      if(styledBlankLatest.current===key){setStyledBlankReview({key,witness,accepted:false});setAccept(false);setConfirmReplace(false);}
+    }catch(e){if(styledBlankLatest.current===key){setStyledBlankReview({key,accepted:false});setError(e instanceof Error?e.message:"Could not verify marked source blanks.");}}
+    finally{if(styledBlankLatest.current===key)setStyledBlankPending(false);}
+  }
+  const spacingDesign=useMemo(()=>styledBlankDesign?{...styledBlankDesign,...(styledBlank?.accepted&&styledBlank.witness?{nativeStyledBlanks:styledBlank.witness}:{})}:styledBlankDesign,[styledBlankDesign,styledBlank]);
   const observedFonts=useMemo(()=>pdfSource?[...new Set([
     ...Object.values(pdfSource.observedFaceNames??{}),
     ...pdfSource.evidence.rows.flatMap(row=>row.observedFont?[row.observedFont]:[]),
@@ -635,14 +911,15 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       {replacementUnavailable&&<FieldDescription>Replacement is unavailable because the saved revision changed, is locked, or has unsaved edits. Reopen review before replacing it.</FieldDescription>}
       </Field>}
       {replace?<Field orientation="horizontal"><Checkbox id="confirm-import-replace" checked={confirmReplace} onCheckedChange={v=>setConfirmReplace(v===true)}/><FieldLabel htmlFor="confirm-import-replace">I confirm replacing the saved resume content and design, including removal of its current portrait. Published revisions are unchanged.</FieldLabel></Field>:<Field><FieldLabel htmlFor="import-resume-name">Resume name</FieldLabel><Input id="import-resume-name" value={name} maxLength={150} onChange={e=>setName(e.target.value)}/></Field>}
-      <Field><FieldLabel htmlFor="import-review-font">Font for editable draft</FieldLabel><NativeSelect id="import-review-font" value={reviewFont} onChange={e=>{setReviewFont(e.target.value);clearTexReview();setPreserveFonts(false);setAccept(false);setConfirmReplace(false);}}>{[...new Set([reviewFont,design.font||"Inter","Inter","Instrument Sans","Noto Sans","Space Grotesk","Source Serif 4",...issues.flatMap(issue=>[issue.fontMatch,issue.proposedFallback].filter((font):font is string=>!!font&&isResumeFont(font))),...(originalEvidence?.rows.flatMap(row=>row.observedFont&&isResumeFont(row.observedFont)?[row.observedFont]:[])??[])])].map(font=><NativeSelectOption key={font} value={font}>{font}</NativeSelectOption>)}</NativeSelect><FieldDescription>Choose a substitute if the original font was not verified.</FieldDescription></Field>
+      <Field><FieldLabel htmlFor="import-review-font">Font for editable draft</FieldLabel><NativeSelect id="import-review-font" value={reviewFont} onChange={e=>{setReviewFont(e.target.value);clearTexReview();setPreserveFonts(false);setAccept(false);setConfirmReplace(false);}}>{[...new Set([reviewFont,design.font||"Inter","Inter","Instrument Sans","Noto Sans","Space Grotesk","Source Serif 4",...Object.keys(historicalPortableFamilies),...issues.flatMap(issue=>[issue.fontMatch,issue.proposedFallback].filter((font):font is string=>!!font&&isResumeFont(font))),...(originalEvidence?.rows.flatMap(row=>row.observedFont&&isResumeFont(row.observedFont)?[row.observedFont]:[])??[])])].map(font=><NativeSelectOption key={font} value={font}>{font}</NativeSelectOption>)}</NativeSelect><FieldDescription>Choose a substitute if the original font was not verified.</FieldDescription></Field>
+      {!!texHistoricalOptions.length&&<Field><FieldLabel htmlFor="review-tex-font-version">Declared TeX font version</FieldLabel><NativeSelect id="review-tex-font-version" value={texHistoricalOptions.includes(texHistoricalChoice)?texHistoricalChoice:""} onChange={e=>{setTexHistoricalChoice(e.target.value);setAcceptedTexType("");setAcceptedTexMargins("");setAcceptedTexDate("");setAcceptedTexGaps("");setAccept(false);setConfirmReplace(false);}}><NativeSelectOption value="">Current declared family (source version unspecified)</NativeSelectOption>{texHistoricalOptions.map(font=><NativeSelectOption key={font} value={font}>{font} — explicitly select this known source version</NativeSelectOption>)}</NativeSelect><FieldDescription>TeX family names do not prove a historical font version. Select a separately licensed version only if you know the source used it. No source font files are imported.</FieldDescription></Field>}
       {texProposal?.linkStyle&&<Field orientation="horizontal"><Checkbox id="review-tex-links" checked={useTexLinks} onCheckedChange={v=>{setAcceptedTexLinks(v===true?texKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-tex-links">Use verified TeX link styling: {texProposal.linkStyle.color}, no underline</FieldLabel><FieldDescription>Literal hyperref colorlinks, matching named accent and zero PDF border were independently recognized. Unknown settings are not inferred.</FieldDescription></Field>}
       {texProposal&&(texProposal.rows.length>0||Object.keys(texProposal.design).length>0)&&<Field>
         <div className="row"><Checkbox id="review-tex-type" checked={useTexType} onCheckedChange={v=>{setAcceptedTexType(v===true?texKey:"");setAcceptedTexGaps("");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-tex-type">Use declared TeX typography ({texProposal.rows.length} rows)</FieldLabel></div>
         <FieldDescription>Exact named local family and literal standard article size settings. Font bytes and actual TeX layout are not inferred.</FieldDescription>
       </Field>}
       {texProposal?.margins&&<Field><div className="row"><Checkbox id="review-tex-margins" checked={useTexMargins} onCheckedChange={v=>{setAcceptedTexMargins(v===true?texKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-tex-margins">Use declared TeX margins: {texProposal.margins.marginTop} / {texProposal.margins.marginRight} / {texProposal.margins.marginBottom} / {texProposal.margins.marginLeft} mm</FieldLabel></div><FieldDescription>Literal top/right/bottom/left geometry, available only with matching reviewed source paper.</FieldDescription></Field>}
-      {texFlow&&<Field><div className="row"><Checkbox id="review-tex-flow" checked={acceptedTexFlow===texFlowKey} onCheckedChange={v=>{setAcceptedTexFlow(v===true?texFlowKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-tex-flow">Preserve authored TeX columns and page breaks</FieldLabel></div><FieldDescription>Exact literal top-aligned columns and page boundaries with independently verified root membership, paper and physical margins. Unsupported or overflowing layout uses ordinary editable flow.</FieldDescription></Field>}
+      {texFlow&&<Field><div className="row"><Checkbox id="review-tex-flow" checked={acceptedTexFlow===texFlowKey} onCheckedChange={v=>{setAcceptedTexFlow(v===true?texFlowKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-tex-flow">Preserve authored TeX columns and page breaks</FieldLabel></div><FieldDescription>Exact literal top-aligned columns and page boundaries with independently verified root membership, paper and physical margins. {texFlow.some(segment=>segment.mode==="columns"&&segment.rightEndInsetPt)?<>Included-file spacing preserves the source right-column inset without narrowing either column. </>:null}Unsupported or overflowing layout uses ordinary editable flow.</FieldDescription></Field>}
       {!!texInlineProposals.length&&<Field><div className="row"><Checkbox id="review-tex-inline" checked={useTexInline} onCheckedChange={v=>{setAcceptedTexInline(v===true?texInlineKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-tex-inline">Preserve authored inline headings ({texInlineProposals.length})</FieldLabel></div><FieldDescription>Exact literal source heading continues the preceding paragraph in the same reviewed region. The heading retains its own editable section and typography; text wraps naturally.</FieldDescription></Field>}
       {texProposal?.date&&<Field><div className="row"><Checkbox id="review-tex-date" checked={useTexDate} onCheckedChange={v=>{setAcceptedTexDate(v===true?texKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-tex-date">Use verified TeX date typography: {texProposal.date.font} · {texProposal.date.size} pt{texProposal.date.italic?" · italic":""}</FieldLabel></div><FieldDescription>Every separately staged date uses the same literal source font and size.</FieldDescription></Field>}
       {!!texProposal?.gaps.length&&<Field><div className="row"><Checkbox id="review-tex-gaps" disabled={!useTexType} checked={useTexGaps} onCheckedChange={v=>{setAcceptedTexGaps(v===true?texKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-tex-gaps">Use declared TeX list spacing ({texProposal.gaps.length} gaps)</FieldLabel></div><FieldDescription>Only literal fixed gaps between independently verified adjacent editable rows. Requires reviewed source typography.</FieldDescription></Field>}
@@ -681,12 +958,19 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       </TransferFinding>)}
       {sides&&<Field><div className="row"><Checkbox id="review-source-sides" checked={acceptedSides===sidesKey} onCheckedChange={v=>{setAcceptedSides(v===true?sidesKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-sides">Use verified source side insets: {sides.leftMm} / {sides.rightMm} mm</FieldLabel></div><FieldDescription>Repeated left edge and independently reviewed aligned date cells support these physical margins. Overrides the single observed-left choice when accepted.</FieldDescription></Field>}
       {spacingKey&&<Field><FieldLabel>Source spacing review</FieldLabel><FieldDescription>Measure the editable candidate against independently verified source baselines. Only positive bounded gaps and a measured top inset are proposed.</FieldDescription><Button variant="outline" disabled={spacingPending||busy} onClick={()=>void reviewSourceSpacing()}>{spacingPending?"Measuring source spacing…":"Review measured source spacing"}</Button>{spacing&&(spacing.gaps.length||spacing.top||spacing.compact?<><TransferSummary items={[...(spacing.compact?[{label:"Compact first display rows",value:"Verified line heights "+spacing.compact.firstLineHeight+" / "+spacing.compact.secondLineHeight+"; measured nonoverlapping ink"}]:[]),...spacing.gaps.map(p=>({label:p.blockId,value:p.sourcePitch.toFixed(2)+" pt source · "+p.candidatePitch.toFixed(2)+" pt candidate · "+p.spaceBefore.toFixed(2)+" pt gap"})),...(spacing.top?[{label:"Top inset",value:spacing.top.marginTopMm+" mm"}]:[])]}/>{(!!spacing.gaps.length||!!spacing.compact)&&<div className="row"><Checkbox id="review-source-gaps" checked={spacing.accepted} onCheckedChange={v=>{setSpacingReview({...spacing,accepted:v===true,topAccepted:spacing.compact&&v!==true?false:spacing.topAccepted});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-gaps">Use reviewed source spacing ({spacing.gaps.length} gaps{spacing.compact?" + compact leading":""})</FieldLabel></div>}{spacing.top&&<div className="row"><Checkbox id="review-source-top" disabled={!!spacing.compact&&!spacing.accepted} checked={spacing.topAccepted} onCheckedChange={v=>{setSpacingReview({...spacing,topAccepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-top">Use measured source top inset: {spacing.top.marginTopMm} mm</FieldLabel></div>}</>:<FieldDescription>No adjacent rows met the measured spacing safeguards.</FieldDescription>)}</Field>}
-      {regionalKey&&<Field><FieldLabel>Regional source spacing</FieldLabel><FieldDescription>Measure each independently reviewed region on its actual editable page. Proposes bounded line spacing and nonnegative gaps only; never crops or shrinks text.</FieldDescription><Button variant="outline" disabled={regionalPending||busy} onClick={()=>void reviewRegionalSpacing()}>{regionalPending?"Measuring regional spacing…":"Review measured regional spacing"}</Button>{regional&&(regional.pitch.length||regional.gaps.length||regional.top.length||regional.panel.length?<><TransferSummary items={[{label:"Repeated verified line pitches",value:String(regional.pitch.length)},{label:"Measured adjacent gaps",value:String(regional.gaps.length)},{label:"Verified page top insets",value:String(regional.top.length)},{label:"Measured panel edges",value:String(regional.panel.length)}]}/><div className="row"><Checkbox id="review-regional-spacing" checked={regional.accepted} onCheckedChange={v=>{setRegionalReview({...regional,accepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-regional-spacing">Use reviewed regional spacing ({regional.pitch.length} pitches, {regional.gaps.length} gaps, {regional.top.length} page insets, {regional.panel.length} panel edges)</FieldLabel></div></>:<FieldDescription>No regional rows met the measured spacing safeguards.</FieldDescription>)}</Field>}
+      {nativeMixedKey&&<Field><FieldLabel>Word mixed source baseline review</FieldLabel><FieldDescription>Verify the source baseline pitch of mixed historical text against its adjacent source rows. Word uses this only with exact reviewed historical font embedding.</FieldDescription><Button variant="outline" disabled={nativeMixedPending||busy} onClick={()=>void reviewNativeMixed()}>{nativeMixedPending?"Verifying mixed source baseline…":"Review native Word mixed baselines"}</Button>{nativeMixed&&(nativeMixed.witness?<div className="row"><Checkbox id="review-native-mixed" checked={nativeMixed.accepted} onCheckedChange={v=>{setNativeMixedReview({...nativeMixed,accepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-native-mixed">Use verified native Word mixed baselines ({nativeMixed.witness.rows.length} rows){nativeMixed.witness.rows.some(r=>r.exitDateBasis==="explicit-adopted-date")?" · includes selected date face (source date font version unverified)":""}</FieldLabel></div>:<FieldDescription>No mixed source rows met the native adjacent baseline safeguards.</FieldDescription>)}</Field>}
+      {styledBlankKey&&<Field><FieldLabel>Word marked PDF lexical review</FieldLabel><FieldDescription>Compare the exact independently measured source word positions and existing literal spaces on a complete source line. Native Word may adjust verified editable blank advances without moving links or underlines, or forcing a wrap.</FieldDescription><Button variant="outline" disabled={styledBlankPending||busy} onClick={()=>void reviewStyledBlanks()}>{styledBlankPending?"Verifying marked PDF blanks…":"Review native Word marked PDF blanks"}</Button>{styledBlank&&(styledBlank.witness?<div className="row"><Checkbox id="review-native-styled-blanks" checked={styledBlank.accepted} onCheckedChange={v=>{setStyledBlankReview({...styledBlank,accepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-native-styled-blanks">Use verified native Word marked PDF blanks ({styledBlank.witness.rows.length} rows)</FieldLabel></div>:<FieldDescription>No marked PDF rows met the native blank safeguards.</FieldDescription>)}</Field>}
+      {adjacentKey&&<Field><FieldLabel>Word adjacent PDF row review</FieldLabel><FieldDescription>Compare independently measured source rows with the exact editor line counts. Word may use bounded positive paragraph-gap rounding without forcing wrapping or changing fonts.</FieldDescription><Button variant="outline" disabled={adjacentPending||busy} onClick={()=>void reviewNativeAdjacent()}>{adjacentPending?"Verifying adjacent PDF rows…":"Review native Word adjacent PDF rows"}</Button>{adjacent&&(adjacent.witness?<div className="row"><Checkbox id="review-native-pdf-adjacent" checked={adjacent.accepted} onCheckedChange={v=>{setAdjacentReview({...adjacent,accepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-native-pdf-adjacent">Use verified native Word adjacent PDF rows ({adjacent.witness.pairs.length} intervals)</FieldLabel></div>:<FieldDescription>No adjacent PDF rows met the native interval safeguards.</FieldDescription>)}</Field>}
+      {regionNativeKey&&<Field><FieldLabel>Word authored interval review</FieldLabel><FieldDescription>Review literal authored paragraph intervals and actual loaded editor geometry, including supported shaded left-panel intervals and a right-column entry, and on separate pages. Native Word may preserve proportional pitch and bounded positive gaps without fixing text wraps. A verified open ordinary prefix may use the exact adopted font’s natural advances with bounded editable half-point rounding compensation; no source wrap is inferred.</FieldDescription><Button variant="outline" disabled={regionNativePending||busy} onClick={()=>void reviewNativeRegion()}>{regionNativePending?"Verifying authored intervals…":"Review native Word authored intervals"}</Button>{regionNative&&(regionNative.witness?<div className="row"><Checkbox id="review-native-authored-regions" checked={regionNative.accepted} onCheckedChange={v=>{setRegionNativeReview({...regionNative,accepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-native-authored-regions">Use verified native Word authored intervals ({regionNative.witness.groups.reduce((n,g)=>n+g.rows.length+(g.terminalMarked||g.terminalEntry?1:0),0)+(regionNative.witness.rightEntries?.length??0)+(regionNative.witness.rightEntries?.filter(e=>e.exit).length??0)} rows{regionNative.witness.groups.some(g=>g.region==="left")?"; includes shaded left panel":""}{regionNative.witness.rightEntries?.some(e=>e.exit)?"; includes cumulative mixed-to-role interval":""}{regionNative.witness.groups.some(g=>g.terminalMarked)?"; includes source-modeled marked terminal":""}{regionNative.witness.groups.some(g=>g.terminalEntry)?"; includes terminal first-baseline":""}{regionNative.witness.groups.some(g=>g.terminalEntry?.naturalPrefix)?"; includes open ordinary prefix natural advances":""})</FieldLabel></div>:<FieldDescription>No authored intervals met the native region safeguards.</FieldDescription>)}</Field>}
+      {nativePitchKey&&<Field><FieldLabel>Word source line pitch review</FieldLabel><FieldDescription>Compare independently measured PDF line counts and baselines with the exact editable preview. Word may use bounded proportional pitch rounding with exact historical font embedding; line wrapping remains editable and receiving applications may differ.</FieldDescription><Button variant="outline" disabled={nativePitchPending||busy} onClick={()=>void reviewNativePitch()}>{nativePitchPending?"Verifying source line pitch…":"Review native Word line pitch"}</Button>{nativePitch&&(nativePitch.witness?<div className="row"><Checkbox id="review-native-pitch" checked={nativePitch.accepted} onCheckedChange={v=>{setNativePitchReview({...nativePitch,accepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-native-pitch">Use verified native Word line pitch ({nativePitch.witness.groups.reduce((n,g)=>n+g.rows.length,0)} rows)</FieldLabel></div>:<FieldDescription>No PDF source line groups met the native pitch safeguards.</FieldDescription>)}</Field>}
+      {nativeAdvanceKey&&<Field><FieldLabel>{nativeAdvanceKind==="adopted"?"Word adopted font metrics":"Word source lexical advances"}</FieldLabel><FieldDescription>{nativeAdvanceKind==="adopted"?"Review the chosen exact licensed font’s natural advances and, where proved, the literal TeX first-pass glue model for Word. A separate option can use marked source-derived spaces in the fixed-paper preview and PDF when actual loaded geometry verifies them. This does not establish the original TeX font version. Text, marks, fonts and LaTeX source remain unchanged.":"Review exact source natural-word advances for editable Word's half-point rounding. A separate option also verifies loaded browser word advances against source positions. Source text, fonts and LaTeX stay unchanged."}</FieldDescription><Button variant="outline" disabled={nativeAdvancePending||busy} onClick={()=>void reviewNativeAdvances()}>{nativeAdvancePending?"Verifying native advances…":nativeAdvanceKind==="adopted"?"Review native Word adopted font metrics":"Review native Word lexical advances"}</Button>{nativeAdvance&&(nativeAdvance.witness?<div className="row"><Checkbox id="review-native-advances" checked={nativeAdvance.accepted} onCheckedChange={v=>{setNativeAdvanceReview({...nativeAdvance,accepted:v===true,previewAccepted:v===true&&nativeAdvance.previewAccepted});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-native-advances">{nativeAdvanceKind==="adopted"?"Use verified native Word adopted font metrics":"Use verified native Word lexical advances"} ({nativeAdvance.witness.rows.length+(nativeAdvance.witness.titleRows?.length??0)+(nativeAdvance.witness.texGlue?.rows.length??0)+(nativeAdvance.witness.texMarkedGlue?.rows.length??0)+(nativeAdvance.witness.texLinkedBullets?.length??0)} rows{nativeAdvance.witness.texGlue?"; "+nativeAdvance.witness.texGlue.rows.length+" adopted literal TeX glue":""}{nativeAdvance.witness.texMarkedGlue?"; "+nativeAdvance.witness.texMarkedGlue.rows.length+" adopted marked TeX glue":""})</FieldLabel></div>:<FieldDescription>{nativeAdvanceKind==="adopted"?"No adopted font rows met the native advance safeguards.":"No source lexical rows met the native advance safeguards."}</FieldDescription>)}{nativeAdvance?.accepted&&(nativeAdvance.witness?.texMarkedGlue?.preview||nativeAdvance.witness?.texSentenceGaps||nativeAdvance.witness?.rows.some(r=>r.plainRaggedWidthPt!==undefined))&&<><div className="row"><Checkbox id="review-marked-preview" checked={nativeAdvance.previewAccepted===true} onCheckedChange={v=>{setNativeAdvanceReview({...nativeAdvance,previewAccepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-marked-preview">{nativeAdvance.witness?.texMarkedGlue?.preview?(nativeAdvance.witness?.texSentenceGaps?"Use source-modeled marked, plain and sentence spacing in preview and PDF":"Use source-modeled marked spacing in preview and PDF"):"Use source-modeled plain and sentence spacing in preview and PDF"}</FieldLabel></div><FieldDescription>The exact selected font and literal TeX model must agree with the loaded paper preview, including verified one-line titles and linked items. Eligible verified plain rows use real selectable vector text in the live paper layout; selecting and editing blocks works normally. Separate date cells, links and styling remain unchanged. Unsupported layouts retain ordinary spacing and text. This does not change text, marks or the native Word proof.</FieldDescription></>}{nativeAdvance?.accepted&&nativeAdvance.witness?.basis===undefined&&!!nativeAdvance.witness?.rows.length&&layoutDesign?.flowPlan?.some(s=>s.mode==="single")&&<><div className="row"><Checkbox id="review-source-lexical-preview" checked={nativeAdvance.previewAccepted===true} onCheckedChange={v=>{setNativeAdvanceReview({...nativeAdvance,previewAccepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-lexical-preview">Use verified source lexical spacing in preview and PDF</FieldLabel></div><FieldDescription>Restore independently measured source word origins with small positive literal blank advances only where the exact loaded font and ordinary line membership verify them. Unsupported rows keep ordinary rendering.</FieldDescription></>}</Field>}
+      {nativeAnchorKey&&<Field><FieldLabel>Word display baseline review</FieldLabel><FieldDescription>Verify source title and subtitle baselines, and complete literal authored flow or adjacent contact when independently corroborated, for editable Word; the current preview, PDF and LaTeX stay unchanged.</FieldDescription><Button variant="outline" disabled={nativeAnchorPending||busy} onClick={()=>void reviewNativeAnchor()}>{nativeAnchorPending?"Verifying source display…":"Review native Word display baselines"}</Button>{nativeAnchor&&(nativeAnchor.witness?<div className="row"><Checkbox id="review-native-anchor" checked={nativeAnchor.accepted} onCheckedChange={v=>{setNativeAnchorReview({...nativeAnchor,accepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-native-anchor">Use verified native Word display baselines</FieldLabel>{nativeAnchor.witness.authoredFlow&&<FieldDescription>Complete literal authored flow verified for {nativeAnchor.witness.authoredFlow.rows.length+2} rows. Uses the adopted pinned font metrics, not a claim about the original font bytes.</FieldDescription>}</div>:<FieldDescription>No source display rows met the native baseline safeguards.</FieldDescription>)}</Field>}
+      {regionalKey&&<Field><FieldLabel>Regional source spacing</FieldLabel><FieldDescription>Measure each independently reviewed region on its actual editable page. Proposes bounded line spacing and nonnegative gaps only; never crops or shrinks text.</FieldDescription><Button variant="outline" disabled={regionalPending||busy} onClick={()=>void reviewRegionalSpacing()}>{regionalPending?"Measuring regional spacing…":"Review measured regional spacing"}</Button>{regional&&(regional.pitch.length||regional.gaps.length||regional.top.length||regional.panel.length||regional.display.length||regional.third.length?<><TransferSummary items={[{label:"Repeated verified line pitches",value:String(regional.pitch.length)},{label:"Measured adjacent gaps",value:String(regional.gaps.length)},{label:"Verified page top insets",value:String(regional.top.length)},{label:"Measured panel edges",value:String(regional.panel.length)},{label:"Verified first display boxes",value:String(regional.display.length)},{label:"Verified native lead baseline pitches",value:String(regional.third.length)}]}/><div className="row"><Checkbox id="review-regional-spacing" checked={regional.accepted} onCheckedChange={v=>{setRegionalReview({...regional,accepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-regional-spacing">Use reviewed regional spacing ({regional.pitch.length} pitches, {regional.gaps.length} gaps, {regional.top.length} page insets, {regional.panel.length} panel edges)</FieldLabel></div></>:<FieldDescription>No regional rows met the measured spacing safeguards.</FieldDescription>)}</Field>}
       {!!underlineProposals.length&&<Field><div className="row"><Checkbox id="review-plain-underlines" checked={acceptedUnderline===underlineKey} onCheckedChange={v=>{setAcceptedUnderline(v===true?underlineKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-plain-underlines">Use verified source underlines ({underlineProposals.length} text runs)</FieldLabel></div><FieldDescription>Only independently measured source strokes matching exact non-link glyph spans. Original text and links are unchanged.</FieldDescription></Field>}
       {!!markerProposals.length&&<Field><div className="row"><Checkbox id="review-source-marker" checked={acceptedMarker===markerKey} onCheckedChange={v=>{setAcceptedMarker(v===true?markerKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-marker">Use verified source bullet marker geometry ({markerProposals.length} items)</FieldLabel></div><FieldDescription>Exact separate marker and body glyph boxes, unchanged reviewed bullets and verified selected face/size in the same source region. Unsupported markers keep the existing list style.</FieldDescription></Field>}
       {!!justificationProposals.length&&<Field><div className="row"><Checkbox id="review-source-justification" checked={acceptedJustification===justificationKey} onCheckedChange={v=>{setAcceptedJustification(v===true?justificationKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-justification">Use verified source justification ({justificationProposals.length} paragraphs)</FieldLabel></div><FieldDescription>Independent exact word advances and repeated regional right edges support justification. No font resizing or forced wrapping.</FieldDescription></Field>}
       {!!pitchProposals.length&&<Field><div className="row"><Checkbox id="review-source-pitch" checked={acceptedPitch===pitchKey} onCheckedChange={v=>{setAcceptedPitch(v===true?pitchKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-pitch">Use reviewed source line pitch ({pitchProposals.length} paragraphs)</FieldLabel></div><FieldDescription>Verified source baselines of explicitly joined lines with the same measured bundled face and size. This does not force wrapping or page breaks.</FieldDescription></Field>}
-      {dateFace&&<Field><div className="row"><Checkbox id="review-date-face" checked={acceptedDateFace===dateFaceKey} onCheckedChange={v=>{setAcceptedDateFace(v===true?dateFaceKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-date-face">Use verified source date typography: {dateFace.font} · {dateFace.size} pt{dateFace.italic?" · italic":""}{dateFace.color?" · "+dateFace.color:""}</FieldLabel></div><FieldDescription>Every attached date independently matches the same bundled regular face and source size. Date color is included only when every attached date has the same verified glyph ink. Mixed or edited dates keep the existing style.</FieldDescription></Field>}
+      {dateFace&&<Field><div className="row"><Checkbox id="review-date-face" checked={acceptedDateFace===dateFaceKey} onCheckedChange={v=>{setAcceptedDateFace(v===true?dateFaceKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-date-face">{explicitHistoricalFamily===dateFace.font?"Use source date typography with explicitly selected font version: ":"Use verified source date typography: "}{dateFace.font} · {dateFace.size} pt{dateFace.italic?" · italic":""}{dateFace.color?" · "+dateFace.color:""}</FieldLabel></div><FieldDescription>Every attached date independently matches the same bundled regular face and source size. An explicitly selected historical version is not independently inferred from the date source. Date color is included only when every attached date has the same verified glyph ink. Mixed or edited dates keep the existing style.</FieldDescription></Field>}
       {observedFonts.length>0&&<Collapsible><CollapsibleTrigger asChild><Button variant="ghost">Review observed font mappings ({observedFonts.length})</Button></CollapsibleTrigger><CollapsibleContent>
         {observedFonts.map(name=>{const suggestion=pdfFontSuggestion(name);return <TransferFinding severity="warning" title="Source font" key={name}>
           <TransferSummary items={[{label:"Observed face",value:name},{label:"Closest local option",value:suggestion?.family??reviewFont},{label:"Basis",value:suggestion?.basis??"Unknown font; use the selected fallback, not a verified match."}]}/>
@@ -694,8 +978,14 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
         </TransferFinding>})}
       </CollapsibleContent></Collapsible>}
       {pdfSource?.observedFaceNames&&<Field>
-        {fontProposals.length>0&&<div className="row"><Checkbox id="preserve-import-fonts" checked={preserveFonts} onCheckedChange={v=>{setPreserveFonts(v===true);setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-fonts">Use exact-name bundled source faces ({fontProposals.length} rows)</FieldLabel></div>}
+        {fontProposals.length>0&&<div className="row"><Checkbox id="preserve-import-fonts" checked={preserveFonts} onCheckedChange={v=>{setPreserveFonts(v===true);if(v!==true){setAcceptedHistorical("");setExplicitHistorical(null);}setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-fonts">Use exact-name bundled source faces ({fontProposals.length} rows)</FieldLabel></div>}
         <FieldDescription>{fontProposals.length>0?([ ...new Set(fontProposals.map(p=>p.name)) ].join(", ")+". "):""}Embedded font names matched to local bundled families, weights and italic faces; not proof of font version or exact glyph metrics. Mixed, changed, unsupported or inherited rows keep the selected draft font. No font files are imported.</FieldDescription>
+      </Field>}
+      {!!historicalOptions.length&&<Field><FieldLabel>Source font versions</FieldLabel>
+        {!!historicalProposals.length&&<div className="row"><Checkbox id="review-pdf-historical-versions" disabled={!preserveFonts} checked={!!preserveFonts&&acceptedHistorical===historicalKey} onCheckedChange={v=>{setAcceptedHistorical(v===true?historicalKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-pdf-historical-versions">Use corroborated historical source versions ({historicalProposals.length} rows)</FieldLabel></div>}
+        {!!historicalProposals.length&&<TransferSummary items={[...new Set(historicalProposals.map(p=>p.familyKey))].map(family=>({label:family,value:historicalProposals.filter(p=>p.familyKey===family).length+" reviewed rows"}))}/>}
+        <FieldDescription>Version metadata and independently measured glyph widths support these candidates. Uncorroborated or mixed faces keep their current reviewed family; no embedded source font binaries are imported.</FieldDescription>
+        <FieldLabel htmlFor="review-pdf-explicit-font-version">Explicit choice for unresolved face versions</FieldLabel><NativeSelect id="review-pdf-explicit-font-version" disabled={!preserveFonts} value={explicitHistoricalFamily??""} onChange={e=>{setExplicitHistorical(e.target.value?{key:historicalKey,family:e.target.value}:null);setAccept(false);setConfirmReplace(false);}}><NativeSelectOption value="">Keep unresolved faces at their current version</NativeSelectOption>{historicalOptions.map(family=><NativeSelectOption key={family} value={family}>{family} — I know my source used this version</NativeSelectOption>)}</NativeSelect><FieldDescription>An explicit choice also covers reviewed compatible face styles and separately accepted date and right-side detail typography where automatic evidence was insufficient. Changing the font requires remeasurement of layout.</FieldDescription>
       </Field>}
       {emphasisProposals.length>0&&<Field><div className="row"><Checkbox id="preserve-import-emphasis" checked={preserveEmphasis} onCheckedChange={v=>{setPreserveEmphasis(v===true);setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-emphasis">Use verified mixed source emphasis ({emphasisProposals.length} rows)</FieldLabel></div>
         <FieldDescription>Only exact same-family 400/700 face spans map to editable bold and italic. Other weights, families and unsupported decorations are not inferred; text, run boundaries and link targets stay unchanged.</FieldDescription>
@@ -709,7 +999,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       {linkAccent&&<Field orientation="horizontal"><Checkbox id="preserve-import-link-accent" checked={acceptedLinkAccent===linkAccentKey} onCheckedChange={v=>{setAcceptedLinkAccent(v===true?linkAccentKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-import-link-accent">Use verified source link accent: {linkAccent.color} ({linkAccent.count} links)</FieldLabel><FieldDescription>Every exact source link has this same measured text color. This changes the template accent too.</FieldDescription></Field>}
       {texGeometryKey&&<Field><FieldLabel>Authored TeX spacing and rules</FieldLabel><FieldDescription>Measure relative, explicitly declared paragraph baseline spacing and literal section rules in the actual editable candidate. Preserve text size and natural wrapping.</FieldDescription><Button variant="outline" disabled={texGeometryPending||busy} onClick={()=>void reviewTexGeometry()}>{texGeometryPending?"Measuring authored TeX layout…":"Review measured authored TeX layout"}</Button>{texGeometry&&(texGeometry.pitch.length||texGeometry.gaps.length||texGeometry.dividers.length||texGeometry.itemize?.length||texGeometry.plan?<><TransferSummary items={[{label:"Compact verified display rows",value:String(texGeometry.pitch.length)},{label:"Measured normal-flow gaps",value:String(texGeometry.gaps.length)},{label:"Literal authored dividers",value:String(texGeometry.dividers.length)}]}/><div className="row"><Checkbox id="review-tex-measured-layout" checked={texGeometry.accepted} onCheckedChange={v=>{setTexGeometryReview({...texGeometry,accepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-tex-measured-layout">Use reviewed authored TeX layout ({texGeometry.gaps.length} gaps, {texGeometry.dividers.length} rules)</FieldLabel></div></>:<FieldDescription>No authored layout rows met the measured safeguards.</FieldDescription>)}</Field>}
       {trackingKey&&<Field><Button variant="outline" disabled={trackingPending||busy} onClick={()=>void reviewTracking()}>{trackingPending?"Measuring source letter spacing…":"Review measured source letter spacing"}</Button><FieldDescription>Use normal glyph spacing only when the verified loaded face's natural width matches the unchanged source. No font resizing or forced fit.</FieldDescription>{tracking&&(tracking.proposals.length?<div className="row"><Checkbox id="review-source-tracking" checked={tracking.accepted} onCheckedChange={v=>{setTrackingReview({...tracking,accepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-tracking">Use verified source letter spacing ({tracking.proposals.length} rows)</FieldLabel></div>:<FieldDescription>No headings met the measured letter spacing safeguards.</FieldDescription>)}</Field>}
-      {wordSpaceKey&&<Field><Button variant="outline" disabled={wordSpacePending||busy} onClick={()=>void reviewWordSpaces()}>{wordSpacePending?"Measuring source word spacing…":"Review measured source word spacing"}</Button><FieldDescription>Keep independently measured source blanks at the original width, with the same loaded font and text. Linked spaces stay within the original hyperlink; Word keeps editable whitespace.</FieldDescription>{wordSpaces&&(wordSpaces.proposals.length?<><TransferSummary items={wordSpaces.proposals.map(p=>({label:"Verified source row",value:String(p.spaces.length)+" spaces"+(p.wordEvidence?" · "+p.wordEvidence.words+" independently measured words":"")}))}/><div className="row"><Checkbox id="review-source-word-spacing" checked={wordSpaces.accepted} onCheckedChange={v=>{setWordSpaceReview({...wordSpaces,accepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-word-spacing">Use verified source word spacing ({wordSpaces.proposals.length} rows)</FieldLabel></div></>:<><FieldDescription>No source rows met the measured word spacing safeguards.</FieldDescription><FieldDescription>{wordSpaces.measured} same-face rows measured; {wordSpaces.eligible} met source proof before remeasurement.</FieldDescription></>)}</Field>}
+      {wordSpaceKey&&<Field><Button variant="outline" disabled={wordSpacePending||busy} onClick={()=>void reviewWordSpaces()}>{wordSpacePending?"Measuring source word spacing…":"Review measured source word spacing"}</Button><FieldDescription>Keep independently measured source blanks at the original width, with the same loaded font and text. Linked spaces stay within the original hyperlink; Word keeps editable whitespace.</FieldDescription>{wordSpaces&&(wordSpaces.proposals.length||wordSpaces.joined.length?<><TransferSummary items={[...wordSpaces.proposals.map(p=>({label:"Verified source row",value:String(p.spaces.length)+" spaces"+(p.wordEvidence?" · "+p.wordEvidence.words+" independently measured words":"")})),...wordSpaces.joined.map(p=>({label:"Verified joined source lines",value:String(p.spaces.length)+" compressed spaces · "+p.sourceLines.length+" measured lines"}))]}/><div className="row"><Checkbox id="review-source-word-spacing" checked={wordSpaces.accepted} onCheckedChange={v=>{setWordSpaceReview({...wordSpaces,accepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-word-spacing">Use verified source word spacing ({wordSpaces.proposals.length} rows, {wordSpaces.joined.length} joined paragraphs)</FieldLabel></div></>:<><FieldDescription>No source rows met the measured word spacing safeguards.</FieldDescription><FieldDescription>{wordSpaces.measured} same-face rows measured; {wordSpaces.eligible} isolated rows and {wordSpaces.joinedEligible} joined paragraphs met source proof before remeasurement.</FieldDescription></>)}</Field>}
       {dividerProofs.length>0&&<Field><Button variant="ghost" disabled={dividerPending} onClick={reviewSourceDividers}>Review measured source dividers</Button><FieldDescription>Only full-width horizontal strokes tied to an unchanged source heading and selected insets. The candidate's linebox determines normal-flow spacing, not absolute PDF coordinates.</FieldDescription>
       {divider&&divider.proposals.length>0&&<div className="row"><Checkbox id="preserve-source-dividers" checked={divider.accepted} onCheckedChange={v=>{setDividerReview({...divider,accepted:v===true});setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="preserve-source-dividers">Use reviewed source dividers ({divider.proposals.length} rows)</FieldLabel></div>}
       {divider&&divider.proposals.length===0&&<FieldDescription>No source dividers met the measured spacing safeguards.</FieldDescription>}

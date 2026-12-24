@@ -1,3 +1,4 @@
+import { isHistoricalFontAsset } from "./packages/fonts/historical.ts";
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { sitePage } from "./server/pages.ts";
@@ -55,7 +56,7 @@ function configureLocal(
             DB,
             ASSETS:{async fetch(request){
               const path=new URL(request.url).pathname;
-              if(!isPortableFontAsset(path))return new Response(null,{status:404});
+              if(!isPortableFontAsset(path)&&!isHistoricalFontAsset(path))return new Response(null,{status:404});
               return new Response(new Uint8Array(await readFile(resolve(assetRoot,"."+path))));
             }},
             JOBOS_RESUME_TRANSFER_ORIGINS: process.env.JOBOS_RESUME_TRANSFER_ORIGINS,

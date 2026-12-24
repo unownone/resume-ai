@@ -88,14 +88,14 @@ export function classifyPdfSourceRegions(source:PdfEvidence):PdfSourceRegion[]|u
  return out;
 }
 type Provenance={sourceId:string;blockId:string;page?:number};
-type ReviewTransforms={dates?:readonly DatePair[];continuations?:readonly ContinuationPair[];details?:readonly TrailingDetailPair[]};
+type ReviewTransforms={dates?:readonly DatePair[];continuations?:readonly ContinuationPair[];details?:readonly TrailingDetailPair[];allowSinglePage?:boolean};
 const shape=(nodes:readonly ResumeNode[]):unknown=>nodes.map(n=>({id:n.id,type:n.type,text:n.text,richText:n.richText,dates:n.dates,trailingDetail:n.trailingDetail,kind:n.kind,hidden:!!n.hidden,children:shape(n.children??[])}));
 
 /** Propose root-group assignments only against the exact staged review. No
  * source IDs are discarded except independently replayed joins/date cells. */
 export function proposePdfEditableFlow(source:PdfEvidence,review:ImportEvidence,provenance:readonly Provenance[],children:readonly ResumeNode[],transforms:ReviewTransforms={}):EditableFlowPlan|undefined{
  if(review.format!=="pdf")return;
- const regions=classifyPdfSourceRegions(source);if(!regions?.some(r=>r.mode==="columns"))return;
+ const regions=classifyPdfSourceRegions(source);if(!regions||!regions.some(r=>r.mode==="columns")&&!(transforms.allowSinglePage===true&&regions.length===1&&regions[0].mode==="single"))return;
  const staged=stageImport(review);
  if(!same(shape(children),shape(staged.children))||!same(provenance.map(({sourceId,blockId,page})=>({sourceId,blockId,page})),staged.provenance.map(({sourceId,blockId,page})=>({sourceId,blockId,page}))))return;
  const location=new Map<string,string>();

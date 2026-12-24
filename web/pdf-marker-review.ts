@@ -1,3 +1,4 @@
+import {resolvePdfReviewedFace} from "./historical-font-review.ts";
 import {continuationSourceIds} from "./pdf-continuation-review.ts";
 import type {ResumeNode} from "../packages/domain/types.ts";
 import type {ImportEvidence} from "../server/import-evidence.ts";
@@ -36,10 +37,11 @@ export function proposePdfMarkerGeometry(source:PdfFontEvidence,review:ImportEvi
   const marker=spans.filter(s=>s.start===0&&s.end===1&&s.text==='•');
   const body=spans.filter(s=>s.start===prefix&&s.text.trim()===s.text&&s.end>s.start&&text(original).slice(s.start,s.end)===s.text);
   if(marker.length!==1||body.length!==1)return [];
-  const m=marker[0],b=body[0],size=geometry.measuredSizePt,face=m.faceName&&exactBundledPdfFace(m.faceName);
+  const m=marker[0],b=body[0],size=geometry.measuredSizePt;
+  const mapping=provenance.filter(p=>p.sourceId===row.sourceId&&p.page===row.page),node=mapping.length===1?byId.get(mapping[0].blockId):undefined;
+  const face=resolvePdfReviewedFace(source,claims.length?continuationSourceIds(claims[0]):[row.sourceId],m.faceName,node?.typography?.font);
   if(!face||!m.color||!b.color||!/^#[0-9a-f]{6}$/iu.test(m.color)||!/^#[0-9a-f]{6}$/iu.test(b.color)||m.faceName!==b.faceName||m.sizePt!==size||b.sizePt!==size||!m.bbox.every(Number.isFinite)||!b.bbox.every(Number.isFinite)||
     Math.abs(m.bbox[0]-geometry.bbox[0])>.05||Math.abs(m.bbox[3]-geometry.bbox[3])>.05||Math.abs(b.bbox[3]-geometry.bbox[3])>.05||b.bbox[0]-m.bbox[2]<.25)return [];
-  const mapping=provenance.filter(p=>p.sourceId===row.sourceId&&p.page===row.page),node=mapping.length===1?byId.get(mapping[0].blockId):undefined;
   if(!node||node.type!=="bullet"||node.text!==text(row)||node.typography?.font!==face.font||node.typography.weight!==face.weight||!!node.typography.italic!==face.italic||node.typography.size!==size||provenance.filter(p=>p.blockId===node.id).length!==1)return [];
   const markerInset=m.bbox[0]-anchor,indent=(b.bbox[0]-anchor)/size;
   if(markerInset<0||markerInset>30||indent<.3||indent>8)return [];

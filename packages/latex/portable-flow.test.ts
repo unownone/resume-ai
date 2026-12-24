@@ -127,3 +127,47 @@ test("exterior panel start remains ordinary unpainted vertical flow and is inclu
  const forged=source.replace("{5.7bp}{2.988bp}}{11bp}","{5.7bp}{2.988bp}}{81bp}");
  assert.throws(()=>parseTexProject(new Map([["main.tex",new TextEncoder().encode(forged)]])),/Invalid reviewed exterior panel offset/);
 });
+
+test("reviewed right edge inset is bounded, applies only to columns, and recovers literal content",async()=>{
+ for(const kind of ["plain","panel","offset"] as const){
+  const d=fixture(),s=d.design.flowPlan![0];assert(s.mode==="columns");
+  s.gutterPt=23.41;s.rightEndInsetPt=2.59;
+  if(kind!=="plain")s.leftPanel={color:"#e7f0f5",paddingPt:[1,2,3,2],...(kind==="offset"?{startPt:2}:{})};
+  const archive=await readTexZip(latexZip(d)),source=decode(archive.get("main.tex")!);
+  const macro=kind==="plain"?"ResumeAIFlowPageInset":kind==="panel"?"ResumeAIFlowPanelPageInset":"ResumeAIFlowOffsetPanelPageInset",n=kind==="plain"?6:kind==="panel"?8:9;
+  assert(source.includes("\\newcommand{\\"+macro+"}["+n+"]"));
+  assert(source.includes("\\dimexpr\\linewidth-#2-#"+n+"\\relax"));
+  assert(source.includes("\\hskip#2\\usebox{\\ResumeAIFlowRight}\\hskip#"+n));
+  const parsed=parseTexProject(archive);
+  assert(!parsed.issues.some(i=>i.kind==="missing-content"));
+  assert(parsed.issues.some(i=>i.message.includes("right edge inset and source regions")));
+  assert.equal(source.match(/LEFTREGION/g)?.length,1);
+  const forged=source.replace("{2.59bp}","{8.1bp}");
+  assert.throws(()=>parseTexProject(new Map([["main.tex",new TextEncoder().encode(forged)]])),/Invalid reviewed right edge inset/);
+  const altered=source.replace("\\dimexpr\\linewidth-#2-#"+n+"\\relax","\\linewidth");
+  assert(parseTexProject(new Map([["main.tex",new TextEncoder().encode(altered)]])).issues.some(i=>i.kind==="missing-content"&&i.message.includes("right inset")));
+ }
+ const d=fixture(),baseline=latex(d);const s=d.design.flowPlan![0];assert(s.mode==="columns");s.rightEndInsetPt=0;
+ assert.equal(latex(d),baseline);
+});
+
+test("native right edge inset preserves lead and left geometry while moving only the right track",async()=>{
+ if(process.env.RESUME_NATIVE_LATEX!=="1")return;
+ const outputs:Array<Record<string,number>>=[];
+ for(const inset of [0,2.59]){
+  const d=fixture(),s=d.design.flowPlan![0];assert(s.mode==="columns");
+  s.leftPanel={color:"#e7f0f5",paddingPt:[1,2,3,2],startPt:2};
+  s.gutterPt=26-inset;if(inset)s.rightEndInsetPt=inset;
+  const cwd=mkdtempSync(join(tmpdir(),"resume-ai-right-inset-"));
+  try{
+   const archive=await readTexZip(latexZip(d));writeFileSync(join(cwd,"main.tex"),archive.get("main.tex")!);
+   const log=execFileSync("lualatex",["--no-shell-escape","-halt-on-error","-interaction=nonstopmode","main.tex"],{cwd,encoding:"utf8"});
+   assert.doesNotMatch(log,/Reviewed panel columns overflow|Overfull/);
+   const bbox=execFileSync("pdftotext",["-bbox","main.pdf","-"],{cwd,encoding:"utf8"});
+   outputs.push(Object.fromEntries(["Fictional","LEFTREGION","RIGHTREGION"].map(token=>[token,Number(new RegExp('<word xMin="([0-9.]+)"[^>]*>'+token+'</word>').exec(bbox)?.[1])])));
+  }finally{rmSync(cwd,{recursive:true,force:true});}
+ }
+ const [a,b]=outputs;
+ assert(Math.abs(a.Fictional-b.Fictional)<.01);assert(Math.abs(a.LEFTREGION-b.LEFTREGION)<.01);
+ assert(Math.abs(a.RIGHTREGION-b.RIGHTREGION-2.59)<.01);
+});

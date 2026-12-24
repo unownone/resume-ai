@@ -1,3 +1,4 @@
+import {resolvePdfReviewedFace} from "./historical-font-review.ts";
 import type {ResumeDesign,ResumeNode} from "../packages/domain/types.ts";
 import type {ImportEvidence} from "../server/import-evidence.ts";
 import {exactBundledPdfFace,type PdfFontEvidence} from "./pdf-font-review.ts";
@@ -13,7 +14,7 @@ export function proposeCompactSourceLeading(source:PdfFontEvidence,review:Import
  if(!a||!b||!ra||!rb||!ma||!mb||!na||!nb||a.sourceId!==ra.sourceId||b.sourceId!==rb.sourceId||ra.date||rb.date||!ma.singleLine||!mb.singleLine||ma.id!==na.id||mb.id!==nb.id||na.children?.length||nb.children?.length)return;
  const verified=(original:typeof a,row:typeof ra,node:ResumeNode)=>{
   if(JSON.stringify(original.runs)!==JSON.stringify(row.runs)||row.runs.some(run=>run.link||run.bold||run.italic||run.underline||run.strike)||node.text!==row.runs.map(r=>r.text).join(""))return false;
-  const p=provenance.filter(x=>x.sourceId===row.sourceId&&x.page===row.page),name=source.observedFaceNames?.[row.sourceId],f=name&&exactBundledPdfFace(name);
+  const p=provenance.filter(x=>x.sourceId===row.sourceId&&x.page===row.page),name=source.observedFaceNames?.[row.sourceId],f=resolvePdfReviewedFace(source,[row.sourceId],name,node.typography?.font);
   return p.length===1&&p[0].blockId===node.id&&!!f&&node.typography?.font===f.font&&node.typography.weight===f.weight&&!!node.typography.italic===f.italic;
  };
  if(!verified(a,ra,na)||!verified(b,rb,nb))return;

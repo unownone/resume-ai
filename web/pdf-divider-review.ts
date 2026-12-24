@@ -1,3 +1,4 @@
+import {resolvePdfReviewedFace} from "./historical-font-review.ts";
 import type {ResumeNode,ResumeDesign} from "../packages/domain/types.ts";
 import type {ImportEvidence} from "../server/import-evidence.ts";
 import {exactBundledPdfFace,type PdfFontEvidence} from "./pdf-font-review.ts";
@@ -32,10 +33,11 @@ export function proposePdfDividers(source:PdfFontEvidence,review:ImportEvidence,
      const geometry=candidate[0],prior=source.evidence.rows.find(r=>r.sourceId===geometry.sourceId&&r.page===page.page);
      const next=page.rows.filter(g=>g.bbox[1]>y&&g.bbox[0]>=left-.5&&g.bbox[0]<=left+30).sort((a,b)=>a.bbox[1]-b.bbox[1])[0];
      if(!prior||!next||next.bbox[1]-y>40||page.rows.some(g=>g!==geometry&&g.bbox[1]<y&&g.bbox[3]>geometry.bbox[3]+.5))continue;
-     const name=source.observedFaceNames?.[prior.sourceId]??prior.observedFont,face=name&&exactBundledPdfFace(name);
-     if(!face||face.weight<600||face.italic)continue;
+     const name=source.observedFaceNames?.[prior.sourceId]??prior.observedFont;
      const selected=review.rows.filter(r=>r.sourceId===prior.sourceId&&r.page===page.page),mapped=provenance.filter(p=>p.sourceId===prior.sourceId&&p.page===page.page);
      const node=mapped.length===1?byId.get(mapped[0].blockId):undefined;
+     const face=resolvePdfReviewedFace(source,[prior.sourceId],name,node?.typography?.font);
+     if(!face||face.weight<600||face.italic)continue;
      const text=prior.runs.map(r=>r.text).join("");
      if(selected.length!==1||selected[0].date||JSON.stringify(selected[0].runs)!==JSON.stringify(prior.runs)||prior.runs.some(r=>r.link)||
        !node||!['paragraph','section','header','subtitle'].includes(node.type)||node.text!==text||node.dates||node.trailingDetail||node.typography?.font!==face.font||node.typography.weight!==face.weight||node.typography.size!==geometry.measuredSizePt||provenance.filter(p=>p.blockId===node.id).length!==1)continue;

@@ -7,7 +7,7 @@ const maxCss = 96_000;
 const provider = "https://fonts.googleapis.com/css2";
 export function googleFontCssUrl(family: string): URL {
   const entry = getGoogleFont(family);
-  if (!entry || isBundledFont(family)) throw new Error("Remote Google font not found.");
+  if (!entry || entry.historicalVersion || isBundledFont(family)) throw new Error("Remote Google font not found.");
   const italic = entry.variants.some((variant) => variant.endsWith("i"));
   const variants = entry.variants.map((variant) =>
     italic ? (variant.endsWith("i") ? "1," : "0,") + Number.parseInt(variant, 10) : variant,
@@ -19,7 +19,7 @@ export function googleFontCssUrl(family: string): URL {
 
 export function parseGoogleFontCss(css: string, family: string): GoogleFontFace[] {
   const entry = getGoogleFont(family);
-  if (!entry || css.length > maxCss) return [];
+  if (!entry || entry.historicalVersion || css.length > maxCss) return [];
   const matches = [...css.matchAll(/@font-face\s*\{([^{}]+)\}/gu)];
   const faces = new Map<string, GoogleFontFace>();
   for (const [, rule] of matches) {

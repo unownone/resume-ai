@@ -9,6 +9,25 @@ export type PdfTextSegment = {text:string; fontId:string; size:number; x:number;
 
 export type PdfLexicalWord={start:number;end:number;x:number;endX:number};
 const lexicalWords=new WeakMap<PdfTextSegment,readonly PdfLexicalWord[]>();
+export type PdfGlyphWidthWitness={unicode:string;widthEm:number};
+const glyphWidths=new WeakMap<PdfTextSegment,readonly PdfGlyphWidthWitness[]>();
+/** Source resource signatures are drawn only from vetted glyph commands,
+ * never TJ adjustments, guessed gaps or reconstructed lexical labels.
+ * Conflicting widths for one Unicode scalar disqualify that whole resource. */
+export function readExactPdfGlyphSignatures(segments:readonly PdfTextSegment[]):Map<string,PdfGlyphWidthWitness[]>{
+ if(segments.length>20_000)return new Map();
+ const resources=new Map<string,Map<string,number>>(),ambiguous=new Set<string>();
+ for(const segment of segments){
+  const widths=glyphWidths.get(segment);if(!widths||ambiguous.has(segment.fontId))continue;
+  if(!resources.has(segment.fontId)){if(resources.size>=64)return new Map();resources.set(segment.fontId,new Map());}
+  const known=resources.get(segment.fontId)!;
+  for(const g of widths){
+   if(known.has(g.unicode)&&known.get(g.unicode)!==g.widthEm||!known.has(g.unicode)&&known.size>=256){ambiguous.add(segment.fontId);break;}
+   known.set(g.unicode,g.widthEm);
+  }
+ }
+ return new Map([...resources].flatMap(([id,widths])=>!ambiguous.has(id)&&widths.size?[[id,[...widths].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([unicode,widthEm])=>({unicode,widthEm}))] as const]:[]));
+}
 /** Ephemeral operator evidence only, not a transport or saved model field. */
 export const exactPdfSegmentWords=(segment:PdfTextSegment)=>lexicalWords.get(segment)??[];
 type Glyph = {unicode?:unknown;width?:unknown;isInFont?:unknown;isRotated?:unknown;accent?:unknown};
@@ -90,14 +109,14 @@ export function readExactPdfLinkSegments(list:OperatorList,ops:NumericOps,font:(
         if(!f||!fm||f.vertical||f.isType3Font||!fm.every((v,j)=>approx(v,[.001,0,0,.001,0,0][j],.0000001)))return [];
         const items=args[0];
         if(!Array.isArray(items)||!items.length)return [];
-        let text="",advance=0,startAdvance=0,parts=0,wordAdvances:PdfWordAdvance[]=[], words:PdfLexicalWord[]=[],word:PdfLexicalWord|undefined;
+        let text="",advance=0,startAdvance=0,parts=0,wordAdvances:PdfWordAdvance[]=[], words:PdfLexicalWord[]=[],word:PdfLexicalWord|undefined,observedGlyphWidths:PdfGlyphWidthWitness[]=[];
         const finishWord=()=>{if(word){words.push(word);word=undefined;}};
         const emit=()=>{
           const x=tm![4]+startAdvance*size*.001,y=tm![5],endX=tm![4]+advance*size*.001;
           if(!text||text.length>2000||!Number.isFinite(x)||!Number.isFinite(endX)||endX<=x||++parts>64)return false;
           finishWord();
           const segment={text,fontId,size,x,y,endX,paintIndex:i,...(color?{color}:{}),...(wordAdvances.length?{wordAdvances}: {})};
-          result.push(segment);lexicalWords.set(segment,words);return true;
+          result.push(segment);lexicalWords.set(segment,words);glyphWidths.set(segment,observedGlyphWidths);return true;
         };
         for(const [index,raw] of items.entries()){
           if(++glyphs>20_000)return [];
@@ -111,7 +130,7 @@ export function readExactPdfLinkSegments(list:OperatorList,ops:NumericOps,font:(
               const previous=items[index-1] as Glyph|undefined,next=items[index+1] as Glyph|undefined;
               if(!text||/\s$/u.test(text)||!previous||typeof previous.unicode!=="string"||/\s$/u.test(previous.unicode)||
                 !next||typeof next.unicode!=="string"||/^\s/u.test(next.unicode)||!next.unicode||!emit())return [];
-              advance-=raw;startAdvance=advance;text="";wordAdvances=[];words=[];continue;
+              advance-=raw;startAdvance=advance;text="";wordAdvances=[];words=[];observedGlyphWidths=[];continue;
             }
             advance-=raw;
             // A synthesis of ordinary whitespace is only accepted when the
@@ -128,6 +147,7 @@ export function readExactPdfLinkSegments(list:OperatorList,ops:NumericOps,font:(
             if(!g||typeof g.unicode!=="string"||!g.unicode.length||g.unicode.length>8||
                /[\u0000-\u001f\u007f]/u.test(g.unicode)||!finite(g.width)||g.width<0||g.width>3000||
                (g.isInFont!==true&&g.unicode!==" ")||g.isRotated||g.accent)return [];
+            if(g.isInFont===true&&g.width>0&&[...g.unicode].length===1&&/^\S$/u.test(g.unicode))observedGlyphWidths.push({unicode:g.unicode,widthEm:g.width*.001});
             if(g.unicode===" "&&g.width>=150&&g.width<=650&&text&&!/\s$/u.test(text)){
               const next=items[index+1] as Glyph|undefined;
               if(next&&typeof next.unicode==="string"&&next.unicode&&!/^\s/u.test(next.unicode))wordAdvances.push({offset:text.length,em:g.width*.001});

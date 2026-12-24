@@ -10,7 +10,7 @@ const port = Number(process.env.RESUME_TEST_PORT || 5253);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Invalid local browser test port");
 const checks = process.argv.slice(2);
 const suites = checks.length ? checks : [
-  "ui-checks", "scheme-checks", "redux-workspace-checks", "editor-tree-checks", "workspace-state-checks", "fidelity-checks", "import-stage-checks", "import-review-checks", "import-review-phone-checks", "import-recovery-checks", "pdf-import-review-checks", "import-review-verification-guest-checks", "rich-text-check", "public-reader-checks", "real-pdf-check", "latex-assets-checks", "word-export-checks", "guest-route-checks", "guest-signin-checks", "explicit-save-checks", "published-pdf-ui-checks", "trailing-detail-checks", "resume-lock-checks", "google-font-check", "page-design-checks", "date-typography-checks", "block-spacing-checks", "pinned-font-check", "page-break-checks",
+  "ui-checks", "scheme-checks", "redux-workspace-checks", "editor-tree-checks", "workspace-state-checks", "fidelity-checks", "import-stage-checks", "import-review-checks", "import-review-phone-checks", "import-recovery-checks", "pdf-import-review-checks", "import-review-verification-guest-checks", "rich-text-check", "public-reader-checks", "real-pdf-check", "latex-assets-checks", "word-export-checks", "guest-route-checks", "guest-signin-checks", "explicit-save-checks", "published-pdf-ui-checks", "trailing-detail-checks", "resume-lock-checks", "google-font-check", "page-design-checks", "date-typography-checks", "first-display-checks", "block-spacing-checks", "pinned-font-check", "page-break-checks", "preview-frame-raster-check",
 ];
 const built=process.env.RESUME_BUILT_UI==="1";
 if(built){
@@ -35,8 +35,9 @@ for (const check of suites) {
     }),
   } });
   let log = "";
+  let optimizerReadyAtStart=false;
   for (const stream of [vite.stdout, vite.stderr])
-    stream.on("data", (chunk) => { log = (log + chunk.toString()).slice(-3000); });
+    stream.on("data", (chunk) => { log = (log + chunk.toString()).slice(-16000); });
   try {
     let ready = false;
     for (let i = 0; i < 300 && vite.exitCode === null; i++) {
@@ -47,11 +48,18 @@ for (const check of suites) {
       await delay(100);
     }
     if (!ready) throw new Error(log || "Local demo did not start");
+    optimizerReadyAtStart=existsSync(join(dir,"vite-cache","deps","_metadata.json"));
     const test = spawn(process.execPath, ["scripts/" + check + ".mjs"], {
       stdio: "inherit", env: { ...process.env, BASE_URL: base },
     });
     const [status, signal] = await once(test, "exit");
-    if (status !== 0) throw new Error(check + " failed (" + (signal || status) + ")");
+    if (status !== 0) {
+      // Keep the actual cold server evidence in the runner log before the
+      // isolated temporary cache/database is removed. Do not retry.
+      console.error("Vite browser runner diagnostics:",JSON.stringify({check,built,optimizerReadyAtStart,optimizerReadyAtFailure:existsSync(join(dir,"vite-cache","deps","_metadata.json"))}));
+      if(log.trim()) console.error(log);
+      throw new Error(check + " failed (" + (signal || status) + ")");
+    }
   } finally {
     if (vite.exitCode === null && vite.signalCode === null) {
       const stopped = once(vite, "exit");

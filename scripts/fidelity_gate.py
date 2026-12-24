@@ -113,7 +113,7 @@ def page_structure(expected, actual, *, allow_verified_dom_wraps=False):
             "expected_images": expected.get("images"), "actual_images": actual.get("images")}
 
 
-def compare_documents(expected_pages, actual_pages, diff_dir=None, label="comparison", *, require_styles=False, allow_verified_dom_wraps=False):
+def compare_documents(expected_pages, actual_pages, diff_dir=None, label="comparison", *, require_styles=False, allow_verified_dom_wraps=False, word_half_point_pages=None):
     """Pages are ordered dictionaries with raster Path, text, links, images, size.
     Missing content or unavailable render artifacts fail rather than disappearing.
     """
@@ -134,7 +134,7 @@ def compare_documents(expected_pages, actual_pages, diff_dir=None, label="compar
                 row["structure"] = page_structure(expected, actual,allow_verified_dom_wraps=allow_verified_dom_wraps)
                 row["passed"] = row["raster"]["passed"] and row["structure"]["passed"]
                 if require_styles or "styleRuns" in expected or "styleRuns" in actual:
-                    row["style"]=compare_styles(expected.get("styleRuns"),actual.get("styleRuns"),expected.get("text"),actual.get("text"))
+                    row["style"]=compare_styles(expected.get("styleRuns"),actual.get("styleRuns"),expected.get("text"),actual.get("text"),word_half_points=word_half_point_pages[page-1] if word_half_point_pages is not None and page<=len(word_half_point_pages) else None)
                     row["passed"]=row["passed"] and row["style"]["passed"]
             except (OSError, KeyError, ValueError, TypeError) as exc:
                 row.update(passed=False, reason="unavailable_evidence", detail=str(exc))

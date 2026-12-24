@@ -1,7 +1,9 @@
+import {bindPdfPaintFontResources,validatePdfPaintFontBindings} from "./pdf-paint-font-evidence.ts";
 import { uniformPdfPaper } from "./import-paper.ts";
 import { edgeMarginMm } from "../packages/domain/page-design.ts";
 import { IMPORT_LIMITS } from "../packages/domain/import-limits.ts";
 import { exactPdfItemColor, exactPdfItemColorSpans, exactPdfLinkSubstring, type PdfTextSegment } from "./pdf-link-segments.ts";
+import {validatePdfFontResourceEvidence,type PdfFontResourceEvidence} from "./pdf-font-version.ts";
 import {readPdfSourceWordGeometry} from "./pdf-word-geometry.ts";
 import {exactPdfPlainUnderlines} from "./pdf-plain-underline.ts";
 import type { PdfVisualEvidence, PdfVisualPage, PdfObservedText } from "./pdf-visual-evidence.ts";
@@ -13,7 +15,7 @@ type Geometry = { sourceId: string; bbox: Box; measuredSizePt?: number };
 export type PdfEvidence = { evidence: { format: "pdf"; rows: Row[] }; pages: { page: number; widthPt: number; heightPt: number; rotation: number; rows: Geometry[] }[]; warnings: { page: number; code: string }[]; visualEvidence?:PdfVisualEvidence };
 type Item = { str: string; transform: number[]; width: number; height: number; fontName: string; hasEOL: boolean };
 type Annotation = { subtype?: string; url?: string; unsafeUrl?: string; rect?: number[]; quadPoints?:unknown };
-type Page = { number: number; width: number; height: number; rotation: number; items: Item[]; annotations: Annotation[]; convert(x: number, y: number): number[]; fonts: Map<string, string>; segments?:readonly PdfTextSegment[]; visualPage?:PdfVisualPage };
+type Page = { number: number; width: number; height: number; rotation: number; items: Item[]; annotations: Annotation[]; convert(x: number, y: number): number[]; fonts: Map<string, string>; fontResources?:ReadonlyMap<string,PdfFontResourceEvidence>; segments?:readonly PdfTextSegment[]; visualPage?:PdfVisualPage };
 export function emptyPdfEvidence(): PdfEvidence {
   return {evidence:{format:"pdf",rows:[]}, pages:[],warnings:[]};
 }
@@ -59,6 +61,10 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
   const visual:PdfVisualEvidence|undefined=input.visualPage?(out.visualEvidence??={pages:[],rows:Object.create(null)}):undefined;
   if(input.visualPage&&visual){
     visual.pages.push(input.visualPage);
+    for(const [resourceId,resource] of input.fontResources??[]){
+      if(!validatePdfFontResourceEvidence(resource)||resource.page!==number||resource.resourceId!==resourceId||fonts.get(resourceId)?.replace(/^[A-Z]{6}\+/u,"").trim()!==resource.faceName)continue;
+      (visual.fontResources??=Object.create(null))[number+":"+resourceId]=resource;
+    }
     if(input.visualPage.elements.length)codes.add("source_visual_elements_require_review");
     if(!input.visualPage.complete)codes.add("source_visual_metadata_unavailable");
   }
@@ -87,6 +93,9 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
         }
         if(line.observations.some(o=>o.text.trim()&&!o.color))codes.add("source_text_color_unverified");
         visual.rows[sourceId]=line.observations;
+        const resourceKey=number+":"+line.firstItem.fontName,resource=visual.fontResources?.[resourceKey];
+        if(rotation===0&&Math.abs(pointScale-1)<=.001&&line.font&&line.font===resource?.faceName&&line.firstItem.fontName===line.lastFontId&&line.measuredSizePt!==undefined)
+          (visual.rowFontResources??=Object.create(null))[sourceId]=resourceKey;
         if(input.segments&&input.visualPage&&rotation===0&&Math.abs(pointScale-1)<=.001){
           const words=readPdfSourceWordGeometry(rowText,line.observations,input.segments,fonts,convert);
           if(words)(visual.lexicalWords??=Object.create(null))[sourceId]=words;
@@ -149,6 +158,10 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
     line.eol=hasEOL;
   }
   flush();
+  if(visual&&input.segments&&rotation===0&&Math.abs(pointScale-1)<=.001){
+    const bindings=bindPdfPaintFontResources(number,geometry,visual,input.segments,convert);
+    if(Object.keys(bindings).length)Object.assign(visual.paintFontResources??=Object.create(null),bindings);
+  }
   if(!geometry.length) codes.add("page_has_no_extractable_text");
   else if (items.some(item => item.str.trim() && !fonts.has(item.fontName))) codes.add("original_font_unverified");
   // A gutter need not bisect the page (e.g. a compact left sidebar).
@@ -270,6 +283,10 @@ export function mergeVerifiedVisualEvidence<T extends PdfEvidence>(base:T,verifi
   const observations=visual.rows[row.sourceId];
   if(!observations||observations.some(o=>!Number.isInteger(o.start)||!Number.isInteger(o.end)||o.start<0||o.end>text.length||o.start>=o.end||text.slice(o.start,o.end)!==o.text))return markVisualUnavailable(base);
  }
+ const resources=Object.entries(visual.fontResources??{}),bindings=Object.entries(visual.rowFontResources??{});
+ if(resources.length>256||bindings.length>base.evidence.rows.length||resources.some(([key,r])=>!validatePdfFontResourceEvidence(r)||key!==r.page+":"+r.resourceId||!verified.pages.some(p=>p.page===r.page))||
+    bindings.some(([sourceId,key])=>{const r=visual.fontResources?.[key],row=verified.evidence.rows.find(x=>x.sourceId===sourceId);return !r||!row||r.page!==row.page||r.faceName!==row.observedFont;}))return markVisualUnavailable(base);
+ if(!validatePdfPaintFontBindings(verified,visual))return markVisualUnavailable(base);
  const codes=new Set(["source_visual_elements_require_review","source_visual_metadata_unavailable","source_text_color_unverified"]);
  return {...base,visualEvidence:visual,warnings:[...base.warnings.filter(w=>!codes.has(w.code)),...verified.warnings.filter(w=>codes.has(w.code))]};
 }

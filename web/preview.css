@@ -555,6 +555,8 @@
 [data-reviewed-columns] .sheet-top:not(:empty) { margin-bottom: 0; }
 [data-reviewed-columns] .sheet-columns {
   column-gap: var(--reviewed-gutter);
+  padding-right: var(--reviewed-right-end-inset, 0px);
+  box-sizing: border-box;
   align-items: start;
 }
 [data-reviewed-columns] .sheet-main { grid-area: 1 / 1; }
