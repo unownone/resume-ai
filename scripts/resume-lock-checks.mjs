@@ -45,7 +45,7 @@ try {
   await card.getByRole("img", { name: "Resume locked" }).waitFor();
   await card.click();
   await page.getByText("Resume locked. You can still read the preview or export a PDF.").waitFor();
-  assert(await page.getByRole("button", { name: "Save draft" }).isDisabled());
+  assert(await page.locator("[data-slot=editor-save]").isDisabled());
   assert(await page.getByRole("button", { name: "Publish", exact: true }).isDisabled());
   assert(await page.getByRole("button", { name: "Export PDF" }).isEnabled());
   await page.reload();

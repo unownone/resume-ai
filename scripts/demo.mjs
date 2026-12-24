@@ -135,11 +135,8 @@ try {
       .filter({ hasText: "Redesigned the intake" })
       .first(),
   );
-  await click(
-    page
-      .locator(".edit-field.chosen")
-      .getByRole("button", { name: "Copy block ID" }),
-  );
+  await click(page.getByRole("button", { name: "More block actions", exact: true }));
+  await click(page.getByRole("button", { name: "Copy block ID", exact: true }));
   const reference = await page.evaluate(() => navigator.clipboard.readText());
   const { node } = await call("block_get", { reference });
   if (!node.text.includes("intake")) throw Error("Wrong block");

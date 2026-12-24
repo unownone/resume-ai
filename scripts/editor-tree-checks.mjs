@@ -15,17 +15,20 @@ try {
   await page.getByText("Alder · Senior designer", { exact: true }).first().waitFor();
   const pane = page.locator(".block-fields").filter({ has: page.getByRole("button", { name: "Rename section", exact: true }) });
   const oldRole = "Senior product designer, Alder | 2022 – Present";
-  const styleTrigger = pane.first().getByRole("button", { name: "Text style", exact: true });
+  const styleTrigger = page.getByRole("button", { name: "Block style", exact: true });
   await styleTrigger.click();
-  const style = page.getByRole("group", { name: "Text style", exact: true });
+  const style = page.locator("[data-slot=responsive-inspector]");
   await style.waitFor();
-  assert.equal(await style.evaluate((el) => el.matches(":popover-open")), true);
-  await style.getByLabel("Font", { exact: true }).selectOption("Inter");
+  assert(await style.isVisible());
+  await style.getByRole("button",{name:/^Font: /}).click();
+  await style.getByRole("searchbox",{name:"Search fonts"}).fill("Inter");
+  await style.getByRole("button",{name:"Inter",exact:true}).click();
+  await style.getByRole("button",{name:"Font: Inter",exact:true}).focus();
   await page.keyboard.press("Escape");
   await style.waitFor({ state: "hidden" });
   await styleTrigger.click();
-  assert.equal(await style.getByLabel("Font", { exact: true }).inputValue(), "Inter");
-  await style.getByRole("button", { name: "Close text style" }).click();
+  assert(await style.getByRole("button",{name:"Font: Inter",exact:true}).isVisible());
+  await style.getByRole("button", { name: "Close inspector" }).click();
   await style.waitFor({ state: "hidden" });
   const managed = pane.first();
   // Renaming a flat legacy section must keep the suggestion and not auto-group.

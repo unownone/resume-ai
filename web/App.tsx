@@ -10,6 +10,7 @@ import {
   AvatarFallback,
   Badge,
   Button,
+  EditorSaveButton,
   Checkbox,
   DestinyPortalProvider,
   AppearancePanel,
@@ -85,7 +86,6 @@ import {
   Trash2,
   Undo2,
   Redo2,
-  Save,
   ExternalLink,
   Unplug,
   X,
@@ -191,6 +191,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     });
   }
   const [drawer, setDrawer] = useState(false);
+  const [toolbarHost,setToolbarHost]=useState<HTMLDivElement|null>(null);
+  const [styleHost,setStyleHost]=useState<HTMLDivElement|null>(null);
   const [importOpen,setImportOpen]=useState(false);
   const [importTarget,setImportTarget]=useState<ResumeDraft|null>(null);
   const [importFolder,setImportFolder]=useState<{id:string;name:string}|null>(null);
@@ -1167,12 +1169,13 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     if (fullyLocked) return <p>Resume locked. You can still read the preview or export a PDF.</p>;
     if (lockMode === "template") return <LockedTextEditor draft={draft} edit={edit} />;
     return (
-      <WorkspaceContent
+      <DestinyPortalProvider value={shell??undefined}><WorkspaceContent
         draft={draft} section={section} selected={selected} dirty={dirty}
+        toolbarHost={toolbarHost} styleHost={styleHost} mobilePreview={mobilePreview}
         collapsedGroups={collapsedGroups} setCollapsedGroups={setCollapsedGroups}
         setSelected={(id) => setSelected(id ?? undefined)} setDragging={setDragging} show={show}
         edit={edit} move={move} addNode={addNode} copyBlock={copyBlock} toast={toast}
-      />
+      /></DestinyPortalProvider>
     );
   }
   function historyPane(draft: ResumeDraft) {
@@ -1723,11 +1726,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         />
         {editor ? (
           <>
-            <Button variant={pending ? "default" : "outline"} className={"save-draft " + (pending ? "primary" : "line")}
-              aria-label="Save draft" title="Save draft (Ctrl or Command+S)"
-              type="button" disabled={fullyLocked || !pending || dragging || busy || saving} onClick={() => void saveDraft()}>
-              <Save size={16} aria-hidden="true" /><span>Save</span>
-            </Button>
+            <span className="save-draft"><EditorSaveButton status={saving?"saving":pending?"dirty":"saved"} label="Save draft" disabled={fullyLocked||dragging||busy} onSave={()=>void saveDraft()}/></span>
             {draft.slug && !guest && <Icon icon={Link2} className="icon copy-public" label="Copy public link"
               onClick={() => copy(location.origin + "/r/" + draft.slug)} />}
             <Button
@@ -1865,6 +1864,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                   <Icon icon={Redo2} label="Redo" disabled={fullyLocked || !redo.length || saving} onClick={() => stepHistory("redo")} />
                 </div>
               </div>
+              {tab==="Content"&&lockMode==="unlocked"&&<div className="context-toolbar-host" ref={setToolbarHost}/>}
               <motion.div
                 className="pane stack"
                 key={tab}
@@ -1894,6 +1894,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 onSelect={select}
               />
             </motion.div>
+            {tab==="Content"&&lockMode==="unlocked"&&<div className="context-style-host" ref={setStyleHost}/>}
           </main>
         ) : (
           manager()
