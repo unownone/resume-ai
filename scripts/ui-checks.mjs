@@ -102,21 +102,19 @@ try {
     const style = getComputedStyle(document.activeElement);
     return style.outlineStyle === "none" && style.boxShadow.includes("inset") && !style.boxShadow.includes("),");
   });
-  const inactive = page.locator(".edit-field:not(.chosen)").first();
-  await inactive.hover();
-  await inactive.getByRole("button", { name: "Copy block ID" }).click();
+  const inactive = page.locator('.edit-field:not(.chosen) :is(input,textarea):visible').first();
+  await inactive.focus();
+  const menu=page.getByRole("button",{name:"More block actions",exact:true});
+  await menu.click();
+  await page.getByRole("button",{name:"Copy block ID",exact:true}).click();
   await page.waitForFunction(async () =>
     (await navigator.clipboard.readText()).startsWith("resume-ai:v1:draft:"),
   );
   const copied = await page.evaluate(() => navigator.clipboard.readText());
-  await page
-    .locator(".chosen")
-    .getByRole("button", { name: "Copy block ID" })
-    .click();
-  await page.waitForFunction(
-    async (old) => (await navigator.clipboard.readText()) !== old,
-    copied,
-  );
+  await field.focus();
+  await menu.click();
+  await page.getByRole("button",{name:"Copy block ID",exact:true}).click();
+  await page.waitForFunction(async old => (await navigator.clipboard.readText()) !== old,copied);
   await button("Design").click();
   const gallery = button("Browse templates");
   assert.equal(await gallery.getAttribute("aria-expanded"), "false");

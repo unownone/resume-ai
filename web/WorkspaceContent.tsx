@@ -1,5 +1,9 @@
 import {
   Button,
+  CompactField,
+  ResponsiveInspector,
+  SelectionToolbar,
+  type EditorAction,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -8,20 +12,21 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@unownone/destiny";
-import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { createPortal } from "react-dom";
 import { Reorder } from "motion/react";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Clipboard, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Clipboard, Plus, Trash2, BookOpen, Pencil } from "lucide-react";
 import { experienceGroupingSuggestions, normalizeExperienceTree } from "../packages/domain/experience.ts";
 import { layouts } from "../packages/templates/index.ts";
 import { supportsTrailingDetail, trailingDetailMax } from "../packages/domain/trailing-detail.ts";
-import { richTextForNode, safeHref } from "../packages/domain/rich-text.ts";
+import { richTextForNode, safeHref, safeInlineColor, safeInlineSize } from "../packages/domain/rich-text.ts";
 import type { ResumeDraft, ResumeNode, ResumeNodeType, TrailingDetailTypography } from "../packages/domain/types.ts";
 import GoogleFontPicker from "./GoogleFontPicker.tsx";
-import { InlineField, StyleOverrides } from "./EditorFields.tsx";
+import { InlineField, StyleOverrideFields, inlineMarks, selectionHasMark, type InlineSelection, type Mark } from "./EditorFields.tsx";
 import { allowedEditorChildren, itemLabel, moveSibling, nodePath } from "./editor-tree.ts";
 import Portrait from "./Portrait.tsx";
 
-import { Block, Icon } from "./WorkspaceUI.tsx";
+import { Block } from "./WorkspaceUI.tsx";
 const find = (draft: ResumeDraft, id: string) => nodePath(draft.children, id).at(-1);
 
 interface ContentProps {
@@ -29,6 +34,9 @@ interface ContentProps {
   section?: ResumeNode;
   selected?: string;
   dirty: boolean;
+  toolbarHost: HTMLElement | null;
+  styleHost: HTMLElement | null;
+  mobilePreview: boolean;
   collapsedGroups: ReadonlySet<string>;
   setCollapsedGroups: Dispatch<SetStateAction<Set<string>>>;
   setSelected: (id: string | null) => void;
@@ -42,9 +50,69 @@ interface ContentProps {
 }
 
 export function WorkspaceContent({
-  draft, section, selected, dirty, collapsedGroups, setCollapsedGroups, setSelected,
+  draft, section, selected, dirty, toolbarHost, styleHost, mobilePreview, collapsedGroups, setCollapsedGroups, setSelected,
   setDragging, show, edit, move, addNode, copyBlock, toast,
 }: ContentProps) {
+  const [selection,setSelection]=useState<InlineSelection|null>(null);
+  const [markPrompt,setMarkPrompt]=useState<{mark:Mark;snapshot:InlineSelection;value:string}|null>(null);
+  const markInputId=useId();
+  const [styleNode,setStyleNode]=useState<string|null>(null);
+  const returnFocus=useRef<HTMLElement|null>(null);
+  useEffect(()=>{
+    setSelection(old=>old?.nodeId===selected?old:null);
+    setMarkPrompt(old=>old?.snapshot.nodeId===selected?old:null);
+    setStyleNode(old=>old===selected?old:null);
+  },[selected]);
+  const activePath=selected?nodePath(draft.children,selected):[];
+  const activeNode=activePath.length&&section?.id===activePath[0].id&&!activePath.slice(0,-1).some(n=>collapsedGroups.has(n.id))?activePath.at(-1):undefined;
+  const selectedRange=selection&&activeNode?.id===selection.nodeId&&selection.from!==selection.to&&selection.element.isConnected&&selection.value.slice(selection.from,selection.to).trim()?selection:null;
+  const styleOpen=!!activeNode&&styleNode===activeNode.id&&!mobilePreview;
+  function capture(next:InlineSelection) {
+    setSelection(old=>old&&old.nodeId===next.nodeId&&old.element===next.element&&old.value===next.value&&old.from===next.from&&old.to===next.to&&old.fingerprint===next.fingerprint?old:next);
+  }
+  function removeNode(id:string){
+    const path=nodePath(draft.children,id),parentId=path.at(-2)?.id;
+    edit(d=>{const list=parentId?find(d,parentId)?.children:d.children;const index=list?.findIndex(x=>x.id===id);if(list&&index!==undefined&&index>=0)list.splice(index,1)});
+    setSelection(null);setStyleNode(null);setMarkPrompt(null);setSelected(parentId||null);toast("Removed. Undo to bring it back.");
+  }
+  const prompt=markPrompt?.snapshot.nodeId===activeNode?.id?markPrompt:null;
+  const validPrompt=prompt&&(prompt.mark==="link"?Boolean(safeHref(prompt.value)):prompt.mark==="color"?Boolean(safeInlineColor(prompt.value)):safeInlineSize(Number(prompt.value))!==undefined);
+  function applyPrompt(){
+    if(!prompt||!validPrompt)return;
+    if(!prompt.snapshot.apply(prompt.mark,prompt.value))toast("Select the text again before formatting.");
+    setMarkPrompt(null);
+  }
+  const formatting:EditorAction[]=inlineMarks.map(([mark,label,Icon])=>({
+    id:mark,label,icon:<Icon size={17} aria-hidden="true"/>,compact:mark==="~~"||mark==="size",
+    disabled:!selectedRange,pressed:selectedRange&&["**","*","++","~~"].includes(mark)?selectionHasMark(selectedRange.value,selectedRange.from,selectedRange.to,mark):undefined,
+    onAction:()=>{if(!selectedRange)return;if(mark==="link"||mark==="color"||mark==="size"){setMarkPrompt({mark,snapshot:selectedRange,value:mark==="link"?"https://":mark==="color"?"#000000":"12"});return}
+      if(!selectedRange.apply(mark))toast("Select the text again before formatting.");}
+  }));
+  const actionMenu:EditorAction[]=[];
+  if(activeNode){
+    const n=activeNode,parent=activePath.at(-2),siblings=parent?.children??draft.children,index=siblings.findIndex(x=>x.id===n.id);
+    const hidden=activePath.some(n=>n.hidden);
+    if(n.type==="section")actionMenu.push({id:"rename",label:"Rename section",icon:<Pencil size={17}/>,onAction:()=>show("Rename section",{item:n})});
+    actionMenu.push({id:"copy",label:"Copy block ID",icon:<Clipboard size={17}/>,disabled:dirty||hidden,onAction:()=>copyBlock(n.id)});
+    if(n.type!=="list")actionMenu.push({id:"fact",label:"Add to knowledge base",icon:<BookOpen size={17}/>,disabled:!n.text.trim(),onAction:()=>show("Save fact",{text:n.text,category:section?.type==="header"?"Header":section?.text??"",content:n})});
+    for(const [delta,Icon,word] of [[-1,ArrowUp,"up"],[1,ArrowDown,"down"]] as const)actionMenu.push({id:"move-"+word,label:"Move "+itemLabel(n.type).toLowerCase()+" "+word,icon:<Icon size={17}/>,disabled:!siblings[index+delta],onAction:()=>parent?edit(d=>moveSibling(d.children,n.id,delta)):move(n.id,delta)});
+    actionMenu.push({id:"remove",label:"Remove "+itemLabel(n.type).toLowerCase()+(n.children?.length?" and its contents":""),icon:<Trash2 size={17}/>,destructive:true,onAction:()=>removeNode(n.id)});
+  }
+  const toolbar=<><SelectionToolbar context={selectedRange?"Selected text":activeNode?itemLabel(activeNode.type):"Choose a block"}
+    hint={selectedRange?String(selectedRange.to-selectedRange.from)+" characters":"Select text to format"} actions={formatting} blockActions={actionMenu}
+    onStyle={()=>{if(!activeNode)return;const field=document.getElementById("field-"+activeNode.id);returnFocus.current=field?.isConnected?field:document.querySelector<HTMLElement>("[data-slot=editor-style-action]");setStyleNode(styleOpen?null:activeNode.id)}}
+    styleOpen={styleOpen} styleDisabled={!activeNode}/>
+    {prompt&&<div className="context-mark-prompt"><CompactField label={prompt.mark==="link"?"Link selected text":prompt.mark==="color"?"Color selected text":"Size selected text (pt)"} htmlFor={markInputId}>
+      <Input id={markInputId} value={prompt.value} autoFocus type={prompt.mark==="size"?"number":"text"} min={prompt.mark==="size"?6:undefined} max={prompt.mark==="size"?60:undefined} step={prompt.mark==="size"?"any":undefined}
+        onChange={e=>setMarkPrompt({...prompt,value:e.target.value})} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();applyPrompt()}if(e.key==="Escape")setMarkPrompt(null)}}/>
+      </CompactField><Button size="sm" type="button" disabled={!validPrompt} onClick={applyPrompt}>Apply</Button><Button size="sm" variant="ghost" type="button" onClick={()=>setMarkPrompt(null)}>Cancel</Button></div>}
+    </>;
+  const inspector=activeNode&&<ResponsiveInspector open={styleOpen} onOpenChange={open=>setStyleNode(open?activeNode.id:null)} title={itemLabel(activeNode.type)}
+    description={activeNode.type==="list"?"List style":"Text style"} returnFocusRef={returnFocus}
+    footer={<><Button type="button" variant="ghost" size="sm" onClick={()=>edit(d=>{const n=find(d,activeNode.id);if(n){if(n.type==="list")delete n.listStyle;else delete n.typography}},activeNode.id+":reset-style")}>Reset overrides</Button><Button type="button" size="sm" onClick={()=>setStyleNode(null)}>Done</Button></>}>
+    <StyleOverrideFields key={activeNode.id} node={activeNode} inheritedFamily={activePath.slice(0,-1).reverse().find(n=>n.typography?.font)?.typography?.font??draft.design.font}
+      change={(property,value)=>edit(d=>{const n=find(d,activeNode.id);if(n){if(value===undefined)delete n[property];else Object.assign(n,{[property]:value})}},activeNode.id+":"+property)}/>
+  </ResponsiveInspector>;
   function editField(s: ResumeNode, n: ResumeNode, siblings?: ResumeNode[], i?: number, hidden = false) {
     const child = i !== undefined,
       active = selected === n.id,
@@ -72,69 +140,18 @@ export function WorkspaceContent({
     return (
       <div key={n.id} className={"edit-field " + (active ? "chosen" : "")} id={n.type === "list" ? props.id : undefined} tabIndex={n.type === "list" ? -1 : undefined}>
 
-        <div className="row between">
-          <Label htmlFor={n.type === "list" ? undefined : props.id}>
-            {textLabel}
-            {n.hidden && " · Hidden"}
-          </Label>
-          <div className="row controls">
-            {n.type === "section" && (
-              <Button variant="link" type="button" className="link" onClick={() => show("Rename section", { item: n })}>
-                Rename section
-              </Button>
-            )}
-            {!active && !hidden && (
-              <Icon icon={Clipboard} label="Copy block ID" disabled={dirty} onClick={() => copyBlock(n.id)} />
-            )}
-            {child &&
-              [-1, 1].map((delta) => (
-                <Icon
-                  key={delta}
-                  icon={delta < 0 ? ArrowUp : ArrowDown}
-                  label={"Move " + textLabel.toLowerCase() + (delta < 0 ? " up" : " down")}
-                  disabled={!siblings?.[i + delta]}
-                  onClick={() => edit((d) => moveSibling(d.children, n.id, delta))}
-                />
-              ))}
-            <Icon
-              icon={Trash2}
-              label={"Remove " + textLabel.toLowerCase() + (n.children?.length ? " and its contents" : "")}
-              onClick={() => {
-                const path = nodePath(draft.children, n.id);
-                const parentId = path.at(-2)?.id;
-                edit((d) => {
-                  const list = parentId ? find(d, parentId)?.children : d.children;
-                  const index = list?.findIndex((x) => x.id === n.id);
-                  if (list && index !== undefined && index >= 0) list.splice(index, 1);
-                });
-                setSelected(parentId || null);
-                toast("Removed. Undo to bring it back.");
-              }}
-            />
-          </div>
-        </div>
         {n.type === "section" ? (
-          <Button variant="ghost" id={props.id} type="button" className="editor-section-name" onClick={() => show("Rename section", { item: n })}>
-            {n.text || "Untitled section"}
-          </Button>
+          <Button variant="ghost" size="sm" id={props.id} aria-label="Rename section" title="Rename section" type="button" className="editor-section-name" onClick={()=>show("Rename section",{item:n})}><Pencil size={15} aria-hidden="true"/> Rename section{n.hidden?" · Hidden":""}</Button>
         ) : n.type !== "list" || n.text ? (
-          <InlineField
-            {...props}
-            node={n}
-            active={active}
-            rows={n.type === "role" ? 1 : 2}
-            multiline={["paragraph", "bullet", "role"].includes(n.type)}
-            onText={(plain, richText) => edit((d) => {
-              const node = find(d, n.id);
-              if (!node) return;
-              node.text = plain;
-              node.richText = richText;
-            }, n.id)}
-          />
-        ) : null}
+          <CompactField label={textLabel+(n.hidden?" · Hidden":"")} htmlFor={props.id} active={active} hint={active?"Editing":undefined}>
+            <InlineField {...props} node={n} rows={n.type==="role"?1:2} multiline={["paragraph","bullet","role"].includes(n.type)}
+              onSelection={capture}
+              onText={(plain,richText)=>edit(d=>{const node=find(d,n.id);if(node){node.text=plain;node.richText=richText}},n.id)}/>
+          </CompactField>
+        ) : <small className="muted">{textLabel}{n.hidden?" · Hidden":""}</small>}
         {n.type === "section" && draft.children.some((root) => root.id === n.id) && (
           <div className="row wrap">
-            <Button type="button" variant="outline" aria-pressed={!!n.pageBreakBefore}
+            <Button type="button" variant="ghost" size="sm" aria-pressed={!!n.pageBreakBefore}
               disabled={!!draft.design.layout && !!layouts[draft.design.layout]?.side && !n.pageBreakBefore}
               onClick={() => change("pageBreakBefore", n.pageBreakBefore ? undefined : true)}>
               Start on a new page
@@ -144,10 +161,9 @@ export function WorkspaceContent({
           </div>
         )}
         {n.type === "role" && nodePath(draft.children, n.id).at(-2)?.type === "experience" && (
-          <Label className="editor-role-dates">
-            Dates
-            <Input aria-label="Role dates" maxLength={100} value={n.dates ?? ""} onChange={(event) => change("dates", event.target.value || undefined)} placeholder="Jan 2025 – Present" />
-          </Label>
+          <CompactField label="Dates" htmlFor={props.id+"-dates"} className="editor-role-dates">
+            <Input id={props.id+"-dates"} aria-label="Role dates" maxLength={100} value={n.dates ?? ""} onChange={(event) => change("dates", event.target.value || undefined)} placeholder="Jan 2025 – Present" />
+          </CompactField>
         )}
         {active && supportsTrailingDetail(n.type) && !n.dates?.trim() && (
           <>
@@ -177,28 +193,6 @@ export function WorkspaceContent({
               <Label>Right-side italic<NativeSelect value={n.trailingDetail.typography?.italic===undefined?"":String(n.trailingDetail.typography.italic)} onChange={({currentTarget})=>detailStyle("italic",currentTarget.value===""?undefined:currentTarget.value==="true")}><NativeSelectOption value="">Inherit</NativeSelectOption><NativeSelectOption value="true">On</NativeSelectOption><NativeSelectOption value="false">Off</NativeSelectOption></NativeSelect></Label>
               <Label>Right-side color <span className="row"><Input type="color" value={n.trailingDetail.typography?.color??"#000000"} onChange={({currentTarget})=>detailStyle("color",currentTarget.value)}/>{n.trailingDetail.typography?.color&&<Button variant="link" type="button" onClick={()=>detailStyle("color",undefined)}>Inherit</Button>}</span></Label>
             </div></details>}
-          </>
-        )}
-        {active && (
-          <>
-            <StyleOverrides node={n} change={(property, value) => change(property, value as ResumeNode[typeof property])} />
-            <div className="row between field-tools">
-              {n.type !== "list" && (
-                <Button variant="link" className="link" disabled={!n.text.trim()} onClick={() => show("Save fact", { text: n.text, category: s.type === "header" ? "Header" : s.text, content: n })}>
-                  Add to knowledge base
-                </Button>
-              )}
-              <Button
-                variant="default"
-                className="primary"
-                disabled={dirty || hidden}
-                title="Copy resume, revision and block ID for your agent"
-                onClick={() => copyBlock(n.id)}
-              >
-                <Clipboard size={14} />
-                Copy block ID
-              </Button>
-            </div>
           </>
         )}
       </div>
@@ -247,7 +241,7 @@ export function WorkspaceContent({
             aria-expanded={expanded}
             aria-controls={"branch-" + n.id}
             onClick={() => {
-              setSelected(n.id);
+              setSelection(null);setStyleNode(null);setMarkPrompt(null);setSelected(n.id);
               setCollapsedGroups((previous) => {
                 const next = new Set(previous);
                 if (next.has(n.id)) next.delete(n.id);
@@ -278,11 +272,13 @@ export function WorkspaceContent({
     );
     return (
       <>
-        <Collapsible className="snippet stack">
+        {toolbarHost?createPortal(toolbar,toolbarHost):toolbar}
+        {styleHost?createPortal(inspector,styleHost):inspector}
+        <Collapsible className="context-portrait stack">
           <div className="row between">
-            <h3>Portrait</h3>
+            <span className="muted">Portrait</span>
             <CollapsibleTrigger asChild>
-              <Button type="button" variant="outline" className="line">
+              <Button type="button" variant="ghost" size="sm">
                 {draft.photo ? "Edit portrait" : "Add portrait"}
               </Button>
             </CollapsibleTrigger>
@@ -315,7 +311,7 @@ export function WorkspaceContent({
               last={i === draft.children.length - 1}
               label={s.type === "header" ? "Contact details" : s.text || "Untitled section"}
               open={section?.id === s.id}
-              toggle={() => setSelected(section?.id === s.id ? null : s.id)}
+              toggle={() => {setSelection(null);setStyleNode(null);setMarkPrompt(null);setSelected(section?.id === s.id ? null : s.id)}}
               move={(delta) => move(s.id, delta)}
             >
               {editField(s, s, undefined, undefined, s.hidden)}

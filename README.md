@@ -20,7 +20,7 @@ The React editor keeps edits in a local working copy until **Save draft** (or Ct
 
 The TypeScript app imports controls and scoped CSS from [@unownone/destiny](https://github.com/unownone/destiny). Use the workspace's existing theme setting or the device theme on standalone screens. Portal content stays under the themed root. The Vite scope boundary excludes `.resume-sheet` so the UI reset cannot restyle authored text, links, template samples or printed pages. Keep document typography and PDF styles independent of the app theme.
 
-This private repository pins Destiny 1.3.1 in `vendor/`. It was built with Node 24 and `npm pack` from the Destiny 1.3.1 source. Its SHA-1 is `b1460e19890480d67929366567b83134c81c2861`. npm checks SHA-512 via the lockfile. Keep the package private.
+This private repository pins Destiny 1.4.0 in `vendor/`. It was built with Node 24 and `npm pack --ignore-scripts` following a library build from the merged Destiny source `dc44cffb42beb4f80c98bfe49e5d527725ecb9c7a3376ac0b3642bba9e9c1936` (PR #4). Its SHA-1 is `2c4d3faa9531b2bce19b95c322817431d8ab3761`. npm checks SHA-512 via the lockfile. Keep the package private.
 
 For upgrades, authenticate to GitHub Packages with read access outside the repo. Run `npm pack @unownone/destiny@VERSION --registry=https://npm.pkg.github.com --pack-destination vendor`, then `npm install --save-exact ./vendor/unownone-destiny-VERSION.tgz`. Remove the superseded archive and rerun the verification workflow locally. Once all build environments have read access, configure the @unownone scope for GitHub Packages and replace the file dependency with the exact registry version. Never commit tokens.
 
@@ -30,7 +30,7 @@ Start the local demo with a new SQLite path on port 5199. With Chromium and Play
 
 ### Connect an agent
 
-Configure a Streamable HTTP client for `/mcp` on the app origin. Use OAuth authorization code with S256 PKCE and public client registration. Hover or focus a resume block and choose **Copy block ID**. Paste it into your agent with the instruction. Request `read` to resolve the ID and add `write` to return a suggestion for review. Copying does not create a queue entry or grant access. The legacy `selection` scope is limited to existing queued requests. For the broader workspace request `read`, add `write` for edits and `publish` to share. Agent access lists grants and supports revocation. See [the skill](skills/resume-ai/SKILL.md) and [live tool definitions](server/service.ts). The proposal workflow uses the user's external agent. There is no bundled LLM. Preview links require the same signed-in account.
+Configure a Streamable HTTP client for `/mcp` on the app origin. Use OAuth authorization code with S256 PKCE and public client registration. Select a resume block and choose **Copy block ID** from the contextual toolbar’s overflow palette. Paste it into your agent with the instruction. Request `read` to resolve the ID and add `write` to return a suggestion for review. Copying does not create a queue entry or grant access. The legacy `selection` scope is limited to existing queued requests. For the broader workspace request `read`, add `write` for edits and `publish` to share. Agent access lists grants and supports revocation. See [the skill](skills/resume-ai/SKILL.md) and [live tool definitions](server/service.ts). The proposal workflow uses the user's external agent. There is no bundled LLM. Preview links require the same signed-in account.
 
 ### Layout verification
 
@@ -114,3 +114,7 @@ a revision so older saves and pending AI edits are not revived after unlocking.
 ### Reusable knowledge in new drafts
 
 The owner requested starting drafts with standard resume sections and optional reuse of saved knowledge. New drafts can apply matching knowledge entries by section, with a list of entries shown before creation. Semantic block trees retain nested content and hidden state while document design stays with the chosen template. Copies link back to their knowledge entry and remain independent of later edits. Existing text-only facts are still supported. MCP clients can inspect the same content through `workspace` and save structured entries with `fact_save`; see the Resume AI skill. The next milestone is review and staging verification with fictional data.
+
+### Contextual editor (Destiny 1.4.0)
+
+Approved: a single selection toolbar, icon-first block action palette, docked desktop inspector / mobile sheet, compact inputs, state-aware save button, and intrinsic collapsed section heights. Selection actions are checked against the active node, exact captured text and range; editing stays in the existing local draft buffer. The underlying renderer, import/export, locks and MCP authorization remain unchanged.

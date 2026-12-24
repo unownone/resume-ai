@@ -21,7 +21,7 @@ try {
   page.on("pageerror", error => console.error(error.message));
   await page.goto(base.href);
   const field = page.locator(".edit-field textarea:visible, .edit-field input[type=text]:visible").first();
-  const save = page.getByRole("button", { name: "Save draft", exact: true });
+  const save = page.locator("[data-slot=editor-save]");
   const undo = page.getByRole("button", { name: "Undo", exact: true });
   const redo = page.getByRole("button", { name: "Redo", exact: true });
   await field.waitFor().catch(async (error) => { console.error((await page.locator("body").innerText()).slice(0,1000)); throw error; });
