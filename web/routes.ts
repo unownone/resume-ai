@@ -7,14 +7,46 @@ export type Page = "Resumes" | "Editor" | "Templates" | "Knowledge base" | "Agen
 export type SiteRoute =
   | { kind: "workspace"; page: Page; draft?: string; create?: boolean }
   | { kind: "revision"; draft: string; revision: number }
-  | { kind: "public"; slug: string }
+  | ({ kind: "public"; slug: string } & PublicRevisionGuard)
   | { kind: "authorize" }
   | { kind: "missing" };
+
+export type PublicRevisionGuard = { revision?: number; draftId?: string };
+
+/** Optional exact-publication guard. Plain public links keep their existing
+ * current-publication semantics. Malformed or ambiguous pins fail closed. */
+export function publicRevisionGuard(query: URLSearchParams): PublicRevisionGuard | null {
+  const revisions = query.getAll("revision");
+  if (!revisions.length) return {};
+  const drafts = query.getAll("draft");
+  if (revisions.length !== 1 || !/^[1-9][0-9]{0,14}$/u.test(revisions[0]) ||
+      drafts.length > 1 || (drafts.length === 1 && !id.test(drafts[0]))) return null;
+  return {
+    revision: Number(revisions[0]),
+    ...(drafts.length === 1 && { draftId: drafts[0] }),
+  };
+}
+
+/** Compare against the LIVE publication, never a private or old revision lookup. */
+export function publicRevisionMatches(guard: PublicRevisionGuard, publication: { id?: unknown; revision?: unknown }): boolean {
+  return (guard.revision === undefined || publication.revision === guard.revision) &&
+    (guard.draftId === undefined || publication.id === guard.draftId);
+}
+
+export function publicRevisionQuery(revision?: number, draftId?: string): string {
+  if (revision === undefined) return "";
+  const params = new URLSearchParams({ revision: String(revision) });
+  if (draftId) params.set("draft", draftId);
+  return "?" + params.toString();
+}
 
 export function siteRoute(url: Pick<URL, "pathname" | "search">): SiteRoute {
   const pathname = url.pathname === "/" ? "/" : url.pathname.replace(/\/$/u, "");
   const reader = publicPath.exec(pathname);
-  if (reader) return { kind: "public", slug: reader[1] };
+  if (reader) {
+    const guard = publicRevisionGuard(new URLSearchParams(url.search));
+    return guard ? { kind: "public", slug: reader[1], ...guard } : { kind: "missing" };
+  }
   if (pathname === "/authorize") return { kind: "authorize" };
   const revision = revisionPath.exec(pathname);
   if (revision) return { kind: "revision", draft: revision[1], revision: Number(revision[2]) };

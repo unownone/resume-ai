@@ -1,3 +1,4 @@
+import { exportTrigger, exportDialog, selectFormat, setDisclosure, assertRevoked } from "./export-dialog-helpers.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -48,9 +49,9 @@ try {
   assert.match(ink.family, /Source Serif 4 Resume/u);
   assert(Math.abs(ink.fontSize - 10.91) < .01);
   assert.equal(ink.align, "right");
-  await page.getByRole("button", { name: "Export PDF" }).click();
-  const download = page.getByRole("link", { name: "Download PDF" });
-  await download.waitFor();
+  await exportTrigger(page).click();
+  const download = exportDialog(page).getByRole("link", { name: "Download PDF",exact:true });
+  await download.waitFor({timeout:90_000});
   const bytes = await page.evaluate(async (href) => Array.from(new Uint8Array(await (await fetch(href)).arrayBuffer())), await download.getAttribute("href"));
   const pdf = join(tmp, "resume.pdf");
   writeFileSync(pdf, Buffer.from(bytes));
@@ -59,12 +60,17 @@ try {
   assert.match(fonts, /Inter/u);
   const output = execFileSync("pdftotext", ["-layout", pdf, "-"], { encoding: "utf8" });
   assert.match(output, /Fictional Engineer\s+2020–2025/u);
+  await exportDialog(page).getByRole("button", { name: "Close", exact: true }).click();
+  await exportDialog(page).waitFor({state:"hidden"});
 
   await page.getByRole("button", { name: "Design", exact: true }).click();
-  await page.getByRole("button", { name: /^Typography/ }).click();
-  const dateFont = page.getByRole("combobox", { name: "Date font", exact: true });
-  assert.equal(await dateFont.inputValue(), "Source Serif 4");
-  await dateFont.selectOption("");
+  const typography = page.getByRole("button", { name: /^Typography/ });
+  assert.equal(await typography.getAttribute("aria-expanded"), "true", "Typography opens by default");
+  await page.getByRole("button", { name: "Text styles", exact: true }).click();
+  const dateFont = page.getByRole("button", { name: "Date font: Source Serif 4", exact: true });
+  await dateFont.waitFor();
+  await dateFont.click();
+  await page.getByRole("group", { name: "Font choices" }).getByRole("button", { name: "Inherit", exact: true }).click();
   assert.match(await dates.evaluate((el) => getComputedStyle(el).fontFamily), /Inter Resume/u);
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await page.waitForFunction(async (id) => {

@@ -1,3 +1,5 @@
+import { shareAction, openDocumentMenu, documentAction } from "./workspace-menu-helpers.mjs";
+import { exportTrigger, exportDialog, selectFormat, setDisclosure, assertRevoked } from "./export-dialog-helpers.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 const origin = new URL(process.env.BASE_URL);
@@ -34,7 +36,7 @@ try {
   assert.equal(await page.getByRole("link", { name: "jobOS", exact: true }).getAttribute("href"), "https://jobs.ikr.one/");
   assert.equal(await page.getByRole("link", { name: "Prosume", exact: true }).getAttribute("href"), "https://resume.ikr.one/");
   assert.equal(await page.getByRole("link", { name: "Hire a Cat", exact: true }).getAttribute("href"), "https://hire-a-cat.com/");
-  await page.getByRole("button", { name: "New draft", exact: true }).click();
+  await page.getByRole("button", { name: "Start with a blank resume", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox", { name: "Name" }).fill("Guest sandbox résumé");
   await dialog.getByRole("button", { name: "Create draft" }).click();
@@ -65,12 +67,15 @@ try {
   await evidence.fill("Built TypeScript services for billing.")
   await page.locator(".resume-sheet").first().getByText("Built TypeScript services for billing.", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Review against a job…" }).count(), 0);
-  const resumeSettings = page.getByRole("button", { name: "Guest sandbox résumé", exact: true });
+  await openDocumentMenu(page);
+  const resumeSettings = page.getByRole("menuitem", { name: "Resume settings", exact: true });
   assert.equal(await resumeSettings.isDisabled(), true, "Unsaved changes should not open settings for a stale revision");
+  await page.keyboard.press("Escape");
+  await resumeSettings.waitFor({state:"hidden"});
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await page.getByText("Guest draft", { exact: true }).waitFor();
   assert.deepEqual(writes, [], "Saving a guest draft must stay in this tab");
-  await resumeSettings.click();
+  await documentAction(page,"Resume settings");
   const settings = page.getByRole("dialog", { name: "Resume settings" });
   await settings.getByRole("button", { name: "Review against a job…" }).click();
   const review = page.getByRole("dialog", { name: "Review against a job" });
@@ -86,14 +91,19 @@ try {
   await review.waitFor({ state: "hidden" });
   await page.waitForFunction(() => document.activeElement?.value === "Built TypeScript services for billing.");
   assert.equal(await evidence.inputValue(), "Built TypeScript services for billing.");
-  await page.getByRole("button", { name: "Export PDF" }).click();
-  await page.getByRole("link", { name: "View final PDF" }).waitFor();
+  await exportTrigger(page).click();
+  const options=exportDialog(page);
+  assert.equal(await options.getByRole("button",{name:"Save draft first",exact:true}).count(),0,"Guest export must not require sign-in or save");
+  await setDisclosure(options,"Preview selected content");
+  await options.getByRole("link", { name: "View final PDF" }).waitFor({timeout:90_000});
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("link", { name: "Download PDF" }).click(),
+    options.getByRole("link", { name: "Download PDF",exact:true }).click(),
   ]);
   assert.match(download.suggestedFilename(), /\.pdf$/u);
-  await page.getByRole("button", { name: "Save to account" }).click();
+  await options.getByRole("button",{name:"Close",exact:true}).click();
+  await options.waitFor({state:"hidden"});
+  await shareAction(page, "Save to account");
   const saveDialog = page.getByRole("dialog", { name: "Save to account" });
   await saveDialog.getByText("Your draft stays private", { exact: false }).waitFor();
   assert.equal(await saveDialog.getByRole("link", { name: "ikr.one", exact: true }).getAttribute("href"), "https://ikr.one/");

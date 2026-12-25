@@ -11,6 +11,7 @@ import { operations, catalog, projectPublic, parseStoredDraft } from "./service.
 import { serveGoogleFont } from "./google-fonts.ts";
 import { jobosTransferOrigins, jobosTransferReceipt } from "./jobos-transfer.ts";
 import { isRecord } from "./contracts.ts";
+import { publicRevisionGuard, publicRevisionMatches } from "../web/routes.ts";
 import type { ResumeDatabase, WorkerEnvironment } from "./contracts.ts";
 
 const keys = createRemoteJWKSet(
@@ -138,12 +139,18 @@ export async function handle(
     const route = /^\/api\/public\/([a-z0-9-]{1,60})(\/pdf)?$/u.exec(path);
     const row = route && await currentPublication(db, route[1]);
     if (!row) return json({ error: "This resume is unavailable." }, 404);
-    if (route[2]) {
-      const expected = searchParams.get("revision");
-      if (expected !== null && expected !== String(row.revision))
-        return json({ error: "This resume revision is no longer available." }, 404);
-      return publicPdf(req, db, row, edge?.cache, edge?.waitUntil);
-    }
+    const guard = publicRevisionGuard(searchParams);
+    // A pinned public URL must match the current live publication, including
+    // draft identity when supplied. Never look up an arbitrary old revision
+    // through a public path, even if the slug and revision are well formed.
+    if (!guard || !publicRevisionMatches(guard, {
+      revision: row.revision,
+      ...(guard.draftId !== undefined && { id: parseStoredDraft(row.data).id }),
+    })) return json({ error: "This resume revision is no longer available." }, 404);
+    if (route[2]) return publicPdf(req, db, row, edge?.cache, edge?.waitUntil);
+    if (req.method === "HEAD") return new Response(null, {
+      headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" },
+    });
     return json({
       ...projectPublic(parseStoredDraft(row.data)),
       ...(row.artifact && { pdfUrl: "/api/public/" + route[1] + "/pdf?revision=" + row.revision }),

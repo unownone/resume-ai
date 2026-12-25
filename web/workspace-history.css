@@ -1,0 +1,107 @@
+/* App composition only: revision content/presentation stay in Preview. */
+.shell .workspace-history {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.shell .history-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.shell .history-heading h2 { margin: 0; font-size: 19px; font-weight: 650; }
+.shell .history-heading small { white-space: nowrap; }
+.shell .workspace-history [data-slot="revision-select"] {
+  min-width: 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  text-align: left;
+  gap: 3px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+  color: var(--ink);
+}
+.shell .workspace-history button[data-slot="revision-select"]:hover:not(:disabled) { background: transparent; }
+.shell .workspace-history [data-slot="revision-select"] strong { color: inherit; }
+.shell .workspace-history [data-slot="revision-row"] { padding: 8px 6px; }
+.shell .workspace-history [data-slot="revision-actions"] { gap: 0; }
+.shell :is(.workspace-history, .history-preview-bar) .history-action {
+  min-width: 32px;
+  min-height: 36px;
+  padding: 0;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  color: var(--muted-foreground);
+  box-shadow: none;
+}
+.shell .history-menu a { text-decoration: none; color: inherit; }
+.shell .history-empty { margin-top: 4px; }
+
+.shell .canvas.history-review {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+.shell .canvas.history-review > .resume-preview {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+.shell .history-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+  min-width: 0;
+  min-height: 60px;
+  padding: 8px 16px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.shell .history-preview-title,
+.shell .history-preview-actions,
+.shell .history-preview-text > div {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+.shell .history-preview-actions { flex-shrink: 0; }
+.shell .history-preview-text > div { flex-wrap: wrap; }
+.shell .history-preview-text strong { font-size: 14px; }
+.shell .history-preview-text small { font-size: 11px; }
+.shell .history-back { min-height: 40px; min-width: 40px; box-shadow: none; }
+.shell .history-restore { padding-inline: 8px; box-shadow: none; }
+@media (max-width: 767px) {
+  .shell .workspace-history [data-slot="revision-row"] { padding: 8px 3px; }
+  .shell .workspace-history [data-slot="revision-select"] { min-height: 44px; }
+  .shell :is(.workspace-history, .history-preview-bar) .history-action { min-width: 40px; min-height: 44px; }
+  .shell .history-preview-bar { min-height: 64px; padding: 8px 6px; }
+  .shell .history-preview-bar .history-back { min-height: 44px; min-width: 44px; }
+  .shell .history-preview-bar .history-restore { min-height: 44px; }
+  .shell .editor.viewing:has(.history-review) .mobile-tabs { display: none; }
+  .shell .editor.viewing .canvas.history-review { animation: history-review-enter 200ms ease-out; }
+}
+@keyframes history-review-enter {
+  from { transform: translateX(20px); }
+  to { transform: translateX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell .editor.viewing .canvas.history-review { animation: none; }
+}
+
+.shell .workspace-history [data-slot="revision-select"]:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}

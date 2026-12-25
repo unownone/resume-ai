@@ -1,11 +1,38 @@
-import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, Input, Label, Slider } from "@unownone/destiny";
-import type { ResumeDesign, ResumeDraft, ResumeNode } from "../packages/domain/types.ts";
+import {
+  Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  Input,
+  Label,
+  NumericStepper,
+  PropertyRow,
+} from "@unownone/destiny";
+import { ChevronDown, LayoutTemplate, Upload } from "lucide-react";
+import type {
+  ResumeDesign,
+  ResumeDraft,
+  ResumeNode,
+} from "../packages/domain/types.ts";
 import { errorText } from "./api-contract.ts";
 import DocumentFonts from "./DocumentFonts.tsx";
 import { nodePath } from "./editor-tree.ts";
-import { base, Design, TemplateBrowser } from "./WorkspaceDesign.tsx";
+import {
+  base,
+  Design,
+  matchesTemplate,
+  TemplateBrowser,
+} from "./WorkspaceDesign.tsx";
 
-export default function WorkspaceDesignPane({ draft, node, section, library, edit, saveTemplate, toast }: {
+export default function WorkspaceDesignPane({
+  draft,
+  node,
+  section,
+  library,
+  edit,
+  saveTemplate,
+  toast,
+}: {
   draft: ResumeDraft;
   node?: ResumeNode;
   section?: ResumeNode;
@@ -14,109 +41,167 @@ export default function WorkspaceDesignPane({ draft, node, section, library, edi
   saveTemplate: () => void;
   toast: (text: string) => void;
 }) {
-    return (
-      <>
-        <Collapsible className="snippet stack">
-          <div className="row between">
-            <h3>Template</h3>
-            <CollapsibleTrigger asChild>
-              <Button type="button" variant="outline" className="line">
-                Browse templates
-              </Button>
-            </CollapsibleTrigger>
-          </div>
-          <CollapsibleContent className="stack">
-            <p className="muted">Choose a layout, including layouts with a portrait.</p>
-            <TemplateBrowser
-              library={library}
-              value={draft.design}
-              change={(v) =>
-                edit((d) => {
-                  d.design = { ...v };
-                })
-              }
-            />
-            <Button type="button" variant="outline" className="line" onClick={saveTemplate}>
-              Save as new template
-            </Button>
-          </CollapsibleContent>
-        </Collapsible>
-        <DocumentFonts draft={draft} />
-        <Design
-          value={draft.design}
-          change={(patch) =>
-            edit((d) => Object.assign(d.design, patch), "design")
+  const templateName =
+    library.find((t) => matchesTemplate(draft.design, t))?.name ??
+    "Custom design";
+  const fontSize =
+    node?.style?.size ?? section?.style?.size ?? draft.design.size ?? base.size;
+  return (
+    <Design
+      value={draft.design}
+      change={(patch) => edit((d) => Object.assign(d.design, patch), "design")}
+      fontControl={
+        <DocumentFonts
+          draft={draft}
+          onChange={(font) =>
+            edit((d) => {
+              d.design.font = font;
+            }, "design")
           }
         />
-        <Button
-          variant="outline"
-          className="line"
-          onClick={async () => {
-            const { latex } = await import("../packages/latex/index.ts");
-            const link = document.createElement("a");
-            link.href = URL.createObjectURL(
-              new Blob([latex(draft)], { type: "application/x-tex" }),
-            );
-            link.download = draft.name + ".tex";
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(link.href), 5000);
-          }}
-        >
-          Export LaTeX
-        </Button>
-        <Label>
-          Import design from a Resume AI .tex file
-          <Input
-            type="file"
-            accept=".tex"
-            onChange={async (e) => {
-              const file = e.currentTarget.files?.[0];
-              if (!file) return;
-              try {
-                const { importTemplate } =
-                  await import("../packages/latex/index.ts");
-                const design = importTemplate(await file.slice(0, 4096).text());
-                edit((d) => {
-                  d.design = design;
-                });
-              } catch (err) {
-                toast(errorText(err));
-              }
-            }}
-          />
-        </Label>
-        {node && (
-          <div className="snippet stack">
-            <h3 className="truncate">Override · {node.text || node.type}</h3>
-            <Label>
-              Type size
-              <Slider
-                aria-label="Type size"
-                min={8}
-                max={20}
-                value={[node.style?.size ?? section?.style?.size ?? draft.design.size ?? base.size]}
-                onValueChange={([size]) => {
-                  edit((d) => {
-                    const x = nodePath(d.children, node.id).at(-1);
-                    if (!x) return;
-                    x.style = { ...x.style, size };
-                  }, "size");
-                }}
-              />
-              {node.style?.size ?? section?.style?.size ?? draft.design.size ?? base.size} pt
-            </Label>
-            <Button
-              variant="outline"
-              className="line"
-              onClick={() => edit((d) => {
-                const selected = nodePath(d.children, node.id).at(-1);
-                if (selected) delete selected.style;
-              })}
+      }
+      override={
+        node && (
+          <Collapsible className="design-inner-disclosure">
+            <CollapsibleTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                className="design-inner-trigger"
+                aria-label="Selected block override"
+              >
+                <span>Selected block override</span>
+                <ChevronDown size={16} aria-hidden />
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent
+              animated
+              className="design-disclosure-panel stack"
             >
-              Reset override
-            </Button>
+              <small className="muted truncate">{node.text || node.type}</small>
+              <PropertyRow label="Type size">
+                <NumericStepper
+                  label="Block type size"
+                  min={8}
+                  max={20}
+                  step={0.5}
+                  value={fontSize}
+                  unit="pt"
+                  onChange={(size) =>
+                    edit((d) => {
+                      const selected = nodePath(d.children, node.id).at(-1);
+                      if (selected)
+                        selected.style = { ...selected.style, size };
+                    }, "size")
+                  }
+                />
+              </PropertyRow>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  edit((d) => {
+                    const selected = nodePath(d.children, node.id).at(-1);
+                    if (selected) delete selected.style;
+                  })
+                }
+              >
+                Reset override
+              </Button>
+            </CollapsibleContent>
+          </Collapsible>
+        )
+      }
+      templateSummary={templateName}
+      template={
+        <>
+          <div className="row design-selected-template">
+            <LayoutTemplate size={22} aria-hidden />
+            <div>
+              <strong>{templateName}</strong>
+              <small className="muted">Current template</small>
+            </div>
           </div>
-        )}
-      </>
-    );
-  }
+          <Collapsible className="design-inner-disclosure">
+            <CollapsibleTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                className="design-inner-trigger"
+                aria-label="Browse templates"
+              >
+                <span>Browse templates</span>
+                <ChevronDown size={16} aria-hidden />
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent
+              animated
+              className="stack design-disclosure-panel"
+            >
+              <TemplateBrowser
+                library={library}
+                value={draft.design}
+                change={(v) =>
+                  edit((d) => {
+                    d.design = { ...v };
+                  })
+                }
+              />
+            </CollapsibleContent>
+          </Collapsible>
+          <Collapsible className="design-inner-disclosure">
+            <CollapsibleTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                className="design-inner-trigger"
+              >
+                <span className="row">
+                  <Upload size={15} aria-hidden />
+                  Import design
+                </span>
+                <ChevronDown size={16} aria-hidden />
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent animated className="design-disclosure-panel">
+              <Label>
+                Resume AI .tex file
+                <Input
+                  type="file"
+                  aria-label="Import design from a Resume AI .tex file"
+                  accept=".tex"
+                  onChange={async (e) => {
+                    const file = e.currentTarget.files?.[0];
+                    e.currentTarget.value = "";
+                    if (!file) return;
+                    try {
+                      const { importTemplate } =
+                        await import("../packages/latex/index.ts");
+                      const design = importTemplate(
+                        await file.slice(0, 4096).text(),
+                      );
+                      edit((d) => {
+                        d.design = design;
+                      });
+                    } catch (err) {
+                      toast(errorText(err));
+                    }
+                  }}
+                />
+              </Label>
+            </CollapsibleContent>
+          </Collapsible>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={saveTemplate}
+          >
+            Save as new template
+          </Button>
+        </>
+      }
+    />
+  );
+}

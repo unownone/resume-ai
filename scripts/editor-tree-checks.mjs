@@ -59,19 +59,22 @@ try {
   await dialog.getByRole("button", { name: "Rename section", exact: true }).click();
   await page.getByRole("button", { name: "Professional Journey", exact: true }).first().waitFor();
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
-  await page.waitForFunction(() => !![...document.querySelectorAll(".top *")].find((e) => /^Saved.*Rev/.test(e.textContent)));
+  await page.waitForFunction(() => !![...document.querySelectorAll(".workspace-save-status")].find((e) => /^Saved.*Rev/.test(e.textContent)));
   await page.reload();
   await page.getByRole("button", { name: "Professional Journey", exact: true }).first().waitFor();
   const title = page.locator(".block-title").getByRole("button", { name: "Professional Journey", exact: true });
   if ((await title.getAttribute("aria-expanded")) === "false") await title.click();
   await page.locator(".resume-sheet").first().getByText("reliable", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Design", exact: true }).click();
-  const size = page.getByRole("slider", { name: "Type size", exact: true }).first();
-  const original = Number(await size.getAttribute("aria-valuenow"));
-  await size.press("ArrowRight");
-  assert.equal(Number(await size.getAttribute("aria-valuenow")), original + 1);
-  await size.press("ArrowLeft");
-  assert.equal(Number(await size.getAttribute("aria-valuenow")), original);
+  const size = page.getByRole("group", { name: "Body size", exact: true });
+  const value = async () => Number((await size.locator("output").innerText()).replace(" pt", ""));
+  const original = await value();
+  const inc = size.getByRole("button", { name: "Increase Body size", exact: true });
+  const dec = size.getByRole("button", { name: "Decrease Body size", exact: true });
+  await inc.press("Enter"); await inc.press("Enter");
+  assert.equal(await value(), original + 1);
+  await dec.press("Enter"); await dec.press("Enter");
+  assert.equal(await value(), original);
 } finally {
   await browser.close();
 }

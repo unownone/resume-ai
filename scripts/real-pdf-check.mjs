@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { chromium, devices, webkit } from "playwright-core";
+import { exportTrigger, exportDialog, selectFormat, setDisclosure, assertRevoked } from "./export-dialog-helpers.mjs";
 
 const origin = new URL(process.env.BASE_URL || "http://127.0.0.1:5253");
 assert(["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname));
@@ -80,24 +81,39 @@ try {
   });
   const edit = desktop.locator(".edit-field textarea:visible, .edit-field input[type=text]:visible").first();
   await edit.fill("Synthetic unsaved heading");
-  await desktop.getByRole("button", {name:"Export options",exact:true}).click();
-  const working = desktop.getByRole("dialog",{name:"Export options"});
+  await exportTrigger(desktop).click();
+  const working = exportDialog(desktop);
   await working.getByText("Includes unsaved edits to revision", {exact:false}).waitFor();
-  await working.locator("summary").click();
-  await working.locator("details").getByText("Synthetic unsaved heading",{exact:true}).first().waitFor();
+  await working.getByRole("button",{name:"Save draft first",exact:true}).waitFor();
+  await setDisclosure(working,"Preview selected content");
+  await working.locator(".resume-export-preview").getByText("Synthetic unsaved heading",{exact:true}).first().waitFor();
+  // The same mounted dialog keeps its selection across desktop/mobile breakpoints.
+  await working.getByLabel("Filename").fill("unsaved-local");
+  await desktop.setViewportSize({width:390,height:844});
+  assert.equal(await working.getByLabel("Filename").inputValue(),"unsaved-local");
+  assert.equal(await working.getByRole("radio",{name:"PDF",exact:true}).isChecked(),true);
+  assert.equal(await working.getByRole("button",{name:"Preview selected content",exact:true}).getAttribute("aria-expanded"),"true");
+  await desktop.setViewportSize({width:1440,height:900});
   await desktop.keyboard.press("Escape");
   await working.waitFor({state:"hidden"});
   assert.equal(await edit.inputValue(), "Synthetic unsaved heading");
   assert.equal(writes, 0);
   await desktop.close();
-  await page.getByRole("button", {name: "Export PDF"}).click();
-  const link = page.getByRole("link", {name: "Download PDF"});
-  await link.waitFor();
+  assert.equal(await exportTrigger(page).count(),1,"One export trigger in workspace");
+  await exportTrigger(page).click();
+  const initial = exportDialog(page);
+  await initial.waitFor();
+  assert.equal(await initial.getByRole("radio",{name:"PDF",exact:true}).isChecked(),true);
+  const link = initial.getByRole("link", {name: "Download PDF",exact:true});
+  await link.waitFor({timeout:90_000});
+  assert.equal(await initial.locator(".resume-export-primary").getByRole("link").count(),1);
+  assert.equal(await initial.getByRole("link",{name:"View final PDF",exact:true}).count(),0,"Final PDF viewer is tucked into the preview disclosure");
+  await setDisclosure(initial,"Preview selected content");
   assert.equal(await link.getAttribute("download"), sample + ".pdf");
   assert.match(await link.getAttribute("href"), /^blob:/u);
-  assert.equal(await page.getByRole("link", {name: "View final PDF"}).getAttribute("href"),
+  assert.equal(await initial.getByRole("link", {name: "View final PDF"}).getAttribute("href"),
     await link.getAttribute("href"), "Preview must open the exact PDF being downloaded");
-  assert.equal(await page.getByRole("link", {name: "View final PDF"}).getAttribute("target"), "_blank");
+  assert.equal(await initial.getByRole("link", {name: "View final PDF"}).getAttribute("target"), "_blank");
   const received = page.waitForEvent("download");
   await link.click();
   const download = await received;
@@ -117,11 +133,15 @@ try {
   const urls = execFileSync("pdfinfo", ["-url", path], {encoding: "utf8"});
   assert.match(urls, /https:\/\/example\.com\/portfolio/u);
   assert.match(urls, /mailto:resume@example\.com/u);
-  // The options dialog uses keyboard entry and a second explicit tap on a phone.
-  await page.getByRole("button", {name:"Export options",exact:true}).press("Enter");
-  const options = page.getByRole("dialog",{name:"Export options"});
+  // Close the first download, then use keyboard entry for customized export.
+  await initial.getByRole("button",{name:"Close",exact:true}).click();
+  await initial.waitFor({state:"hidden"});
+  assert.equal(await exportTrigger(page).evaluate(el=>document.activeElement===el),true,"Close restores trigger focus");
+  await exportTrigger(page).press("Enter");
+  const options = exportDialog(page);
   await options.waitFor();
-  assert.deepEqual(await options.getByLabel("Format").locator("option").evaluateAll(items => items.map(item => item.value)), ["pdf", "latex"]);
+  assert.deepEqual(await options.getByRole("radiogroup",{name:"Format"}).getByRole("radio").evaluateAll(items=>items.map(item=>item.value)),["pdf","docx","latex"]);
+  await setDisclosure(options,"Customize");
   await options.getByRole("checkbox",{name:"Contact blocks"}).uncheck();
   await options.getByRole("checkbox",{name:"Clickable link targets"}).uncheck();
   await options.getByRole("checkbox",{name:"Skills"}).uncheck();
@@ -129,23 +149,23 @@ try {
   await options.getByText(`Saved revision ${draft.revision}. Export does not save or publish.`, {exact:true}).waitFor();
   await options.getByRole("checkbox",{name:"Experience"}).uncheck();
   for (const format of ["pdf","latex"]) {
-    await options.getByLabel("Format").selectOption(format);
+    await selectFormat(options,format);
     await options.getByRole("status").getByText(/Select content to export/u).waitFor();
     assert.equal(await options.getByRole("button",{name:/Export PDF|Export LaTeX ZIP/u}).count(),0);
     assert.equal(await options.getByRole("link",{name:/Download PDF|Download LaTeX ZIP/u}).count(),0);
+    assert.equal(await options.getByRole("button",{name:"Download",exact:true}).isDisabled(),true);
   }
-  await options.getByLabel("Format").selectOption("pdf");
+  await selectFormat(options,"pdf");
   await options.getByRole("checkbox",{name:"Experience"}).check();
   await options.getByLabel("Filename").fill("fictional-filtered");
   await options.getByRole("status").getByText(/\d+ pages?\. Excluded:/u).waitFor();
-  await options.locator("summary").click();
-  const preview = options.locator("details");
+  await setDisclosure(options,"Preview selected content");
+  const preview = options.locator(".resume-export-preview");
   await preview.getByText("Experience",{exact:true}).first().waitFor();
   assert.doesNotMatch(await preview.innerText(), /Portfolio|Email|Synthetic accessibility engineering/u);
-  await options.locator("summary").click();
-  await options.getByRole("button",{name:"Export PDF",exact:true}).click();
+  await setDisclosure(options,"Preview selected content",false);
   const selected = options.getByRole("link",{name:"Download PDF"});
-  await selected.waitFor();
+  await selected.waitFor({timeout:90_000});
   assert.equal(await selected.getAttribute("download"), "fictional-filtered.pdf");
   assert.equal(await selected.getAttribute("type"), "application/pdf");
   const selectedEvent = page.waitForEvent("download");
@@ -159,13 +179,15 @@ try {
   assert.match(filteredInfo,/^Title:\s+Resume$/mu);
   assert.match(filteredInfo,/^Page size:\s+612 x 792 pts/mu);
   assert.doesNotMatch(execFileSync("pdfinfo",["-url",filteredPath],{encoding:"utf8"}),/example.com/u);
+  const filteredUrl = await selected.getAttribute("href");
   await options.getByLabel("Filename").fill("new-name");
-  await selected.waitFor({state:"detached"});
-  await options.getByLabel("Format").selectOption("latex");
+  await assertRevoked(page,filteredUrl);
+  await selectFormat(options,"latex");
   await options.getByRole("status").getByText(/\d+ pages? in web preview\. Excluded:/u).waitFor();
   assert.equal(await options.getByRole("checkbox", {name:"Portrait"}).isDisabled(), true);
-  await options.getByLabel("Filename").fill("fictional-tex");
-  // Fail the first ZIP object URL to exercise retry through the real dialog.
+  await options.getByRole("link",{name:"Download LaTeX ZIP"}).waitFor({timeout:90_000});
+  // Fail the next ZIP object URL before changing the selected filename,
+  // exercising retry in the auto-preparation flow.
   await page.evaluate(() => {
     const create = URL.createObjectURL;
     URL.createObjectURL = function(blob) {
@@ -176,11 +198,11 @@ try {
       return create.call(URL, blob);
     };
   });
-  await options.getByRole("button",{name:"Export LaTeX ZIP", exact:true}).click();
+  await options.getByLabel("Filename").fill("fictional-tex");
   await options.getByRole("button",{name:"Retry LaTeX export"}).click();
   assert.equal(await options.getByLabel("Filename").inputValue(), "fictional-tex");
   const zipLink = options.getByRole("link",{name:"Download LaTeX ZIP"});
-  await zipLink.waitFor();
+  await zipLink.waitFor({timeout:90_000});
   assert.equal(await zipLink.getAttribute("download"), "fictional-tex.zip");
   assert.equal(await zipLink.getAttribute("type"), "application/zip");
   const zipEvent = page.waitForEvent("download");
@@ -213,8 +235,9 @@ try {
   assert.equal(zipOutput.filename, "fictional-tex.zip");
   assert.equal(zipOutput.revision, draft.revision);
   assert.deepEqual(Buffer.from(zipOutput.base64,"base64"), archive);
+  const zipUrl=await zipLink.getAttribute("href");
   await options.getByLabel("Filename").fill("new-tex-name");
-  await zipLink.waitFor({state:"detached"});
+  await assertRevoked(page,zipUrl);
   await page.keyboard.press("Escape");
   await options.waitFor({state:"hidden"});
   const final = (await api("workspace", {})).drafts.find((item) => item.id === draft.id);
@@ -231,14 +254,14 @@ try {
   });
   const portraitDraft = portraitSource.drafts.find((item) => item.name === portraitSample);
   await page.goto(new URL("?draft=" + portraitDraft.id, origin).href);
-  await page.getByRole("button", {name:"Export options",exact:true}).click();
-  await options.getByLabel("Format").selectOption("latex");
+  await exportTrigger(page).click();
+  await selectFormat(options,"latex");
   const toggle = options.getByRole("checkbox",{name:"Portrait"});
   assert.equal(await toggle.isEnabled(),true);
   assert.equal(await toggle.isChecked(),false,"LaTeX does not include a portrait unless selected");
   const downloadPortraitZip = async (basename) => {
-    await options.getByRole("button",{name:"Export LaTeX ZIP"}).click();
     const archiveLink = options.getByRole("link",{name:"Download LaTeX ZIP"});
+    await archiveLink.waitFor({timeout:90_000});
     const event = page.waitForEvent("download");
     await archiveLink.click();
     const target = join(dir,basename);
@@ -247,8 +270,9 @@ try {
   };
   const omitted = await downloadPortraitZip("portrait-default.zip");
   assert.ok(!omitted.includes("assets/portrait.jpg"));
+  const omittedUrl=await options.getByRole("link",{name:"Download LaTeX ZIP"}).getAttribute("href");
   await toggle.check();
-  await options.getByRole("link",{name:"Download LaTeX ZIP"}).waitFor({state:"detached"});
+  await assertRevoked(page,omittedUrl);
   const included = await downloadPortraitZip("portrait-opt-in.zip");
   assert.ok(included.includes("assets/portrait.jpg"));
   const archiveRequest = {id:portraitDraft.id,revision:portraitDraft.revision};
@@ -258,8 +282,8 @@ try {
   assert.deepEqual(Buffer.from(apiDefault.base64,"base64"),omitted);
   await page.keyboard.press("Escape");
   await options.waitFor({state:"hidden"});
-  await page.getByRole("button", {name:"Export options",exact:true}).click();
-  await options.getByLabel("Format").selectOption("latex");
+  await exportTrigger(page).click();
+  await selectFormat(options,"latex");
   assert.equal(await toggle.isChecked(),false,"Closing the dialog resets the LaTeX opt-in");
   await page.keyboard.press("Escape");
   await options.waitFor({state:"hidden"});

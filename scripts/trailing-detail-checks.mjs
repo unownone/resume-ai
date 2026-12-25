@@ -1,3 +1,4 @@
+import { shareAction } from "./workspace-menu-helpers.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -62,7 +63,7 @@ try {
   assert.deepEqual(saved.children[1].children[0], {
     ...draft.children[1].children[0], trailingDetail: { text: "Documentation", href: link },
   });
-  await editor.getByRole("button", { name: "Publish", exact: true }).click();
+  await shareAction(editor, "Publish");
   const dialog = editor.getByRole("dialog", { name: "Publish resume", exact: true });
   await dialog.locator('input[name="slug"]').fill("synthetic-trailing-detail");
   const published = editor.waitForResponse(r => r.url().endsWith("/api/publish") && r.ok());

@@ -160,6 +160,7 @@ export const catalog = {
     name,
   }),
   history: schema("Read previous revisions.", { id }, "read"),
+  history_metadata: schema("Read authoritative save times for recent owned resume revisions. Missing timestamps indicate older snapshots with unknown save time.", { id }, "read"),
   published_snapshot: schema("Read the latest published snapshot within your own workspace, or null.", { id }, "read"),
   restore: schema("Restore a historical version as a new revision.", {
     ...head,
@@ -480,6 +481,21 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
             get(a.id).revision,
           ).all<StoredRow>()
         ).results.map((x) => parseStoredDraft(x.data));
+      }
+      case "history_metadata": {
+        const draft = get(command.args.id);
+        // Match the current and 30 earlier revisions returned by history.
+        // Include a still-published snapshot outside that window if available.
+        // Joining the owned immutable revisions also guards against orphans.
+        return (await sql(
+          `SELECT t.revision, t.saved_at AS savedAt FROM revision_times t
+           JOIN revisions r ON r.uid=t.uid AND r.draft=t.draft AND r.revision=t.revision
+           WHERE t.uid=? AND t.draft=? AND (
+             t.revision IN (SELECT revision FROM revisions WHERE uid=? AND draft=? AND revision<=? ORDER BY revision DESC LIMIT 31)
+             OR t.revision=?
+           ) ORDER BY t.revision DESC LIMIT 32`,
+          uid, draft.id, uid, draft.id, draft.revision, draft.publishedRevision ?? null,
+        ).all<{ revision: number; savedAt: number }>()).results;
       }
       case "published_snapshot": {
         const draft = get(command.args.id);

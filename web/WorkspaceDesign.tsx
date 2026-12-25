@@ -1,9 +1,34 @@
 import { dateSizePt } from "../packages/domain/date-typography.ts";
-import { edgeMarginMm, nameSizePt, pageMarginKeys } from "../packages/domain/page-design.ts";
+import {
+  edgeMarginMm,
+  nameSizePt,
+  pageMarginKeys,
+} from "../packages/domain/page-design.ts";
 import GoogleFontPicker from "./GoogleFontPicker.tsx";
-import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, Input, Label, NativeSelect, NativeSelectOption, Slider } from "@unownone/destiny";
+import {
+  Accordion,
+  Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  Input,
+  Label,
+  NativeSelect,
+  NativeSelectOption,
+  NumericStepper,
+  PropertyRow,
+  SettingsSection,
+} from "@unownone/destiny";
 import React, { useId, useState } from "react";
-import { Check, ChevronDown, Search } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  LayoutTemplate,
+  Palette,
+  FileText,
+  Search,
+  Type,
+} from "lucide-react";
 import { TemplatePreview } from "./Preview.tsx";
 import "./design-disclosure.css";
 import type { ResumeDesign, ResumeDraft } from "../packages/domain/types.ts";
@@ -47,178 +72,440 @@ export const defaults: TemplateChoice[] = [
   },
 ];
 const title = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const designKeys: (keyof ResumeDesign)[] = [...Object.keys(base) as (keyof ResumeDesign)[], ...pageMarginKeys, "nameSize"];
-function DecimalOverride({ label, value, fallback, unit, min, max, onCommit }: {
-  label: string; value?: number; fallback: string; unit: string; min: number; max: number;
+const designKeys: (keyof ResumeDesign)[] = [
+  ...(Object.keys(base) as (keyof ResumeDesign)[]),
+  ...pageMarginKeys,
+  "nameSize",
+];
+export function DecimalOverride({
+  label,
+  value,
+  fallback,
+  unit,
+  min,
+  max,
+  onCommit,
+}: {
+  label: string;
+  value?: number;
+  fallback: string;
+  unit: string;
+  min: number;
+  max: number;
   onCommit: (value: number | undefined) => void;
 }) {
-  return <Label>
-    {label} ({unit})
-    <Input
-      key={value ?? "default"}
-      type="number"
-      step="any"
-      min={min}
-      max={max}
-      defaultValue={value ?? ""}
-      placeholder={fallback}
-      onBlur={({ currentTarget: input }) => {
-        if (!input.validity.valid) { input.value = value?.toString() ?? ""; return; }
-        const next = input.value.length ? input.valueAsNumber : undefined;
-        if (next !== value) onCommit(next);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
-      }}
-    />
-  </Label>;
+  return (
+    <Label>
+      {label} ({unit})
+      <Input
+        key={value ?? "default"}
+        type="number"
+        step="any"
+        min={min}
+        max={max}
+        defaultValue={value ?? ""}
+        placeholder={fallback}
+        onBlur={({ currentTarget: input }) => {
+          if (!input.validity.valid) {
+            input.value = value?.toString() ?? "";
+            return;
+          }
+          const next = input.value.length ? input.valueAsNumber : undefined;
+          if (next !== value) onCommit(next);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+      />
+    </Label>
+  );
 }
-export function Design({ value, change }: { value: Partial<ResumeDesign>; change: (patch: Partial<ResumeDesign>) => void }) {
+interface DesignProps {
+  value: Partial<ResumeDesign>;
+  change: (patch: Partial<ResumeDesign>) => void;
+  fontControl?: React.ReactNode;
+  override?: React.ReactNode;
+  template?: React.ReactNode;
+  templateSummary?: string;
+}
+export function Design({
+  value,
+  change,
+  fontControl,
+  override,
+  template,
+  templateSummary,
+}: DesignProps) {
   const marginSummaryId = useId();
-  const [marginsOpen, setMarginsOpen] = useState(false);
-  const [typeOpen, setTypeOpen] = useState(false);
+  const paperId = useId();
+  const alignId = useId();
+  const colorId = useId();
   const uniform = value.margin ?? base.margin;
   const edges = pageMarginKeys.map((key) => value[key] ?? uniform);
   const summary = edges.every((edge) => edge === edges[0])
     ? edges[0] + " mm all sides"
     : edges.join(" / ") + " mm";
+  const color = value.color ?? base.color;
   return (
-    <div className="stack">
-      <GoogleFontPicker value={value.font} onChange={(font) => change({ font })} />
-      {([
-        ["size", "Type size", 8, 20, "pt"],
-        ["gap", "Section gap", 0, 40, "pt"],
-      ] as const).map(([k, name, min, max, unit]) => (
-        <Label key={k}>
-          <span className="row between">
-            {name}
-            <strong>
-              {value[k] ?? base[k]} {unit}
-            </strong>
-          </span>
-          <Slider
-            aria-label={name}
-            min={min}
-            max={max}
-            value={[value[k] ?? base[k]]}
-            onValueChange={([next]) => change({ [k]: next })}
-          />
-        </Label>
-      ))}
-      <Collapsible open={marginsOpen} onOpenChange={setMarginsOpen} className="design-disclosure-setting">
-        <CollapsibleTrigger asChild>
-          <Button type="button" variant="ghost" className="design-disclosure-trigger"
-            aria-label="Page margins" aria-describedby={marginSummaryId}>
-            <span className="design-disclosure-trigger-copy">
-              <strong>Page margins</strong>
-              <small id={marginSummaryId}>{summary}</small>
-            </span>
-            <ChevronDown aria-hidden="true" size={18} className={marginsOpen ? "design-disclosure-chevron is-open" : "design-disclosure-chevron"} />
-          </Button>
-        </CollapsibleTrigger>
-        <CollapsibleContent className="design-disclosure-panel stack">
-          <Label>
-            <span className="row between">Uniform margin <strong>{uniform} mm</strong></span>
-            <Slider aria-label="Uniform margin" min={6} max={35} value={[uniform]}
-              onValueChange={([margin]) => change({ margin })} />
-          </Label>
-          <div className="design-disclosure-grid">
-            {([["marginTop", "Top"], ["marginRight", "Right"], ["marginBottom", "Bottom"], ["marginLeft", "Left"]] as const)
-              .map(([key, label]) => <DecimalOverride key={key} label={label}
-                value={value[key]} fallback={String(uniform)} unit="mm" {...edgeMarginMm}
-                onCommit={(next) => change({ [key]: next })} />)}
-          </div>
-          <small className="muted">Clear a side to use the uniform margin.</small>
-        </CollapsibleContent>
-      </Collapsible>
-      <Collapsible open={typeOpen} onOpenChange={setTypeOpen} className="design-disclosure-setting">
-        <CollapsibleTrigger asChild>
-          <Button type="button" variant="ghost" className="design-disclosure-trigger">
-            <span className="design-disclosure-trigger-copy"><strong>Typography</strong><small>Name, dates, emphasis and links</small></span>
-            <ChevronDown aria-hidden="true" size={18} className={typeOpen ? "design-disclosure-chevron is-open" : "design-disclosure-chevron"} />
-          </Button>
-        </CollapsibleTrigger>
-        <CollapsibleContent className="design-disclosure-panel stack">
-          <DecimalOverride label="Name size" value={value.nameSize} fallback="Template default" unit="pt"
-            {...nameSizePt} onCommit={(nameSize) => change({ nameSize })} />
-          <div className="design-disclosure-grid">
-            <DecimalOverride label="Date size" value={value.typography?.date?.size} fallback="89% of role size"
-              unit="pt" {...dateSizePt}
-              onCommit={(size) => change({ typography: { ...value.typography, date: { ...value.typography?.date, size } } })} />
-            <Label>
-              Date style
-              <NativeSelect value={value.typography?.date?.italic === undefined ? "default" : value.typography.date.italic ? "italic" : "regular"}
-                onChange={({ currentTarget }) => change({ typography: { ...value.typography, date: {
-                  ...value.typography?.date, italic: currentTarget.value === "default" ? undefined : currentTarget.value === "italic",
-                } } })}>
-                <NativeSelectOption value="default">Default (italic)</NativeSelectOption>
-                <NativeSelectOption value="regular">Regular</NativeSelectOption>
-                <NativeSelectOption value="italic">Italic</NativeSelectOption>
-              </NativeSelect>
-            </Label>
-          </div>
-          <GoogleFontPicker inherit label="Date font" searchLabel="Search date fonts"
-            inheritLabel="Inherit role font" value={value.typography?.date?.font}
-            onChange={(font) => change({ typography: {
-              ...value.typography, date: { ...value.typography?.date, font: font || undefined },
-            } })} />
-          <Label>
-            Date color
-            <Input type="color" value={value.typography?.date?.color??"#455b57"}
-              onChange={(e)=>change({typography:{...value.typography,date:{...value.typography?.date,color:e.target.value}}})}/>
-          </Label>
-          {value.typography?.date?.color&&<Button type="button" variant="ghost"
-            onClick={()=>change({typography:{...value.typography,date:{...value.typography?.date,color:undefined}}})}>Reset date color</Button>}
-          <GoogleFontPicker inherit label="Bold text font" searchLabel="Search bold text fonts"
-            inheritLabel="Inherit block font" value={value.typography?.emphasisFont}
-            onChange={(font) => change({ typography: { ...value.typography, emphasisFont: font || undefined } })} />
-          <Label>
-            Link style
-            <NativeSelect value={value.typography?.underlineLinks === false ? "accent" : "underline"}
-              onChange={({ currentTarget }) => change({ typography: {
-                ...value.typography, underlineLinks: currentTarget.value === "underline" ? undefined : false,
-              } })}>
-              <NativeSelectOption value="underline">Accent and underline</NativeSelectOption>
-              <NativeSelectOption value="accent">Accent only</NativeSelectOption>
-            </NativeSelect>
-          </Label>
-        </CollapsibleContent>
-      </Collapsible>
-      <div className="row">
-        {([
-          ["paper", "Paper", ["A4", "Letter"]],
-          ["align", "Heading", ["left", "center"]],
-        ] as const).map(([k, name, values]) => (
-          <Label className="grow" key={k}>
-            {name}
+    <Accordion
+      type="multiple"
+      defaultValue={["typography"]}
+      className="workspace-design-settings"
+    >
+      <SettingsSection
+        title="Typography"
+        value="typography"
+        icon={<Type />}
+        summary={
+          (value.font ?? base.font) + " · " + (value.size ?? base.size) + " pt"
+        }
+      >
+        <div className="stack design-section-fields">
+          {fontControl ?? (
+            <GoogleFontPicker
+              value={value.font}
+              onChange={(font) => change({ font })}
+            />
+          )}
+          <PropertyRow label="Body size">
+            <NumericStepper
+              label="Body size"
+              min={8}
+              max={20}
+              step={0.5}
+              value={value.size ?? base.size}
+              unit="pt"
+              onChange={(size) => change({ size })}
+            />
+          </PropertyRow>
+          <Collapsible className="design-inner-disclosure">
+            <CollapsibleTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                className="design-inner-trigger"
+              >
+                <span>Text styles</span>
+                <ChevronDown size={16} aria-hidden />
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent
+              animated
+              className="design-disclosure-panel stack"
+            >
+              <DecimalOverride
+                label="Name size"
+                value={value.nameSize}
+                fallback="Template default"
+                unit="pt"
+                {...nameSizePt}
+                onCommit={(nameSize) => change({ nameSize })}
+              />
+              <div className="design-disclosure-grid">
+                <DecimalOverride
+                  label="Date size"
+                  value={value.typography?.date?.size}
+                  fallback="89% of role size"
+                  unit="pt"
+                  {...dateSizePt}
+                  onCommit={(size) =>
+                    change({
+                      typography: {
+                        ...value.typography,
+                        date: { ...value.typography?.date, size },
+                      },
+                    })
+                  }
+                />
+                <Label>
+                  Date style
+                  <NativeSelect
+                    value={
+                      value.typography?.date?.italic === undefined
+                        ? "default"
+                        : value.typography.date.italic
+                          ? "italic"
+                          : "regular"
+                    }
+                    onChange={({ currentTarget }) =>
+                      change({
+                        typography: {
+                          ...value.typography,
+                          date: {
+                            ...value.typography?.date,
+                            italic:
+                              currentTarget.value === "default"
+                                ? undefined
+                                : currentTarget.value === "italic",
+                          },
+                        },
+                      })
+                    }
+                  >
+                    <NativeSelectOption value="default">
+                      Default (italic)
+                    </NativeSelectOption>
+                    <NativeSelectOption value="regular">
+                      Regular
+                    </NativeSelectOption>
+                    <NativeSelectOption value="italic">
+                      Italic
+                    </NativeSelectOption>
+                  </NativeSelect>
+                </Label>
+              </div>
+              <GoogleFontPicker
+                inherit
+                label="Date font"
+                inheritLabel="Inherit role font"
+                value={value.typography?.date?.font}
+                onChange={(font) =>
+                  change({
+                    typography: {
+                      ...value.typography,
+                      date: {
+                        ...value.typography?.date,
+                        font: font || undefined,
+                      },
+                    },
+                  })
+                }
+              />
+              <Label>
+                Date color
+                <Input
+                  type="color"
+                  value={value.typography?.date?.color ?? "#455b57"}
+                  onChange={(e) =>
+                    change({
+                      typography: {
+                        ...value.typography,
+                        date: {
+                          ...value.typography?.date,
+                          color: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                />
+              </Label>
+              {value.typography?.date?.color && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() =>
+                    change({
+                      typography: {
+                        ...value.typography,
+                        date: { ...value.typography?.date, color: undefined },
+                      },
+                    })
+                  }
+                >
+                  Reset date color
+                </Button>
+              )}
+              <GoogleFontPicker
+                inherit
+                label="Bold text font"
+                inheritLabel="Inherit block font"
+                value={value.typography?.emphasisFont}
+                onChange={(font) =>
+                  change({
+                    typography: {
+                      ...value.typography,
+                      emphasisFont: font || undefined,
+                    },
+                  })
+                }
+              />
+              <Label>
+                Link style
+                <NativeSelect
+                  value={
+                    value.typography?.underlineLinks === false
+                      ? "accent"
+                      : "underline"
+                  }
+                  onChange={({ currentTarget }) =>
+                    change({
+                      typography: {
+                        ...value.typography,
+                        underlineLinks:
+                          currentTarget.value === "underline"
+                            ? undefined
+                            : false,
+                      },
+                    })
+                  }
+                >
+                  <NativeSelectOption value="underline">
+                    Accent and underline
+                  </NativeSelectOption>
+                  <NativeSelectOption value="accent">
+                    Accent only
+                  </NativeSelectOption>
+                </NativeSelect>
+              </Label>
+            </CollapsibleContent>
+          </Collapsible>
+          {override}
+        </div>
+      </SettingsSection>
+      <SettingsSection
+        title="Page & spacing"
+        value="page"
+        icon={<FileText />}
+        summary={
+          (value.paper ?? base.paper) +
+          " · " +
+          summary +
+          " · " +
+          (value.gap ?? base.gap) +
+          " pt gap"
+        }
+      >
+        <div className="stack design-section-fields">
+          <PropertyRow label="Paper size" htmlFor={paperId}>
             <NativeSelect
-              value={value[k]}
+              id={paperId}
+              aria-label="Paper size"
+              value={value.paper ?? base.paper}
               onChange={(e) => {
-                const selected = values.find((v) => v === e.target.value);
-                if (selected) change({ [k]: selected });
+                const paper = e.currentTarget.value;
+                if (paper === "A4" || paper === "Letter") change({ paper });
               }}
             >
-              {values.map((x) => (
-                <NativeSelectOption key={x} value={x}>
-                  {title(x)}
-                </NativeSelectOption>
-              ))}
+              <NativeSelectOption value="A4">A4</NativeSelectOption>
+              <NativeSelectOption value="Letter">Letter</NativeSelectOption>
             </NativeSelect>
-          </Label>
-        ))}
-      </div>
-      <Label>
-        Accent color
-        <Input
-          type="color"
-          value={value.color}
-          onChange={(e) => change({ color: e.target.value })}
-        />
-      </Label>
-    </div>
+          </PropertyRow>
+          <Collapsible className="design-inner-disclosure">
+            <CollapsibleTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                className="design-inner-trigger"
+                aria-label="Page margins"
+                aria-describedby={marginSummaryId}
+              >
+                <span>Page margins</span>
+                <small id={marginSummaryId}>{summary}</small>
+                <ChevronDown size={16} aria-hidden />
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent
+              animated
+              className="design-disclosure-panel stack"
+            >
+              <PropertyRow label="Uniform margin">
+                <NumericStepper
+                  label="Uniform margin"
+                  min={6}
+                  max={35}
+                  value={uniform}
+                  unit="mm"
+                  onChange={(margin) => change({ margin })}
+                />
+              </PropertyRow>
+              <div className="design-disclosure-grid">
+                {(
+                  [
+                    ["marginTop", "Top"],
+                    ["marginRight", "Right"],
+                    ["marginBottom", "Bottom"],
+                    ["marginLeft", "Left"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <DecimalOverride
+                    key={key}
+                    label={label}
+                    value={value[key]}
+                    fallback={String(uniform)}
+                    unit="mm"
+                    {...edgeMarginMm}
+                    onCommit={(next) => change({ [key]: next })}
+                  />
+                ))}
+              </div>
+              <small className="muted">
+                Clear a side to inherit the uniform margin.
+              </small>
+            </CollapsibleContent>
+          </Collapsible>
+          <PropertyRow label="Section gap">
+            <NumericStepper
+              label="Section gap"
+              min={0}
+              max={40}
+              value={value.gap ?? base.gap}
+              unit="pt"
+              onChange={(gap) => change({ gap })}
+            />
+          </PropertyRow>
+        </div>
+      </SettingsSection>
+      <SettingsSection
+        title="Appearance"
+        value="appearance"
+        icon={<Palette />}
+        summary={
+          <>
+            <span
+              className="design-color-swatch"
+              style={{ background: color }}
+              aria-hidden
+            />{" "}
+            {color.toUpperCase()} · {title(value.align ?? base.align)} headings
+          </>
+        }
+      >
+        <div className="stack design-section-fields">
+          <PropertyRow label="Accent color" htmlFor={colorId}>
+            <Input
+              id={colorId}
+              type="color"
+              value={color}
+              onChange={(e) => change({ color: e.target.value })}
+            />
+          </PropertyRow>
+          <PropertyRow label="Heading alignment" htmlFor={alignId}>
+            <NativeSelect
+              id={alignId}
+              aria-label="Heading alignment"
+              value={value.align ?? base.align}
+              onChange={(e) => {
+                const align = e.currentTarget.value;
+                if (align === "left" || align === "center") change({ align });
+              }}
+            >
+              <NativeSelectOption value="left">Left</NativeSelectOption>
+              <NativeSelectOption value="center">Center</NativeSelectOption>
+            </NativeSelect>
+          </PropertyRow>
+        </div>
+      </SettingsSection>
+      {template && (
+        <SettingsSection
+          title="Template"
+          value="template"
+          icon={<LayoutTemplate />}
+          summary={templateSummary ?? "Custom design"}
+        >
+          <div className="stack design-section-fields">{template}</div>
+        </SettingsSection>
+      )}
+    </Accordion>
   );
 }
-export const Sample = React.memo(function Sample({ design }: { design: ResumeDesign }) {
+export const Sample = React.memo(function Sample({
+  design,
+}: {
+  design: ResumeDesign;
+}) {
   return (
     <div
       className={"sample" + (design.paper === "Letter" ? " letter" : "")}
@@ -228,7 +515,15 @@ export const Sample = React.memo(function Sample({ design }: { design: ResumeDes
     </div>
   );
 });
-function Template({ item, apply, active }: { item: TemplateChoice; apply: () => void; active: boolean }) {
+function Template({
+  item,
+  apply,
+  active,
+}: {
+  item: TemplateChoice;
+  apply: () => void;
+  active: boolean;
+}) {
   const { design: t } = item;
   return (
     <Button
@@ -252,17 +547,37 @@ function Template({ item, apply, active }: { item: TemplateChoice; apply: () => 
   );
 }
 type TemplateBrowserProps = { library: TemplateChoice[] } & (
-  | { value: Partial<ResumeDesign>; change: (design: Partial<ResumeDesign>) => void; children?: never }
-  | { value?: never; change?: never; children: (item: TemplateChoice) => React.ReactNode }
+  | {
+      value: Partial<ResumeDesign>;
+      change: (design: Partial<ResumeDesign>) => void;
+      children?: never;
+    }
+  | {
+      value?: never;
+      change?: never;
+      children: (item: TemplateChoice) => React.ReactNode;
+    }
 );
-export function TemplateBrowser({ library, value, change, children }: TemplateBrowserProps) {
-  const matches = (t: TemplateChoice) =>
+export function matchesTemplate(
+  value: Partial<ResumeDesign> | undefined,
+  t: TemplateChoice,
+): boolean {
+  return (
     value !== undefined &&
     value.layout === t.design.layout &&
     value.typography?.date?.font === t.design.typography?.date?.font &&
     value.typography?.date?.size === t.design.typography?.date?.size &&
     value.typography?.date?.italic === t.design.typography?.date?.italic &&
-    designKeys.every((k) => value[k] === t.design[k]);
+    designKeys.every((k) => value[k] === t.design[k])
+  );
+}
+export function TemplateBrowser({
+  library,
+  value,
+  change,
+  children,
+}: TemplateBrowserProps) {
+  const matches = (t: TemplateChoice) => matchesTemplate(value, t);
   const size = value ? 6 : 12;
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(() =>
@@ -346,7 +661,11 @@ export function TemplateBrowser({ library, value, change, children }: TemplateBr
     </div>
   );
 }
-export function Thumb({ draft }: { draft: Pick<ResumeDraft, "children" | "design"> }) {
+export function Thumb({
+  draft,
+}: {
+  draft: Pick<ResumeDraft, "children" | "design">;
+}) {
   return (
     <span
       className="thumb"

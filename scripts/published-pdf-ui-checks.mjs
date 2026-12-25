@@ -1,3 +1,4 @@
+import { shareAction } from "./workspace-menu-helpers.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -41,7 +42,7 @@ try {
   });
   const draft = drafts.find(d => d.name === "Public PDF fixture");
   await page.goto(new URL("/resumes/" + draft.id, base).href);
-  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await shareAction(page, "Publish");
   const dialog = page.getByRole("dialog", { name: "Publish resume", exact: true });
   await dialog.locator('input[name="slug"]').fill("public-pdf-fixture");
   const published = page.waitForResponse(r => r.url().endsWith("/api/publish") && r.ok());
@@ -127,7 +128,7 @@ try {
   await page.getByRole("button", { name: "History", exact: true }).click();
   await page.getByRole("button", { name: "Revert to published version" }).click();
   await page.getByRole("button", { name: "Load published version", exact: true }).click();
-  await page.getByText("Unsaved changes. Save to keep them in your account.").waitFor();
+  await page.getByText("Unsaved changes").waitFor();
   await page.getByRole("button", { name: "Content", exact: true }).click();
   assert.equal(await field.inputValue(), "Published Synthetic Candidate");
   const preserved = (await post("workspace", {})).drafts.find(d => d.id === draft.id);

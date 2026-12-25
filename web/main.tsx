@@ -455,5 +455,5 @@ function Root() {
 const rootElement = document.querySelector("#root");
 if (!rootElement) throw Error("Missing application mount.");
 initAnalytics();
-createRoot(rootElement).render(route.kind === "public" ? <PublicResumeReader slug={route.slug} />
+createRoot(rootElement).render(route.kind === "public" ? <PublicResumeReader slug={route.slug} revision={route.revision} draftId={route.draftId} />
   : route.kind === "missing" ? <Card><h1>Page not found</h1><a href="/">Back to dashboard</a></Card> : <Root />);

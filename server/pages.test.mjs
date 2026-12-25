@@ -19,7 +19,8 @@ test("page paths are explicit, public links outrank legacy private query paramet
   assert.deepEqual(route("/resumes/new"), { kind: "workspace", page: "Resumes", create: true });
   assert.deepEqual(route(workspacePath("Editor", "resume-1")), { kind: "workspace", page: "Editor", draft: "resume-1" });
   assert.deepEqual(route("/resumes/resume-1/revisions/7"), route("/?draft=resume-1&revision=7"));
-  assert.deepEqual(route("/r/my-resume?draft=private&revision=7"), { kind: "public", slug: "my-resume" });
+  assert.deepEqual(route("/r/my-resume?draft=private&revision=7"), { kind: "public", slug: "my-resume", draftId: "private", revision: 7 });
+  assert.deepEqual(route("/r/my-resume"), { kind: "public", slug: "my-resume" });
   assert.equal(route("/not-a-page").kind, "missing");
   assert.equal(route("/connect").page, "Agent access");
 });
@@ -170,4 +171,25 @@ test("public shell lists icons, manifest, and a 1200x630 sharing image", async (
   const privateHtml = renderSitePage(html, route("/templates")).html;
   assert.doesNotMatch(privateHtml, /meta name="description"/);
   assert.match(privateHtml, /name="robots" content="noindex, nofollow"/);
+});
+test("pinned public HTML fails closed if publication moved or slug was reused", async () => {
+  const url = "https://example.test/r/fictional?revision=4&draft=fictional-id";
+  const expected = { id: "fictional-id", revision: 4, children: [{ type: "header", text: "Fictional original" }] };
+  const good = await sitePage(new Request(url), async () => template, async () => expected);
+  assert.equal(good.status, 200);
+  assert.match(await good.text(), /Fictional original/);
+  for (const current of [
+    { ...expected, revision: 5, children: [{ type: "header", text: "Replacement" }] },
+    { ...expected, id: "different-resume", children: [{ type: "header", text: "Replacement" }] },
+    undefined,
+  ]) {
+    const bad = await sitePage(new Request(url), async () => template, async () => current);
+    assert.equal(bad.status, 404);
+    assert.doesNotMatch(await bad.text(), /Replacement/);
+    assert.equal(bad.headers.get("cache-control"), "no-store");
+  }
+  const malformed = await sitePage(new Request(url + "&revision=5"), async () => template, async () => {
+    assert.fail("Malformed pinned route must not fetch any publication.");
+  });
+  assert.equal(malformed.status, 404);
 });

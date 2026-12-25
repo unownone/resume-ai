@@ -5,6 +5,7 @@ import {readFileSync,mkdirSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {unzipSync} from "fflate";
 import {wordNativeFixture} from "../test/fixtures/word-resume.mjs";
+import { exportTrigger, exportDialog, selectFormat, setDisclosure } from "./export-dialog-helpers.mjs";
 const proof=process.env.WORD_PROOF_DIR;
 if(proof)mkdirSync(proof,{recursive:true});
 const origin=new URL(process.env.BASE_URL||"http://127.0.0.1:5286");
@@ -32,9 +33,10 @@ try{
  const writes=[];
  page.on("request",req=>{if(req.method()==="POST"&&/\/api\/(?:draft_save|publish|save|private_pdf)/.test(new URL(req.url()).pathname))writes.push(req.url())});
  await page.goto(new URL("/resumes/"+draft.id,origin).href);
- await page.getByRole("button",{name:"Export options",exact:true}).click();
- const dialog=page.getByRole("dialog",{name:"Export options"});
- await dialog.getByLabel("Format").selectOption("docx");
+ await exportTrigger(page).click();
+ const dialog=exportDialog(page);
+ await selectFormat(dialog,"docx");
+ await setDisclosure(dialog,"Customize");
  await dialog.getByRole("checkbox",{name:"EXCLUDED SECTION"}).uncheck();
  await dialog.getByRole("checkbox",{name:"Contact blocks"}).uncheck();
  const portrait=dialog.getByRole("checkbox",{name:"Portrait"});
@@ -68,22 +70,25 @@ try{
  assert.doesNotMatch(stripped.toString("utf8"),/https:\/\/example.org\/docs|TargetMode="External"/);
  assert.deepEqual(Buffer.from((await api("export_docx",{...selection,includeImages:true,includeLinks:false})).base64,"base64"),stripped);
  await page.keyboard.press("Escape");await dialog.waitFor({state:"hidden"});
- await page.getByRole("button",{name:"Export options",exact:true}).click();
- await dialog.getByLabel("Format").selectOption("docx");
+ await exportTrigger(page).click();
+ await selectFormat(dialog,"docx");
  assert.equal(await portrait.isChecked(),false);
  assert.deepEqual(writes,[]);
  const current=(await api("workspace",{})).drafts.find(d=>d.id===draft.id);assert.equal(current.revision,draft.revision);assert.equal(current.publishedRevision,draft.publishedRevision);
  console.log("Mobile Word DOCX preflight before download, same exact owned server bytes, portrait opt-in/reset, link and section exclusion, stale URL invalidation, no save/publish.");
  await page.keyboard.press("Escape");await dialog.waitFor({state:"hidden"});
- const alias="Noto Sans (2.004)",historicalSource={name:"Fictional historical Word export",folderId:workspace.folders[0].id,design:{...wordNativeFixture.design,font:alias},children:[
+ // The native fixture's date family is Liberation Serif (outside the API catalog).
+ // This separate historical fixture has no date nodes; use its exact verified
+ // alias for the unused date token as well, without changing visible content.
+ const alias="Noto Sans (2.004)",historicalSource={name:"Fictional historical Word export",folderId:workspace.folders[0].id,design:{...wordNativeFixture.design,font:alias,typography:{date:{font:alias,size:9,italic:true}}},children:[
    {id:"name",type:"header",text:"Historical fictional",typography:{font:alias,weight:700}},
    {id:"body",type:"paragraph",text:"Fictional regular",typography:{font:alias,weight:400}},
    {id:"linked",type:"paragraph",text:"Fictional linked italic",typography:{font:alias,weight:400,italic:true},richText:[{text:"Fictional linked italic",href:"https://example.test"}]},
  ]};
  const historicalSaved=await api("draft_save",historicalSource),historical=historicalSaved.drafts.find(d=>d.name===historicalSource.name);assert(historical);
  await page.goto(new URL("/resumes/"+historical.id,origin).href);
- await page.getByRole("button",{name:"Export options",exact:true}).click();
- await dialog.getByLabel("Format").selectOption("docx");
+ await exportTrigger(page).click();
+ await selectFormat(dialog,"docx");
  const includeHistorical=dialog.getByRole("checkbox",{name:"Include exact reviewed fonts"});
  await includeHistorical.waitFor();assert.equal(await includeHistorical.isChecked(),false);
  await dialog.getByText(/Without licensed font embedding/).first().waitFor();
@@ -103,13 +108,14 @@ try{
  const withFonts=await historicalDownload();
  assert.ok(unzipSync(withFonts)["word/fontTable.xml"]);assert.ok(withFonts.length<=1_000_000);
  assert.deepEqual(withFonts,Buffer.from((await api("export_docx",{...historicalArgs,includeExactReviewedFonts:true})).base64,"base64"));
+ await setDisclosure(dialog,"Customize");
  await dialog.getByRole("checkbox",{name:"Clickable link targets"}).uncheck();
  await dialog.getByRole("link",{name:"Download Word again"}).waitFor({state:"detached"});
  assert.equal(await includeHistorical.isChecked(),false);
  const changed=await historicalDownload();assert.equal(unzipSync(changed)["word/fontTable.xml"],undefined);
  await page.keyboard.press("Escape");await dialog.waitFor({state:"hidden"});
- await page.getByRole("button",{name:"Export options",exact:true}).click();
- await dialog.getByLabel("Format").selectOption("docx");assert.equal(await includeHistorical.isChecked(),false);
+ await exportTrigger(page).click();
+ await selectFormat(dialog,"docx");assert.equal(await includeHistorical.isChecked(),false);
  const live=(await api("workspace",{})).drafts.find(d=>d.id===historical.id);
  assert.equal(live.revision,historical.revision);assert.equal(live.publishedRevision,historical.publishedRevision);
  console.log("Reviewed historical Word fonts explicitly selected, exact browser/MCP compressed bytes and preflight match, selection/reset invalidates embedding and URL.");

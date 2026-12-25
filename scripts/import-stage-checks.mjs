@@ -1,3 +1,4 @@
+import { exportTrigger, exportDialog, selectFormat, setDisclosure, assertRevoked } from "./export-dialog-helpers.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -63,12 +64,14 @@ try {
   assert.equal(await renderedRole.locator(".sheet-dates").innerText(), role.dates);
   const heading = sheet.locator('[data-block-id="' + experience.id + '"]');
   assert.equal(await heading.evaluate((el) => getComputedStyle(el).textAlign), "left");
-  await page.getByRole("button", { name: "Export PDF", exact: true }).click();
-  const downloadLink = page.getByRole("link", { name: "Download PDF" });
+  await exportTrigger(page).click();
+  const options=exportDialog(page);
+  const downloadLink = options.getByRole("link", { name: "Download PDF",exact:true });
   await downloadLink.waitFor({ timeout: 90_000 });
   const href = await downloadLink.getAttribute("href");
   assert.match(href, /^blob:/u);
-  assert.equal(href, await page.getByRole("link", { name: "View final PDF" }).getAttribute("href"));
+  await setDisclosure(options,"Preview selected content");
+  assert.equal(href, await options.getByRole("link", { name: "View final PDF" }).getAttribute("href"));
   // Inspect the exact bytes offered to download. Native download itself is
   // exercised by real-pdf-check in the same CI suite.
   const bytes = Buffer.from(await page.evaluate(async (url) =>

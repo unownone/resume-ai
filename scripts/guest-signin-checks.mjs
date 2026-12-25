@@ -1,3 +1,4 @@
+import { shareAction } from "./workspace-menu-helpers.mjs";
 // Test the real guest click target without visiting Google or a live account.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
@@ -36,7 +37,7 @@ try {
   await page.waitForFunction(() => window.testGooglePopupCalls === 1);
   assert.equal(await page.getByRole("dialog").count(), 0, "Dashboard sign-in must not open an app confirmation");
   assert.equal(await popupCalls(), 1, "One click starts Google exactly once");
-  await page.getByRole("button", { name: "New draft", exact: true }).click();
+  await page.getByRole("button", { name: "Start with a blank resume", exact: true }).click();
   const form = page.getByRole("dialog");
   await form.getByRole("textbox", { name: "Name" }).fill("Guest stays in this tab");
   await form.getByRole("button", { name: "Create draft" }).click();
@@ -46,8 +47,8 @@ try {
   await page.waitForFunction(() => window.testGooglePopupCalls === 2);
   assert.equal(page.url(), samePath);
   assert.equal(await page.getByRole("dialog").count(), 0);
-  await page.getByRole("button", { name: "Guest stays in this tab", exact: true }).waitFor();
-  await page.getByRole("button", { name: "Save to account" }).click();
+  await page.getByRole("button", { name: "Resume actions for Guest stays in this tab", exact: true }).waitFor();
+  await shareAction(page, "Save to account");
   await page.getByRole("dialog", { name: "Save to account" }).waitFor();
   assert.equal(await popupCalls(), 2, "Explicit Save to account still retains its private-save explanation");
   console.log("One-click guest sign-in, popup cancellation, and distinct account-save gate passed.");

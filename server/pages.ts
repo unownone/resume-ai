@@ -1,4 +1,4 @@
-import { siteRoute, type SiteRoute } from "../web/routes.ts";
+import { publicRevisionMatches, siteRoute, type SiteRoute } from "../web/routes.ts";
 import { richTextForNode, safeHref } from "../packages/domain/rich-text.ts";
 import type { ResumeNode } from "../packages/domain/types.ts";
 import { isRecord } from "./contracts.ts";
@@ -39,7 +39,7 @@ export function renderSitePage(template: string, route: SiteRoute, published?: u
   let status = 200;
   let body = "";
   if (route.kind === "public") {
-    if (!isRecord(published) || !Array.isArray(published.children)) {
+    if (!isRecord(published) || !Array.isArray(published.children) || !publicRevisionMatches(route, published)) {
       status = 404;
       title = "Resume not found";
       body = "<h1>Resume not found</h1><p>This link may have been removed or changed.</p>";

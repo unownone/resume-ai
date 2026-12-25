@@ -1,7 +1,50 @@
-.document-fonts > summary { cursor: pointer; font-weight: 600; }
-.document-fonts ul { list-style: none; margin: .5rem 0 0; padding: 0; }
-.document-fonts ul ul { padding-inline-start: .75rem; }
-.document-fonts li { overflow-wrap: anywhere; }
-.document-fonts > ul > li + li { margin-block-start: .625rem; }
-.document-fonts li > details > summary { cursor: pointer; font-size: .82em; }
-.font-picker-sample { display: block; min-height: 1.5em; margin-block-start: .125rem; font-size: 1rem; }
+.document-font-summary [data-slot="font-inventory-row"] {
+  gap: 8px;
+  min-width: 0;
+}
+.document-font-summary .manage-fonts-button {
+  flex: 0 0 auto;
+  padding: 5px 6px;
+  font-size: 11px;
+  min-height: 34px;
+  white-space: nowrap;
+}
+.document-fonts,
+.document-font-entry,
+.google-font-picker {
+  min-width: 0;
+}
+.document-fonts ul {
+  list-style: none;
+  margin: 4px 0 8px;
+  padding-inline-start: 0.75rem;
+}
+.document-fonts li {
+  overflow-wrap: anywhere;
+  font-size: 0.85em;
+}
+.document-font-list {
+  padding-top: 7px;
+}
+.font-picker-preview {
+  overflow-wrap: anywhere;
+}
+.font-picker-sample {
+  display: block;
+  min-height: 1.5em;
+  margin-block-start: 0.125rem;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.google-font-picker [data-slot="font-picker-trigger"] {
+  min-width: 0;
+  width: 100%;
+}
+@media (max-width: 360px) {
+  .document-font-summary [data-slot="font-inventory-row"] {
+    flex-wrap: wrap;
+  }
+  .document-font-summary .manage-fonts-button {
+    margin-inline-start: auto;
+  }
+}

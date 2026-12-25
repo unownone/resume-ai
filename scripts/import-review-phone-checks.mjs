@@ -1,3 +1,4 @@
+import { openImportReview } from "./workspace-import-ui.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 const origin=new URL(process.env.BASE_URL||"http://127.0.0.1:5271");
@@ -23,9 +24,7 @@ try{
  const guestRequests=[];
  mobile.on("request",req=>{if(req.method()==="POST"&&new URL(req.url()).pathname.startsWith("/api/"))guestRequests.push(req.url())});
  await mobile.goto(new URL("/?guest-test",origin).href);
- await mobile.getByRole("button",{name:"Import resume",exact:true}).click();
- const phone=mobile.getByRole("dialog",{name:"Import resume"});
- await phone.getByLabel("Resume file").setInputFiles(upload("mobile-guest.json"));
+ const phone=await openImportReview(mobile,upload("mobile-guest.json"));
  await phone.getByRole("button",{name:"Read and review"}).click();
  await phone.getByRole("button",{name:"Show candidate preview",exact:true}).click();
  await phone.locator(".resume-sheet").getByText("Avery Synthetic",{exact:true}).waitFor();

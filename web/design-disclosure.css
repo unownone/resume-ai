@@ -1,10 +1,124 @@
-.design-disclosure-setting { border: 1px solid color-mix(in srgb, currentColor 19%, transparent); border-radius: var(--radius); }
-.design-disclosure-trigger.design-disclosure-trigger { width: 100%; min-height: 59px; display: flex; justify-content: space-between; padding: 10px 14px; text-align: left; border-radius: 0; }
-.design-disclosure-trigger-copy { display: grid; gap: 3px; }
-.design-disclosure-trigger-copy strong { font-size: 15px; line-height: 1.2; }
-.design-disclosure-trigger-copy small { font-size: 12px; line-height: 1.2; opacity: .78; }
-.design-disclosure-chevron { transition: transform .15s ease; }
-.design-disclosure-chevron.is-open { transform: rotate(180deg); }
-.design-disclosure-panel { padding: 13px 14px 15px; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
-.design-disclosure-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 13px; }
-.design-disclosure-grid label { min-width: 0; }
+.workspace-design-settings {
+  min-width: 0;
+}
+.workspace-design-settings .destiny-settings-section {
+  margin-bottom: 10px;
+  min-width: 0;
+}
+.workspace-design-settings .destiny-settings-section:last-child {
+  margin-bottom: 0;
+}
+.workspace-design-settings .destiny-settings-trigger {
+  gap: 7px;
+  padding: 11px !important;
+}
+.workspace-design-settings .destiny-settings-label > span:last-child {
+  overflow-wrap: anywhere;
+}
+.workspace-design-settings .destiny-settings-label small {
+  font-size: 11px;
+}
+.workspace-design-settings .destiny-settings-body {
+  min-width: 0;
+}
+.design-section-fields {
+  gap: 7px !important;
+  min-width: 0;
+}
+.design-section-fields [data-slot="property-row"] > div {
+  flex-shrink: 0;
+  max-width: 65%;
+}
+.design-section-fields
+  [data-slot="property-row"]
+  [data-slot="numeric-stepper"] {
+  min-width: 0;
+}
+.design-section-fields [data-slot="numeric-stepper"] button {
+  padding-inline: 3px;
+  min-width: 30px;
+}
+.design-section-fields [data-slot="property-row"] input[type="color"] {
+  width: 42px;
+  min-height: 36px;
+  padding: 3px;
+}
+.design-inner-disclosure {
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+.design-inner-trigger.design-inner-trigger {
+  width: 100%;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 2px;
+  border-radius: 0;
+  text-align: left;
+}
+.design-inner-trigger > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.design-inner-trigger > small {
+  text-align: right;
+  white-space: normal;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.design-inner-trigger > svg:last-child {
+  flex: none;
+  transition: transform 180ms ease;
+}
+.design-inner-trigger[aria-expanded="true"] > svg:last-child {
+  transform: rotate(180deg);
+}
+.design-disclosure-panel {
+  padding: 4px 0 8px;
+  min-width: 0;
+}
+.design-disclosure-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.design-disclosure-grid label,
+.design-disclosure-grid input,
+.design-disclosure-grid select {
+  min-width: 0;
+}
+.design-color-swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+.design-selected-template {
+  gap: 9px;
+  min-height: 40px;
+}
+.design-selected-template > div {
+  display: grid;
+  gap: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .design-inner-trigger > svg:last-child {
+    transition: none;
+  }
+}
+/* The host has a common button reset; retain the Destiny section alignment. */
+.workspace-design-settings .destiny-settings-trigger {
+  justify-content: space-between;
+  width: 100%;
+  text-align: start;
+}
+@media (max-width: 767px) {
+  .design-inner-trigger.design-inner-trigger,
+  .document-font-summary .manage-fonts-button {
+    min-height: 44px;
+  }
+}

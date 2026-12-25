@@ -20,7 +20,7 @@ The React editor keeps edits in a local working copy until **Save draft** (or Ct
 
 The TypeScript app imports controls and scoped CSS from [@unownone/destiny](https://github.com/unownone/destiny). Use the workspace's existing theme setting or the device theme on standalone screens. Portal content stays under the themed root. The Vite scope boundary excludes `.resume-sheet` so the UI reset cannot restyle authored text, links, template samples or printed pages. Keep document typography and PDF styles independent of the app theme.
 
-This private repository pins Destiny 1.4.0 in `vendor/`. It was built with Node 24 and `npm pack --ignore-scripts` following a library build from the merged Destiny source `dc44cffb42beb4f80c98bfe49e5d527725ecb9c7a3376ac0b3642bba9e9c1936` (PR #4). Its SHA-1 is `2c4d3faa9531b2bce19b95c322817431d8ab3761`. npm checks SHA-512 via the lockfile. Keep the package private.
+This private repository pins Destiny 1.5.0 in `vendor/`. It was built with Node 24 and `npm pack --ignore-scripts` following a library build from the validated Destiny source merged as `bed7a3c015e7a2cddbcc31af40df9167e1929834223fd95ea3c8a04e3d567d60` (PR #5). Its SHA-1 is `dd6d7e1759472975d922ba0b878f69bdfcb38063`. npm checks SHA-512 via the lockfile. Keep the package private.
 
 For upgrades, authenticate to GitHub Packages with read access outside the repo. Run `npm pack @unownone/destiny@VERSION --registry=https://npm.pkg.github.com --pack-destination vendor`, then `npm install --save-exact ./vendor/unownone-destiny-VERSION.tgz`. Remove the superseded archive and rerun the verification workflow locally. Once all build environments have read access, configure the @unownone scope for GitHub Packages and replace the file dependency with the exact registry version. Never commit tokens.
 
@@ -63,6 +63,8 @@ This first build stores JSON in D1 and generates pages on device. There is no pe
 
 ## Decision log
 
+- **Dec 25 workspace redesign approved** · Destiny 1.5 controls for grouped design, focused font management, one export dialog, document title and share menus, collapsible sidebar with temporary full-width overlay, date-grouped history with exact revision verification, and persistent home import drop targets. Existing revision timestamps remain unknown rather than invented; current exact public links require identity and revision match and older private revisions remain available only to their owner. Save, publish, lock and import-review rules remain explicit. Validate on desktop/mobile, local browser and the unchanged strict transfer corpus before rollout.
+
 - **Public attribution and crawl metadata requested** · Add the visible credit “Made with love by ikr.one” linking to https://ikr.one/, mention GitHub via the public profile https://github.com/unownone, and keep the product name Resume AI. Serve homepage title, description, canonical, Open Graph, Twitter cards, icons, JSON-LD, robots.txt and sitemap.xml. Keep private workspace routes and published resume links noindex and out of the sitemap. Next milestone is review of this Resume AI PR. Do not merge or deploy from the review branch.
 
 - **Private jobOS transfer requested** · Add read-scoped account identity and allow an authenticated owner to send an exact saved revision PDF from a private revision view opened by jobOS. Verify the shared receipt configuration and popup flow on staging before enabling transfers.
@@ -83,7 +85,7 @@ Node 24 runs erasable TypeScript directly. Runtime internal imports use explicit
 
 ## Appearance decision
 
-The requested adaptive theme update defaults to Grove. Open Settings above the profile to choose theme, scheme and density. The header toggles light and dark mode. Reset restores System, Grove and Comfortable. Preferences stay on this device and do not enter draft or MCP data. The folded document and check mark identify the app. Run `npm run test:browser -- scheme-checks` for the isolation check. The settings flow was approved for release.
+The approved workspace uses Paper only, with System, Light and Dark modes and Comfortable or Compact density in Settings. Reset restores System, Paper and Comfortable. Old scheme preferences are ignored; document colors and typography remain unchanged. Preferences stay on this device and do not enter draft or MCP data. The folded document and check mark identify the app. Run `npm run test:browser -- scheme-checks` for the isolation check. The settings flow was approved for release.
 
 ### Workspace state
 

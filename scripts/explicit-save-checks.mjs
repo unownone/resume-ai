@@ -1,3 +1,4 @@
+import { documentAction } from "./workspace-menu-helpers.mjs";
 // Local integration: browser edits must not persist until the single explicit save.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
@@ -27,13 +28,13 @@ try {
   await field.waitFor().catch(async (error) => { console.error((await page.locator("body").innerText()).slice(0,1000)); throw error; });
   const original = await field.inputValue();
   await field.fill("Synthetic local edit, not yet shared");
-  await page.getByText("Unsaved changes. Save to keep them in your account.").waitFor();
+  await page.getByText("Unsaved changes").waitFor();
   await page.waitForTimeout(650); // Old implementation wrote after 450 ms.
   assert.equal(writes, 0);
   assert.equal((await post("workspace", {})).drafts.find(d => d.id === before.id)?.revision, before.revision);
   await undo.press("Enter");
   assert.equal(await field.inputValue(), original);
-  assert.equal(await save.isDisabled(), true);
+  assert.equal(await save.count(), 0, "Save is not offered when the working copy matches the saved revision");
   await redo.press("Enter");
   assert.equal(await field.inputValue(), "Synthetic local edit, not yet shared");
 
@@ -49,7 +50,7 @@ try {
   await undo.press("Enter");
   await field.fill("A different edit");
   assert.equal(await redo.isDisabled(), true, "a new branch of edits drops redo");
-  await page.getByRole("button", { name: "Discard edits", exact: true }).click();
+  await documentAction(page, "Discard edits");
   assert.equal(await field.inputValue(), "Synthetic local edit, not yet shared");
   assert.equal(writes, 1);
   console.log("Explicit save, local edit recovery, undo, redo and discard passed");

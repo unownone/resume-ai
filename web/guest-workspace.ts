@@ -79,6 +79,7 @@ export function guestWorkspace(initial?: ResumeDraft) {
         return workspaceResult(key,{draft});
       }
       case "history":
+      case "history_metadata":
       case "draft_compare":
         return workspaceResult(key, []);
       case "grants":

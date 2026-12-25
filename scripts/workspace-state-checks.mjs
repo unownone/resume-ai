@@ -66,7 +66,10 @@ try {
   });
   await unavailable.goto(base.href);
   await unavailable.locator(".shell .editor").waitFor();
-  await unavailable.getByRole("button", { name: /^(Dark|Light) mode$/ }).click();
+  await unavailable.getByRole("button",{name:"Settings",exact:true}).click();
+  await unavailable.getByRole("button",{name:"Dark",exact:true}).click();
+  await unavailable.getByRole("button",{name:"Close settings",exact:true}).click();
+  assert(await unavailable.locator(".shell.dark").count());
   await unavailable.locator(".shell .editor").waitFor();
   console.log("Workspace state checks passed");
 } finally {
