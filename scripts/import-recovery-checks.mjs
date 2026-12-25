@@ -1,3 +1,4 @@
+import { openImportReview } from "./workspace-import-ui.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 const origin=new URL(process.env.BASE_URL||"http://127.0.0.1:5283");
@@ -24,9 +25,7 @@ try{
   const posts=[];
   mobile.on("request",req=>{if(req.method()==="POST"&&new URL(req.url()).pathname.startsWith("/api/"))posts.push(req.url())});
   await mobile.goto(new URL("/?guest-test",origin).href);
-  await mobile.getByRole("button",{name:"Import resume",exact:true}).click();
-  const phone=mobile.getByRole("dialog",{name:"Import resume"});
-  await phone.getByLabel("Resume file").setInputFiles(upload("main.tex",String.raw`\documentclass{article}
+  const phone=await openImportReview(mobile,upload("main.tex",String.raw`\documentclass{article}
 \usepackage{graphicx}
 \begin{document}
 \section{Experience}
@@ -79,14 +78,12 @@ try{
 
   const desktop=await browser.newPage({viewport:{width:1280,height:900}});
   await desktop.goto(new URL("/?guest-test",origin).href);
-  await desktop.getByRole("button",{name:"Import resume",exact:true}).click();
-  const dialog=desktop.getByRole("dialog",{name:"Import resume"});
   const source=text=>String.raw`\documentclass{article}
 \begin{document}
 \section{Profile}
 ${text}
 \end{document}`;
-  await dialog.getByLabel("Resume file").setInputFiles({name:"multi.zip",mimeType:"application/zip",buffer:zip([["a.tex",source("Alpha")],["nested/b.tex",source("Bravo")]])});
+  const dialog=await openImportReview(desktop,{name:"multi.zip",mimeType:"application/zip",buffer:zip([["a.tex",source("Alpha")],["nested/b.tex",source("Bravo")]])});
   await dialog.getByRole("button",{name:"Read and review"}).click();
   await dialog.getByText("Choose the main TeX document and retry.",{exact:true}).waitFor();
   assert.equal(await dialog.getByRole("button",{name:"Create imported resume"}).count(),0);

@@ -13,7 +13,6 @@ import {
   EditorSaveButton,
   Checkbox,
   DestinyPortalProvider,
-  AppearancePanel,
   type Appearance,
   Input,
   Label,
@@ -92,8 +91,10 @@ import {
 } from "lucide-react";
 import Preview from "./Preview.tsx";
 import WorkspaceDesignPane from "./WorkspaceDesignPane.tsx";
-import ResumePdfExport from "./ResumePdfExport.tsx";
 import { ResumeExportOptions } from "./ResumeExportOptions.tsx";
+import { WorkspaceSidebar, WorkspaceMobileNavigation, WorkspaceToolbar, DashboardImportRegion, DashboardDropZone, WorkspaceAppearance, type WorkspaceNavProps } from "./WorkspaceNavigation.tsx";
+import { WorkspaceHistory, WorkspaceHistoryPreviewBar, useVerifiedPublication } from "./WorkspaceHistory.tsx";
+import type { RevisionTimestamp } from "./workspace-actions.ts";
 import { ResumeImportDialog } from "./ResumeImportDialog.tsx";
 import "./app.css";
 import {
@@ -118,12 +119,6 @@ import { base, defaults, Design, Sample, TemplateBrowser, Thumb } from "./Worksp
 import { Dialog, Icon, spring } from "./WorkspaceUI.tsx";
 import { ShellAttribution } from "./Attribution.tsx";
 const JobReview = lazy(() => import("./JobReview.tsx"));
-const nav = [
-  ["Resumes", FileText],
-  ["Knowledge base", BookOpen],
-  ["Templates", PanelsTopLeft],
-  ["Agent access", Unplug],
-] as const;
 const nodes = (d: Pick<ResumeDraft, "children"> | null | undefined) => walkNodes(d?.children);
 const find = (d: ResumeDraft | null | undefined, id: string | undefined) => id ? nodePath(d?.children, id).at(-1) : undefined;
 const sectionOf = (d: ResumeDraft | null | undefined, id: string | undefined) => id ? nodePath(d?.children, id)[0] : undefined;
@@ -190,10 +185,15 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       return ids.length === previous.length && ids.every((id, i) => id === previous[i]) ? previous : ids;
     });
   }
-  const [drawer, setDrawer] = useState(false);
+  const [railCollapsed,setRailCollapsed] = useState(() => readPreference("resume-sidebar") === "collapsed");
+  const [allFolders,setAllFolders] = useState(() => readPreference("resume-library-view") !== "folder");
+  const [historySnapshot,setHistorySnapshot] = useState<ResumeDraft | null>(null);
+  const [historyMetadata,setHistoryMetadata] = useState<RevisionTimestamp[]>([]);
+  const [publishedSnapshot,setPublishedSnapshot] = useState<ResumeDraft|null>(null);
   const [toolbarHost,setToolbarHost]=useState<HTMLDivElement|null>(null);
   const [styleHost,setStyleHost]=useState<HTMLDivElement|null>(null);
   const [importOpen,setImportOpen]=useState(false);
+  const [importFile,setImportFile]=useState<File|null>(null);
   const [importTarget,setImportTarget]=useState<ResumeDraft|null>(null);
   const [importFolder,setImportFolder]=useState<{id:string;name:string}|null>(null);
   const settings = useRef<HTMLDialogElement>(null);
@@ -215,9 +215,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   }, []);
   const dark = appearance.mode === "system" ? systemDark : appearance.mode === "dark";
   function changeAppearance(next: Appearance) {
-    setAppearance(next);
+    setAppearance({...next, scheme: "paper"});
     writePreference("resume-theme", next.mode);
-    writePreference("destiny-scheme", next.scheme);
+    writePreference("destiny-scheme", "paper");
     writePreference("resume-density", next.density);
   }
   const [modal, setModal] = useState<WorkspaceModal | null>(entry.kind === "workspace" && entry.create ? { kind: "New draft" } : null),
@@ -244,7 +244,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   const section = sectionOf(draft, selected),
     node = find(draft, selected);
   const library = templates.length ? templates : defaults;
-  const items = drafts.filter((d) => d.folderId === folder?.id);
+  const items = allFolders ? drafts : drafts.filter((d) => d.folderId === folder?.id);
   const matches = (v: string) => v.toLowerCase().includes(filter.toLowerCase());
   const openRequests = requests.filter((r) => r.draftId === draftId);
   const [copied, setCopied] = useState(false);
@@ -252,6 +252,20 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     previousEdit = useRef<{ key?: string; time: number }>({ time: 0 }),
     messages = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const dirty = !!pending || saving;
+  const publication = useVerifiedPublication(tab === "History" && editor && !guest ? current : undefined);
+  const reviewing = tab === "History" && current && historySnapshot?.id === current.id ? historySnapshot : null;
+  const restoreDisabled = dirty || busy || saving || lockMode !== "unlocked";
+  function stopHistoryReview() { setHistorySnapshot(null); setMobilePreview(false); }
+  function pickHistory(snapshot: ResumeDraft) {
+    if (!current || snapshot.id !== current.id) return;
+    setHistorySnapshot(snapshot);
+    if (matchMedia("(max-width: 767px)").matches) setMobilePreview(true);
+  }
+  function openImport(file: File|null = null, replacement: ResumeDraft|null = null) {
+    if (!folder || dirty || busy || saving) { toast("Save or discard edits before importing."); return; }
+    setImportFolder({id:folder.id,name:folder.name});
+    setImportTarget(replacement);setImportFile(file);setImportOpen(true);
+  }
   // Scroll is deliberately kept outside the high-frequency Redux render path.
   // The same-tab recovery snapshot still includes the last offset on each tab.
   const scroll = useRef<Partial<Record<WorkspaceTab, number>>>(restored.paneScroll);
@@ -290,7 +304,6 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   function show<K extends WorkspaceModal["kind"]>(kind: K, ...[data]: ModalArgs<K>) {
     setError("");
     setModal({ kind, ...data } as WorkspaceModal);
-    setDrawer(false);
     setCopied(false);
   }
   function close() {
@@ -299,13 +312,17 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       setError("");
     }
   }
-  function go(next: WorkspacePage, id = folder?.id) {
+  function go(next: WorkspacePage, id?: string) {
     if (dirty) {
       toast("Save or discard your edits before leaving.");
       return false;
     }
-    setDrawer(false);
-    editorStore.patch({ page: next, folderId: id, filter: "", mobilePreview: false });
+    if (next === "Resumes") {
+      setAllFolders(id === undefined);
+      writePreference("resume-library-view", id === undefined ? "all" : "folder");
+    }
+    setHistorySnapshot(null);
+    editorStore.patch({ page: next, folderId: id ?? folder?.id, filter: "", mobilePreview: false });
     if (next !== "Editor") {
       const url = workspacePath(next);
       if (location.pathname !== url || location.search) window.history.pushState(null, "", url);
@@ -337,8 +354,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       }
       const target = drafts.find((item) => item.id === route.draft);
       setPage(route.page === "Editor" && !target ? "Resumes" : route.page);
-      setDrawer(false);
-      setFilter("");
+        setFilter("");
       setMobilePreview(false);
       if (target) {
         if (target.id !== draftId) {
@@ -429,7 +445,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     resetEditHistory();
   }
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || reviewing) return;
     const shortcuts = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || modal) return;
       if (event.key.toLowerCase() === "s") {
@@ -450,22 +466,21 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty, Boolean(guest), drafts.length]);
   useEffect(() => {
-    setHistory(null);
+    setHistory(null);setHistoryMetadata([]);setPublishedSnapshot(null);setHistorySnapshot(null);
   }, [draftId]);
+  useEffect(() => { if (tab !== "History") setHistorySnapshot(null); }, [tab]);
   useEffect(() => {
-    if (tab !== "History" || !editor || !draftId) return;
+    if (tab !== "History" || !editor || !draftId || guest) return;
     let stale = false;
-    call("history", { id: draftId })
-      .then((x) => {
-        if (!stale) setHistory(x);
-      })
-      .catch((e) => {
-        if (!stale) toast(errorText(e));
-      });
-    return () => {
-      stale = true;
-    };
-  }, [tab, Boolean(editor), draftId, current?.revision]);
+    call("history", { id: draftId }).then(x=>{if(!stale)setHistory(x.filter(item=>item.id===draftId));}).catch(e=>{if(!stale)toast(errorText(e));});
+    call("history_metadata", {id:draftId}).then(x=>{if(!stale)setHistoryMetadata(x);}).catch(()=>{if(!stale)setHistoryMetadata([]);});
+    setPublishedSnapshot(old=>old&&old.id===draftId&&old.revision===current?.publishedRevision?old:null);
+    if(current?.slug && current.publishedRevision != null) {
+      const rev=current.publishedRevision;
+      call("published_snapshot", {id:draftId}).then(x=>{if(!stale&&x?.id===draftId&&x.revision===rev)setPublishedSnapshot(x);}).catch(()=>{});
+    }
+    return () => { stale = true; };
+  }, [tab, Boolean(editor), draftId, current?.revision, current?.slug, current?.publishedRevision, Boolean(guest)]);
   useEffect(() => {
     if (page !== "Agent access") return;
     let stale = false;
@@ -480,23 +495,6 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       stale = true;
     };
   }, [page]);
-  useEffect(() => {
-    if (!drawer) return;
-    const opener = document.querySelector<HTMLElement>(".top .menu");
-    const wide = matchMedia("(min-width: 1171px)");
-    const close = () => setDrawer(false);
-    wide.addEventListener("change", close);
-    document.querySelector<HTMLElement>(".rail.visible .phone")?.focus();
-    const fn = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !settings.current?.open) close();
-    };
-    document.addEventListener("keydown", fn);
-    return () => {
-      document.removeEventListener("keydown", fn);
-      wide.removeEventListener("change", close);
-      opener?.focus();
-    };
-  }, [drawer]);
   function select(id: string) {
     setTab("Content");
     setSelected(id);
@@ -557,7 +555,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       setError("Select the text and copy it manually.");
     }
   }
-  async function act<K extends Exclude<WorkspaceAction, "draft_compare" | "history" | "grants" | "published_snapshot">>(
+  async function act<K extends Exclude<WorkspaceAction, "draft_compare" | "history" | "history_metadata" | "grants" | "published_snapshot">>(
     tool: K,
     args: WorkspaceActionInput<K>,
     after?: ((result: WorkspaceResult<K>) => void) | null,
@@ -588,7 +586,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     setSelected(snapshot.children[0]?.id);
   }
   async function loadPublished(forDraft: ResumeDraft) {
-    if (busy || saving) return;
+    if (restoreDisabled) return setError("Save or discard changes and unlock the resume before restoring.");
     setBusy(true);
     setError("");
     try {
@@ -597,6 +595,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         throw Error("The published version changed. Close this dialog and refresh before trying again.");
       }
       loadRevision(source);
+      stopHistoryReview();
       setModal(null);
       toast("Published version loaded. Select Save draft to keep it.");
     } catch (e) {
@@ -698,7 +697,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         return loadPublished(draft);
       case "Restore revision":
         if (!draft || draft.id !== modal.draft.id) return;
+        if (restoreDisabled || !current || current.revision !== modal.draft.revision || modal.item.id !== current.id) return setError("This revision or working copy changed. Close the dialog and review again.");
         loadRevision(modal.item);
+        stopHistoryReview();
         close();
         toast("Revision loaded. Select Save draft to keep it.");
         return;
@@ -1189,7 +1190,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
             at revision {draft.origin.revision}
           </small>
         )}
-        {openRequests.map((r) => (
+        {lockMode === "unlocked" && openRequests.map((r) => (
           <div className="snippet stack" key={r.id}>
             <strong>
               {r.proposal ? "Review suggestion" : "Waiting for your agent"}
@@ -1225,7 +1226,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
             </div>
           </div>
         ))}
-        {drafts
+        {lockMode === "unlocked" && drafts
           .filter((d) => d.origin?.draftId === draft.id)
           .map((source) => (
             <Button
@@ -1251,135 +1252,34 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               <span className="truncate">Compare {source.name}</span>
             </Button>
           ))}
-        {draft.slug && draft.publishedRevision != null && (
-          <div className="snippet stack">
-            <strong>Published · Rev {draft.publishedRevision}</strong>
-            <div className="row wrap">
-              <Button asChild variant="outline" className="line"><a href={"/r/" + draft.slug} target="_blank" rel="noreferrer"><ExternalLink size={15} /> Open public link</a></Button>
-              <Button variant="outline" className="line" onClick={() => copy(location.origin + "/r/" + draft.slug)}><Clipboard size={15} /> Copy link</Button>
-            </div>
-            <Button variant="link" className="link" disabled={busy || saving}
-              onClick={() => show("Revert to published", { draft })}>Revert to published version</Button>
-          </div>
-        )}
-        <h3>Revision {draft.revision} · Saved</h3>
-        {!history ? (
-          <small>Loading history…</small>
-        ) : history.length === 0 ? (
-          <small>Earlier versions will appear here after you edit.</small>
-        ) : (
-          history.map((item) => (
-            <div className="row between" key={item.revision}>
-              Revision {item.revision}
-              <Button
-                variant="link"
-                className="link"
-                disabled={dirty}
-                onClick={() => show("Restore revision", { item, draft })}
-              >
-                Review & restore
-              </Button>
-            </div>
-          ))
-        )}
+        {draft.slug && draft.publishedRevision != null && <Button variant="ghost" size="sm" disabled={restoreDisabled} onClick={() => show("Revert to published", {draft})}>Revert to published version</Button>}
+        {current && <DestinyPortalProvider value={shell??undefined}><WorkspaceHistory current={current} history={history} metadata={historyMetadata} publishedSnapshot={publishedSnapshot} publication={publication}
+          selectedRevision={reviewing?.revision} onSelectRevision={pickHistory} onRestore={item=>show("Restore revision",{item,draft:current})} restoreDisabled={restoreDisabled} busy={busy} copy={copy} guest={Boolean(guest)}/></DestinyPortalProvider>}
       </>
     );
   }
-  const sidebar = (
-    <aside
-      aria-label="Workspace"
-      className={"rail " + (drawer ? "visible" : "")}
-    >
-      <div className="row between">
-        <h3>Workspace</h3>
-        <Icon
-          icon={X}
-          label="Close navigation"
-          className="phone icon"
-          onClick={() => setDrawer(false)}
-        />
-      </div>
-      {nav.map(([name, Glyph]) => {
-        const active = page === name || (editor && name === "Resumes");
-        return (
-          <Button
-            variant="ghost"
-            key={name}
-            aria-current={active ? "page" : undefined}
-            className={active ? "current" : ""}
-            onClick={() => go(name)}
-          >
-            {active && <motion.span className="active-bg" layoutId="nav" />}
-            <Glyph size={17} />
-            <span>{name}</span>
-          </Button>
-        );
-      })}
-      <div className="row between rail-title">
-        <strong>Folders</strong>
-        <Icon
-          icon={Plus}
-          label="New folder"
-          onClick={() => show("New folder")}
-        />
-      </div>
-      {folders.map((f) => (
-        <Button
-          variant="ghost"
-          key={f.id}
-          className={f.id === folder?.id ? "current" : ""}
-          onClick={() => go("Resumes", f.id)}
-        >
-          {f.id === folder?.id && (
-            <motion.span layoutId="folder" className="active-bg" />
-          )}
-          <Folder size={15} />
-          <span className="truncate grow">{f.name}</span>
-          <small>{drafts.filter((d) => d.folderId === f.id).length}</small>
-        </Button>
-      ))}
-      <div className="grow" style={{ minHeight: 35 }} />
-      <Button variant="ghost" aria-haspopup="dialog" onClick={() => settings.current?.showModal()}>
-        <Settings size={16} /> Settings
-      </Button>
-      <div className="row identity">
-        <Avatar aria-hidden="true">
-          <AvatarFallback className="avatar">
-            {(user.name || user.email || "Me").slice(0, 2).toUpperCase()}
-          </AvatarFallback>
-        </Avatar>
-        <span className="grow truncate">
-          {user.name || user.email || "Workspace"}
-        </span>
-        {guest && <Button variant="ghost" size="sm" type="button"
-          disabled={!guest.signInReady || guest.signInPending}
-          onClick={guest.signIn}>{guest.signInPending ? "Signing in…" : "Sign in"}</Button>}
-        {logout && (
-          <Icon
-            icon={LogOut}
-            label="Sign out"
-            disabled={dirty}
-            onClick={logout}
-          />
-        )}
-      </div>
-    </aside>
-  );
+  const navigation:WorkspaceNavProps = {
+    portal:shell,page,activeFolderId: page==="Resumes"&&allFolders?undefined:folder?.id,
+    folders:folders.map(f=>({...f,count:drafts.filter(d=>d.folderId===f.id).length})),
+    onNavigate:go,onNewFolder:()=>show("New folder"),onSettings:()=>settings.current?.showModal(),
+    identity:user.name||user.email||"Workspace",onSignIn:guest?.signIn,signInDisabled:!!guest&&!guest.signInReady,signInPending:guest?.signInPending,
+    onSignOut:logout,signOutDisabled:dirty,
+  };
+  const sidebar=<WorkspaceSidebar state={navigation} collapsed={railCollapsed} onCollapsedChange={value=>{setRailCollapsed(value);writePreference("resume-sidebar",value?"collapsed":"expanded");}}/>;
   function manager() {
     const resumes = page === "Resumes" || page === "Editor",
       knowledge = page === "Knowledge base";
     const visible = items.filter((d) => matches(d.name));
     const endpoint = location.origin + "/mcp";
-    return (
+    const body = (
       <motion.main
         key={page + folder?.id}
         className="manage"
-        inert={drawer}
         initial={false}
       >
         <div className="row wrap between manager-heading">
           <div className="grow">
-            <h1>{resumes ? folder?.name || "Resumes" : page}</h1>
+            <h1>{resumes ? allFolders ? "All resumes" : folder?.name || "Resumes" : page}</h1>
             {resumes && (
               <p className="muted">
                 {guest ? "No account needed. Drafts stay in this tab until you save to your account." : <>
@@ -1390,8 +1290,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           </div>
           {resumes && (
             <>
-              {folder && <Button variant="outline" disabled={dirty||busy||saving} onClick={()=>{setImportFolder({id:folder.id,name:folder.name});setImportTarget(null);setImportOpen(true);}}><Upload size={16}/>Import resume</Button>}
-              {folder && (
+              {folder && !allFolders && (
                 <Button
                   variant="outline"
                   className="line"
@@ -1400,14 +1299,14 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                   Folder settings
                 </Button>
               )}
-              <Button
+              {(!folder || items.length>0) && <Button
                 variant="default"
                 className="primary"
                 onClick={folder ? createDraft : () => show("New folder")}
               >
                 <Plus size={16} />
                 {folder ? "New draft" : "New folder"}
-              </Button>
+              </Button>}
             </>
           )}
           {knowledge && (
@@ -1429,21 +1328,23 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
             </Button>
           )}
         </div>
-        {(resumes || knowledge) && (
+        {resumes && <DashboardDropZone empty={items.length===0} onBlank={folder?createDraft:undefined}/>}
+        {resumes && allFolders && items.length>0 && <section className="workspace-folder-tiles" aria-label="Folders"><h3>Folders</h3><div>{folders.map(f=><Button key={f.id} variant="outline" className="workspace-folder-card" onClick={()=>go("Resumes",f.id)}><Folder size={20}/><span><strong>{f.name}</strong><small>{drafts.filter(d=>d.folderId===f.id).length} resumes</small></span><ChevronRight size={16}/></Button>)}</div></section>}
+        {(resumes && items.length>0 || knowledge) && (
           <Label className="search">
             <Search size={18} />
             <Input
               type="search"
               aria-label="Search"
               placeholder={
-                resumes ? "Search this folder" : "Search facts and categories"
+                resumes ? allFolders ? "Search resumes" : "Search this folder" : "Search facts and categories"
               }
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
           </Label>
         )}
-        {resumes && (
+        {resumes && (items.length>0 || filter) && (
           <>
             <div className="doc-grid headings">
               <span>Resume</span>
@@ -1471,7 +1372,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                   <span className="grow">
                     <strong>{d.name}{d.lockMode && d.lockMode !== "unlocked" && <> <ResumeLockIcon mode={d.lockMode} /></>}</strong>
                     <small>
-                      Rev {d.revision} · {d.design.paper}
+                      {allFolders?folders.find(f=>f.id===d.folderId)?.name+" · ":""}Rev {d.revision} · {d.design.paper}
                       {d.origin ? " · Fork" : ""}
                     </small>
                   </span>
@@ -1482,14 +1383,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 <div className="row">
                   {d.slug && <Icon icon={Link2} label={"Copy public link for " + d.name}
                     onClick={() => copy(location.origin + "/r/" + d.slug)} />}
-                  <Button
-                    variant="outline"
-                    className="line"
-                    onClick={() => show("Fork resume", { draft: d })}
-                  >
-                    <GitFork size={16} />
-                    Fork resume
-                  </Button>
+                  <Icon icon={GitFork} label="Fork resume" onClick={() => show("Fork resume", { draft: d })} disabled={d.lockMode==="resume"}/>
                   <Icon
                     icon={Ellipsis}
                     label={"Settings for " + d.name}
@@ -1629,6 +1523,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         )}
       </motion.main>
     );
+    return resumes ? <DashboardImportRegion disabled={!folder||dirty||busy||saving} onFile={file=>openImport(file,null)} onReject={toast}>{body}</DashboardImportRegion> : body;
   }
   return (
     <div data-scheme={appearance.scheme} data-density={appearance.density} ref={setShell} className={"destiny shell " + (dark ? "dark" : "light")}>
@@ -1637,13 +1532,10 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           <h2 id="appearance-title">Settings</h2>
           <Icon icon={X} label="Close settings" onClick={() => settings.current?.close()} />
         </div>
-        <h3>Appearance</h3>
-        <p>Saved on this device. Your résumé and PDF keep their own design.</p>
-        <AppearancePanel value={appearance} dark={dark} onChange={changeAppearance}
-          defaults={{ scheme: "grove", mode: "system", density: "comfortable" }} />
+        <WorkspaceAppearance value={appearance} onChange={changeAppearance}/>
       </NativeDialog>
       {importOpen && importFolder && <DestinyPortalProvider value={shell ?? undefined}><ResumeImportDialog folderId={importFolder.id} folderName={importFolder.name} design={base}
-        dark={dark} scheme={appearance.scheme} close={()=>setImportOpen(false)} guest={Boolean(guest)}
+        dark={dark} scheme={appearance.scheme} initialFile={importFile} close={()=>{setImportOpen(false);setImportFile(null);}} guest={Boolean(guest)}
         replacement={importTarget} replacementUnavailable={!replacementAllowed(importTarget,current,dirty)}
         apply={async (input,replace)=>{
           if(dirty||saveLock.current)throw Error("Save or discard unsaved edits before importing.");
@@ -1674,7 +1566,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               sameEditableDraft({...saved,design:input.design,photo:null},saved)&&
               sameEditableDraft({...saved,design:preview.draft.design,photo:preview.draft.photo},saved);
           }catch{/* Saving succeeded; preserve it, but never claim verification. */}
-          setImportOpen(false);
+          setImportOpen(false);setImportFile(null);
           if(!replace)captureAnalyticsEvent("resume_created",{source:"import"});
           open(saved);
           if(replace)setUndo([replace]);
@@ -1682,85 +1574,24 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
             toast("Imported revision "+saved.revision+" · content and preview verified.");
           } else toast("Import saved, but this revision could not be verified. Inspect the saved resume before retrying.");
         }}/></DestinyPortalProvider>}
-      <header className="top" inert={drawer}>
-        <Icon
-          icon={Menu}
-          label="Open navigation"
-          className="icon menu"
-          onClick={() => setDrawer(true)}
-        />
-        <Button variant="ghost" className="word" onClick={() => go("Resumes")}>
-          <Logo />
-        </Button>
-        <div className="row grow">
-          <Button variant="ghost" className="crumb" onClick={() => go("Resumes")}>
-            <span className="truncate">{folder?.name || "Resumes"}</span>
-          </Button>
-          {editor && (
-            <>
-              <ChevronRight className="crumb-sep" size={14} />
-              <Button
-                variant="ghost"
-                className="name"
-                disabled={dirty}
-                onClick={() => show("Resume settings", { draft })}
-              >
-                <span className="truncate">{draft.name}</span>
-                <ResumeLockIcon mode={lockMode} />
-                <ChevronDown size={15} />
-              </Button>
-            </>
-          )}
-        </div>
-        {editor && (
-          <Badge variant={saveError ? "destructive" : "secondary"} className="status" role="status">
-            {saving ? "Saving…" : pending ? "Unsaved changes" : guest ? "Guest draft" : "Saved · Rev " + draft.revision}
-          </Badge>
-        )}
-        <Icon
-          icon={dark ? Sun : Moon}
-          label={dark ? "Light mode" : "Dark mode"}
-          onClick={() => {
-            changeAppearance({ ...appearance, mode: dark ? "light" : "dark" });
-          }}
-        />
-        {editor ? (
-          <>
-            <span className="save-draft"><EditorSaveButton status={saving?"saving":pending?"dirty":"saved"} label="Save draft" disabled={fullyLocked||dragging||busy} onSave={()=>void saveDraft()}/></span>
-            {draft.slug && !guest && <Icon icon={Link2} className="icon copy-public" label="Copy public link"
-              onClick={() => copy(location.origin + "/r/" + draft.slug)} />}
-            <Button
-              variant="outline"
-              className="line fork"
-              disabled={dirty || fullyLocked}
-              onClick={() => show("Fork resume", { draft })}
-            >
-              <GitFork size={16} />
-              Fork resume
-            </Button>
-            <Button variant="outline" className="line import" aria-label="Import resume" disabled={dirty||busy||saving} title={dirty?"Save or discard edits before importing":undefined}
-              onClick={()=>{if(folder){setImportFolder({id:folder.id,name:folder.name});setImportTarget(current??null);setImportOpen(true);}}}><Upload size={16} aria-hidden="true"/><span>Import resume</span></Button>
-            <ResumePdfExport draft={draft} className="line export" notify={toast}>
-              <FileDown size={16} />
-            </ResumePdfExport>
-            <ResumeExportOptions key={draft.id} draft={draft} dirty={dirty} />
-            <Button
-              variant="default"
-              className="primary publish"
-              disabled={fullyLocked || saving || (!guest && dirty)}
-              title={!guest && dirty ? "Save draft before publishing" : undefined}
-              onClick={() => guest ? guest.save(draft) : show("Publish resume", { draft })}
-            >
-              {guest ? "Save to account" : draft.slug ? "Manage link" : "Publish"}
-            </Button>
-          </>
-        ) : (
-          <Button variant="outline" className="line" onClick={() => show("New folder")}>
-            <Plus size={16} />
-            New folder
-          </Button>
-        )}
-      </header>
+      <WorkspaceToolbar portal={shell} folderName={page==="Resumes"&&allFolders?"Resumes":folder?.name||"Resumes"} onHome={()=>go("Resumes")} onFolder={()=>go("Resumes",page==="Resumes"&&allFolders?undefined:folder?.id)}
+        collapsed={railCollapsed} leading={<WorkspaceMobileNavigation state={navigation}/>}
+        document={editor?{name:draft.name,lock:<ResumeLockIcon mode={lockMode}/>,status:reviewing?"Revision "+reviewing.revision+" · Read only":saving?"Saving…":pending?"Unsaved changes":guest?"Guest draft":"Saved · Rev "+draft.revision,statusError:!reviewing&&!!saveError,
+          actions:reviewing?[{label:"Back to history",icon:History,onSelect:stopHistoryReview}]:[
+            {label:"Resume settings",icon:Settings,onSelect:()=>show("Resume settings",{draft}),disabled:dirty||busy},
+            {label:"Fork resume",icon:GitFork,onSelect:()=>show("Fork resume",{draft}),disabled:dirty||fullyLocked||busy},
+            {label:"Import resume",icon:Upload,onSelect:()=>openImport(null,current??null),disabled:dirty||busy||saving||!folder},
+            {label:"Undo",icon:Undo2,onSelect:()=>stepHistory("undo"),disabled:fullyLocked||!undo.length||saving,divider:true},
+            {label:"Redo",icon:Redo2,onSelect:()=>stepHistory("redo"),disabled:fullyLocked||!redo.length||saving},
+            ...(pending?[{label:"Discard edits",icon:Undo2,onSelect:discard,disabled:saving,divider:true}]:[]),
+          ]}:undefined}
+        shareActions={editor&&!reviewing?[
+          {label:guest?"Save to account":draft.slug?"Manage link":"Publish",icon:Send,onSelect:()=>guest?guest.save(draft):show("Publish resume",{draft}),disabled:fullyLocked||saving||(!guest&&dirty)},
+          ...(draft.slug&&!guest?[{label:"Copy public link",icon:Link2,onSelect:()=>copy(location.origin+"/r/"+draft.slug)}]:[]),
+          ...(!guest?[{label:"Published versions",icon:History,onSelect:()=>{setTab("History");setMobilePreview(false);}}]:[]),
+        ]:[]}
+        secondaryAction={editor&&dirty&&!reviewing?<EditorSaveButton status={saving?"saving":"dirty"} label="Save draft" disabled={fullyLocked||dragging||busy} onSave={()=>void saveDraft()}/>:undefined}
+        primaryAction={editor?<DestinyPortalProvider value={shell??undefined}><ResumeExportOptions key={draft.id+":"+(reviewing?.revision??"working")} draft={reviewing??draft} dirty={!reviewing&&dirty} variant={!reviewing&&dirty?"outline":"default"} onSaveBeforeExport={!reviewing&&!guest&&!fullyLocked?saveDraft:undefined} saving={!reviewing&&saving}/></DestinyPortalProvider>:undefined}/>
       {guest?.signInError && <Alert variant="destructive" className="row wrap snippet">
         <AlertDescription>{guest.signInError}</AlertDescription>
       </Alert>}
@@ -1797,52 +1628,16 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           </Button>
         </Alert>
       )}
-      {pending && !saving && !saveError && (
-        <div className="row between unsaved-strip">
-          <small>{guest ? "Changes are in this tab only." : "Unsaved changes. Save to keep them in your account."}</small>
-          <Button variant="link" type="button" className="link" onClick={discard}>Discard edits</Button>
-        </div>
-      )}
       <div className="workspace">
-        {drawer && (
-          <Button
-            variant="ghost"
-            aria-label="Dismiss"
-            className="shade"
-            tabIndex={-1}
-            onClick={() => setDrawer(false)}
-          />
-        )}
         {sidebar}
         {editor ? (
           <main
-            inert={drawer}
             className={"editor " + (mobilePreview ? "viewing" : "editing")}
             key={draft.id}
           >
-            <div className="phone mobile-tabs">
-              {["Edit", "Preview"].map((x, i) => (
-                <Toggle
-                  key={x}
-                  pressed={mobilePreview === !!i}
-                  className={mobilePreview === !!i ? "current" : ""}
-                  onPressedChange={() => setMobilePreview(!!i)}
-                >
-                  {x}
-                </Toggle>
-              ))}
-              <Button
-                variant="ghost"
-                onClick={() => show("Fork resume", { draft })}
-                disabled={dirty || fullyLocked}
-              >
-                <GitFork size={15} />
-                Fork
-              </Button>
-              <Button variant="ghost" aria-label="Import resume" disabled={dirty||busy||saving}
-                onClick={()=>{if(folder){setImportFolder({id:folder.id,name:folder.name});setImportTarget(current??null);setImportOpen(true);}}}>
-                <Upload size={15} aria-hidden="true"/>Import
-              </Button>
+            <div className="phone mobile-tabs workspace-mobile-tabs">
+              {(["Content","Design","History"] as const).map(k=><Toggle key={k} pressed={!mobilePreview&&tab===k} className={!mobilePreview&&tab===k?"active":""} onPressedChange={()=>{setTab(k);stopHistoryReview();}}>{k}</Toggle>)}
+              <Toggle pressed={mobilePreview} className={mobilePreview?"active":""} onPressedChange={()=>{setHistorySnapshot(null);setMobilePreview(true);}}>Preview</Toggle>
             </div>
             <div className="inspector">
               <div className="tabs row">
@@ -1851,17 +1646,17 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                     key={k}
                     pressed={tab === k}
                     className={tab === k ? "active" : ""}
-                    onPressedChange={() => setTab(k)}
+                    onPressedChange={() => {setTab(k);stopHistoryReview();}}
                   >
-                    {k}
+                    {k === "Content"?<FileText size={14}/>:k==="Design"?<PanelsTopLeft size={14}/>:<History size={14}/>} {k}
                     {k === "History" &&
                       openRequests.length > 0 &&
                       " (" + openRequests.length + ")"}
                   </Toggle>
                 ))}
                 <div className="row edit-history" role="group" aria-label="Edit history">
-                  <Icon icon={Undo2} label="Undo" disabled={fullyLocked || !undo.length || saving} onClick={() => stepHistory("undo")} />
-                  <Icon icon={Redo2} label="Redo" disabled={fullyLocked || !redo.length || saving} onClick={() => stepHistory("redo")} />
+                  <Icon icon={Undo2} label="Undo" disabled={Boolean(reviewing) || fullyLocked || !undo.length || saving} onClick={() => stepHistory("undo")} />
+                  <Icon icon={Redo2} label="Redo" disabled={Boolean(reviewing) || fullyLocked || !redo.length || saving} onClick={() => stepHistory("redo")} />
                 </div>
               </div>
               {tab==="Content"&&lockMode==="unlocked"&&<div className="context-toolbar-host" ref={setToolbarHost}/>}
@@ -1875,23 +1670,23 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 {tab === "Content"
                   ? content()
                   : tab === "Design"
-                    ? lockMode !== "unlocked" ? <p>Design is locked. Unlock it in Resume Settings.</p> : <WorkspaceDesignPane
+                    ? lockMode !== "unlocked" ? <p>Design is locked. Unlock it in Resume Settings.</p> : <DestinyPortalProvider value={shell??undefined}><WorkspaceDesignPane
                         draft={draft} node={node} section={section} library={library}
                         edit={edit} toast={toast}
                         saveTemplate={() => { setTemplate(draft.design); show("Save template"); }}
-                      />
-                    : lockMode !== "unlocked" ? <p>Restore and merge are disabled while locked.</p> : historyPane(draft)}
+                      /></DestinyPortalProvider>
+                    : historyPane(draft)}
               </motion.div>
             </div>
             <motion.div
-              className="canvas"
+              className={"canvas"+(reviewing?" history-review":"")}
               initial={false}
             >
-              <Preview
-                draft={draft} zoomOverride={zoom} onZoomChange={(next) => editorStore.change("zoom", next)}
-                onCopyBlock={guest ? undefined : copyBlock}
-                selectedId={selected}
-                onSelect={select}
+              {reviewing&&current&&<WorkspaceHistoryPreviewBar snapshot={reviewing} current={current} publication={publication} onBack={stopHistoryReview} onRestore={item=>show("Restore revision",{item,draft:current})} restoreDisabled={restoreDisabled}/>}
+              <Preview draft={reviewing??draft} readonly={Boolean(reviewing)} zoomOverride={zoom} onZoomChange={(next) => editorStore.change("zoom", next)}
+                onCopyBlock={guest||reviewing ? undefined : copyBlock}
+                selectedId={reviewing?undefined:selected}
+                onSelect={reviewing?undefined:select}
               />
             </motion.div>
             {tab==="Content"&&lockMode==="unlocked"&&<div className="context-style-host" ref={setStyleHost}/>}

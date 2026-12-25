@@ -149,3 +149,48 @@ test("failed origin storage cannot replace the last published revision", async (
   assert.equal(old.revision, revision);
   assert.equal(await (await h.get(old.pdfUrl)).text(), bytesA);
 });
+
+test("exact public HTML/metadata/PDF pins cannot resolve a different revision or a reused slug", async () => {
+  const h = harness();
+  const saved = (await (await h.post("workspace", {})).json()).drafts[0];
+  const { id, revision, name, folderId, children, design } = saved;
+  const slug = "revision-pinned";
+  const api = "/api/public/" + slug;
+  const pin = "?revision=" + revision + "&draft=" + id;
+  assert.equal((await h.post("publish", { id, revision, slug, pdfBase64: base64 })).status, 200);
+  assert.equal((await h.get(api + pin)).status, 200);
+  assert.equal(await (await h.get(api + "/pdf" + pin)).text(), bytesA);
+  assert.equal((await h.get(api + "?revision=1&revision=1")).status, 404);
+  for (const suffix of ["?revision=0", "?revision=1&draft=another", "?revision=1&draft="]) {
+    assert.equal((await h.get(api + suffix)).status, 404);
+    assert.equal((await h.get(api + "/pdf" + suffix)).status, 404);
+  }
+  const head = await handle(new Request(new URL(api + pin, origin), { method: "HEAD" }), { DB: h.DB }, true);
+  assert.equal(head.status, 200);
+  assert.match(head.headers.get("content-type"), /application\/json/u);
+  assert.equal(await head.text(), "");
+  const pdfHead = await handle(new Request(new URL(api + "/pdf" + pin, origin), { method: "HEAD" }), { DB: h.DB }, true);
+  assert.equal(pdfHead.status, 200);
+  assert.equal(pdfHead.headers.get("content-type"), "application/pdf");
+
+  // The old exact link remains valid through private edits until republishing.
+  assert.equal((await h.post("draft_save", { id, revision, name, folderId, children, design })).status, 200);
+  assert.equal((await h.get(api + pin)).status, 200);
+  assert.equal((await h.post("publish", { id, revision: revision + 1, slug, pdfBase64: btoa(bytesB) })).status, 200);
+  assert.equal((await h.get(api + pin)).status, 404);
+  assert.equal((await h.get(api + "/pdf" + pin)).status, 404);
+  assert.equal((await h.get(api)).status, 200, "ordinary links always resolve current live publication");
+  assert.equal((await h.post("publish", { id, revision: revision + 1, slug: null })).status, 200);
+  assert.equal((await h.get(api + pin)).status, 404);
+  // A different draft with an equal revision may later use the same slug.
+  const newWorkspace = await (await h.post("draft_save", { name: "Different resume", folderId, children, design })).json();
+  const replacement = newWorkspace.drafts.at(-1);
+  assert.notEqual(replacement.id, id);
+  assert.equal(replacement.revision, revision);
+  assert.equal((await h.post("publish", { id: replacement.id, revision, slug, pdfBase64: btoa(bytesB) })).status, 200);
+  assert.equal((await h.get(api + pin)).status, 404);
+  assert.equal((await h.get(api + "/pdf" + pin)).status, 404);
+  assert.equal((await h.get(api + "?revision=" + revision)).status, 200, "legacy revision-only pins remain compatible");
+  assert.equal((await h.get(api + "/pdf?revision=" + revision)).status, 200);
+  assert.equal(await (await h.get(api + "/pdf?revision=" + revision + "&draft=" + replacement.id)).text(), bytesB);
+});

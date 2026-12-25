@@ -74,15 +74,17 @@ function match(input:Evidence) {
   const result=stageImport(schema.parse(input));
   return {...result,children:stagedChildren.parse(result.children)};
 }
-export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,scheme,replacement,replacementUnavailable=false,guest=false}:{
+export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,scheme,replacement,replacementUnavailable=false,guest=false,initialFile=null}:{
   folderId:string;folderName:string;design:Partial<ResumeDesign>;close:()=>void;
   apply:(input:ImportInput,replace?:ResumeDraft)=>Promise<void>;dark:boolean;scheme:string;
   replacement?:ResumeDraft|null;replacementUnavailable?:boolean;guest?:boolean;
+  /** Dashboard-selected file remains local until explicit Read and review. */
+  initialFile?:File|null;
 }){
   const active=useRef<AbortController|null>(null);
   const committing=useRef(false);
-  const [file,setFile]=useState<File|null>(null),[candidate,setCandidate]=useState<Candidate|null>(null);
-  const [name,setName]=useState(""),[stage,setStage]=useState(0),[error,setError]=useState(""),[accept,setAccept]=useState(false);
+  const [file,setFile]=useState<File|null>(()=>initialFile),[candidate,setCandidate]=useState<Candidate|null>(null);
+  const [name,setName]=useState(()=>initialFile?.name.replace(/\.(pdf|tex|zip|json)$/iu,"").slice(0,150)||""),[stage,setStage]=useState(0),[error,setError]=useState(""),[accept,setAccept]=useState(false);
   const [busy,setBusy]=useState(false);
   const [outcomeUnknown,setOutcomeUnknown]=useState(false);
   const [previewVisible,setPreviewVisible]=useState(()=>!matchMedia("(max-width: 43rem)").matches);

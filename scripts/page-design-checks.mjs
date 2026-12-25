@@ -1,3 +1,4 @@
+import { exportTrigger, exportDialog, selectFormat, setDisclosure, assertRevoked } from "./export-dialog-helpers.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -66,9 +67,11 @@ try {
   assert.equal(ink.align, "right");
   const count = await page.locator(".preview-frame .resume-sheet").count();
   assert(count > 1);
-  await page.getByRole("button", { name: "Export PDF" }).click();
+  await exportTrigger(page).click();
+  const link=exportDialog(page).getByRole("link", { name: "Download PDF",exact:true });
+  await link.waitFor({timeout:90_000});
   const download = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Download PDF" }).click();
+  await link.click();
   const pdf = join(tmp, "resume.pdf");
   await (await download).saveAs(pdf);
   const pdfInfo = execFileSync("pdfinfo", [pdf], { encoding: "utf8" });
@@ -80,7 +83,13 @@ try {
   near(Number(firstWord[1]), 12.25 * 72 / 25.4, 2);
   near(Number(firstWord[2]), 8.25 * 72 / 25.4, 8);
   assert.match(layout, />2020–2025<\/word>/u);
+  await exportDialog(page).getByRole("button", { name: "Close", exact: true }).click();
+  await exportDialog(page).waitFor({state:"hidden"});
   await page.getByRole("button", { name: "Design", exact: true }).click();
+  const pageGroup = page.getByRole("button", { name: /^Page & spacing/ });
+  assert.equal(await pageGroup.getAttribute("aria-expanded"), "false");
+  await pageGroup.click();
+  assert.equal(await pageGroup.getAttribute("aria-expanded"), "true");
   const marginControl = page.getByRole("button", { name: "Page margins", exact: true });
   assert.equal(await marginControl.getAttribute("aria-expanded"), "false");
   assert.match(await marginControl.innerText(), /8.25 \/ 21.5 \/ 35.5 \/ 12.25 mm/u);
@@ -100,8 +109,10 @@ try {
   await marginControl.press("Space");
   assert.equal(await marginControl.getAttribute("aria-expanded"), "false");
   const typography = page.getByRole("button", { name: /^Typography/ });
-  await typography.click();
-  assert.equal(await typography.getAttribute("aria-expanded"), "true");
+  assert.equal(await typography.getAttribute("aria-expanded"), "true", "Opening Page & spacing must preserve Typography");
+  const textStyles = page.getByRole("button", { name: "Text styles", exact: true });
+  await textStyles.click();
+  assert.equal(await textStyles.getAttribute("aria-expanded"), "true");
   const nameSize = page.getByRole("spinbutton", { name: "Name size (pt)", exact: true });
   await nameSize.fill("25.31");
   await nameSize.press("Enter");

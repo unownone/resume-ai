@@ -1,5 +1,6 @@
 import { Button, Dialog, DialogContent, DialogTitle, Label, NativeSelect, NativeSelectOption } from "@unownone/destiny";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
 import "./transfer-ui.css";
 
 export type TransferState = "loading" | "empty" | "warning" | "blocked" | "retry" | "success";
@@ -30,7 +31,7 @@ export function TransferDialog({ open, onClose, title, stage, state, preview, ch
       }}>
       <header className="transfer-header" tabIndex={-1} ref={heading}>
         <DialogTitle>{title}</DialogTitle>
-        <Button type="button" variant="ghost" onClick={onClose}>Close</Button>
+        <Button type="button" variant="ghost" size="icon" aria-label="Close" title="Close" onClick={onClose}><X size={18} aria-hidden="true"/></Button>
       </header>
       <span role="status" aria-atomic="true" className="transfer-sr">{announcement}</span>
       <div className="transfer-body">

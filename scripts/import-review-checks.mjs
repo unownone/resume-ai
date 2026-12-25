@@ -1,3 +1,4 @@
+import { openImportReview, editorImportMenuItem } from "./workspace-import-ui.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 const origin=new URL(process.env.BASE_URL||"http://127.0.0.1:5271");
@@ -27,15 +28,12 @@ try{
  const calls=[], requests=[];
  page.on("request",r=>{if(r.method()==="POST"&&new URL(r.url()).pathname.startsWith("/api/")){calls.push(new URL(r.url()).pathname);requests.push({path:new URL(r.url()).pathname,body:r.postDataJSON()})}});
  await page.goto(origin.href);
- const importTrigger=()=>page.getByRole("button",{name:"Import resume",exact:true}).filter({visible:true});
- const openImport=async()=>{await importTrigger().click();const dialog=page.getByRole("dialog",{name:"Import resume"});await dialog.waitFor();return dialog};
- let dialog=await openImport();
- await dialog.getByLabel("Resume file").setInputFiles(upload("slow-cancel.json"));
+ const openImport=(file)=>openImportReview(page,file);
+ let dialog=await openImport(upload("slow-cancel.json"));
  await dialog.getByRole("button",{name:"Read and review"}).click();
  await dialog.getByRole("button",{name:"Cancel",exact:true}).click();
  await dialog.waitFor({state:"hidden"});
- dialog=await openImport();
- await dialog.getByLabel("Resume file").setInputFiles(upload("reviewed-import.json"));
+ dialog=await openImport(upload("reviewed-import.json"));
  await dialog.getByRole("button",{name:"Read and review"}).click();
  await dialog.getByText("Unverified Source Font",{exact:true}).waitFor();
  await dialog.getByText("https://example.test/ambiguous",{exact:true}).waitFor();
@@ -90,17 +88,19 @@ try{
  // Editor guard: unsaved local changes prohibit initiating either kind of import.
  const editorHeader=page.locator("#field-import-row-1");
  await editorHeader.fill("Avery Unsaved Edit");
- assert(await importTrigger().isDisabled(),"dirty editor must block import");
+ assert(await (await editorImportMenuItem(page)).isDisabled(),"dirty editor must block import");
+ await page.keyboard.press("Escape");
  assert.equal((await api("workspace",{})).drafts.find(d=>d.id===saved.id).children[0].text,"Avery Synthetic");
- await page.getByRole("button",{name:"Discard edits",exact:true}).click();
- assert(await importTrigger().isEnabled());
+ await page.getByRole("button",{name:/^Resume actions for /u}).click();
+ await page.getByRole("menuitem",{name:"Discard edits",exact:true}).click();
+ assert(await (await editorImportMenuItem(page)).isEnabled());
+ await page.keyboard.press("Escape");
  await page.reload();
  // A locked draft cannot be replaced, though creating a new private draft is safe.
  for (const mode of ["template","resume"]) {
    await api("draft_lock",{id:saved.id,revision:saved.revision,mode});
-   await page.reload();await importTrigger().waitFor();
-   dialog=await openImport();
-   await dialog.getByLabel("Resume file").setInputFiles(upload("locked-new.json",{format:"other",rows:[row("fresh","header","Avery New")]}));
+   await page.reload();
+   dialog=await openImport(upload("locked-new.json",{format:"other",rows:[row("fresh","header","Avery New")]}));
    await dialog.getByRole("button",{name:"Read and review"}).click();
    const destination=dialog.getByLabel("Import destination");
    await destination.waitFor();
@@ -114,9 +114,8 @@ try{
  }
  const priorRevision=saved.revision;
  // A replacement must be explicit and tied to the revision reviewed.
- dialog=await openImport();
  const replacement={format:"other",rows:[row("new","header","Avery Changed"),row("school","heading","Education")]};
- await dialog.getByLabel("Resume file").setInputFiles(upload("replacement.json",replacement));
+ dialog=await openImport(upload("replacement.json",replacement));
  await dialog.getByRole("button",{name:"Read and review"}).click();
  await dialog.getByLabel("Import destination").waitFor();
  assert.equal(await dialog.getByLabel("Import destination").inputValue(),"new");
@@ -134,8 +133,7 @@ try{
  await page.reload();
  saved=(await api("workspace",{})).drafts.find(d=>d.id===saved.id);
  assert.equal(saved.revision,priorRevision+1);assert.equal(saved.children[0].text,"Avery Synthetic");
- dialog=await openImport();
- await dialog.getByLabel("Resume file").setInputFiles(upload("replacement.json",replacement));
+ dialog=await openImport(upload("replacement.json",replacement));
  await dialog.getByRole("button",{name:"Read and review"}).click();
  await dialog.getByLabel("Import destination").selectOption("replace");
  await dialog.getByLabel(/I confirm replacing the saved resume/).check();
@@ -151,8 +149,7 @@ try{
  const undone=(await api("workspace",{})).drafts.find(d=>d.id===saved.id);
  assert.equal(undone.revision,priorRevision+3);assert.equal(undone.children[0].text,"Avery Synthetic");
  // A transport failure after a committed write is not safe to retry.
- dialog=await openImport();
- await dialog.getByLabel("Resume file").setInputFiles(upload("uncertain-transport.json",replacement));
+ dialog=await openImport(upload("uncertain-transport.json",replacement));
  await dialog.getByRole("button",{name:"Read and review"}).click();
  await dialog.getByLabel("I reviewed the original values, proposed changes and remaining limitations").check();
  let committedWrites=0;

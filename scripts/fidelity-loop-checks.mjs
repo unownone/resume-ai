@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { children, design } from "../test/fixtures/fidelity-resume.mjs";
+import { exportTrigger, exportDialog, setDisclosure } from "./export-dialog-helpers.mjs";
 
 const origin = new URL(process.env.BASE_URL || "http://127.0.0.1:5253");
 assert(["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname));
@@ -91,14 +92,16 @@ for (const dir of cases) {
       })) };
   }));
   writeFileSync(resolve(dir, "preview.json"), JSON.stringify({revision:draft.revision,design:input.design,pages:preview}, null, 2));
-  await page.getByRole("button", { name: "Export PDF" }).click();
-  const download = page.getByRole("link", { name: "Download PDF" });
-  const retryExport = page.getByRole("button", { name: "Retry PDF export" });
+  await exportTrigger(page).click();
+  const dialog = exportDialog(page);
+  const download = dialog.getByRole("link", { name: "Download PDF",exact:true });
+  const retryExport = dialog.getByRole("button", { name: "Retry PDF export" });
   await download.or(retryExport).waitFor({ timeout: 90_000 });
   assert.equal(await retryExport.isVisible(), false, "The editor reported PDF preparation failure.");
   const href = await download.getAttribute("href");
   assert.match(href, /^blob:/u);
-  assert.equal(href, await page.getByRole("link", { name: "View final PDF" }).getAttribute("href"));
+  await setDisclosure(dialog,"Preview selected content");
+  assert.equal(href, await dialog.getByRole("link", { name: "View final PDF" }).getAttribute("href"));
   assert.match(await download.getAttribute("download"), /\.pdf$/u);
   // Read the exact artifact offered by the UI; the separate mobile browser suite
   // also clicks this same link and waits for the native download event.

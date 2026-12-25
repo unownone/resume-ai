@@ -3,9 +3,12 @@ import { Alert, AlertDescription, Button, Checkbox, Label } from "@unownone/dest
 import { encodeResumeDocx, inspectResumeDocx, inspectWordHistoricalRequirements, prepareWordHistoricalEmbedding,prepareWordNativeAdvances,hasWordNativeAdvances,type WordHistoricalEmbeddingOptions,type WordNativeAdvanceOptions } from "../packages/word/export.ts";
 import type { selectResumeExport } from "../packages/domain/export-selection.ts";
 import { captureAnalyticsEvent } from "./analytics.ts";
+import { FileDown } from "lucide-react";
+import { ExportAction } from "./ExportAction.tsx";
 
 type Snapshot=ReturnType<typeof selectResumeExport>;
-export function ResumeWordExport({snapshot}:{snapshot:Snapshot}){
+export function ResumeWordExport({snapshot, actionTarget, disabled=false}:{snapshot:Snapshot;actionTarget?:HTMLElement|null;disabled?:boolean}){
+ const inDialog=actionTarget!==undefined;
  const [download,setDownload]=useState<{snapshot:Snapshot;embedded:boolean;url:string}|null>(null);
  const [failed,setFailed]=useState<{snapshot:Snapshot;embedded:boolean;error:string}|null>(null);
  const [embedding,setEmbedding]=useState<{snapshot:Snapshot;pending:boolean;options?:WordHistoricalEmbeddingOptions;error?:string}|null>(null);
@@ -51,7 +54,7 @@ export function ResumeWordExport({snapshot}:{snapshot:Snapshot}){
    }
  }
  function prepare(){
-   if(preflight.error||snapshot.empty||advancePending||selected?.pending||selected&&!selected.options)return;
+   if(disabled||preflight.error||snapshot.empty||advancePending||selected?.pending||selected&&!selected.options)return;
    try{
      const result=encodeResumeDocx(snapshot.draft,selected?.options||advanceSelected?{...selected?.options,...advanceSelected}:undefined);
      if(JSON.stringify(result.warnings)!==JSON.stringify(preflight.warnings))throw Error("Word compatibility changed. Review the current selection again.");
@@ -72,7 +75,7 @@ export function ResumeWordExport({snapshot}:{snapshot:Snapshot}){
  }
  return <>
    {!!historical.requirements.length&&<div>
-     <Label style={{display:"block"}}><Checkbox checked={embedded} onClick={()=>void chooseEmbedding(!embedded)}/>Include exact reviewed fonts</Label>
+     <Label className="resume-export-check"><Checkbox checked={embedded} disabled={disabled} onClick={()=>void chooseEmbedding(!embedded)}/><span>Include exact reviewed fonts</span></Label>
      <p>Only the selected historical licensed faces are embedded; the existing 1 MB download limit still applies. Receiving Word apps may substitute or reflow fonts.</p>
      {selected?.pending&&<p role="status">Preparing exact reviewed fonts…</p>}
    </div>}
@@ -85,7 +88,7 @@ export function ResumeWordExport({snapshot}:{snapshot:Snapshot}){
      </>}
    </AlertDescription></Alert>
    {failed?.snapshot===snapshot&&failed.embedded===embedded&&<p role="alert">{failed.error}</p>}
-   {download?.snapshot===snapshot&&download.embedded===embedded?<Button asChild variant="outline"><a href={download.url} type={snapshot.mime} download={snapshot.filename}>Download Word again</a></Button>:
-    <Button variant="outline" type="button" disabled={!!preflight.error||snapshot.empty||advancePending||Boolean(selected?.pending)||Boolean(selected&&!selected.options)} onClick={prepare}>Download Word DOCX</Button>}
+   <ExportAction target={actionTarget}>{download?.snapshot===snapshot&&download.embedded===embedded&&!disabled?<Button asChild variant={inDialog?"default":"outline"} className={inDialog?"resume-export-download":undefined}><a href={download.url} type={snapshot.mime} download={snapshot.filename}>{inDialog&&<FileDown size={16} aria-hidden="true"/>}Download Word again</a></Button>:
+    <Button variant={inDialog?"default":"outline"} className={inDialog?"resume-export-download":undefined} type="button" disabled={disabled||!!preflight.error||snapshot.empty||advancePending||Boolean(selected?.pending)||Boolean(selected&&!selected.options)} onClick={prepare}>{inDialog&&<FileDown size={16} aria-hidden="true"/>}Download Word DOCX</Button>}</ExportAction>
  </>;
 }

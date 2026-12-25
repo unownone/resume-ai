@@ -1,3 +1,4 @@
+import { exportTrigger, exportDialog, selectFormat, setDisclosure, assertRevoked } from "./export-dialog-helpers.mjs";
 import assert from "node:assert/strict";
 import { chromium, devices } from "playwright-core";
 import {readFileSync} from "node:fs";
@@ -20,23 +21,25 @@ try{
   const draft=saved.drafts.find(d=>d.name==="Licensed assets example");
   const page=await browser.newPage({...devices["iPhone 13"],defaultBrowserType:undefined,acceptDownloads:true});
   await page.goto(new URL("?draft="+draft.id,origin).href);
-  await page.getByRole("button",{name:"Export options",exact:true}).click();
-  const dialog=page.getByRole("dialog",{name:"Export options"});
-  await dialog.getByLabel("Format").selectOption("latex");
+  await exportTrigger(page).click();
+  const dialog=exportDialog(page);
+  await selectFormat(dialog,"latex");
+  await setDisclosure(dialog,"Customize");
   await dialog.getByRole("checkbox",{name:"Exclude this section"}).uncheck();
   const fonts=dialog.getByRole("checkbox",{name:"Include licensed fonts"});
   assert.equal(await fonts.isChecked(),false);
   await dialog.getByText(/Latin Modern fallback: Noto Sans/).waitFor();
   const download=async()=>{
-    await dialog.getByRole("button",{name:"Export LaTeX ZIP"}).click();
     const link=dialog.getByRole("link",{name:"Download LaTeX ZIP"});
+    await link.waitFor({timeout:90_000});
     const pending=page.waitForEvent("download");await link.click({noWaitAfter:true});
     return readFileSync(await (await pending).path());
   };
   const omitted=await download();
   assert.equal((await readTexZip(omitted)).has("fonts/notosans-normal-400.ttf"),false);
+  const previousUrl=await dialog.getByRole("link",{name:"Download LaTeX ZIP"}).getAttribute("href");
   await fonts.check();
-  await dialog.getByRole("link",{name:"Download LaTeX ZIP"}).waitFor({state:"detached"});
+  await assertRevoked(page,previousUrl);
   const included=await download(),zip=await readTexZip(included);
   assert.ok(zip.has("fonts/notosans-normal-400.ttf"));
   assert.ok(zip.has("fonts/notosans-OFL.txt"));
@@ -44,8 +47,8 @@ try{
   const server=await api("export_latex_zip",{id:draft.id,revision:draft.revision,sectionIds:["keep"],includeFonts:true});
   assert.deepEqual(Buffer.from(server.base64,"base64"),included);
   await page.keyboard.press("Escape");await dialog.waitFor({state:"hidden"});
-  await page.getByRole("button",{name:"Export options",exact:true}).click();
-  await dialog.getByLabel("Format").selectOption("latex");
+  await exportTrigger(page).click();
+  await selectFormat(dialog,"latex");
   assert.equal(await fonts.isChecked(),false);
   assert.equal((await api("workspace",{})).drafts.find(d=>d.id===draft.id).revision,draft.revision);
   console.log("Mobile licensed assets opt-in: default omission, selected-family-only bundle, byte-identical REST revision, toggle invalidation and reset, no save.");

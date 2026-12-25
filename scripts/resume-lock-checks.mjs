@@ -1,3 +1,5 @@
+import { documentAction, titleTrigger } from "./workspace-menu-helpers.mjs";
+import { exportTrigger, exportDialog, selectFormat, setDisclosure, assertRevoked } from "./export-dialog-helpers.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 const base = new URL(process.env.BASE_URL ?? "http://127.0.0.1:5253");
@@ -21,14 +23,14 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await page.goto(new URL("/resumes/" + d.id, base).href);
   const lock = async label => {
-    await page.getByRole("button", { name: new RegExp(name) }).first().click();
+    await documentAction(page, "Resume settings");
     const wait = page.waitForResponse(r => r.url().endsWith("/api/draft_lock") && r.request().method() === "POST");
     await page.getByRole("button", { name: label, exact: true }).click();
     const r = await wait;
     assert(r.ok(), await r.text());
     await page.getByRole("dialog").waitFor({ state: "hidden" });
   };
-  const title = page.locator("button.name");
+  const title = titleTrigger(page);
   await title.waitFor();
   assert.equal(await title.getByRole("img", { name: /locked$/ }).count(), 0);
   await lock("Lock template");
@@ -45,9 +47,11 @@ try {
   await card.getByRole("img", { name: "Resume locked" }).waitFor();
   await card.click();
   await page.getByText("Resume locked. You can still read the preview or export a PDF.").waitFor();
-  assert(await page.locator("[data-slot=editor-save]").isDisabled());
-  assert(await page.getByRole("button", { name: "Publish", exact: true }).isDisabled());
-  assert(await page.getByRole("button", { name: "Export PDF" }).isEnabled());
+  assert.equal(await page.locator("[data-slot=editor-save]").count(),0);
+  await page.getByRole("button",{name:"Share",exact:true}).click();
+  assert(await page.getByRole("menuitem", { name: "Publish", exact: true }).isDisabled());
+  await page.keyboard.press("Escape");
+  assert(await exportTrigger(page).isEnabled());
   await page.reload();
   await page.getByText("Resume locked. You can still read the preview or export a PDF.").waitFor();
   await page.getByText("Avery Revised", { exact: true }).first().waitFor();

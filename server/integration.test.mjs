@@ -493,3 +493,20 @@ test('owner structured knowledge default reuse skips hidden roots in the saved r
   assert.doesNotMatch(JSON.stringify(projection.children),/Owner private restricted content/);
   assert.match(JSON.stringify(projection.children),/Fictional visible skill/);
 });
+
+test("history metadata is available to read-scoped MCP owners, not selection-only agents", async (t) => {
+  const fetchFn = harness();
+  const read = await connect(t, fetchFn, "read");
+  const selection = await connect(t, fetchFn, "selection");
+  assert.ok(read.tools.includes("history_metadata"));
+  assert.ok(!selection.tools.includes("history_metadata"));
+  const workspace = await read.call("workspace");
+  const draft = workspace.drafts[0];
+  const metadata = await read.call("history_metadata", { id: draft.id });
+  assert.equal(metadata.length, 1);
+  assert.equal(metadata[0].revision, draft.revision);
+  assert.ok(Number.isSafeInteger(metadata[0].savedAt));
+  assert.equal(draft.savedAt, undefined);
+  assert.equal((await selection.raw("history_metadata", { id: draft.id })).isError, true);
+  assert.equal((await read.raw("history_metadata", { id: "fictional-not-owned" })).isError, true);
+});

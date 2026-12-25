@@ -1,3 +1,4 @@
+import { openImportReview } from "./workspace-import-ui.mjs";
 // Negative browser gate: trusted fictional controls only. Never executes native input.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
@@ -27,9 +28,7 @@ try{
   try{
    const before=(await workspace()).drafts;
    await page.goto(new URL("/resumes",origin).href);
-   await page.getByRole("button",{name:"Import resume",exact:true}).click();
-   const dialog=page.getByRole("dialog",{name:"Import resume"});
-   await dialog.getByLabel("Resume file").setInputFiles(join(dir,file));
+   const dialog=await openImportReview(page,join(dir,file));
    await dialog.getByRole("button",{name:"Read and review"}).click();
    await dialog.getByText("Blocked: Could not continue",{exact:true}).waitFor({timeout:30000});
    const reason=await dialog.innerText();

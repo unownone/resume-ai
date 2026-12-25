@@ -1,7 +1,8 @@
 import type { Scheme } from "@unownone/destiny";
-import { readPreference } from "./workspace-state.ts";
 
+/** Paper is the sole workspace scheme; saved light/dark/density and authored
+ * resume design remain independent. Existing alternate-scheme preferences
+ * are no longer used by standalone workspace sign-in either. */
 export function preferredScheme(): Scheme {
-  const value = readPreference("destiny-scheme");
-  return value === "paper" || value === "orchid" ? value : "grove";
+  return "paper";
 }

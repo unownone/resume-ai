@@ -29,15 +29,18 @@ type Inputs = MutationInputs & {
   draft_verify: Revision & { expected: ResumeNode[] };
   resume_preview: Revision;
   history: { id: string };
+  history_metadata: { id: string };
   published_snapshot: { id: string };
   draft_compare: Fork;
   grants: undefined;
   revoke: { id: string };
 };
+export type RevisionTimestamp = { revision: number; savedAt: number };
 type Results = { [K in keyof MutationInputs]: Workspace } & {
   draft_verify: { id: string; revision: number; matches: boolean; differenceCount: number };
   resume_preview: { draft: ReturnType<typeof previewData> };
   history: ResumeDraft[];
+  history_metadata: RevisionTimestamp[];
   published_snapshot: ResumeDraft | null;
   draft_compare: ResumeChange[];
   grants: WorkspaceGrant[];
@@ -87,6 +90,18 @@ const decoders: { [K in WorkspaceAction]: (value: unknown) => Results[K] } = {
   draft_merge: workspaceData,
   remove: workspaceData,
   history: (value) => arrayOf(value, isWorkspaceDraft) ? value : invalid(),
+  history_metadata: value => {
+    if (!Array.isArray(value)) return invalid();
+    const revisions = new Set<number>();
+    return value.map(entry => {
+      const item = jsonObject(entry);
+      if (!item || typeof item.revision !== "number" || !Number.isSafeInteger(item.revision) || item.revision < 1 ||
+          typeof item.savedAt !== "number" || !Number.isSafeInteger(item.savedAt) || item.savedAt < 0 || item.savedAt > 8.64e15 ||
+          revisions.has(item.revision)) return invalid();
+      revisions.add(item.revision);
+      return { revision: item.revision, savedAt: item.savedAt };
+    });
+  },
   published_snapshot: (value) => value === null || isWorkspaceDraft(value) ? value : invalid(),
   draft_compare: (value) => arrayOf(value, isChange) ? value : invalid(),
   grants: (value) => {

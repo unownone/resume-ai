@@ -1,3 +1,5 @@
+import { exportTrigger, exportDialog, selectFormat, setDisclosure } from "./export-dialog-helpers.mjs";
+import { openImportReview } from "./workspace-import-ui.mjs";
 // Browser-side capture of a fictional, independently authored input. Run with ci-browser.mjs.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
@@ -50,9 +52,7 @@ async function capture(){
  await page.route("**/*",route=>{const url=new URL(route.request().url());return url.origin===origin.origin||["data:","blob:"].includes(url.protocol)?route.continue():route.abort();});
  await page.goto(new URL("/resumes",origin).href);
  navigation.setPhase("import-review");
- await page.getByRole("button",{name:"Import resume",exact:true}).click();
- const dialog=page.getByRole("dialog",{name:"Import resume"});
- await dialog.getByLabel("Resume file").setInputFiles(join(dir,spec.source_input));
+ const dialog=await openImportReview(page,join(dir,spec.source_input));
  await dialog.getByRole("button",{name:"Read and review"}).click();
  const nameField=dialog.getByLabel("Resume name");
  const blocked=dialog.getByText("Blocked: Could not continue",{exact:true});
@@ -290,12 +290,13 @@ async function capture(){
   const pitch=node.typography.size*node.typography.lineHeight;
   assert(Math.abs((final.rect[3]-final.rect[1])-pitch*3)<.25,"Independent implicit ZIP source terminal must retain three natural editor lines");
  }
- await page.getByRole("button",{name:"Export options",exact:true}).click();
- const sheet=page.getByRole("dialog",{name:"Export options"});
+ await exportTrigger(page).click();
+ const sheet=exportDialog(page);
+ await setDisclosure(sheet,"Customize");
  await sheet.getByText("Saved revision "+draft.revision,{exact:false}).waitFor();
  const downloads=[];
  for(const [format,selection,file] of [["pdf","pdf","export.pdf"],["latex-zip","latex","export.zip"],["docx","docx","export.docx"]]){
-  const formatSelect=sheet.locator('select:has(option[value="docx"])');assert.equal(await formatSelect.count(),1,"Export format select is not unique");await formatSelect.selectOption(selection);
+  const formatSelect=sheet.getByRole("radiogroup",{name:"Format",exact:true});assert.equal(await formatSelect.count(),1,"Export format select is not unique");await selectFormat(sheet,selection);
   const portrait=sheet.getByRole("checkbox",{name:"Portrait",exact:true});if(await portrait.count()&&await portrait.isEnabled()&&!await portrait.isChecked())await portrait.check();
   if(format==="latex-zip"){const fonts=sheet.getByRole("checkbox",{name:"Include licensed fonts",exact:true});if(await fonts.count()&&await fonts.isEnabled()&&!await fonts.isChecked())await fonts.check();
     const marked=sheet.getByRole("checkbox",{name:"Use reviewed source marked spacing",exact:true});
@@ -309,8 +310,8 @@ async function capture(){
     await sheet.getByText(/selected reviewed historical font versions are embedded/).waitFor({timeout:90000});
   }
   let trigger;
-  if(format==="pdf"){await sheet.getByRole("button",{name:"Export PDF",exact:true}).click();trigger=sheet.getByRole("link",{name:"Download PDF",exact:true});}
-  else if(format==="latex-zip"){await sheet.getByRole("button",{name:"Export LaTeX ZIP",exact:true}).click();trigger=sheet.getByRole("link",{name:"Download LaTeX ZIP",exact:true});}
+  if(format==="pdf"){trigger=sheet.getByRole("link",{name:"Download PDF",exact:true});}
+  else if(format==="latex-zip"){trigger=sheet.getByRole("link",{name:"Download LaTeX ZIP",exact:true});}
   else trigger=sheet.getByRole("button",{name:"Download Word DOCX",exact:true});
   try{await trigger.waitFor({timeout:90000});}catch(e){writeFileSync(join(dir,"download-"+format+"-failure.txt"),await sheet.innerText());throw e;}
   const [download]=await Promise.all([page.waitForEvent("download",{timeout:90000}),trigger.click({noWaitAfter:true})]);assert.equal(await download.failure(),null);

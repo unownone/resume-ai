@@ -32,7 +32,7 @@ try {
         );
         const issues = [];
         for (const e of document.querySelectorAll(
-          "html,.top,.tabs,.pane,.manage,.template,.template-list,.block-fields,.mobile-tabs,.preview-bar,[role=dialog],.doc-grid,.gallery,.template-entry",
+          "html,.workspace-header,.tabs,.pane,.manage,.template,.template-list,.block-fields,.mobile-tabs,.preview-bar,[role=dialog],.doc-grid,.gallery,.template-entry",
         )) {
           if (e.clientWidth && e.scrollWidth > e.clientWidth + 1)
             issues.push(
@@ -80,8 +80,8 @@ try {
     }
   }
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.goto(base.href);
-  await visible(".shell .editor .pane .block");
+  await page.goto(base.href,{waitUntil:"domcontentloaded",timeout:30000});
+  await page.locator(".shell .editor .pane .block").first().waitFor({state:"visible",timeout:30000});
   await page.evaluate(() => document.fonts.ready);
   await inspect("Content");
   await button("Add portrait").click();
@@ -116,6 +116,10 @@ try {
   await page.getByRole("button",{name:"Copy block ID",exact:true}).click();
   await page.waitForFunction(async old => (await navigator.clipboard.readText()) !== old,copied);
   await button("Design").click();
+  const templateGroup = page.getByRole("button", { name: /^Template(?:\s|$)/ });
+  assert.equal(await templateGroup.getAttribute("aria-expanded"), "false");
+  await templateGroup.click();
+  assert.equal(await templateGroup.getAttribute("aria-expanded"), "true");
   const gallery = button("Browse templates");
   assert.equal(await gallery.getAttribute("aria-expanded"), "false");
   assert.equal(await page.getByLabel("Upload portrait").count(), 0);
@@ -134,26 +138,28 @@ try {
   await filter.fill("");
   await button("History").click();
   await visible(".tabs [aria-pressed=true]:text('History')");
-  await button("Dark mode").focus();
+  await button("Settings").click();
+  await button("Dark").focus();
   await page.keyboard.press("Enter");
+  await button("Close settings").click();
   await visible(".shell.dark");
   await checkZoomLabel();
   await inspect("History");
   await page.setViewportSize({ width: 390, height: 844 });
   await button("Preview").click();
   await visible(".editor.viewing .preview-frame");
-  await button("Edit").click();
+  await button("Content").click();
   await visible(".editor.editing .pane");
   const open = button("Open navigation");
   await open.focus();
   await page.keyboard.press("Enter");
-  await visible(".rail.visible");
+  await visible(".destiny-sidebar-peek");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() =>
-    document.activeElement.matches(".top .menu"),
+    document.activeElement.getAttribute("aria-label") === "Open navigation",
   );
   await open.click();
-  await button("Resumes").click();
+  await page.getByRole("dialog").getByRole("button", {name:"Resumes",exact:true}).click();
   await visible(".manage .doc-grid:not(.headings)");
   const search = page.getByRole("searchbox");
   await search.fill("no match 731905");

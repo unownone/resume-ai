@@ -43,13 +43,19 @@ try {
   await page.context().addCookies([{ name: "preview_access_fixture", value: "access-test", url: base.origin }]);
   let release;
   const paused = new Promise((resolve) => { release = resolve; });
-  await page.route("**/api/public/example", async (route) => {
+  await page.route(url => url.pathname === "/api/public/example", async (route) => {
     await paused;
     assert.match((await route.request().allHeaders()).cookie ?? "", /preview_access_fixture=access-test/u);
+    const requested = new URL(route.request().url());
+    if (requested.search) {
+      assert.equal(requested.searchParams.get("revision"), "7");
+      assert(["public-fixture", "private"].includes(requested.searchParams.get("draft")));
+    }
     await route.fulfill({ json: draft });
   });
   try {
-    await page.goto(new URL("/r/example?draft=private&revision=7", base).href);
+    // Exact public publication pins must match both ID and revision.
+    await page.goto(new URL("/r/example?draft=public-fixture&revision=7", base).href);
     await page.getByRole("status").filter({ hasText: "Loading resume" }).waitFor();
     assert.equal(await page.locator("main").getAttribute("aria-busy"), "true");
     assert.equal(await page.locator(".gate, .shell, .reader").count(), 0);
@@ -92,6 +98,17 @@ try {
   assert.ok(await productLink.evaluate((el) => el.closest("footer").previousElementSibling.tagName === "ARTICLE"));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
   assert.equal(await page.title(), "Resume · Resume AI");
+
+  await page.goto(new URL("/r/example", base).href);
+  await page.getByRole("article", { name: "Published resume" }).getByRole("heading", { level: 1, name: "Parker Example" }).waitFor();
+
+  // A correct revision with a different pinned draft ID cannot expose private or
+  // unrelated content even when the API responds with the fictional publication.
+  await page.goto(new URL("/r/example?draft=private&revision=7", base).href);
+  await page.getByRole("heading", { name: "Resume not found" }).waitFor();
+  assert.equal(await page.getByRole("article", { name: "Published resume" }).count(), 0);
+  assert.equal(await page.getByRole("link", { name: "Download PDF" }).count(), 0);
+  assert.deepEqual(unexpected, []);
 
   await page.route("**/api/public/missing", (route) =>
     route.fulfill({ status: 404, json: { error: "Fixture went away" } }),

@@ -8,6 +8,7 @@ import { ExternalLink, FileDown } from "lucide-react";
 import "./public-reader.css";
 import { PublicReaderFooter } from "./Attribution.tsx";
 import { captureAnalyticsEvent } from "./analytics.ts";
+import { publicRevisionMatches, publicRevisionQuery } from "./routes.ts";
 
 const validSlug = /^[a-z0-9-]{1,60}$/u;
 
@@ -15,7 +16,9 @@ type ReaderResult =
   | { status: "loading" | "missing" | "unavailable" }
   | { status: "ready"; draft: ReturnType<typeof previewData>; pdfUrl?: string };
 
-export default function PublicResumeReader({ slug }: { slug: string }) {
+export default function PublicResumeReader({ slug, revision, draftId }: {
+  slug: string; revision?: number; draftId?: string;
+}) {
   const [paperOnPhone, setPaperOnPhone] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<ReaderResult>(() => ({
@@ -30,10 +33,11 @@ export default function PublicResumeReader({ slug }: { slug: string }) {
     let active = true;
     async function load() {
       try {
-        const response = await fetch("/api/public/" + encodeURIComponent(slug), {
+        const response = await fetch("/api/public/" + encodeURIComponent(slug) + publicRevisionQuery(revision, draftId), {
           // The resume itself is public, but the preview host may require its
           // same-origin Cloudflare Access cookie before the Worker can serve it.
           credentials: "same-origin",
+          cache: "no-store",
           signal: controller.signal,
         });
         if (!active) return;
@@ -44,8 +48,17 @@ export default function PublicResumeReader({ slug }: { slug: string }) {
         if (!response.ok) throw Error("Unable to load the resume");
         const payload: unknown = await response.json();
         const draft = previewData(payload);
-        const publishedPath = "/api/public/" + encodeURIComponent(slug) + "/pdf?revision=" + draft.revision;
-        const pdfUrl = jsonObject(payload)?.pdfUrl === publishedPath ? publishedPath : undefined;
+        if (!publicRevisionMatches({ revision, draftId }, draft)) {
+          if (active) setResult({ status: "missing" });
+          return;
+        }
+        const publishedPath = "/api/public/" + encodeURIComponent(slug) + "/pdf";
+        const legacyPdf = publishedPath + publicRevisionQuery(draft.revision);
+        const exactPdf = publishedPath + publicRevisionQuery(draft.revision, draft.id);
+        // Preserve the ordinary server response contract, but bind downloads
+        // to the observed draft ID as well, so slug reuse can't swap documents.
+        const authorized = jsonObject(payload)?.pdfUrl;
+        const pdfUrl = authorized === legacyPdf || authorized === exactPdf ? exactPdf : undefined;
         if (active) setResult({ status: "ready", draft, pdfUrl });
       } catch {
         if (active) setResult({ status: "unavailable" });
@@ -59,7 +72,7 @@ export default function PublicResumeReader({ slug }: { slug: string }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [slug, attempt]);
+  }, [slug, revision, draftId, attempt]);
 
   if (result.status === "loading")
     return (
