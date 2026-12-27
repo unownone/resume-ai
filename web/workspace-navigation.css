@@ -540,3 +540,13 @@
     transition: none;
   }
 }
+
+.shell .workspace-import-zone.empty [data-slot="file-drop-zone"] {
+  background: color-mix(in srgb, var(--primary) 5%, var(--background));
+  border-color: color-mix(in srgb, var(--primary) 48%, var(--border));
+  transition: background-color .2s, border-color .2s;
+}
+.shell .workspace-import-zone.empty [data-slot="file-drop-zone"]:is(:hover, :focus-within) {
+  background: color-mix(in srgb, var(--primary) 9%, var(--background));
+  border-color: var(--primary);
+}

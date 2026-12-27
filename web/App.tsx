@@ -1279,10 +1279,10 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       >
         <div className="row wrap between manager-heading">
           <div className="grow">
-            <h1>{resumes ? allFolders ? "All resumes" : folder?.name || "Resumes" : page}</h1>
+            <h1>{guest && resumes && !items.length && allFolders ? "Build your resume" : resumes ? allFolders ? "All resumes" : folder?.name || "Resumes" : page}</h1>
             {resumes && (
               <p className="muted">
-                {guest ? "No account needed. Drafts stay in this tab until you save to your account." : <>
+                {guest ? "No account needed. Edit and download a PDF here. Sign in to keep drafts beyond this tab." : <>
                 {items.length} {items.length === 1 ? "resume" : "resumes"} ·{" "}
                 {items.filter((d) => d.slug).length} published</>}
               </p>
