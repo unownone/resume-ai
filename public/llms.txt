@@ -1,0 +1,29 @@
+# Resume AI
+
+> Resume AI is a resume builder for people and their AI agents. Create and export a resume in the browser without an account; sign in to save private drafts or connect an AI assistant through MCP.
+
+Resume AI supports a structured resume editor, reusable templates, typography, page layout, revision history, and source-aware import review. Import PDF, standalone TeX, LaTeX ZIP projects, or extracted evidence JSON. Export to PDF, editable Word (.docx), or a portable LaTeX ZIP. Direct Word-file import is not supported; use extracted evidence JSON instead.
+
+Drafts are private by default. Publishing a revision is a separate, deliberate action. The editor and MCP share the same structured resume model, and connected agents operate under the user's granted permissions. Resume AI does not bundle an LLM: bring your own compatible AI assistant.
+
+## Product and setup
+
+- [Resume AI](https://resumes.ikr.one/): The canonical application homepage for creating, importing, editing and exporting resumes.
+- [Product overview](https://ikr.one/resume/): Product details and supported workflows.
+- [Resume AI skills and MCP setup](https://ikr.one/skills/resume-ai/): Agent integration and skill installation guidance.
+
+## Technical reading
+
+- [Resume AI import and export](https://ikr.one/blog/resume-ai-import-export/): Supported document formats, preview, and the import/export workflow.
+- [Resume builder architecture](https://ikr.one/blog/resume-builder-architecture/): Implementation, format trade-offs, and rendering architecture.
+
+## Agent connection
+
+Streamable HTTP MCP endpoint: `https://resumes.ikr.one/mcp`. An authenticated MCP client uses OAuth authorization code with S256 PKCE and owner-approved scopes. The endpoint is an API, not a public document. Read access does not authorize editing or publication. The authenticated `skill_registry` tool provides versioned skill discovery, and `draft_verify` checks the stored revision against expected structured content.
+
+Crawl only public resources. Private workspaces, authorization endpoints and user-shared resume URLs are not documentation or indexing targets. No resume contents, account-specific links or private repository paths are included here.
+
+## Optional
+
+- [Creator and related projects](https://ikr.one/): Public portfolio of Imon Kalyan Roy.
+- [jobOS](https://jobs.ikr.one/): Related job-search workspace.
