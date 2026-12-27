@@ -116,3 +116,27 @@ test("explicit ASCII hyphen at exact verified source boundary remains literal wi
  delete s.visualEvidence;
  assert.deepEqual(proposePdfContinuations(s,review),[]);
 });
+
+test("rich continuations join uppercase, digit, symbol, and mixed-font wrapped bullets without crossing bullet gaps",async()=>{
+ const {proposeRichPdfContinuations,attachRichPdfContinuations}=await import("./pdf-continuation-review.ts");
+ const out=emptyPdfEvidence();
+ appendPdfPage(out,{
+   number:1,width:595.28,height:841.89,rotation:0,
+   items:[
+     {str:"• Built a platform handling requests across tiers and countries. Integrated",transform:[10.9,0,0,10.9,30,700],width:537,height:10.9,fontName:"f1",hasEOL:true},
+     {str:"Chargebee and Stripe billing with fallback logic",transform:[10.9,0,0,10.9,40,686.5],width:250,height:10.9,fontName:"f1",hasEOL:true},
+     {str:"• Improved conversion across regions with measured gains reaching",transform:[10.9,0,0,10.9,30,667],width:537,height:10.9,fontName:"f2",hasEOL:true},
+     {str:"58% relative to control.",transform:[10.9,0,0,10.9,40,653.5],width:140,height:10.9,fontName:"f1",hasEOL:true},
+   ],
+   annotations:[],convert:(x,y)=>[x,841.89-y],fonts:new Map([["f1","NotoSans-Regular"],["f2","SpaceGrotesk-Bold"]])
+ });
+ const review=z.strictObject(importEvidence).parse(out.evidence);
+ review.rows[0]={...review.rows[0],kind:"bullet",runs:[{text:review.rows[0].runs[0].text.slice(2)}]};
+ review.rows[2]={...review.rows[2],kind:"bullet",runs:[{text:review.rows[2].runs[0].text.slice(2)}]};
+ const pairs=proposeRichPdfContinuations(out,review);
+ assert.equal(pairs.length,2);
+ const joined=attachRichPdfContinuations(review,pairs);
+ assert.equal(joined.rows.length,2);
+ assert(joined.rows[0].runs.map(r=>r.text).join("").includes("Integrated Chargebee"));
+ assert(joined.rows[1].runs.map(r=>r.text).join("").includes("reaching 58%"));
+});

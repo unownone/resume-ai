@@ -26,9 +26,37 @@ for(const [prefix,font,min,max] of [["Inter","Inter",100,900],["InstrumentSans",
     if(font==="Noto Sans"||font==="Raleway")names.set(font+" "+(weight===400?"Italic":style+" Italic"),{font,weight,italic:true});
   }
 }
+import { isResumeFont } from "../packages/fonts/catalog.ts";
+
 export function exactBundledPdfFace(name:string):Face|undefined{
   const face=names.get(name.replace(/^[A-Z]{6}\+/,""));
   return face&&{...face};
+}
+const psStyleSuffixes: readonly [string, number, boolean][] = [
+  ["ExtraBoldItalic", 800, true], ["SemiBoldItalic", 600, true], ["ExtraLightItalic", 200, true],
+  ["BoldItalic", 700, true], ["MediumItalic", 500, true], ["LightItalic", 300, true],
+  ["BlackItalic", 900, true], ["ThinItalic", 100, true], ["Italic", 400, true],
+  ["ExtraBold", 800, false], ["SemiBold", 600, false], ["ExtraLight", 200, false],
+  ["Regular", 400, false], ["Medium", 500, false], ["Light", 300, false],
+  ["Black", 900, false], ["Bold", 700, false], ["Thin", 100, false],
+];
+/** Resolve an embedded PostScript name against bundled faces first, then the Google Fonts catalog. */
+export function resolvePdfCatalogFace(name: string): Face | undefined {
+  const bundled = exactBundledPdfFace(name);
+  if (bundled) return bundled;
+  const clean = name.replace(/^[A-Z]{6}\+/u, "").trim();
+  const dash = clean.lastIndexOf("-");
+  const rawFamily = dash > 0 ? clean.slice(0, dash) : clean;
+  const rawStyle = dash > 0 ? clean.slice(dash + 1) : "Regular";
+  const matchedStyle = psStyleSuffixes.find(([suffix]) => suffix.toLowerCase() === rawStyle.toLowerCase());
+  if (!matchedStyle) return undefined;
+  const candidates = [rawFamily, rawFamily.replace(/([a-z0-9])([A-Z])/gu, "$1 $2")];
+  for (const candidate of candidates) {
+    if (isResumeFont(candidate)) {
+      return { font: candidate, weight: matchedStyle[1], italic: matchedStyle[2] };
+    }
+  }
+  return undefined;
 }
 /** Pinned Raleway is Latin-subset only: all selected characters must be in
  * the intersection of the independently SHA-pinned 18 static faces' cmaps. */

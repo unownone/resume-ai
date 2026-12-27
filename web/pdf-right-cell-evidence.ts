@@ -66,3 +66,64 @@ export function proveRepeatedPdfRightCells(source:PdfFontEvidence):RightCellProo
   same(p.labelFace,q.labelFace)&&same(p.detailFace,q.detailFace)&&
   Math.abs(p.baseline-q.baseline)>=p.sizePt*.9&&Math.abs(p.baseline-q.baseline)<=p.sizePt*4));
 }
+
+export type SingleRightDetailProof = {
+ labelSourceId: string;
+ detailSourceId: string;
+ page: number;
+ text: string;
+ href?: string;
+ detailColor?: string;
+ detailFace?: Face;
+ sizePt?: number;
+};
+const dateRangeExcludeRe = /^(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+)?(?:19|20)\d{2}(?:\s*(?:[-–—]|\bto\b)\s*(?:(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+)?(?:19|20)\d{2}|Present|Current|Now))?$/iu;
+const rightDetailHintRe = /^(?:\([^()]{1,60}\)|(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s]*)?)$/iu;
+
+/**
+ * Detect flush-right non-date details on a single-column page (including single
+ * occurrences such as `(GPA: 8.74/10)` or a linked project URL like `example.org`).
+ */
+export function proveSinglePdfRightDetails(
+ source: PdfFontEvidence,
+ review: ImportEvidence,
+ rightEdgePt?: number,
+): SingleRightDetailProof[] {
+ if (review.format !== "pdf") return [];
+ const out: SingleRightDetailProof[] = [];
+ for (let i = 0; i < review.rows.length - 1; i++) {
+  const label = review.rows[i], detail = review.rows[i + 1];
+  if (label.kind !== "paragraph" || detail.kind !== "paragraph" || label.date || detail.date || label.detail || detail.detail) continue;
+  if (label.page === undefined || label.page !== detail.page) continue;
+  const page = source.pages.find(p => p.page === label.page);
+  if (!page || page.rotation || source.warnings.some(w => w.page === page.page && w.code === "rotated_text_order_unverified")) continue;
+  const a = page.rows.find(r => r.sourceId === label.sourceId), b = page.rows.find(r => r.sourceId === detail.sourceId);
+  if (!a || !b) continue;
+  const [lx, , lr, lb] = a.bbox, [dx, , dr, db] = b.bbox;
+  if (![lx, lr, lb, dx, dr, db].every(Number.isFinite)) continue;
+  const value = text(detail).trim();
+  if (!value || value.length > 160 || dateRangeExcludeRe.test(value)) continue;
+  const detailHrefs = new Set(detail.runs.map(r => r.link?.href).filter((h): h is string => !!h && detail.runs.every(x => !x.text.trim() || x.link?.href === h)));
+  const href = detailHrefs.size === 1 ? [...detailHrefs][0] : undefined;
+  if (!href && !rightDetailHintRe.test(value)) continue;
+  const expectedRight = rightEdgePt ?? Math.max(...page.rows.map(r => r.bbox[2]));
+  if (Math.abs(lb - db) > 1.25 || dx - lr < 18 || lx > page.widthPt * 0.45 || dx < page.widthPt * 0.5 ||
+      dr - dx > page.widthPt * 0.4 || Math.abs(dr - expectedRight) > 2.5 ||
+      page.rows.some(r => r !== a && r !== b && Math.abs(r.bbox[3] - lb) <= 1.25)) continue;
+  const dName = source.observedFaceNames?.[detail.sourceId] ?? detail.observedFont;
+  const detailFace = dName ? exactBundledPdfFace(dName) : undefined;
+  const detailColors = exactSourceTextColors(source, detail.sourceId);
+  const detailColor = detailColors ? exactSpanColor(text(detail), detailColors) : undefined;
+  out.push({
+   labelSourceId: label.sourceId,
+   detailSourceId: detail.sourceId,
+   page: page.page,
+   text: value,
+   ...(href ? { href } : {}),
+   ...(detailColor ? { detailColor } : {}),
+   ...(detailFace ? { detailFace } : {}),
+   ...(b.measuredSizePt !== undefined ? { sizePt: b.measuredSizePt } : {}),
+  });
+ }
+ return out;
+}

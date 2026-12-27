@@ -2,7 +2,7 @@
 name: resume-ai
 description: Use the Resume AI MCP server to review selections, tailor private forks and share approved revisions.
 metadata:
-  version: 1.3.0
+  version: 1.4.0
 ---
 # Resume AI agent guide
 
@@ -33,12 +33,12 @@ Use `history` for the latest owned historical snapshots and `history_metadata` (
 
 ## Export a selection
 
-For a local PDF, use Export options in the editor. It includes any unsaved edits shown in the preview. For an editable LaTeX ZIP, call `export_latex_zip` with read scope and an owned draft's exact `id` and `revision`. Pass the requested visible `sectionIds`, `includeContact`, `includeLinks`, `includeImages`, `includeFonts`, `paper` (A4 or Letter) and `filename`. Omit sectionIds for all visible sections. An empty list is rejected. Contact blocks and link targets default on. Supported JPEG portraits and integrity-pinned, redistributable referenced font assets require explicit opt-in. The archive includes editable `main.tex`, relative dependencies, a font manifest and offline build instructions. Unavailable or unsupported fonts use the documented Latin Modern fallback; review that substitution and check glyph coverage. Generated LaTeX may paginate differently from the web preview; do not claim matching layout without actual native compilation and comparison. Build only trusted generated source with shell escape disabled; never execute uploaded TeX. The result contains base64 ZIP bytes, filename, MIME type and revision. Export does not save or publish. Do not switch revisions on failure.
+For a local PDF, use Export options in the editor. It includes any unsaved edits shown in the preview. For an editable LaTeX ZIP, call `export_latex_zip` with read scope and an owned draft's exact `id` and `revision`. Pass the requested visible `sectionIds`, `includeContact`, `includeLinks`, `includeImages`, `includeFonts`, `paper` (A4 or Letter) and `filename`. Omit sectionIds for all visible sections. An empty list is rejected. Contact blocks and link targets default on. Supported JPEG portraits and integrity-pinned, redistributable referenced font assets (including `typography.emphasisFont` when used on bold runs) require explicit opt-in. The archive includes editable `main.tex` (with borderless link frames when `underlineLinks: false`, employer dates, linked trailing details, and fixed `\makebox` columns for single-tab `tabWidth` rows), relative dependencies, a font manifest and offline build instructions. Unavailable or unsupported fonts use the documented Latin Modern fallback; review that substitution and check glyph coverage. Generated LaTeX may paginate differently from the web preview; do not claim matching layout without actual native compilation and comparison. Build only trusted generated source with shell escape disabled; never execute uploaded TeX. The result contains base64 ZIP bytes, filename, MIME type and revision. Export does not save or publish. Do not switch revisions on failure.
 
 
 ### Editable Word export
 
-Use `export_docx` with read scope and the exact owned `id` and `revision`. First call with `preflightOnly: true` and the same requested `sectionIds`, `includeContact`, `includeLinks`, `includeImages`, `paper` and `filename` that will be used for download. Review compatibility warnings and non-embedded font substitutions before fetching the actual bytes. Portraits are default-off; only explicitly selected supported JPEGs are included. Download returns base64 .docx bytes, filename, MIME type, revision and warnings. Native text flow may paginate differently; never claim Word compatibility from LibreOffice alone. Do not change revisions on failure or save/publish through export.
+Use `export_docx` with read scope and the exact owned `id` and `revision`. First call with `preflightOnly: true` and the same requested `sectionIds`, `includeContact`, `includeLinks`, `includeImages`, `paper` and `filename` that will be used for download. Review compatibility warnings and non-embedded font substitutions before fetching the actual bytes. Word export emits native left tab stops for `typography.tabWidth` rows, right tab stops for dates and linked trailing details, `emphasisFont` runs, borderless links when `underlineLinks: false`, and editable paragraph bottom borders for `dividerAfter`. Portraits are default-off; only explicitly selected supported JPEGs are included. Download returns base64 .docx bytes, filename, MIME type, revision and warnings. Native text flow may paginate differently; never claim Word compatibility from LibreOffice alone. Do not change revisions on failure or save/publish through export.
 
 ### Reusable knowledge blocks
 

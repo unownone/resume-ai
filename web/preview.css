@@ -129,6 +129,10 @@
   padding-bottom: 0.95em;
   border-bottom: 1px solid #445450;
 }
+.resume-sheet .sheet-contact[data-no-contact-rule="true"] {
+  padding-bottom: 0;
+  border-bottom: none;
+}
 .resume-sheet :is(.sheet-role, [data-dated-row], [data-trailing-row]) {
   display: flex;
   justify-content: space-between;
@@ -531,6 +535,9 @@
 .resume-sheet .sheet-block strong {
   font-family: var(--emphasis-font, inherit);
   font-weight: max(700, var(--text-weight, 700));
+}
+.resume-sheet[data-emphasis-font="on"] .sheet-block strong {
+  line-height: 0;
 }
 
 .sheet-block[data-local-color] .sheet-dates {

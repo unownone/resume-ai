@@ -190,6 +190,7 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
         }:undefined,
         dateStyle: dates && {
           fontSize: dates.size * pt,
+          ...(bounded(typography.lineHeight, 1, 3) !== undefined ? { lineHeight: bounded(typography.lineHeight, 1, 3) } : {}),
           fontStyle: dates.italic ? "italic" : "normal",
           ...(dates.color?{color:dates.color}:{}),
           ...(dates.font ? { fontFamily: resumeCssFont(dates.font), fontSynthesis: "none" } : {}),
@@ -308,7 +309,7 @@ function Inline({ runs }: { runs: readonly RichTextRun[] }) {
   });
 }
 
-function Block({ row, selected, headingSelected, onSelect, reading = false }: { row: LayoutRow; selected: boolean; headingSelected?:boolean; onSelect?: BlockHandler; reading?: boolean }) {
+function Block({ row, selected, headingSelected, onSelect, reading = false, noContactRule = false }: { row: LayoutRow; selected: boolean; headingSelected?:boolean; onSelect?: BlockHandler; reading?: boolean; noContactRule?: boolean }) {
   const { id, type, text, runs, style, before } = row;
   const vectorKey=row.sourceTextVector?JSON.stringify(row.sourceTextVector):"";
   const [unsupportedVector,setUnsupportedVector]=useState<string>();
@@ -335,6 +336,7 @@ function Block({ row, selected, headingSelected, onSelect, reading = false }: { 
       data-proof-size-pt={!row.fragment&&!row.continuation?row.exactSourceSizePt:undefined}
       data-dated-row={dates.length > 0 || undefined}
       data-trailing-row={trailing.length > 0 || undefined}
+      data-no-contact-rule={noContactRule ? "true" : undefined}
       data-marker={row.continuation ? "" : row.marker}
       data-local-color={row.localColor || undefined}
       data-local-weight={row.localWeight || undefined}
@@ -533,6 +535,7 @@ export function compose(children: ResumeNode[], design: ResumeDesign, photo?: st
     attributes: {
       "data-layout": layout?.family,
       "data-link-underline": design.typography?.underlineLinks === false ? "off" : undefined,
+      "data-emphasis-font": design.typography?.emphasisFont ? "on" : undefined,
       "data-logos": layout?.logos,
       "data-heading": layout?.heading,
       "data-side": side,
@@ -566,12 +569,16 @@ function Sheet({
   reading?: boolean;
   headings?: boolean;
 }) {
+  const hasExplicitDividers = model.groups.some((group) =>
+    group.some((r) => Boolean(r.dividerAfter || r.inlineHeading?.dividerAfter)),
+  );
   const region = (index: 0 | 1 | 2) =>
     groups[index].map((row, i) => {
       const block = (
         <Block
           key={row.id}
           row={thumbnail && !i ? { ...row, before: 0 } : row}
+          noContactRule={row.type === "contact" && !row.dividerAfter && hasExplicitDividers}
           selected={selectedId === row.id}
           headingSelected={selectedId === row.inlineHeading?.id}
           reading={headings}

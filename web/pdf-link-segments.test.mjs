@@ -57,13 +57,38 @@ test("operators outside the verified simple horizontal lane fail closed",()=>{
     [...segmentCommands.slice(0,2),["setHScale",[95]],...segmentCommands.slice(2)],
     [...segmentCommands.slice(0,2),["setTextRise",[1]],...segmentCommands.slice(2)],
     [...segmentCommands.slice(0,2),["setTextRenderingMode",[3]],...segmentCommands.slice(2)],
-    [["transform",[1,0,0,1,1,0]],...segmentCommands],
-    [...segmentCommands.slice(0,2),["showText",[[glyph("x")]]],...segmentCommands.slice(2)],
+    [["transform",[0,1,-1,0,0,0]],...segmentCommands],
+    [["transform",[2,0,0,1,0,0]],...segmentCommands],
+    [["showText",[[glyph("x")]]],...segmentCommands],
   ];
   for(const ops of unsupported)assert.deepEqual(readExactPdfLinkSegments(operatorList(ops),OPS,font),[]);
   assert.deepEqual(readExactPdfLinkSegments(operatorList(segmentCommands),OPS,()=>({...font(),vertical:true})),[]);
   assert.deepEqual(readExactPdfLinkSegments(operatorList(segmentCommands),OPS,()=>({...font(),fontMatrix:[.002,0,0,.001,0,0]})),[]);
   assert.deepEqual(readExactPdfLinkSegments(operatorList(segmentCommands),OPS,()=>undefined),[]);
+});
+
+test("pure translation CTM and moveText recover exact segments and trailing punctuation links",()=>{
+  const texOps={...OPS,moveText:15,setLeadingMoveText:16,nextLine:17,setLeading:18};
+  const texList=operatorList([
+    ["save"],
+    ["transform",[1,0,0,1,72,769.89]],
+    ["setFillRGBColor",["#e6664c"]],
+    ["beginText"],
+    ["setFont",["face",10]],
+    ["moveText",[-44.64,12.84]],
+    ["showText",[Array.from("example.org",glyph)]],
+    ["endText"],
+    ["restore"],
+  ]);
+  texList.fnArray=texList.fnArray.map((v,i)=>["save","transform","setFillRGBColor","beginText","setFont","moveText","showText","endText","restore"][i]==="moveText"?texOps.moveText:v);
+  const segs=readExactPdfLinkSegments(texList,texOps,font);
+  assert.equal(segs.length,1);
+  assert.equal(segs[0].text,"example.org");
+  assert.equal(segs[0].color,"#e6664c");
+  assert(Math.abs(segs[0].x-(72-44.64))<0.001);
+  assert(Math.abs(segs[0].y-(769.89+12.84))<0.001);
+  const commaItem={str:"at example.org, and",transform:[10,0,0,10,segs[0].x-15,segs[0].y],fontName:"face",width:95,height:10,hasEOL:true};
+  assert.deepEqual(exactPdfLinkSubstring(commaItem,[segs[0].x-0.5,segs[0].y-2,segs[0].endX+0.5,segs[0].y+10],segs),{start:3,end:14});
 });
 
 test("optional proof cannot replace text, row coordinates, or prior link targets",()=>{

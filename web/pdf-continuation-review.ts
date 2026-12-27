@@ -178,3 +178,154 @@ export function detachPdfContinuation(source: PdfEvidence, review: ImportEvidenc
     throw Error("The joined rows no longer match the reviewed source.");
   return {...review,rows:review.rows.flatMap(row=>row===current?[restoredFirst,...originals.slice(1)]:[row])};
 }
+
+const MAX_RICH_LINES = 12;
+
+/**
+ * Rich wrapped-line continuation detector for single-column PDF resumes.
+ * Joins consecutive wrapped lines of paragraphs and bullets even when the
+ * next line starts with an uppercase letter, digit, or symbol, or contains
+ * inline bold/italic font switches, using measured content width, hanging
+ * indent alignment, and consistent line pitch.
+ */
+export function proposeRichPdfContinuations(
+  source: PdfEvidence,
+  review: ImportEvidence,
+  options: { contentRightByPage?: ReadonlyMap<number, number>; excludeSourceIds?: ReadonlySet<string> } = {},
+): ContinuationPair[] {
+  if (review.format !== "pdf") return [];
+  const excluded = options.excludeSourceIds ?? new Set<string>();
+  const originals = new Map(source.evidence.rows.map((row, i) => [row.sourceId, { row, i }]));
+  const occupied = new Set<string>();
+  const pairs: ContinuationPair[] = [];
+
+  // Estimate body line pitch per page from tight consecutive same-size rows.
+  const pagePitch = new Map<number, number>();
+  const pageRight = new Map<number, number>();
+  for (const page of source.pages) {
+    if (page.rotation) continue;
+    const steps: number[] = [];
+    for (let i = 0; i < page.rows.length - 1; i++) {
+      const a = page.rows[i], b = page.rows[i + 1];
+      const sz = a.measuredSizePt;
+      if (!sz || b.measuredSizePt !== sz || sz < 6 || sz > 16) continue;
+      const d = b.bbox[3] - a.bbox[3];
+      if (d >= sz * 0.95 && d <= sz * 1.65) steps.push(d);
+    }
+    if (steps.length) {
+      steps.sort((a, b) => a - b);
+      // Use the lower-quartile-to-median cluster (wrapped pitch is tighter than paragraph gaps).
+      pagePitch.set(page.page, steps[Math.floor(steps.length * 0.35)]);
+    }
+    const maxR = Math.max(...page.rows.map(r => r.bbox[2]));
+    pageRight.set(page.page, options.contentRightByPage?.get(page.page) ?? maxR);
+  }
+
+  const approxWordWidth = (value: string, sizePt: number) => {
+    const word = value.trim().split(/\s+/u)[0] ?? "";
+    return word.length * sizePt * 0.5;
+  };
+
+  for (let i = 0; i < review.rows.length - 1; i++) {
+    const first = review.rows[i];
+    if (occupied.has(first.sourceId) || excluded.has(first.sourceId)) continue;
+    if (first.kind !== "paragraph" && first.kind !== "bullet") continue;
+    if (first.date || first.detail || first.page === undefined) continue;
+    const page = source.pages.find(p => p.page === first.page);
+    if (!page || page.rotation || source.warnings.some(w => w.page === page.page && w.code === "rotated_text_order_unverified")) continue;
+    if (source.warnings.some(w => w.page === page.page && w.code === "multi_column_reading_order_requires_review")) continue;
+
+    const firstOrig = originals.get(first.sourceId);
+    const firstGeom = page.rows.find(r => r.sourceId === first.sourceId);
+    const size = firstGeom?.measuredSizePt;
+    if (!firstOrig || !firstGeom || size === undefined || size < 6 || size > 18) continue;
+    const contentRight = pageRight.get(page.page) ?? page.widthPt;
+    const contentLeft = Math.min(...page.rows.filter(r => r.bbox[0] < page.widthPt * 0.3).map(r => r.bbox[0]));
+    const contentWidth = Math.max(100, contentRight - contentLeft);
+    const pitchLimit = Math.min(size * 1.65, (pagePitch.get(page.page) ?? size * 1.35) * 1.18);
+
+    const chain: Row[] = [first];
+    let prevRow = first, prevGeom = firstGeom, prevOrigIdx = firstOrig.i;
+    let bodyLeft: number | undefined = first.kind === "bullet" ? undefined : firstGeom.bbox[0];
+
+    for (let j = i + 1; j < review.rows.length && chain.length < MAX_RICH_LINES; j++) {
+      const next = review.rows[j];
+      if (occupied.has(next.sourceId) || excluded.has(next.sourceId)) break;
+      if (next.kind !== "paragraph" || next.date || next.detail || next.page !== first.page) break;
+      const nextOrig = originals.get(next.sourceId);
+      const nextGeom = page.rows.find(r => r.sourceId === next.sourceId);
+      if (!nextOrig || !nextGeom || nextOrig.i !== prevOrigIdx + 1) break;
+      if (nextGeom.measuredSizePt !== size) break;
+
+      const nextText = text(next).trim();
+      if (!nextText || bullet.test(nextText) || /^(?:19|20)\d{2}\s*[-–—]/u.test(nextText)) break;
+      // Reject lines sharing baseline with another cell.
+      if (page.rows.some(r => r !== prevGeom && Math.abs(r.bbox[3] - prevGeom.bbox[3]) <= 1.25)) break;
+      if (page.rows.some(r => r !== nextGeom && Math.abs(r.bbox[3] - nextGeom.bbox[3]) <= 1.25)) break;
+
+      const baselineGap = nextGeom.bbox[3] - prevGeom.bbox[3];
+      if (baselineGap < size * 0.9 || baselineGap > pitchLimit) break;
+
+      // Validate horizontal alignment (hanging indent for bullets, same left for paragraphs).
+      if (first.kind === "bullet") {
+        if (bodyLeft === undefined) {
+          const indent = nextGeom.bbox[0] - firstGeom.bbox[0];
+          if (indent < size * 0.25 || indent > size * 2.0) break;
+          bodyLeft = nextGeom.bbox[0];
+        } else if (Math.abs(nextGeom.bbox[0] - bodyLeft) > 1.5) {
+          break;
+        }
+      } else if (Math.abs(nextGeom.bbox[0] - bodyLeft!) > 1.5) {
+        break;
+      }
+
+      // Line-fill or first-word wrap proof against measured content right edge.
+      const prevFillOk = prevGeom.bbox[2] >= contentRight - Math.max(90, contentWidth * 0.22);
+      const firstWordOverflow = prevGeom.bbox[2] + approxWordWidth(nextText, size) + size * 0.25 > contentRight - 4;
+      if (!prevFillOk && !firstWordOverflow) break;
+
+      // Ensure sentence-end without line fill doesn't accidentally join two paragraphs.
+      const prevTrim = text(prevRow).trim();
+      if (/[.!?]$/u.test(prevTrim) && !firstWordOverflow && prevGeom.bbox[2] < contentRight - 36) break;
+      if (nextGeom.bbox[2] > contentRight + 4) break;
+
+      chain.push(next);
+      prevRow = next;
+      prevGeom = nextGeom;
+      prevOrigIdx = nextOrig.i;
+    }
+
+    if (chain.length >= 2) {
+      const ids = chain.map(r => r.sourceId);
+      pairs.push({
+        firstSourceId: ids[0],
+        nextSourceId: ids[1],
+        page: first.page,
+        ...(ids.length > 2 ? { additionalSourceIds: ids.slice(2) } : {}),
+      });
+      for (const id of ids) occupied.add(id);
+    }
+  }
+  return pairs;
+}
+
+export function attachRichPdfContinuations(review: ImportEvidence, pairs: readonly ContinuationPair[]): ImportEvidence {
+  if (!pairs.length) return review;
+  const byFirst = new Map(pairs.map(p => [p.firstSourceId, p]));
+  const drop = new Set(pairs.flatMap(p => continuationSourceIds(p).slice(1)));
+  const rowMap = new Map(review.rows.map(r => [r.sourceId, r]));
+  return {
+    ...review,
+    rows: review.rows.flatMap(row => {
+      if (drop.has(row.sourceId)) return [];
+      const pair = byFirst.get(row.sourceId);
+      if (!pair) return [row];
+      const rows = continuationSourceIds(pair).map(id => rowMap.get(id)).filter((r): r is Row => !!r);
+      try {
+        return [rows.slice(1).reduce(merged, rows[0])];
+      } catch {
+        return [row];
+      }
+    }),
+  };
+}

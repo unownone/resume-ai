@@ -36,6 +36,54 @@ function roundBox(box: Box): Box {
   return box.map(n=>Math.round(n*1000)/1000) as Box;
 }
 
+export function isSymbolBulletFont(name: string | undefined): boolean {
+  return !!name && /^(?:CMSY\d+|CMMI\d+|Symbol|ZapfDingbats|Wingdings\d*)$/iu.test(name.replace(/^[A-Z]{6}\+/u, "").trim());
+}
+const isSymbolOnlyText = (text: string) => /^[\s•◦▪‣⁃·|–—*]+$/u.test(text);
+const dateRangeCellRe = /^(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+)?(?:19|20)\d{2}(?:\s*(?:[-–—]|\bto\b)\s*(?:(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+)?(?:19|20)\d{2}|Present|Current|Now))?$/iu;
+const detailCellRe = /^(?:\([^()]{1,40}\)|(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s]*)?)$/iu;
+
+function isSameLineRightCell(row: Geometry, rowText: string, rows: readonly Geometry[], width: number): boolean {
+  const [lx, , rx, base] = row.bbox;
+  const trimmed = rowText.trim();
+  if (!trimmed || lx < width * 0.5 || rx - lx > width * 0.42) return false;
+  if (!dateRangeCellRe.test(trimmed) && !detailCellRe.test(trimmed)) return false;
+  const peers = rows.filter(other => other !== row && Math.abs(other.bbox[3] - base) <= 1.25);
+  return peers.length === 1 && peers[0].bbox[0] < width * 0.45 && lx - peers[0].bbox[2] >= 18;
+}
+
+function isCenteredSoloRow(row: Geometry, rows: readonly Geometry[], width: number): boolean {
+  const [lx, , rx, base] = row.bbox;
+  const center = (lx + rx) / 2;
+  if (Math.abs(center - width / 2) > 4 || rx - lx >= width * 0.88) return false;
+  return !rows.some(other => other !== row && Math.abs(other.bbox[3] - base) <= 1.25);
+}
+
+function keyValueCellIds(rows: readonly Geometry[], texts: ReadonlyMap<string, string>, width: number): Set<string> {
+  const pairs: { left: Geometry; right: Geometry; tabX: number }[] = [];
+  for (let i = 0; i < rows.length - 1; i++) {
+    const a = rows[i], b = rows[i + 1];
+    const [ax, , ar, ab] = a.bbox, [bx, , br, bb] = b.bbox;
+    if (Math.abs(ab - bb) > 1.25 || ax >= width * 0.25 || ar - ax > width * 0.35 || bx - ar < 8 || bx > width * 0.45 || br <= bx) continue;
+    const sameBaseline = rows.filter(r => Math.abs(r.bbox[3] - ab) <= 1.25);
+    if (sameBaseline.length !== 2) continue;
+    const lt = (texts.get(a.sourceId) ?? "").trim();
+    if (!lt || lt.length > 40 || /[.!?]$/u.test(lt)) continue;
+    pairs.push({ left: a, right: b, tabX: bx });
+  }
+  const ids = new Set<string>();
+  for (let i = 0; i < pairs.length; i++) {
+    let end = i + 1;
+    while (end < pairs.length && Math.abs(pairs[end].tabX - pairs[i].tabX) <= 1.5 &&
+      pairs[end].right.bbox[3] - pairs[end - 1].right.bbox[3] <= 28) end++;
+    if (end - i >= 2) {
+      for (let k = i; k < end; k++) { ids.add(pairs[k].left.sourceId); ids.add(pairs[k].right.sourceId); }
+    }
+    i = end - 1;
+  }
+  return ids;
+}
+
 export function appendPdfPage(out: PdfEvidence, input: Page): void {
   const {number, width, height, rotation, items, annotations, convert, fonts} = input;
   if (![width,height].every(n=>Number.isFinite(n)&&n>0&&n<=20_000)) throw Error("PDF contains an unsupported page size.");
@@ -55,9 +103,10 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
   }
 
   const geometry:Geometry[]=[];
+  const rowTexts = new Map<string, string>();
   const [originX,originY]=convert(0,0), [unitX,unitY]=convert(0,1);
   const pointScale=Math.hypot(unitX-originX,unitY-originY);
-  let line:{runs:Run[]; box:Box; baseline:number; font?:string; lastFontId:string; measuredSizePt?:number; eol:boolean; observations:PdfObservedText[]; firstItem:Item; lastItem:Item; rawCount:number; rowSpanEligible:boolean}|undefined;
+  let line:{runs:Run[]; box:Box; baseline:number; font?:string; lastFontId:string; measuredSizePt?:number; eol:boolean; observations:PdfObservedText[]; firstItem:Item; lastItem:Item; rawCount:number; rowSpanEligible:boolean; baselineBroken:boolean; sawContentFont:boolean}|undefined;
   const visual:PdfVisualEvidence|undefined=input.visualPage?(out.visualEvidence??={pages:[],rows:Object.create(null)}):undefined;
   if(input.visualPage&&visual){
     visual.pages.push(input.visualPage);
@@ -74,10 +123,11 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
       if(line.runs.length>40 || line.runs.reduce((n,r)=>n+r.text.length+(r.link?.href.length??0),0)>10_000) throw Error("PDF line exceeds the staging evidence limit.");
       if(out.evidence.rows.length>=PDF_LIMITS.rows) throw Error("PDF exceeds the "+PDF_LIMITS.rows+"-row staging limit. Split the file before importing.");
       const sourceId="pdf-row-"+(out.evidence.rows.length+1);
+      const rowText=line.runs.map(run=>run.text).join("");
+      rowTexts.set(sourceId, rowText);
       out.evidence.rows.push({sourceId,page:number,kind:"paragraph",runs:line.runs,...(line.font ? {observedFont:line.font}:{})});
       geometry.push({sourceId,bbox:roundBox(line.box),...(line.measuredSizePt===undefined ? {} : {measuredSizePt:line.measuredSizePt})});
       if(visual){
-        const rowText=line.runs.map(run=>run.text).join("");
         // PDF.js may split a single exact showText command at justified
         // word gaps. Recover only a complete same-resource horizontal row,
         // with unchanged canonical text and independently measured raw ends.
@@ -91,6 +141,7 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
             ...(span.paintIndex!==undefined?{paintIndex:span.paintIndex}:{}),...(span.wordAdvances?.length?{wordAdvances:span.wordAdvances}:{}),
           }));
         }
+        if(line.baselineBroken)line.observations=line.observations.map(({color:_c,...rest})=>rest);
         if(line.observations.some(o=>o.text.trim()&&!o.color))codes.add("source_text_color_unverified");
         visual.rows[sourceId]=line.observations;
         const resourceKey=number+":"+line.firstItem.fontName,resource=visual.fontResources?.[resourceKey];
@@ -112,6 +163,7 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
     if(!str || !str.trim()) { if(hasEOL) flush(); else if(line && str && line.runs.length<40) line.runs.push({text:" "}); continue; }
     if(str.length>2000 || !t || t.length!==6 || ![...t,w,h].every(Number.isFinite) || w<0 || h<0) throw Error("PDF contains malformed or oversized text evidence.");
     const font=fonts.get(fontName)?.replace(/^[A-Z]{6}\+/,"").trim().slice(0,150);
+    const isSymbolItem = isSymbolBulletFont(font) && isSymbolOnlyText(str);
     const [,,,,x,y]=t;
     // Only horizontal text direction supports the simple item bounds used for link attribution.
     const horizontal=rotation===0&&t[0]>0&&Math.abs(t[1])<0.01&&Math.abs(t[2])<0.01;
@@ -120,18 +172,43 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
     const measuredSizePt = horizontal && physicalSize>=6 && physicalSize<=60 && Math.abs((t[0]-t[3])*pointScale)<=.01 ? Math.round(physicalSize*10000)/10000 : undefined;
     const box=projectedBox(convert(x,y),convert(x+w,y+h));
     const baseline=convert(x,y)[1];
-    const touching= links.filter(({rect})=>box[2]>rect[0]&&box[0]<rect[2]&&box[3]>=rect[1]&&box[1]<rect[3]);
+    const touchesVertical=(rect:Box)=>{
+      if(box[3]<rect[1]||box[1]>=rect[3])return false;
+      if(rect[1]-0.5<=baseline&&baseline<=rect[3]+0.5)return true;
+      const overlap=Math.min(box[3],rect[3])-Math.max(box[1],rect[1]);
+      return overlap>=Math.max(1,(box[3]-box[1])*0.25);
+    };
+    const touching= links.filter(({rect})=>box[2]>rect[0]&&box[0]<rect[2]&&touchesVertical(rect));
     const certain = new Set(touching.filter(({rect})=>horizontal&&rect[0]<=box[0]+0.2&&rect[2]>=box[2]-0.2&&rect[1]<=baseline&&rect[3]>=baseline).map(x=>x.href));
     const href=certain.size===1&&touching.every(x=>certain.has(x.href)) ? [...certain][0] : undefined;
-    const proposed= !href && horizontal && Math.abs(pointScale-1)<=.001 && touching.length===1 && touching[0].simple &&
-      !unsupportedRects.some(rect=>box[2]>rect[0]&&box[0]<rect[2]&&box[3]>=rect[1]&&box[1]<rect[3]) &&
-      input.segments ? exactPdfLinkSubstring(item,touching[0].sourceRect,input.segments) : undefined;
-    if(touching.length&&!href&&!proposed) codes.add("link_range_requires_review");
-    const runs:Run[]=proposed?[
-      ...(proposed.start?[{text:str.slice(0,proposed.start)}]:[]),
-      {text:str.slice(proposed.start,proposed.end),link:{href:touching[0].href,evidence:"exact-annotation-span"}},
-      ...(proposed.end<str.length?[{text:str.slice(proposed.end)}]:[]),
-    ]:[{text:str,...(href?{link:{href,evidence:"exact-annotation-span" as const}}:{})}];
+    const canProposeSpans = !href && horizontal && Math.abs(pointScale-1)<=.001 && touching.length>=1 && touching.every(l=>l.simple) &&
+      !unsupportedRects.some(rect=>box[2]>rect[0]&&box[0]<rect[2]&&touchesVertical(rect)) && Boolean(input.segments);
+    let proposedSpans: { start: number; end: number; href: string }[] | undefined;
+    if (canProposeSpans && input.segments) {
+      const matched: { start: number; end: number; href: string }[] = [];
+      let ok = true;
+      for (const link of touching) {
+        const range = exactPdfLinkSubstring(item, link.sourceRect, input.segments);
+        if (!range) { ok = false; break; }
+        matched.push({ ...range, href: link.href });
+      }
+      if (ok && matched.length > 0) {
+        matched.sort((a, b) => a.start - b.start);
+        const nonOverlapping = matched.every((m, idx) => idx === 0 || m.start >= matched[idx - 1].end);
+        if (nonOverlapping) proposedSpans = matched;
+      }
+    }
+    if(touching.length&&!href&&!proposedSpans) codes.add("link_range_requires_review");
+    const runs:Run[]=proposedSpans?(()=>{
+      const out:Run[]=[];let cursor=0;
+      for(const span of proposedSpans){
+        if(span.start>cursor)out.push({text:str.slice(cursor,span.start)});
+        out.push({text:str.slice(span.start,span.end),link:{href:span.href,evidence:"exact-annotation-span"}});
+        cursor=span.end;
+      }
+      if(cursor<str.length)out.push({text:str.slice(cursor)});
+      return out;
+    })():[{text:str,...(href?{link:{href,evidence:"exact-annotation-span" as const}}:{})}];
     const gap = line ? box[0]-line.box[2] : 0;
     if(line && (line.eol || Math.abs(baseline-line.baseline)>0.75 || gap<-0.75 || gap>Math.max(18,h*1.5))) flush();
     const color=visual&&horizontal&&Math.abs(pointScale-1)<=.001&&input.segments?exactPdfItemColor(item,input.segments):undefined;
@@ -139,8 +216,9 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
     const observations=(start:number):PdfObservedText[]=>colorSpans&&colorSpans.length>1?colorSpans.map(span=>({text:str.slice(span.start,span.end),bbox:roundBox(projectedBox(convert(span.x,y),convert(span.endX,y+h))),start:start+span.start,end:start+span.end,...(measuredSizePt===undefined?{}:{sizePt:measuredSizePt}),...(font?{faceName:font}:{}),...(span.color?{color:span.color}:{}),...(span.paintIndex!==undefined?{paintIndex:span.paintIndex}:{}),...(span.wordAdvances?.length?{wordAdvances:span.wordAdvances.map(a=>({...a,offset:start+a.offset}))}:{})})):[{text:str,bbox:roundBox(box),start,end:start+str.length,
       ...(measuredSizePt===undefined?{}:{sizePt:measuredSizePt}),...(font?{faceName:font}:{}),...(color?{color}:{}),...(colorSpans?.[0]?.paintIndex!==undefined?{paintIndex:colorSpans[0].paintIndex}:{}),
       ...(colorSpans?.[0]?.wordAdvances?.length?{wordAdvances:colorSpans[0].wordAdvances.map(a=>({...a,offset:start+a.offset}))}:{})}];
-    if(!line) { line={runs,box,baseline,font,lastFontId:fontName,measuredSizePt,eol:hasEOL,observations:visual?observations(0):[],firstItem:item,lastItem:item,rawCount:1,rowSpanEligible:horizontal&&Math.abs(pointScale-1)<=.001&&!!font&&measuredSizePt!==undefined}; continue; }
+    if(!line) { line={runs,box,baseline,font:isSymbolItem?undefined:font,lastFontId:fontName,measuredSizePt:isSymbolItem?undefined:measuredSizePt,eol:hasEOL,observations:visual?observations(0):[],firstItem:item,lastItem:item,rawCount:1,rowSpanEligible:horizontal&&Math.abs(pointScale-1)<=.001&&!!font&&measuredSizePt!==undefined,baselineBroken:false,sawContentFont:!isSymbolItem}; continue; }
     const ft=line.firstItem.transform,previous=line.lastItem;
+    if(Math.abs(t[5]-ft[5])>.025)line.baselineBroken=true;
     line.rowSpanEligible&&=horizontal&&fontName===line.firstItem.fontName&&line.rawCount<64&&Math.abs(t[0]-ft[0])<=.01&&Math.abs(t[3]-ft[3])<=.01&&Math.abs(t[5]-ft[5])<=.025&&Math.abs(h-line.firstItem.height)<=.025&&x>=previous.transform[4]+previous.width-.025;
     line.rawCount++;line.lastItem=item;
     const last=line.runs.at(-1)!;
@@ -152,9 +230,14 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
       contiguous.text+=first.text;line.runs.push(...runs.slice(1));
     } else line.runs.push(...runs);
     line.box=[Math.min(line.box[0],box[0]),Math.min(line.box[1],box[1]),Math.max(line.box[2],box[2]),Math.max(line.box[3],box[3])];
-    if(line.font!==font||line.lastFontId!==fontName) line.font=undefined;
+    if(!isSymbolItem){
+      if(!line.sawContentFont){ line.font=font; line.measuredSizePt=measuredSizePt; line.sawContentFont=true; }
+      else {
+        if(line.font!==font||(!isSymbolBulletFont(fonts.get(line.lastFontId))&&line.lastFontId!==fontName)) line.font=undefined;
+        if(line.measuredSizePt!==measuredSizePt) line.measuredSizePt=undefined;
+      }
+    }
     line.lastFontId=fontName;
-    if(line.measuredSizePt!==measuredSizePt) line.measuredSizePt=undefined;
     line.eol=hasEOL;
   }
   flush();
@@ -164,14 +247,23 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
   }
   if(!geometry.length) codes.add("page_has_no_extractable_text");
   else if (items.some(item => item.str.trim() && !fonts.has(item.fontName))) codes.add("original_font_unverified");
+  // Exclude verified single-column structures (right-aligned dates/details,
+  // centered solo header/contact rows, and 2-column key-value rows) so they
+  // don't trigger false multi-column reading-order warnings.
+  const kvIds = keyValueCellIds(geometry, rowTexts, width);
+  const proseRows = geometry.filter(row =>
+    !kvIds.has(row.sourceId) &&
+    !isCenteredSoloRow(row, geometry, width) &&
+    !isSameLineRightCell(row, rowTexts.get(row.sourceId) ?? "", geometry, width),
+  );
   // A gutter need not bisect the page (e.g. a compact left sidebar).
   // Ignore spanning rows when looking for a *possible* gutter; never reorder on this heuristic.
-  if(geometry.some(r=>r.bbox[2]<width/2)&&geometry.some(r=>r.bbox[0]>width/2)) codes.add("multi_column_reading_order_requires_review");
-  for (const {bbox:[left, , right]} of geometry) {
+  if(proseRows.some(r=>r.bbox[2]<width/2)&&proseRows.some(r=>r.bbox[0]>width/2)) codes.add("multi_column_reading_order_requires_review");
+  for (const {bbox:[left, , right]} of proseRows) {
     const gutter = right + Math.max(18, width * .035);
     if (left > width * .42 || gutter > width * .82) continue;
-    const lhs = geometry.filter(row => row.bbox[2] <= right);
-    const rhs = geometry.filter(row => row.bbox[0] >= gutter);
+    const lhs = proseRows.filter(row => row.bbox[2] <= right);
+    const rhs = proseRows.filter(row => row.bbox[0] >= gutter);
     if (lhs.length && rhs.length && lhs.some(a => rhs.some(b => Math.abs(a.bbox[3]-b.bbox[3]) <= 24))) {
       codes.add("multi_column_reading_order_requires_review"); break;
     }

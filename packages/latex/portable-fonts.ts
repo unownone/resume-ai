@@ -99,6 +99,8 @@ export function portableReferencedWeights(draft:Pick<ResumeDraft,"design"|"child
      const font=portableRowFont(style,typography);
      add(font,portableRowWeight(n.type,weight));
      const runs=richTextForNode(n);
+     const emp=draft.design.typography?.emphasisFont;
+     if(emp&&isResumeFont(emp)&&emp!==font&&runs.some(r=>r.bold))add(emp,700);
      const trailing=supportsTrailingDetail(n.type)&&trailingDetailRuns(n.trailingDetail).length;
      if(trailing){const detail=resolveTrailingDetailTypography(n.trailingDetail?.typography);add(detail.font??font,detail.weight??portableRowWeight(n.type,weight));}
      if(!trailing&&supportsDateRow(n.type)&&roleParts(plainInlineText(runs),runs,n.dates).dates.length)add(draft.design.typography?.date?.font??font,400);

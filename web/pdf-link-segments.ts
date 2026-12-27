@@ -52,8 +52,10 @@ export function readExactPdfLinkSegments(list:OperatorList,ops:NumericOps,font:(
   if(list.fnArray.length>20_000||list.fnArray.length!==list.argsArray.length)return [];
   const names=new Map(Object.entries(ops).map(([name,value])=>[value,name]));
   const result:PdfTextSegment[]=[];
-  let glyphs=0,inside=false,identity=true,tm:number[]|undefined,fontId="",size=0,color:string|undefined;
-  const stack:{identity:boolean;fontId:string;size:number;color?:string}[]=[];
+  const isPureTranslation=(m:readonly number[])=>approx(m[0],1)&&approx(m[1],0)&&approx(m[2],0)&&approx(m[3],1);
+  let glyphs=0,inside=false,ctm:number[]=[1,0,0,1,0,0],tm:number[]|undefined,tlm:number[]|undefined,leading=0,fontId="",size=0,color:string|undefined;
+  let ctmValid=true;
+  const stack:{ctm:number[];ctmValid:boolean;fontId:string;size:number;leading:number;color?:string}[]=[];
   for(let i=0;i<list.fnArray.length;i++){
     const op=names.get(list.fnArray[i]),input=list.argsArray[i],args=Array.isArray(input)?input:[];
     if(!op)return [];
@@ -63,18 +65,27 @@ export function readExactPdfLinkSegments(list:OperatorList,ops:NumericOps,font:(
     switch(op){
       case "save":
         if(inside||stack.length>=32)return [];
-        stack.push({identity,fontId,size,color});break;
+        stack.push({ctm:[...ctm],ctmValid,fontId,size,leading,color});break;
       case "restore": {
         if(inside||!stack.length)return [];
-        ({identity,fontId,size,color}=stack.pop()!);break;
+        ({ctm,ctmValid,fontId,size,leading,color}=stack.pop()!);break;
       }
       case "transform": {
-        // A path may have a CTM inside a q/Q pair, but no text geometry
-        // is accepted while the transform is anything other than identity.
+        // Track pure translation CTMs (e.g. TeX's 1-inch origin shift).
+        // Non-translation CTMs remain allowed inside isolated q/Q path or image
+        // scopes, while text emitted under a scaled/rotated CTM still fails closed.
         if(inside)return [];
         const m=matrix(args);
         if(!m)return [];
-        identity=identity&&m.every((v,j)=>approx(v,[1,0,0,1,0,0][j]));break;
+        ctm=[
+          ctm[0]*m[0]+ctm[2]*m[1],
+          ctm[1]*m[0]+ctm[3]*m[1],
+          ctm[0]*m[2]+ctm[2]*m[3],
+          ctm[1]*m[2]+ctm[3]*m[3],
+          ctm[0]*m[4]+ctm[2]*m[5]+ctm[4],
+          ctm[1]*m[4]+ctm[3]*m[5]+ctm[5],
+        ];
+        ctmValid=ctmValid&&isPureTranslation(m);break;
       }
       case "paintImageXObject":case "paintInlineImageXObject":
         // A separate image paint changes no text geometry or fill state.
@@ -82,18 +93,31 @@ export function readExactPdfLinkSegments(list:OperatorList,ops:NumericOps,font:(
         if(inside)return [];
         break;
       case "beginText":
-        if(inside||!identity)return [];
-        inside=true;tm=undefined;break;
+        if(inside||!ctmValid)return [];
+        inside=true;tlm=[1,0,0,1,0,0];tm=[1,0,0,1,0,0];break;
       case "endText":
         if(!inside)return [];
-        inside=false;tm=undefined;break;
+        inside=false;tm=undefined;tlm=undefined;break;
       case "setFont":
         if(typeof args[0]!=="string"||!finite(args[1])||args[1]<=0||args[1]>200)return [];
         fontId=args[0];size=args[1];break;
-      case "setTextMatrix":
-        tm=matrix(args[0]??args);
-        if(!inside||!tm||!tm.slice(0,4).every((v,j)=>approx(v,[1,0,0,1][j])))return [];
-        break;
+      case "setTextMatrix": {
+        const next=matrix(args[0]??args);
+        if(!inside||!next||!isPureTranslation(next))return [];
+        tlm=[...next];tm=[...next];break;
+      }
+      case "moveText": {
+        if(!inside||!tlm||args.length<2||!finite(args[0])||!finite(args[1]))return [];
+        tlm=[1,0,0,1,tlm[4]+args[0],tlm[5]+args[1]];tm=[...tlm];break;
+      }
+      case "setLeadingMoveText": {
+        if(!inside||!tlm||args.length<2||!finite(args[0])||!finite(args[1]))return [];
+        leading=-args[1];tlm=[1,0,0,1,tlm[4]+args[0],tlm[5]+args[1]];tm=[...tlm];break;
+      }
+      case "nextLine": {
+        if(!inside||!tlm)return [];
+        tlm=[1,0,0,1,tlm[4],tlm[5]-leading];tm=[...tlm];break;
+      }
       case "setCharSpacing":
       case "setWordSpacing":
       case "setTextRise":
@@ -102,17 +126,19 @@ export function readExactPdfLinkSegments(list:OperatorList,ops:NumericOps,font:(
       case "setHScale":
         if(args[0]!==100)return [];break;
       case "setLeading":
-        if(!finite(args[0]))return [];break;
+        if(!finite(args[0]))return [];
+        leading=args[0];break;
       case "showText": {
-        if(!inside||!identity||!tm||!fontId||!size)return [];
+        if(!inside||!ctmValid||!tm||!fontId||!size)return [];
         const f=font(fontId),fm=matrix(f?.fontMatrix);
         if(!f||!fm||f.vertical||f.isType3Font||!fm.every((v,j)=>approx(v,[.001,0,0,.001,0,0][j],.0000001)))return [];
         const items=args[0];
         if(!Array.isArray(items)||!items.length)return [];
+        const originX=ctm[4]+tm[4],originY=ctm[5]+tm[5];
         let text="",advance=0,startAdvance=0,parts=0,wordAdvances:PdfWordAdvance[]=[], words:PdfLexicalWord[]=[],word:PdfLexicalWord|undefined,observedGlyphWidths:PdfGlyphWidthWitness[]=[];
         const finishWord=()=>{if(word){words.push(word);word=undefined;}};
         const emit=()=>{
-          const x=tm![4]+startAdvance*size*.001,y=tm![5],endX=tm![4]+advance*size*.001;
+          const x=originX+startAdvance*size*.001,y=originY,endX=originX+advance*size*.001;
           if(!text||text.length>2000||!Number.isFinite(x)||!Number.isFinite(endX)||endX<=x||++parts>64)return false;
           finishWord();
           const segment={text,fontId,size,x,y,endX,paintIndex:i,...(color?{color}:{}),...(wordAdvances.length?{wordAdvances}: {})};
@@ -153,7 +179,7 @@ export function readExactPdfLinkSegments(list:OperatorList,ops:NumericOps,font:(
               if(next&&typeof next.unicode==="string"&&next.unicode&&!/^\s/u.test(next.unicode))wordAdvances.push({offset:text.length,em:g.width*.001});
             }
             if(/^\S+$/u.test(g.unicode)&&g.width>0){
-              const left=tm![4]+advance*size*.001,right=left+g.width*size*.001;
+              const left=originX+advance*size*.001,right=left+g.width*size*.001;
               if(!word)word={start:text.length,end:text.length+g.unicode.length,x:left,endX:right};
               else {word.end=text.length+g.unicode.length;word.endX=right;}
             }else finishWord();
@@ -161,8 +187,9 @@ export function readExactPdfLinkSegments(list:OperatorList,ops:NumericOps,font:(
           }
         }
         if(!emit())return [];
-        // A second showText must have its own explicit absolute matrix.
-        tm=undefined;break;
+        // Advance text matrix by the emitted glyph width so consecutive showText
+        // commands on the same line track accurately.
+        tm[4]+=advance*size*.001;break;
       }
       default:return [];
     }
@@ -194,9 +221,8 @@ export function exactPdfLinkSubstring(item:RawItem,rect:SourceRectangle,segments
   const start=item.str.indexOf(segment.text),finish=start+segment.text.length;
   if(start<0||item.str.lastIndexOf(segment.text)!==start||
     (start===0&&finish===item.str.length))return;
-  // Require source word boundaries; adjacent punctuation or a segmented
-  // ligature may be valid, but we cannot prove those cases in this lane.
-  if((start>0&&!/\s/u.test(item.str[start-1]))||(finish<item.str.length&&!/\s/u.test(item.str[finish])))return;
+  // Require source word boundaries (whitespace or standard wrapping punctuation).
+  if((start>0&&!/[\s([{"'“‘]/u.test(item.str[start-1]))||(finish<item.str.length&&!/[\s.,;:!?)\]}"'”’]/u.test(item.str[finish])))return;
   return {start,end:finish};
 }
 
@@ -210,7 +236,18 @@ export function exactPdfItemColorSpans(item:RawItem,segments:readonly PdfTextSeg
  const t=item.transform;if(t.length!==6||!t.every(finite)||!approx(t[0],t[3],.01)||!approx(t[1],0,.01)||!approx(t[2],0,.01))return;
  const x=t[4],right=x+item.width,base=t[5];
  const touching=segments.filter(s=>Math.abs(s.y-base)<=.025&&s.x<right-.025&&s.endX>x+.025);
- if(!touching.length||touching.length>64||touching.some(s=>s.fontId!==item.fontName||!approx(s.size,t[0],.01)||s.x<x-.5||s.endX>right+.5))return;
+ if(!touching.length||touching.length>64)return;
+ // PDF.js may also split one single-color showText command at a wide TeX
+ // inter-sentence space while another font appears later on the same row.
+ if(touching.length===1&&touching[0].fontId===item.fontName&&approx(touching[0].size,t[0],.01)&&touching[0].color&&
+    x>=touching[0].x-.5&&right<=touching[0].endX+.5&&item.str.trim()&&touching[0].text.includes(item.str)){
+   const s=touching[0],idx=s.text.indexOf(item.str);
+   const beforeOk=idx===0||/\s/u.test(s.text[idx-1]);
+   const afterOk=idx+item.str.length===s.text.length||/\s/u.test(s.text[idx+item.str.length]);
+   if(beforeOk&&afterOk&&s.text.lastIndexOf(item.str)===idx)
+     return [{start:0,end:item.str.length,color:s.color,x,endX:right,...(Number.isInteger(s.paintIndex)&&s.paintIndex!>=0&&s.paintIndex!<20000?{paintIndex:s.paintIndex}:{})}];
+ }
+ if(touching.some(s=>s.fontId!==item.fontName||!approx(s.size,t[0],.01)||s.x<x-.5||s.endX>right+.5))return;
  const ordered=[...touching].sort((a,b)=>a.x-b.x);
  if(!approx(ordered[0].x,x,.025)||!approx(ordered.at(-1)!.endX,right,.5))return;
  const spans:{start:number;end:number;color?:string;x:number;endX:number;wordAdvances?:PdfWordAdvance[];paintIndex?:number}[]=[];let cursor=0,previous=x;

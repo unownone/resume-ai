@@ -24,11 +24,15 @@ const dateEvidence = z.strictObject({
   text: z.string().min(1).max(150),
   basis: z.enum(["explicit-field", "separate-right-aligned-cell", "ambiguous"]),
 });
-const detailEvidence=z.strictObject({text:z.string().trim().min(1).max(trailingDetailMax).regex(/^[^\u0000-\u001f\u007f-\u009f]+$/u),basis:z.literal("separate-right-aligned-cell")});
+const detailEvidence = z.strictObject({
+  text: z.string().trim().min(1).max(trailingDetailMax).regex(/^[^\u0000-\u001f\u007f-\u009f]+$/u),
+  href: z.string().max(2048).refine((value) => !!safeHref(value) && safeLink(value), "Unsupported link URL.").optional(),
+  basis: z.literal("separate-right-aligned-cell"),
+});
 const row = z.strictObject({
   sourceId: id,
   page: z.number().int().min(1).max(1000).optional(),
-  kind: z.enum(["header", "heading", "experience-heading", "employer", "role", "bullet", "paragraph"]),
+  kind: z.enum(["header", "contact", "heading", "experience-heading", "employer", "role", "bullet", "paragraph"]),
   runs: z.array(evidenceRun).min(1).max(IMPORT_LIMITS.runsPerRow),
   date: dateEvidence.optional(),
   detail:detailEvidence.optional(),
@@ -47,7 +51,7 @@ export const importEvidence = {
     let total = 0;
     for (const [index, value] of rows.entries()) {
       const length = value.runs.reduce((sum, run) => sum + run.text.length + (run.link?.href.length ?? 0),
-        (value.date ? value.date.text.length + 1 : 0)+(value.detail?value.detail.text.length+1:0));
+        (value.date ? value.date.text.length + 1 : 0)+(value.detail?value.detail.text.length+(value.detail.href?.length??0)+1:0));
       total += length;
       if (seen.has(value.sourceId))
         ctx.addIssue({ code: "custom", path: [index, "sourceId"], message: "Evidence IDs must be unique." });
@@ -94,14 +98,14 @@ export function stageImport({ format, rows }: ImportEvidence) {
     };
     if(detail){
       if(kind!=="paragraph"||date||!node.text.trim()||!detailEvidence.safeParse(detail).success)throw Error("Invalid reviewed right-aligned detail.");
-      node.trailingDetail={text:detail.text};
+      node.trailingDetail={text:detail.text,...(detail.href?{href:detail.href}:{})};
     }
     if (observedFont)
       warn(resumeFont.safeParse(observedFont).success ? "observed_font_not_verified" : "observed_font_not_in_catalog");
     if (date) {
-      if (node.type === "role" && date.basis !== "ambiguous" && !node.text.includes(date.text)) node.dates = date.text;
+      if ((node.type === "role" || node.type === "experience") && date.basis !== "ambiguous" && !node.text.includes(date.text)) node.dates = date.text;
       else {
-        warn(node.type === "role" ? "date_unconfirmed" : "date_without_role");
+        warn(node.type === "role" || node.type === "experience" ? "date_unconfirmed" : "date_without_role");
         if (!node.text.includes(date.text)) {
           const suffix = " " + date.text;
           // Retain the extracted wording until the date association is confirmed.
@@ -112,7 +116,7 @@ export function stageImport({ format, rows }: ImportEvidence) {
     } else if (node.type === "role" && dateRange.test(node.text)) warn("date_unconfirmed");
 
     if (kind !== "bullet") list = listOwner = undefined;
-    if (kind === "header") {
+    if (kind === "header" || kind === "contact") {
       children.push(node);
       section = employer = role = undefined;
     } else if (node.type === "section") {
