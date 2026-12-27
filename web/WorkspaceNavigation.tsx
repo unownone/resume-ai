@@ -647,9 +647,8 @@ export function DashboardDropZone({
 }) {
   return (
     <div className={"workspace-import-zone " + (empty ? "empty" : "compact")}>
-      {empty && <><img src="/logo.svg" width="52" height="52" alt="Resume AI" /><h2>Start with a file or a blank page</h2></>}
       <FileDropZone
-        variant={empty ? "large" : "compact"}
+        variant="compact"
         title={
           <>
             <span className="workspace-import-desktop-label">
@@ -664,7 +663,7 @@ export function DashboardDropZone({
         browseLabel="Browse files"
       />
       {empty && onBlank && (
-        <Button type="button" variant="outline" onClick={onBlank}>
+        <Button type="button" variant="ghost" onClick={onBlank}>
           <Plus size={16} aria-hidden="true" />
           Start with a blank resume
         </Button>

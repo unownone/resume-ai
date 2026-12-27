@@ -550,3 +550,30 @@
   background: color-mix(in srgb, var(--primary) 9%, var(--background));
   border-color: var(--primary);
 }
+
+.shell .manage:has(.workspace-import-zone.empty) {
+  width: min(100%, 900px);
+  margin-inline: auto;
+}
+.shell .workspace-import-zone.empty {
+  width: 100%;
+  margin: 28px 0 20px;
+  align-items: flex-start;
+  gap: 8px;
+}
+.shell .workspace-import-zone.empty [data-slot="file-drop-zone"] {
+  padding: clamp(16px, 3vw, 32px);
+  border-radius: 12px;
+}
+.shell .ai-start {
+  border-top: 1px solid var(--border);
+  padding-block: 24px;
+  min-width: 0;
+}
+.shell .ai-start h2 { font-size: 1.25rem; margin: 0 0 6px; }
+.shell .ai-start p { margin: 0; max-width: 42ch; font-size: 15px; }
+.shell .ai-start > .row { gap: 16px; }
+.shell .ai-start [data-slot="accordion-item"] { border: 0; }
+.shell .ai-start [data-slot="accordion-trigger"] { font-size: 14px; justify-content: flex-start; gap: 8px; }
+.shell .ai-start textarea { width: 100%; line-height: 1.5; }
+.shell .ai-start a { color: var(--primary); overflow-wrap: anywhere; }

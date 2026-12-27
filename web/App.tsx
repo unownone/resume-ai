@@ -1,9 +1,11 @@
+import { marketplace, setupPrompt } from "../skills/setup.ts";
 import { verifyTree } from "../server/resume-contract.ts";
 import { replacementAllowed, clearImportRejection, ImportOutcomeUnknown } from "./import-review.ts";
 import { assertResumeEdit, resumeLockModes } from "../packages/domain/resume-lock.ts";
 import { LockedTextEditor } from "./LockedTextEditor.tsx";
 import {
   NativeDialog,
+  Accordion, AccordionContent, AccordionItem, AccordionTrigger,
   Alert,
   AlertDescription,
   Avatar,
@@ -1282,7 +1284,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
             <h1>{guest && resumes && !items.length && allFolders ? "Build your resume" : resumes ? allFolders ? "All resumes" : folder?.name || "Resumes" : page}</h1>
             {resumes && (
               <p className="muted">
-                {guest ? "No account needed. Edit and download a PDF here. Sign in to keep drafts beyond this tab." : <>
+                {guest ? "No account needed. Download a PDF anytime or sign in to save your work." : <>
                 {items.length} {items.length === 1 ? "resume" : "resumes"} ·{" "}
                 {items.filter((d) => d.slug).length} published</>}
               </p>
@@ -1329,6 +1331,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           )}
         </div>
         {resumes && <DashboardDropZone empty={items.length===0} onBlank={folder?createDraft:undefined}/>}
+        {resumes && !items.length && <AiStart copy={copy} />}
         {resumes && allFolders && items.length>0 && <section className="workspace-folder-tiles" aria-label="Folders"><h3>Folders</h3><div>{folders.map(f=><Button key={f.id} variant="outline" className="workspace-folder-card" onClick={()=>go("Resumes",f.id)}><Folder size={20}/><span><strong>{f.name}</strong><small>{drafts.filter(d=>d.folderId===f.id).length} resumes</small></span><ChevronRight size={16}/></Button>)}</div></section>}
         {(resumes && items.length>0 || knowledge) && (
           <Label className="search">
@@ -1473,6 +1476,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         )}
         {page === "Agent access" && (
           <div className="stack">
+            <AiStart copy={copy} />
             <h3>Connect a hosted MCP client</h3>
             <p>
               Paste the server address into your client, then sign in and review
@@ -1485,14 +1489,6 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 Copy address
               </Button>
             </div>
-            <h3>Resume AI skills</h3>
-            <p>
-              Give your agent instructions for importing a resume, reviewing a
-              draft or tailoring it to a job.{" "}
-              <a href="https://ikr.one/skills/resume-ai/" target="_blank" rel="noreferrer">
-                Browse skills and installation steps
-              </a>
-            </p>
             <h3>Share a block with your agent</h3>
             <p>
               Select a field and choose Copy block ID. Paste the ID into your
@@ -1723,4 +1719,32 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       </AnimatePresence>
     </div>
   );
+}
+
+function AiStart({copy}: {copy: (text: string) => Promise<void>}) {
+  return <section className="ai-start">
+    <div className="row wrap between">
+      <div>
+        <h2>Get your AI to start</h2>
+        <p className="muted">Paste the prompt into your AI to set up both Resume AI skills.</p>
+      </div>
+      <Button type="button" onClick={() => copy(setupPrompt)}>
+        <Clipboard size={16} /> Copy setup prompt
+      </Button>
+    </div>
+    <Accordion type="single" collapsible>
+      <AccordionItem value="setup">
+        <AccordionTrigger>View prompt and repository</AccordionTrigger>
+        <AccordionContent>
+          <Textarea readOnly aria-label="Setup prompt" rows={8} value={setupPrompt} onFocus={e => e.target.select()} />
+          <div className="row wrap">
+            <a href={marketplace} target="_blank" rel="noreferrer">github.com/unownone/skills</a>
+            <Button type="button" variant="link" onClick={() => copy(marketplace)}>Copy repository URL</Button>
+          </div>
+          <a href="https://ikr.one/skills/resume-ai/" target="_blank" rel="noreferrer">Browse skills and installation steps</a>
+        </AccordionContent>
+      </AccordionItem>
+    </Accordion>
+    <small className="muted">Your AI may need you to sign in and approve access.</small>
+  </section>;
 }
