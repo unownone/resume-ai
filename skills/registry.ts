@@ -1,3 +1,4 @@
+import { marketplace, setupPrompt } from "./setup.ts";
 type Scope = "read" | "write" | "publish" | "selection";
 
 interface SkillEntry {
@@ -32,6 +33,7 @@ const entries: SkillEntry[] = [
 export function skillRegistry(origin: string | URL) {
   return {
     schemaVersion: 1,
+    marketplace, setupPrompt,
     setupUrl: "https://ikr.one/skills/resume-ai/",
     repository: "https://github.com/unownone/resume-ai",
     connection: { url: new URL("/mcp", origin).href, transport: "streamable-http",

@@ -151,6 +151,7 @@ test("public shell lists icons, manifest, and a 1200x630 sharing image", async (
   assert.match(html, /rel="icon" href="\/favicon\.ico" sizes="any"/);
   assert.match(html, /rel="icon" type="image\/svg\+xml" href="\/logo\.svg"/);
   assert.match(html, /rel="icon" type="image\/png" sizes="32x32" href="\/favicon-32\.png"/);
+  assert.ok(html.includes('rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"'));
   assert.match(html, /rel="apple-touch-icon" href="\/apple-touch-icon\.png"/);
   assert.match(html, /rel="manifest" href="\/site\.webmanifest"/);
   assert.equal(manifest.name, "Resume AI");
@@ -160,6 +161,7 @@ test("public shell lists icons, manifest, and a 1200x630 sharing image", async (
   };
   assert.deepEqual(await pngSize("../public/og.png"), { width: 1200, height: 630 });
   assert.deepEqual(await pngSize("../public/favicon-32.png"), { width: 32, height: 32 });
+  assert.deepEqual(await pngSize("../public/icon-192.png"), { width: 192, height: 192 });
   const ico = await readFile(new URL("../public/favicon.ico", import.meta.url));
   assert.equal(ico.readUInt16LE(0), 0);
   assert.equal(ico.readUInt16LE(2), 1);

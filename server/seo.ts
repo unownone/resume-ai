@@ -3,9 +3,9 @@ import type { SiteRoute } from "../web/routes.ts";
 /** Canonical public product origin (production). */
 export const PRODUCT_ORIGIN = "https://resumes.ikr.one";
 
-export const HOMEPAGE_TITLE = "Resume AI · Create and export a resume";
+export const HOMEPAGE_TITLE = "Resume AI · Online resume builder by ikr.one";
 export const HOMEPAGE_DESCRIPTION =
-  "Resume AI is a resume builder that lets you create and export a resume without an account.";
+  "Import a PDF or LaTeX resume, edit it with a live preview and download a PDF without an account. Sign in to save versions or connect your own AI.";
 export const HOMEPAGE_IMAGE = `${PRODUCT_ORIGIN}/og.png`;
 export const HOMEPAGE_IMAGE_ALT =
   "Resume AI editor previewing a complete fictional staff engineer resume with experience, skills, education, and projects";

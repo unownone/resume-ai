@@ -56,9 +56,9 @@ export function renderSitePage(template: string, route: SiteRoute, published?: u
     if (isPublicHomepage(route)) {
       title = "Resume AI";
       body = "<h1>Resume AI</h1>"
-        + "<p>Create and export a resume without an account. Draft by hand or with a connected agent, then download a PDF.</p>"
+        + "<p>Create and export a resume without an account. Import PDF or LaTeX, edit with a live preview and download a PDF. Sign in to save or connect your own AI.</p>"
         + '<p><a href="/resumes/new">New draft</a></p>'
-        + VISITOR_CREDIT;
+        + '<footer data-nosnippet>' + VISITOR_CREDIT + '</footer>';
     } else {
       title = route.page === "Resumes" ? "Your resumes" : route.page === "Editor" ? "Resume editor" : route.page;
       body = `<h1>${title}</h1>` + (route.page === "Resumes" ?

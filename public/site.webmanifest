@@ -1,7 +1,7 @@
 {
   "name": "Resume AI",
   "short_name": "Resume AI",
-  "description": "Resume AI is a resume builder that lets you create and export a resume without an account.",
+  "description": "Import a PDF or LaTeX resume, edit it with a live preview and download a PDF without an account. Sign in to save versions or connect your own AI.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f6faf5",

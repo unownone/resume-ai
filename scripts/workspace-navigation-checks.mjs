@@ -237,9 +237,10 @@ try {
   await guestPage.goto(new URL("/?guest-test", base).href);
   const region = guestPage.locator(".workspace-dashboard-drop-region");
   const zone = region.locator(
-    '[data-slot="file-drop-zone"][data-variant="large"]',
+    '.workspace-import-zone.empty [data-slot="file-drop-zone"][data-variant="compact"]',
   );
   await zone.waitFor();
+  await region.getByRole("button", { name: "Copy setup prompt" }).waitFor();
   const evidence = JSON.stringify({
     format: "other",
     rows: [
