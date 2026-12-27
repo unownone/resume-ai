@@ -32,6 +32,7 @@ const entries: SkillEntry[] = [
 export function skillRegistry(origin: string | URL) {
   return {
     schemaVersion: 1,
+    setupUrl: "https://ikr.one/skills/resume-ai/",
     repository: "https://github.com/unownone/resume-ai",
     connection: { url: new URL("/mcp", origin).href, transport: "streamable-http",
       authorization: "OAuth authorization code with S256 PKCE" },

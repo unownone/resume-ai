@@ -94,6 +94,7 @@ test("skill registry is read-only, points locally to the active MCP, and lists o
   const call = operations(null, "synthetic-owner", "https://example.test");
   const registry = await call("skill_registry", {});
   assert.equal(catalog.skill_registry.scope, "read");
+  assert.equal(registry.setupUrl, "https://ikr.one/skills/resume-ai/");
   assert.equal(registry.connection.url, "https://example.test/mcp");
   for (const skill of registry.skills) {
     assert.match(skill.version, /^\d+\.\d+\.\d+$/);

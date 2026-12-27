@@ -1485,6 +1485,14 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 Copy address
               </Button>
             </div>
+            <h3>Resume AI skills</h3>
+            <p>
+              Give your agent instructions for importing a resume, reviewing a
+              draft or tailoring it to a job.{" "}
+              <a href="https://ikr.one/skills/resume-ai/" target="_blank" rel="noreferrer">
+                Browse skills and installation steps
+              </a>
+            </p>
             <h3>Share a block with your agent</h3>
             <p>
               Select a field and choose Copy block ID. Paste the ID into your
