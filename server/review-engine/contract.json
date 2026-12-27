@@ -1,0 +1,271 @@
+{
+  "contract_id": "resume-ai.scoring-contract",
+  "rubric_version": "2.0.0-draft",
+  "status": "proposed_for_approval",
+  "linear_issue": "IKR-78",
+  "parent_issue": "IKR-77",
+  "created_at": "2026-12-28",
+  "construct_boundaries": {
+    "document_artifact_integrity": "Deterministic extraction and export health for a named parser/version. Reported separately; extraction failure never penalizes candidate competence or job match.",
+    "resume_quality_score": "0-100 JD-independent index measuring how clearly, faithfully, and consistently the visible document communicates supported claims. Independent of seniority or hiring probability.",
+    "job_match_score": "0-100 per-revision, per-frozen-JD index measuring documented evidence coverage against explicit job requirements. Distinct from ATS pass rate or probability of hire.",
+    "critical_requirement_status": "Separate non-compensatory state ('clear' | 'gap' | 'unresolved' | 'not_evaluable' | 'none_declared') tracking confirmed mandatory-requirement failures or ambiguities without distorting raw numeric match."
+  },
+  "excluded_features": [
+    "race_ethnicity_national_origin_gender_religion_disability_sexual_orientation",
+    "candidate_name_pronouns_photo_attractiveness",
+    "street_address_postal_code_commute_inference",
+    "graduation_year_birth_date_inferred_age",
+    "career_gap_or_tenure_character_inference",
+    "personality_culture_fit_executive_presence_inference",
+    "probability_of_hire_or_universal_ats_pass_rate",
+    "inferred_citizenship_visa_or_work_authorization",
+    "employer_or_university_prestige_bonus",
+    "universal_page_count_or_bullet_count_caps",
+    "unverified_plain_text_ats_compatibility_guess"
+  ],
+  "evidence_states": {
+    "not_applicable": {
+      "score_treatment": "exclude_and_renormalize",
+      "critical_treatment": "cannot_remove_declared_mandatory"
+    },
+    "not_evidenced": {
+      "score_treatment": "anchor_0_in_evidence_coverage_index",
+      "critical_treatment": "unresolved_unless_strict_submitted_evidence_policy"
+    },
+    "demonstrated_below_minimum": {
+      "score_treatment": "score_by_anchor_0_to_2",
+      "critical_treatment": "confirmed_gap_if_mandatory"
+    },
+    "ambiguous": {
+      "score_treatment": "score_supported_floor_plus_interval_range",
+      "critical_treatment": "unresolved_if_threshold_unestablished"
+    },
+    "contradictory": {
+      "score_treatment": "preserve_both_claims_flag_conflict_no_silent_average",
+      "critical_treatment": "unresolved_pending_user_resolution"
+    },
+    "input_incomplete": {
+      "score_treatment": "null_affected_score_incomplete_status",
+      "critical_treatment": "not_evaluable"
+    },
+    "provider_failed": {
+      "score_treatment": "null_official_score_fail_closed",
+      "critical_treatment": "not_evaluable"
+    }
+  },
+  "scale": {
+    "item_min": 0,
+    "item_max": 4,
+    "aggregation_formula": "B_b = 25 * sum(v_i * r_i) / sum(v_i); S_F = sum(W_b * B_b) / sum(W_b) over applicable dimensions A_F",
+    "display_rounding": "round_half_to_even_at_final_display_only",
+    "probabilistic_expectation_optional": "mu_i = sum_{s=0..4}(s * p_is) only when calibrated token/decision distributions are exposed"
+  },
+  "resume_quality": {
+    "score_range": [
+      0,
+      100
+    ],
+    "jd_independent": true,
+    "dimensions": [
+      {
+        "id": "evidence_and_outcomes",
+        "label": "Evidence and outcomes",
+        "weight": 35,
+        "applicability": "always",
+        "justification": "Career-services standards (Harvard OCS, MIT CAPD, Stanford CareerEd) and I-O behavioral-consistency logic prioritize concrete actions, individual ownership, and verifiable quantitative OR qualitative outcomes without forcing fabricated numbers.",
+        "anchors": {
+          "0": "Claims are empty, purely generic job-title restatements, or fabricated/contradictory without identifiable actions.",
+          "1": "Lists duties ('responsible for...') with little individual ownership, context, or observable outcome.",
+          "2": "Describes concrete actions or tools used in several entries, but outcomes, scope, or personal contribution remain mostly implicit.",
+          "3": "Most core roles/projects state specific personal actions, context/scope, and verifiable qualitative or quantified outcomes.",
+          "4": "Consistently pairs individual ownership with concrete scope, methods, and verifiable outcomes (quantified where natural, concrete qualitative results where numbers are inappropriate) with zero unsupported inflation."
+        }
+      },
+      {
+        "id": "clarity_and_prioritization",
+        "label": "Clarity and prioritization",
+        "weight": 25,
+        "applicability": "always",
+        "justification": "Recruiter scan studies (Ladders 2012/2018 usability findings) and career guidance support scannable, non-repetitive phrasing and one clear idea per bullet without brittle page or 3-6 bullet caps.",
+        "anchors": {
+          "0": "Dense, incoherent, or heavily padded prose that obscures core facts.",
+          "1": "Frequent filler, buzzwords, or multi-clause bullets that bury key actions and repeat the same point.",
+          "2": "Readable overall, with noticeable repetition, vague modifiers, or uneven prioritization of relevant details.",
+          "3": "Concise, direct wording; bullets generally convey one clear point and foreground high-value evidence.",
+          "4": "Crisp, plain, non-repetitive language throughout; space is deliberately allocated to the strongest role-relevant evidence regardless of legitimate 1- or 2-page length."
+        }
+      },
+      {
+        "id": "structure_and_coherence",
+        "label": "Structure and coherence",
+        "weight": 20,
+        "applicability": "always",
+        "justification": "Clear section hierarchy, accurate role-to-date binding, and deliberate ordering support both human skimming and structured parsing without penalizing omitted optional summaries or non-traditional career paths.",
+        "anchors": {
+          "0": "No recognizable section hierarchy; roles, dates, and bullets cannot be reliably associated.",
+          "1": "Ambiguous headings or mixed ordering make chronology and role boundaries difficult to follow.",
+          "2": "Recognizable sections exist, but some headings, groupings, or date placements create avoidable friction.",
+          "3": "Clear, consistent hierarchy; roles, organizations, dates, and supporting bullets are cleanly grouped in deliberate order.",
+          "4": "Effortlessly scannable hierarchy with unambiguous headings, consistent visual/logical grouping, and deliberate ordering tailored to the candidate's career path."
+        }
+      },
+      {
+        "id": "internal_consistency_and_completeness",
+        "label": "Internal consistency and completeness",
+        "weight": 20,
+        "applicability": "always",
+        "justification": "Deterministic checks catch broken links, conflicting dates, duplicate skill tokens, and unsupported skill-dump claims while explicitly excluding penalties for omitted private/protected details (photo, street address, graduation year).",
+        "anchors": {
+          "0": "Missing reachable contact method and multiple severe internal contradictions (conflicting dates/titles/claims).",
+          "1": "Contact method or core entry metadata is incomplete, or major unresolved date/skill contradictions appear.",
+          "2": "Basic contact and role metadata are present, but noticeable issues remain (unproven skill dumps, duplicate tokens, or minor date/link errors).",
+          "3": "Complete reachable contact info, consistent date syntax/chronology, clean links, and listed skills are largely backed by role/project evidence.",
+          "4": "Internally coherent across all dates, links, and entries; every highlighted skill or credential aligns cleanly with visible experience without unnecessary duplication."
+        }
+      },
+      {
+        "id": "export_artifact_integrity",
+        "label": "Export artifact integrity",
+        "weight": 0,
+        "reported_separately": true,
+        "applicability": "only_when_pdf_or_docx_artifact_supplied",
+        "justification": "Per PDF/DOCX extraction contracts (PyMuPDF, pdfplumber, PDFBox, WordprocessingML), parseability must be measured deterministically on actual exported bytes—never guessed from plain text by an LLM—and surfaced as a separate integrity gate ('pass' | 'warn' | 'fail' | 'unverified')."
+      }
+    ]
+  },
+  "job_match": {
+    "score_range": [
+      0,
+      100
+    ],
+    "per_revision_and_frozen_jd": true,
+    "dimensions": [
+      {
+        "id": "mandatory_requirements",
+        "label": "Mandatory requirements",
+        "weight": 45,
+        "applicability": "when_jd_declares_mandatory_criteria",
+        "justification": "Explicit must-have skills, domain capabilities, and verifiable credentials represent primary screening gates (Greenhouse/Lever/Ashby/Workday criteria models) and must outweigh optional nice-to-haves.",
+        "item_anchors": {
+          "0": "Not evidenced in visible resume, or explicitly demonstrated below minimum / contradicted (stored separately as 'not_evidenced' vs 'demonstrated_below_minimum' vs 'contradictory').",
+          "1": "Bare mention or keyword listed in Skills/Summary only; no task, project, or context demonstrating use. Repetition adds zero credit.",
+          "2": "Partial, adjacent, or transferable task evidence shown, but required depth, domain, or scope is incomplete.",
+          "3": "Direct, concrete evidence in work/project history meeting the stated requirement and expected scope.",
+          "4": "Strong direct evidence with clear ownership, sustained scope, and concrete outcome exceeding the baseline requirement (for categorical binary credentials like licenses, meeting the requirement maps directly to full credit 4/4)."
+        }
+      },
+      {
+        "id": "core_responsibilities",
+        "label": "Core responsibilities and relevant work",
+        "weight": 25,
+        "applicability": "when_jd_declares_responsibilities",
+        "justification": "Work-sample and behavioral-consistency literature (Sackett et al. 2022) favors evidence of performing comparable work activities over raw keyword counts or years of tenure; deduplicated against mandatory skill items.",
+        "item_anchors": {
+          "0": "No visible evidence of performing equivalent or transferable duties.",
+          "1": "Only vague title similarity or passing reference to the duty without concrete tasks.",
+          "2": "Transferable or partial execution of related duties in a smaller or different context.",
+          "3": "Direct execution of equivalent core responsibilities with clear personal contribution.",
+          "4": "Sustained ownership of equivalent core responsibilities with concrete end-to-end outcomes."
+        }
+      },
+      {
+        "id": "level_and_scope_alignment",
+        "label": "Level and scope alignment",
+        "weight": 20,
+        "applicability": "when_jd_specifies_scope_or_level_otherwise_na",
+        "justification": "Responsibility frameworks (SFIA-style attributes, Dropbox Apache-2.0 dual-track IC/Manager framework) evaluate autonomy, complexity, ownership scope, and influence rather than conflating years or titles with level.",
+        "item_anchors": {
+          "0": "Demonstrated scope/track clearly diverges from the target level with no bridging evidence.",
+          "1": "Minimal signals of target autonomy/scope; primarily task-level execution when multi-team/strategic scope is requested.",
+          "2": "Emerging or partial scope alignment (e.g., mentoring or project lead for a Staff/Manager target, or adjacent track transition).",
+          "3": "Demonstrated autonomy, problem complexity, and ownership reach align with the target track (IC or People Manager) and level.",
+          "4": "Repeated, clearly evidenced ownership at or above target complexity, influence, and track expectations (without penalizing overqualification unless explicitly bounded)."
+        }
+      },
+      {
+        "id": "preferred_differentiators",
+        "label": "Preferred differentiators",
+        "weight": 10,
+        "applicability": "when_jd_declares_preferred_criteria_otherwise_na",
+        "justification": "Non-blocking preferred skills or domain familiarity differentiate among candidates meeting core criteria without allowing preferred items to mask missing must-haves.",
+        "item_anchors": {
+          "0": "Not evidenced in the visible resume.",
+          "1": "Mentioned only without demonstrated use.",
+          "2": "Adjacent or partial evidence.",
+          "3": "Directly demonstrated in relevant work or projects.",
+          "4": "Deeply demonstrated with concrete outcomes."
+        }
+      }
+    ],
+    "critical_gap_policy": {
+      "recommended_default": "separate_uncapped_raw_score_plus_explicit_critical_status_badge",
+      "optional_policy_score": "match_score_policy with versioned cap ONLY if Imon explicitly approves a non-compensatory display cap alongside match_score_raw",
+      "status_resolution": {
+        "not_evaluable": "Input unreadable or required provider evaluation failed.",
+        "gap": "At least one mandatory requirement has verified 'demonstrated_below_minimum' or 'contradictory' confirmed failure (or strict-mode confirmed absence).",
+        "unresolved": "No confirmed gap, but at least one mandatory requirement is 'not_evidenced' or 'ambiguous'.",
+        "clear": "All declared mandatory requirements meet their defined cutoff (r_m >= t_m, default t_m = 3 for skills or verified=true for categorical credentials).",
+        "none_declared": "Frozen JD lens contains zero declared mandatory requirements."
+      }
+    }
+  },
+  "uncertainty_and_provenance": {
+    "replace_min_confidence": true,
+    "reported_fields": [
+      "weighted_process_coverage",
+      "supported_evidence_coverage",
+      "per_dimension_entropy_and_variance",
+      "ambiguity_score_interval_low_high",
+      "unresolved_mandatory_ids",
+      "rubric_version",
+      "parser_version",
+      "provider_id",
+      "model_id_pinned",
+      "resume_revision_hash",
+      "jd_lens_hash"
+    ]
+  },
+  "portable_metadata_vocabulary": {
+    "occupation_and_skill_backbone": {
+      "primary": "ESCO v1.2.1 (CC BY 4.0 EU-owned, persistent URIs, multilingual aliases, 4 reusability levels)",
+      "us_adapter": "O*NET 31.1 / O*NET-SOC 2019 (CC BY 4.0 USDOL/ETA, Essential/Transferable/Software Skills, Work Activities, 4 Job Zones)",
+      "excluded_from_default_open_bundle": [
+        "SFIA 9 (requires commercial license, no sublicensing)",
+        "Lightcast 10.3 (commercial license required for production/for-profit)",
+        "Levels.fyi / Mercer IPE / Korn Ferry Hay / Radford (proprietary)"
+      ]
+    },
+    "track_enum": [
+      "individual_contributor",
+      "people_manager",
+      "mixed",
+      "unknown"
+    ],
+    "leadership_modes": [
+      "technical",
+      "project_program",
+      "domain_practice",
+      "people",
+      "organizational"
+    ],
+    "responsibility_dimensions": [
+      "autonomy",
+      "complexity_ambiguity",
+      "ownership_scope",
+      "influence_reach",
+      "accountability",
+      "planning_horizon"
+    ],
+    "display_level_bands": [
+      "entry_developing",
+      "independent",
+      "senior",
+      "lead_expert",
+      "principal_organizational",
+      "enterprise_strategic",
+      "unknown"
+    ],
+    "separation_invariant": "target_role_declared != demonstrated_scope_evidence != resume_quality_score"
+  }
+}
