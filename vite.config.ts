@@ -1,6 +1,7 @@
 import { isHistoricalFontAsset } from "./packages/fonts/historical.ts";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { isLearnPath } from "./server/learn-route.ts";
 import { sitePage } from "./server/pages.ts";
 import { siteRoute } from "./web/routes.ts";
 import { defineConfig, type ViteDevServer } from "vite";
@@ -21,6 +22,45 @@ function configureLocal(
         if (!path) return next();
         if (!/^\/(api\/|oauth\/|\.well-known\/|mcp$)/.test(path)) {
           const url = new URL("http://" + req.headers.host + path);
+          if (isLearnPath(url.pathname)) {
+            if (req.method !== "GET" && req.method !== "HEAD") {
+              res.writeHead(405, { Allow: "GET, HEAD" });
+              res.end();
+              return;
+            }
+            const hasExt = /\.[a-z0-9]+$/iu.test(url.pathname);
+            if (!hasExt && !url.pathname.endsWith("/")) {
+              res.writeHead(308, { Location: url.pathname + "/" + url.search });
+              res.end();
+              return;
+            }
+            const baseDir = existsSync(resolve(assetRoot, "learn/index.html"))
+              ? assetRoot
+              : resolve(process.cwd(), ".astro-learn-output");
+            const rel = hasExt ? url.pathname.slice(1) : url.pathname.slice(1) + "index.html";
+            const file = resolve(baseDir, rel);
+            if (existsSync(file) && file.startsWith(baseDir)) {
+              const ext = file.slice(file.lastIndexOf(".")).toLowerCase();
+              const mime: Record<string, string> = {
+                ".html": "text/html; charset=utf-8",
+                ".xml": "application/xml; charset=utf-8",
+                ".css": "text/css; charset=utf-8",
+                ".js": "application/javascript; charset=utf-8",
+                ".png": "image/png",
+                ".svg": "image/svg+xml",
+                ".webp": "image/webp",
+                ".jpg": "image/jpeg",
+                ".woff2": "font/woff2",
+              };
+              res.writeHead(200, { "Content-Type": mime[ext] || "application/octet-stream" });
+              res.end(req.method === "HEAD" ? undefined : await readFile(file));
+              return;
+            }
+            const notFound = resolve(baseDir, "learn/404.html");
+            res.writeHead(404, { "Content-Type": "text/html; charset=utf-8", "X-Robots-Tag": "noindex, nofollow" });
+            res.end(req.method === "HEAD" ? undefined : existsSync(notFound) ? await readFile(notFound) : "Not found");
+            return;
+          }
           if (siteRoute(url).kind === "missing" && (/\.[a-z0-9]+$/iu.test(url.pathname) ||
             /^\/(?:@|web\/|node_modules\/)/u.test(url.pathname))) return next();
           if (req.method !== "GET" && req.method !== "HEAD") return next();
@@ -98,6 +138,42 @@ export default defineConfig(({ command, mode }) => ({
   },
   preview: {headers:{"Content-Security-Policy":"frame-ancestors 'none'","Referrer-Policy":"no-referrer"}},
   plugins: [{
+    name: "learn-samples",
+    resolveId(id) {
+      if (id === "virtual:learn-samples") return "\0virtual:learn-samples";
+    },
+    async load(id) {
+      if (id !== "\0virtual:learn-samples") return;
+      const dir = resolve(process.cwd(), "content/learn/samples");
+      const out: Record<string, unknown> = {};
+      if (existsSync(dir)) {
+        const files = (await readdir(dir)).filter((f) => f.endsWith(".json")).sort();
+        for (const file of files) {
+          const slug = file.slice(0, -5);
+          if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(slug)) continue;
+          const entry = JSON.parse(await readFile(resolve(dir, file), "utf8"));
+          if (entry?.status !== "published") continue;
+          const design = typeof entry.designJson === "string" ? JSON.parse(entry.designJson) : entry.design;
+          const children = typeof entry.childrenJson === "string" ? JSON.parse(entry.childrenJson) : entry.children;
+          if (!design || typeof design.font !== "string" || !Array.isArray(children) || !children.length) continue;
+          out[slug] = {
+            slug,
+            title: entry.title || entry.roleLabel,
+            status: "published",
+            roleLabel: String(entry.roleLabel || "").trim(),
+            careerStage: String(entry.careerStage || "").trim(),
+            draftName: String(entry.draftName || "").trim(),
+            description: String(entry.description || "").trim(),
+            provenance: String(entry.provenance || "").trim(),
+            rights: String(entry.rights || "").trim(),
+            design,
+            children,
+          };
+        }
+      }
+      return `export default ${JSON.stringify(out)};`;
+    },
+  }, {
     name: "isolate-resume-paper",
     enforce: "pre",
     transform(css, id) {

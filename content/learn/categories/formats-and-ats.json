@@ -1,0 +1,5 @@
+{
+  "name": "Formats & ATS",
+  "description": "PDF, Word, and LaTeX parsing checks, reading order tests, and one-page versus two-page layout trade-offs.",
+  "order": 3
+}

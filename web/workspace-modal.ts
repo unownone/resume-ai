@@ -1,4 +1,5 @@
 import type { KnowledgeFact, ResumeChange, ResumeDraft, ResumeDesign, ResumeNode } from "../packages/domain/types.ts";
+import type { LearnSample } from "./learn-samples.ts";
 
 export type DeleteCollection = "drafts" | "folders" | "templates" | "facts";
 export type DeleteKind = "Delete resume" | "Delete folder" | "Delete template" | "Delete fact";
@@ -8,6 +9,7 @@ type NameItem = { id: string; name: string };
 
 export type WorkspaceModal =
   | { kind: "New folder" | "New draft" | "New section" }
+  | { kind: "Open sample"; sample: LearnSample }
   | { kind: "Rename folder"; item: NameItem }
   | { kind: "Rename section"; item: Pick<ResumeNode, "id" | "text"> }
   | { kind: "Fork resume" | "Resume settings" | "Publish resume" | "Job review"; draft: ResumeDraft }

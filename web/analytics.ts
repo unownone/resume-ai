@@ -159,8 +159,19 @@ export function resetAnalyticsUser(): void {
 }
 
 export function captureAnalyticsEvent(
-  event: "resume_created" | "resume_exported" | "resume_published",
-  properties?: { source?: "blank" | "import"; format?: "pdf" | "word" | "latex" },
+  event:
+    | "resume_created"
+    | "resume_exported"
+    | "resume_published"
+    | "learn_article_viewed"
+    | "learn_example_opened",
+  properties?: {
+    source?: "blank" | "import" | "sample";
+    format?: "pdf" | "word" | "latex";
+    slug?: string;
+    sample_slug?: string;
+    category?: string;
+  },
 ): void {
   if (!enabled) return;
   registerSection();

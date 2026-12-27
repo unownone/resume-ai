@@ -8,6 +8,7 @@ export type SiteSection =
   | "editor"
   | "templates"
   | "knowledge"
+  | "learn"
   | "connect"
   | "auth"
   | "preview"
@@ -32,6 +33,7 @@ export function getSiteSection(pathname: string): SiteSection {
   if (revisionPath.test(path)) return "preview";
   if (path === "/templates") return "templates";
   if (path === "/knowledge") return "knowledge";
+  if (path === "/learn" || path.startsWith("/learn/")) return "learn";
   if (path === "/connect") return "connect";
   if (path === "/authorize") return "auth";
   if (publicPath.test(path)) return "published";

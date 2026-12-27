@@ -1,0 +1,139 @@
+---
+import { formatDate } from "../../scripts/lib/editorial.mjs";
+
+const { articles, categories, active = null } = Astro.props;
+const featured = active ? null : articles.find((a) => a.featured) || articles[0];
+const list = featured ? articles.filter((a) => a.slug !== featured.slug) : articles;
+const catName = (a) => categories.find((c) => c.slug === a.category)?.name || a.category;
+const byStep = new Map(
+  articles.filter((a) => a.readingPathStep).map((a) => [a.readingPathStep, a])
+);
+const learningPath = [
+  { step: 1, label: "Check the basics", sub: "Pre-submit checklist" },
+  { step: 2, label: "Sharpen your bullets", sub: "Before and after rewrites" },
+  { step: 3, label: "Pick the right format", sub: "PDF vs Word vs LaTeX" },
+  { step: 4, label: "Edit a real sample", sub: "Guest draft, no signup" },
+];
+---
+<section class="learn-wrap">
+  <div class="learn-hero">
+    <p class="learn-eyebrow">{active ? <a href="/learn/">Resume AI Learn</a> : "Free resume guides & editable examples"}</p>
+    <h1>{active ? active.name : "Learn how resumes actually get read."}</h1>
+    <p>{active ? active.description : "Practical guides, before-and-after bullet rewrites, and synthetic samples you can open straight in the editor. No account or paywall required."}</p>
+  </div>
+
+  {!active && (
+    <section class="learn-path" aria-label="Start here learning path">
+      <div class="learn-path-head">
+        <h2>Start here</h2>
+        <span class="learn-meta">4-step reading path</span>
+      </div>
+      <div class="learn-path-grid">
+        {learningPath.map((item) => {
+          const target = byStep.get(item.step);
+          if (target) {
+            return (
+              <a class="learn-path-step" href={`/learn/${target.slug}/`} data-active="true">
+                <span class="learn-path-num">0{item.step}</span>
+                <span class="learn-path-title">{item.label}</span>
+                <span class="learn-path-sub">{item.sub}</span>
+              </a>
+            );
+          }
+          if (item.step === 4) {
+            return (
+              <a class="learn-path-step" href="/resumes/new?sample=product-designer-mid&from=learn-index" data-learn-cta data-sample-slug="product-designer-mid" data-article-slug="learn-index">
+                <span class="learn-path-num">0{item.step}</span>
+                <span class="learn-path-title">{item.label}</span>
+                <span class="learn-path-sub">{item.sub}</span>
+              </a>
+            );
+          }
+          return (
+            <div class="learn-path-step" data-planned="true" aria-disabled="true">
+              <span class="learn-path-num">0{item.step}</span>
+              <span class="learn-path-title">{item.label}</span>
+              <span class="learn-path-sub">Coming soon</span>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  )}
+
+  <div class="learn-tools">
+    <nav class="learn-pills" aria-label="Guide categories">
+      <a class:list={["learn-pill", !active && "selected"]} aria-current={!active ? "page" : undefined} href="/learn/">All guides</a>
+      {categories.map((c) => (
+        <a class:list={["learn-pill", active?.slug === c.slug && "selected"]} aria-current={active?.slug === c.slug ? "page" : undefined} href={`/learn/category/${c.slug}/`}>{c.name}</a>
+      ))}
+    </nav>
+    <label class="visually-hidden" for="learn-search">Search guides</label>
+    <input id="learn-search" class="learn-search" type="search" placeholder="Search guides..." />
+  </div>
+
+  {featured && (
+    <article class="learn-feature" data-guide data-search={`${featured.title} ${featured.description} ${featured.tags.join(" ")} ${catName(featured)}`.toLowerCase()}>
+      <a class="learn-feature-visual" href={`/learn/${featured.slug}/`}>
+        <img src={featured.cover.src} width={featured.cover.width} height={featured.cover.height} alt={featured.cover.alt} fetchpriority="high" decoding="async" />
+      </a>
+      <div class="learn-feature-copy">
+        <p class="learn-eyebrow">{catName(featured)}</p>
+        <h2><a href={`/learn/${featured.slug}/`}>{featured.title}</a></h2>
+        <p>{featured.description}</p>
+        <div class="learn-meta">
+          {featured.authorName} · <time datetime={featured.publishedDate}>{formatDate(featured.publishedDate)}</time> · {featured.readingMinutes} min read
+        </div>
+        <div class="learn-actions">
+          <a class="learn-btn" href={`/learn/${featured.slug}/`}>Read guide</a>
+          {featured.ctaHref && (
+            <a class="learn-btn learn-btn-outline" href={featured.ctaHref} data-learn-cta data-sample-slug={featured.sampleSlug || ""} data-article-slug={featured.slug}>{featured.ctaLabel}</a>
+          )}
+        </div>
+      </div>
+    </article>
+  )}
+
+  <div class="learn-list-head">
+    <h2>{active ? "Guides in this topic" : "All guides"}</h2>
+    <a href="/learn/rss.xml" class="learn-meta">RSS</a>
+  </div>
+
+  {list.length > 0 ? (
+    <div class="learn-grid">
+      {list.map((article) => (
+        <article class="learn-row" data-guide data-search={`${article.title} ${article.description} ${article.tags.join(" ")} ${catName(article)}`.toLowerCase()}>
+          <div class="learn-meta">
+            <strong>{catName(article)}</strong> · <time datetime={article.publishedDate}>{formatDate(article.publishedDate)}</time> · {article.readingMinutes} min read
+          </div>
+          <h3><a href={`/learn/${article.slug}/`}>{article.title}</a></h3>
+          <p>{article.description}</p>
+          <div class="learn-row-links">
+            <a href={`/learn/${article.slug}/`}>Read guide</a>
+            {article.ctaHref && (
+              <a href={article.ctaHref} data-learn-cta data-sample-slug={article.sampleSlug || ""} data-article-slug={article.slug}>{article.ctaLabel}</a>
+            )}
+          </div>
+        </article>
+      ))}
+    </div>
+  ) : (
+    <p class="learn-meta">More guides in this wave are in review. Open the featured guide above or launch a synthetic sample in the editor.</p>
+  )}
+  <p id="learn-no-results" class="learn-meta" hidden role="status">No guides match that search.</p>
+</section>
+<script>
+  const input = document.querySelector<HTMLInputElement>("#learn-search");
+  const rows = [...document.querySelectorAll<HTMLElement>("[data-guide]")];
+  const empty = document.querySelector<HTMLElement>("#learn-no-results");
+  input?.addEventListener("input", () => {
+    const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    let visible = 0;
+    for (const row of rows) {
+      const hay = row.dataset.search || "";
+      row.hidden = !words.every((w) => hay.includes(w));
+      if (!row.hidden) visible++;
+    }
+    if (empty) empty.hidden = visible !== 0;
+  });
+</script>

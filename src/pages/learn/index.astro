@@ -1,0 +1,40 @@
+---
+import LearnLayout from "../../layouts/LearnLayout.astro";
+import LearnIndex from "../../components/LearnIndex.astro";
+import data from "../../../.generated/learn.json";
+import { categoryRoutes } from "../../../scripts/lib/editorial.mjs";
+import { breadcrumbNode, LEARN_ORIGIN } from "../../../scripts/lib/site-meta.mjs";
+
+const categories = categoryRoutes(data.categories, data.articles);
+const featured = data.articles.find((a) => a.featured) || data.articles[0];
+const path = "/learn/";
+const description =
+  "Free, evidence-backed resume guides, before-and-after bullet rewrites, and synthetic samples you can open straight in Resume AI.";
+const schema = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "CollectionPage",
+      name: "Resume AI Learn",
+      url: LEARN_ORIGIN + path,
+      description,
+      isPartOf: { "@type": "WebSite", name: "Resume AI", url: LEARN_ORIGIN + "/" },
+    },
+    breadcrumbNode([{ name: "Learn", url: LEARN_ORIGIN + path }]),
+  ],
+};
+---
+<LearnLayout
+  title="Resume AI Learn: practical resume guides and examples"
+  description={description}
+  path={path}
+  image={featured?.cover.src}
+  imageAlt={featured?.cover.alt}
+  imageWidth={featured?.cover.width}
+  imageHeight={featured?.cover.height}
+  imageType={featured?.cover.type}
+  schema={schema}
+  activeNav="guides"
+>
+  <LearnIndex articles={data.articles} categories={categories} />
+</LearnLayout>
