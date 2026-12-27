@@ -33,9 +33,14 @@ import { preferredScheme } from "./appearance.ts";
 import { readPreference, makeWorkspaceRevalidator } from "./workspace-state.ts";
 import { createWorkspaceInbox, type WorkspaceSnapshot } from "./workspace-redux.ts";
 import { identifyAnalyticsUser, initAnalytics, resetAnalyticsUser } from "./analytics.ts";
-const App = lazy(() => import("./App.tsx"));
+import { workspaceBootContents } from "./workspace-boot.ts";
+// Start the workspace chunk concurrently with Firebase instead of waiting for
+// auth/workspace data before requesting the editor bundle. Keep it off reader routes.
+const loadApp = () => import("./App.tsx");
+const App = lazy(loadApp);
 const dev = import.meta.env.DEV && !new URLSearchParams(location.search).has("guest-test");
 const route = siteRoute(location);
+if (route.kind === "workspace") void loadApp().catch(() => {});
 const preview = route.kind === "revision";
 const consent = route.kind === "authorize";
 type Identity = { uid: string | null; generation: number };
@@ -98,6 +103,13 @@ function GuestSignInDialog({ children, close }: { children: ReactNode; close: ()
     onCancel={(event) => { event.preventDefault(); close(); }}>{children}</NativeDialog>;
 }
 function WorkspaceLoading() {
+  if (route.kind === "workspace") {
+    const mode = readPreference("resume-theme");
+    const theme = mode === "dark" || mode === "light" ? mode : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    return <div className="workspace-boot" data-workspace-boot data-client="true" data-theme={theme}
+      data-rail={readPreference("resume-sidebar") === "collapsed" ? "collapsed" : "expanded"}
+      aria-busy="true" dangerouslySetInnerHTML={{ __html: workspaceBootContents(route.page) }} />;
+  }
   return <Surface className="initial-loading" aria-busy="true"><p role="status"><Spinner aria-hidden="true" /> Opening workspace…</p></Surface>;
 }
 function Root() {
@@ -344,10 +356,8 @@ function Root() {
       setSaveIntent(undefined);
       setShowLogin(false);
     };
-    return <Suspense fallback={<main className="route-shell" aria-busy="true">
-      <h1>{route.page === "Resumes" ? "Your resumes" : route.page === "Editor" ? "Resume editor" : route.page}</h1>
-      {route.page === "Resumes" && <p>Create and export a resume without an account.</p>}
-    </main>}>
+    return <Suspense fallback={<WorkspaceLoading />}>
+
       <App owner={null} state={guestData} call={guestCall}
         user={{ uid: "guest", name: "Guest", email: null }}
         guest={{ save: beginSave, signIn: signInFromGuest, signInReady: Boolean(auth || user),

@@ -1,0 +1,76 @@
+/* First paint must not depend on a JS chunk, a web font, auth, or the API.
+ * Match the Paper shell geometry and tokens from Destiny 1.5 and
+ * workspace-navigation.css. These placeholders are intentionally static. */
+.workspace-boot { display: none; }
+html[data-workspace-js] .workspace-static { display: none; }
+html[data-workspace-js] .workspace-boot, .workspace-boot[data-client] { display: flex; }
+.workspace-boot {
+  --background: #faf8f1; --foreground: #191a1d; --primary: #184de7;
+  --primary-foreground: #fff; --secondary: #ebe9e2; --border: #191a1d33;
+  --muted-foreground: #53545a; --highlight: #dbe3ff; --boot-rail: 208px;
+  --boot-nav: color-mix(in srgb, var(--secondary) 55%, var(--background));
+  box-sizing: border-box; flex-direction: column; height: 100vh; height: 100dvh;
+  color: var(--foreground); background: var(--background); color-scheme: light;
+  font: 500 15px/1.44 Arial, sans-serif; overflow: hidden;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-resume-theme="light"]) .workspace-boot:not([data-theme="light"]) {
+    --background: #15171c; --foreground: #faf8f1; --primary: #8faeff;
+    --primary-foreground: #15171c; --secondary: #292c33; --border: #ffffff44;
+    --muted-foreground: #c2c5ce; --highlight: #303d62; color-scheme: dark;
+  }
+}
+html[data-resume-theme="dark"] .workspace-boot:not([data-theme="light"]), .workspace-boot[data-theme="dark"] {
+  --background: #15171c; --foreground: #faf8f1; --primary: #8faeff;
+  --primary-foreground: #15171c; --secondary: #292c33; --border: #ffffff44;
+  --muted-foreground: #c2c5ce; --highlight: #303d62; color-scheme: dark;
+}
+html[data-resume-rail="collapsed"] .workspace-boot:not([data-rail="expanded"]), .workspace-boot[data-rail="collapsed"] { --boot-rail: 56px; }
+.workspace-boot * { box-sizing: border-box; }
+.boot-header { flex: none; display: flex; align-items: center; height: 64px; gap: 10px; padding: 5px 14px 5px 10px; border-bottom: 1px solid var(--border); }
+.boot-brand { display: flex; align-items: center; gap: 9px; flex: 0 0 calc(var(--boot-rail) - 10px); min-width: 0; color: var(--primary); padding: 6px 5px; }
+.boot-brand .brand-mark { width: 27px; height: 27px; display: block; flex: none; }
+.boot-brand svg { width: 100%; height: 100%; }
+.boot-word { font-size: 18px; font-weight: 680; letter-spacing: -.045em; }
+.boot-menu { display: none; }
+.boot-crumb { font-size: 13px; color: var(--muted-foreground); padding-inline: 4px; }
+.boot-body { flex: 1; display: flex; min-height: 0; }
+.boot-rail { display: flex; flex: 0 0 var(--boot-rail); flex-direction: column; padding: 10px 9px 12px; gap: 3px; background: var(--boot-nav); border-right: 1px solid var(--border); overflow: hidden; }
+.boot-nav-item { height: 38px; flex: none; display: flex; align-items: center; gap: 9px; padding: 6px 7px; border-radius: 4px; font-size: 13px; white-space: nowrap; }
+.boot-nav-item[data-active] { background: var(--highlight); color: var(--primary); }
+.boot-nav-icon { flex: 0 0 17px; height: 17px; border: 1.5px solid currentColor; border-radius: 3px; opacity: .6; }
+.boot-nav-title { color: var(--muted-foreground); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; margin: 12px 4px 5px; }
+.boot-nav-label { overflow: hidden; text-overflow: ellipsis; }
+.boot-collapse, .boot-folders { color: var(--muted-foreground); }
+.boot-folders { margin-top: 8px; padding: 10px 7px 0; border-top: 1px solid var(--border); font-size: 10px; text-transform: uppercase; }
+.boot-footer { margin-top: auto; border-top: 1px solid var(--border); padding-top: 8px; }
+.boot-avatar { flex: 0 0 30px; height: 30px; border-radius: 50%; background: var(--secondary); }
+.boot-manager { flex: 1; min-width: 0; padding: clamp(32px,5vw,76px) clamp(34px,5vw,80px); }
+.boot-heading { font-size: clamp(25px,3vw,36px); font-weight: 650; letter-spacing: -.035em; }
+.boot-line { height: 12px; width: 70%; border-radius: 4px; background: var(--secondary); margin: 12px 0; }
+.boot-subtitle { width: min(280px, 85%); margin-top: 14px; }
+.boot-content { display: grid; gap: 16px; margin-top: 38px; }
+.boot-card { border-radius: 4px; border: 1px solid var(--border); padding: 20px; }
+.boot-card .boot-line:nth-child(2) { width: 45%; }
+.boot-editor { flex: 1; min-width: 0; display: flex; }
+.boot-inspector { flex: 0 0 min(380px,40%); padding: 18px; border-right: 1px solid var(--border); }
+.boot-canvas { flex: 1; min-width: 0; padding: 30px; background: var(--secondary); overflow: hidden; }
+.boot-paper { width: min(100%, 595px); aspect-ratio: 210/297; margin: auto; background: #fff; border: 1px solid var(--border); padding: 32px; }
+.boot-paper .boot-line { background: #ebe9e2; }
+.boot-status { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+html[data-resume-rail="collapsed"] .workspace-boot:not([data-rail="expanded"]) :is(.boot-nav-label,.boot-nav-title,.boot-word), .workspace-boot[data-rail="collapsed"] :is(.boot-nav-label,.boot-nav-title,.boot-word) { display: none; }
+html[data-resume-rail="collapsed"] .workspace-boot:not([data-rail="expanded"]) .boot-brand, .workspace-boot[data-rail="collapsed"] .boot-brand { justify-content: center; padding-inline: 0; }
+html[data-resume-rail="collapsed"] .workspace-boot:not([data-rail="expanded"]) .boot-nav-item, .workspace-boot[data-rail="collapsed"] .boot-nav-item { justify-content: center; }
+@media (max-width: 1050px) {
+  .workspace-boot { --boot-rail: 56px; }
+  .boot-brand, .boot-nav-item { justify-content: center; padding-inline: 0; }
+  .workspace-boot :is(.boot-nav-label,.boot-nav-title,.boot-word,.boot-collapse) { display: none; }
+}
+@media (max-width: 767px) {
+  .boot-rail, .boot-brand .brand-mark, .boot-word, .boot-canvas { display: none; }
+  .boot-header { height: 57px; gap: 4px; padding: 3px 8px; }
+  .boot-brand { flex: 0 0 44px; padding: 0; }
+  .boot-menu { display: grid; place-content: center; width: 44px; height: 44px; color: var(--foreground); font-size: 20px; }
+  .boot-manager { padding: 28px 20px 80px; }
+  .boot-inspector { flex: 1; border-right: 0; }
+}

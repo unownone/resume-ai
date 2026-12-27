@@ -1,3 +1,4 @@
+import { workspaceBootMarkup } from "../web/workspace-boot.ts";
 import { publicRevisionMatches, siteRoute, type SiteRoute } from "../web/routes.ts";
 import { richTextForNode, safeHref } from "../packages/domain/rich-text.ts";
 import type { ResumeNode } from "../packages/domain/types.ts";
@@ -72,7 +73,9 @@ export function renderSitePage(template: string, route: SiteRoute, published?: u
   const seo = seoForRoute(route, status);
   const html = applyDocumentSeo(template, seo)
     .replace(/<!-- route:start -->[\s\S]*?<!-- route:end -->/u,
-      () => `<main class="route-shell">${body}</main>`);
+      () => route.kind === "workspace"
+        ? workspaceBootMarkup(route.page) + `<main class="route-shell workspace-static">${body}</main>`
+        : `<main class="route-shell">${body}</main>`);
   return { status, html };
 }
 

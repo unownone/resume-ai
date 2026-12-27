@@ -193,3 +193,18 @@ test("pinned public HTML fails closed if publication moved or slug was reused", 
   });
   assert.equal(malformed.status, 404);
 });
+
+
+test("workspace first paint is static, inert and owner-independent", () => {
+  for (const path of ["/", "/resumes/new", "/resumes/private-draft", "/templates", "/knowledge", "/connect"]) {
+    const { html } = renderSitePage(template, route(path));
+    assert.match(html, /data-workspace-boot aria-busy="true"/);
+    const boot = html.slice(html.indexOf('class="workspace-boot"'),html.indexOf('class="route-shell workspace-static"'));
+    assert.doesNotMatch(boot, /private-draft|<button|<input|<a href/);
+    assert.match(boot, /boot-header/);
+    assert.match(boot, /boot-rail/);
+  }
+  for (const path of ["/r/absent", "/authorize", "/resumes/private/revisions/1", "/unknown"]) {
+    assert.doesNotMatch(renderSitePage(template,route(path)).html,/data-workspace-boot/);
+  }
+});
