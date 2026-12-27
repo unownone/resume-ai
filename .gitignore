@@ -8,3 +8,13 @@ dist
 
 # Python fidelity tools
 __pycache__/
+
+# Local credentials and development overrides
+.dev.vars.*
+!.dev.vars.example
+*.pem
+*.key
+*.p12
+*.pfx
+*firebase-adminsdk*.json
+service-account*.json

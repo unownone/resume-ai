@@ -65,6 +65,10 @@ try {
     )
       ownerWrites.push(request.url());
   });
+  await page.goto(new URL("/connect", base).href);
+  const skills = page.getByRole("link", { name: "Browse skills and installation steps" });
+  await skills.waitFor();
+  assert.equal(await skills.getAttribute("href"), "https://ikr.one/skills/resume-ai/");
   await page.goto(new URL("/resumes/" + draft.id, base).href);
   const title = page.getByRole("button", {
     name: "Resume actions for " + draft.name,

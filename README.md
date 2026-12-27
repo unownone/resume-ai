@@ -1,10 +1,10 @@
 # resume-ai
 
-**Resume AI** is the product name. The live deployment is [https://resumes.ikr.one/](https://resumes.ikr.one/). Public attribution: made with love by [ikr.one](https://ikr.one/), with GitHub at [https://github.com/unownone](https://github.com/unownone), plus [jobOS](https://jobs.ikr.one/), [Prosume](https://resume.ikr.one/), and [Hire a Cat](https://hire-a-cat.com/). Do not point visitors at this private repository (`unownone/resume-ai`; there is no public Resume AI repo). This README is for people who already have repo access; `unownone/resume-ai` remains **private**.
+[Open Resume AI](https://resumes.ikr.one/) · [Install agent skills](https://ikr.one/skills/resume-ai/) · [Security](SECURITY.md) · [Apache License 2.0](LICENSE)
 
 Create a resume by hand or through a connected agent. Open the same draft from either interface, tailor a private variation using verified facts, then publish a specific revision or export a PDF.
 
-**Working local build.** The editor, OAuth MCP service and synthetic demo run locally. Cloud deployment is pending.
+**Working local build.** The editor, OAuth MCP service and synthetic demo run locally.
 
 [Gallery](https://enhancv.com/resume-templates/) benchmark coverage includes 23 primary examples and 101 category samples, mapped to 25 reusable layout families. These are original variants with Google Fonts, optional cropped portraits and company monograms. Proprietary logos and sample identities are excluded. Three earlier presets remain available.
 
@@ -20,9 +20,11 @@ The React editor keeps edits in a local working copy until **Save draft** (or Ct
 
 The TypeScript app imports controls and scoped CSS from [@unownone/destiny](https://github.com/unownone/destiny). Use the workspace's existing theme setting or the device theme on standalone screens. Portal content stays under the themed root. The Vite scope boundary excludes `.resume-sheet` so the UI reset cannot restyle authored text, links, template samples or printed pages. Keep document typography and PDF styles independent of the app theme.
 
-This private repository pins Destiny 1.5.0 in `vendor/`. It was built with Node 24 and `npm pack --ignore-scripts` following a library build from the validated Destiny source merged as `bed7a3c015e7a2cddbcc31af40df9167e1929834223fd95ea3c8a04e3d567d60` (PR #5). Its SHA-1 is `dd6d7e1759472975d922ba0b878f69bdfcb38063`. npm checks SHA-512 via the lockfile. Keep the package private.
+The repository includes Destiny 1.5.0 in `vendor/`. A clean install verifies the archive against the SHA-512 digest in the lockfile. No GitHub Packages credentials are required.
 
-For upgrades, authenticate to GitHub Packages with read access outside the repo. Run `npm pack @unownone/destiny@VERSION --registry=https://npm.pkg.github.com --pack-destination vendor`, then `npm install --save-exact ./vendor/unownone-destiny-VERSION.tgz`. Remove the superseded archive and rerun the verification workflow locally. Once all build environments have read access, configure the @unownone scope for GitHub Packages and replace the file dependency with the exact registry version. Never commit tokens.
+### License
+
+Original Resume AI code and bundled original Destiny code are licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE) for historical packages, third-party components, fonts and fixtures. For dependency updates, preserve the upstream notices and verify redistribution rights before replacing the archive.
 
 ### Reproduce the recording
 
@@ -62,6 +64,8 @@ This first build stores JSON in D1 and generates pages on device. There is no pe
 ![Mobile library, quick edit and MCP preview](docs/design/companion.png)
 
 ## Decision log
+
+- **Public release preparation** · Apache-2.0 for original code. Agent access and MCP skill_registry now point to the same installation guide. Review bundled assets and deployment settings before publication.
 
 - **Dec 25 workspace redesign approved** · Destiny 1.5 controls for grouped design, focused font management, one export dialog, document title and share menus, collapsible sidebar with temporary full-width overlay, date-grouped history with exact revision verification, and persistent home import drop targets. Existing revision timestamps remain unknown rather than invented; current exact public links require identity and revision match and older private revisions remain available only to their owner. Save, publish, lock and import-review rules remain explicit. Validate on desktop/mobile, local browser and the unchanged strict transfer corpus before rollout.
 

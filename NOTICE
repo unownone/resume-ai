@@ -1,0 +1,18 @@
+Resume AI
+https://resumes.ikr.one/
+
+The Apache License 2.0 covers original Resume AI code. Third-party materials
+retain their respective licenses.
+
+Bundled fonts and their SIL Open Font License notices are under
+public/fonts/{historical,pinned,portable}. The fictional transfer corpus
+includes MIT-licensed material by Sourabh Bajaj. See
+test/fixtures/fictional-transfer-corpus/UPSTREAM-LICENSE.txt and the
+font-license-evidence directory in that folder.
+
+The rights holder also licenses the original Destiny code bundled in
+vendor/unownone-destiny-*.tgz under Apache-2.0, including versions 1.1.0,
+1.2.0, 1.3.0, 1.3.1, 1.4.0 and 1.5.0 in this repository's history.
+This grant supersedes the UNLICENSED metadata for that original code.
+Third-party notices within the archives still apply, including the
+shadcn/ui MIT notice and the Space Grotesk font license.
