@@ -5,7 +5,7 @@ const publicPath = /^\/r\/([a-z0-9-]{1,60})$/u;
 const id = new RegExp("^" + part + "$");
 export type Page = "Resumes" | "Editor" | "Templates" | "Knowledge base" | "Agent access";
 export type SiteRoute =
-  | { kind: "workspace"; page: Page; draft?: string; create?: boolean }
+  | { kind: "workspace"; page: Page; draft?: string; create?: boolean; sample?: string; from?: string }
   | { kind: "revision"; draft: string; revision: number }
   | ({ kind: "public"; slug: string } & PublicRevisionGuard)
   | { kind: "authorize" }
@@ -50,7 +50,19 @@ export function siteRoute(url: Pick<URL, "pathname" | "search">): SiteRoute {
   if (pathname === "/authorize") return { kind: "authorize" };
   const revision = revisionPath.exec(pathname);
   if (revision) return { kind: "revision", draft: revision[1], revision: Number(revision[2]) };
-  if (pathname === "/resumes/new") return { kind: "workspace", page: "Resumes", create: true };
+  if (pathname === "/resumes/new") {
+    const query = new URLSearchParams(url.search);
+    const sampleSlug = query.get("sample");
+    const fromSlug = query.get("from");
+    const slugOk = (v: string | null): v is string => !!v && /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(v);
+    return {
+      kind: "workspace",
+      page: "Resumes",
+      create: true,
+      ...(slugOk(sampleSlug) ? { sample: sampleSlug } : {}),
+      ...(slugOk(fromSlug) ? { from: fromSlug } : {}),
+    };
+  }
   const editor = editorPath.exec(pathname);
   if (editor) return { kind: "workspace", page: "Editor", draft: editor[1] };
   if (pathname === "/templates") return { kind: "workspace", page: "Templates" };

@@ -1,0 +1,41 @@
+import { createRequire } from "node:module";
+import { defineConfig } from "astro/config";
+import { loadEnv } from "vite";
+
+const require = createRequire(import.meta.url);
+const astroCookie = require.resolve("cookie", {
+  paths: [require.resolve("astro/package.json")],
+});
+
+const mode = process.env.NODE_ENV === "development" ? "development" : "production";
+const env = { ...loadEnv(mode, process.cwd(), ["VITE_", "PUBLIC_"]), ...process.env };
+
+export default defineConfig({
+  output: "static",
+  outDir: "./.astro-learn-output",
+  trailingSlash: "always",
+  site: env.SITE_URL || "https://resumes.ikr.one",
+  vite: {
+    envPrefix: ["VITE_", "PUBLIC_"],
+    resolve: {
+      alias: {
+        cookie: astroCookie,
+      },
+    },
+    environments: {
+      prerender: {
+        resolve: {
+          noExternal: ["cookie"],
+        },
+      },
+    },
+    define: {
+      "import.meta.env.VITE_POSTHOG_KEY": JSON.stringify(
+        env.VITE_POSTHOG_KEY || env.PUBLIC_POSTHOG_KEY || ""
+      ),
+      "import.meta.env.VITE_POSTHOG_HOST": JSON.stringify(
+        env.VITE_POSTHOG_HOST || env.PUBLIC_POSTHOG_HOST || ""
+      ),
+    },
+  },
+});

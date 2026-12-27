@@ -1,4 +1,5 @@
 import { sitePage } from "./pages.ts";
+import { learnAssetResponse } from "./learn-route.ts";
 import { siteRoute } from "../web/routes.ts";
 import { handle } from "./worker.ts";
 import { firebaseAuthHelper } from "./firebase-auth-helper.ts";
@@ -38,6 +39,8 @@ export default {
       const cache = (globalThis.caches as (CacheStorage & { default?: Cache }) | undefined)?.default;
       return handle(req, env, false, cache ? { cache, waitUntil: ctx && (promise => ctx.waitUntil(promise)) } : undefined);
     }
+    const learn = await learnAssetResponse(req, env.ASSETS);
+    if (learn) return learn;
     const route = siteRoute(url);
     if (route.kind === "missing" && /\.[A-Za-z0-9]+$/u.test(url.pathname) && url.pathname !== "/index.html") {
       return env.ASSETS.fetch(req);

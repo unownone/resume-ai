@@ -1,0 +1,49 @@
+---
+import LearnLayout from "../../../layouts/LearnLayout.astro";
+import LearnIndex from "../../../components/LearnIndex.astro";
+import data from "../../../../.generated/learn.json";
+import { categoryRoutes } from "../../../../scripts/lib/editorial.mjs";
+import { breadcrumbNode, LEARN_ORIGIN } from "../../../../scripts/lib/site-meta.mjs";
+
+export function getStaticPaths() {
+  return categoryRoutes(data.categories, data.articles).map((category) => ({
+    params: { slug: category.slug },
+    props: { category },
+  }));
+}
+
+const { category } = Astro.props;
+const categories = categoryRoutes(data.categories, data.articles);
+const articles = data.articles.filter((a) => a.category === category.slug);
+const lead = articles[0];
+const path = `/learn/category/${category.slug}/`;
+const schema = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "CollectionPage",
+      name: `${category.name} | Resume AI Learn`,
+      url: LEARN_ORIGIN + path,
+      description: category.description,
+    },
+    breadcrumbNode([
+      { name: "Learn", url: LEARN_ORIGIN + "/learn/" },
+      { name: category.name, url: LEARN_ORIGIN + path },
+    ]),
+  ],
+};
+---
+<LearnLayout
+  title={`${category.name} guides | Resume AI Learn`}
+  description={category.description}
+  path={path}
+  image={lead?.cover.src}
+  imageAlt={lead?.cover.alt}
+  imageWidth={lead?.cover.width}
+  imageHeight={lead?.cover.height}
+  imageType={lead?.cover.type}
+  schema={schema}
+  activeNav="guides"
+>
+  <LearnIndex articles={articles} categories={categories} active={category} />
+</LearnLayout>

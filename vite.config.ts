@@ -1,6 +1,7 @@
 import { isHistoricalFontAsset } from "./packages/fonts/historical.ts";
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { isLearnPath } from "./server/learn-route.ts";
 import { sitePage } from "./server/pages.ts";
 import { siteRoute } from "./web/routes.ts";
 import { defineConfig, type ViteDevServer } from "vite";
@@ -21,6 +22,45 @@ function configureLocal(
         if (!path) return next();
         if (!/^\/(api\/|oauth\/|\.well-known\/|mcp$)/.test(path)) {
           const url = new URL("http://" + req.headers.host + path);
+          if (isLearnPath(url.pathname)) {
+            if (req.method !== "GET" && req.method !== "HEAD") {
+              res.writeHead(405, { Allow: "GET, HEAD" });
+              res.end();
+              return;
+            }
+            const hasExt = /\.[a-z0-9]+$/iu.test(url.pathname);
+            if (!hasExt && !url.pathname.endsWith("/")) {
+              res.writeHead(308, { Location: url.pathname + "/" + url.search });
+              res.end();
+              return;
+            }
+            const baseDir = existsSync(resolve(assetRoot, "learn/index.html"))
+              ? assetRoot
+              : resolve(process.cwd(), ".astro-learn-output");
+            const rel = hasExt ? url.pathname.slice(1) : url.pathname.slice(1) + "index.html";
+            const file = resolve(baseDir, rel);
+            if (existsSync(file) && file.startsWith(baseDir)) {
+              const ext = file.slice(file.lastIndexOf(".")).toLowerCase();
+              const mime: Record<string, string> = {
+                ".html": "text/html; charset=utf-8",
+                ".xml": "application/xml; charset=utf-8",
+                ".css": "text/css; charset=utf-8",
+                ".js": "application/javascript; charset=utf-8",
+                ".png": "image/png",
+                ".svg": "image/svg+xml",
+                ".webp": "image/webp",
+                ".jpg": "image/jpeg",
+                ".woff2": "font/woff2",
+              };
+              res.writeHead(200, { "Content-Type": mime[ext] || "application/octet-stream" });
+              res.end(req.method === "HEAD" ? undefined : await readFile(file));
+              return;
+            }
+            const notFound = resolve(baseDir, "learn/404.html");
+            res.writeHead(404, { "Content-Type": "text/html; charset=utf-8", "X-Robots-Tag": "noindex, nofollow" });
+            res.end(req.method === "HEAD" ? undefined : existsSync(notFound) ? await readFile(notFound) : "Not found");
+            return;
+          }
           if (siteRoute(url).kind === "missing" && (/\.[a-z0-9]+$/iu.test(url.pathname) ||
             /^\/(?:@|web\/|node_modules\/)/u.test(url.pathname))) return next();
           if (req.method !== "GET" && req.method !== "HEAD") return next();

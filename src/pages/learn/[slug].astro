@@ -1,0 +1,209 @@
+---
+import LearnLayout from "../../layouts/LearnLayout.astro";
+import data from "../../../.generated/learn.json";
+import { formatDate, relatedArticles } from "../../../scripts/lib/editorial.mjs";
+import { breadcrumbNode, LEARN_ORIGIN, personNode } from "../../../scripts/lib/site-meta.mjs";
+
+export function getStaticPaths() {
+  return data.articles.map((article) => ({
+    params: { slug: article.slug },
+    props: { article },
+  }));
+}
+
+const { article } = Astro.props;
+const category = data.categories.find((c) => c.slug === article.category);
+const sample = article.sampleSlug
+  ? data.samples.find((s) => s.slug === article.sampleSlug)
+  : null;
+const related = relatedArticles(article, data.articles);
+const toc = article.headings.filter((h) => h.level <= 3);
+const path = `/learn/${article.slug}/`;
+const url = LEARN_ORIGIN + path;
+const schema = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "BlogPosting",
+      headline: article.title,
+      name: article.title,
+      description: article.description,
+      url,
+      mainEntityOfPage: url,
+      image: LEARN_ORIGIN + article.cover.src,
+      datePublished: article.publishedDate,
+      ...(article.updatedDate && { dateModified: article.updatedDate }),
+      author: personNode(article.authorName, article.authorUrl),
+      publisher: personNode(article.authorName, article.authorUrl),
+    },
+    breadcrumbNode([
+      { name: "Learn", url: LEARN_ORIGIN + "/learn/" },
+      { name: category.name, url: `${LEARN_ORIGIN}/learn/category/${category.slug}/` },
+      { name: article.title, url },
+    ]),
+  ],
+};
+---
+<LearnLayout
+  title={article.seoTitle || article.title}
+  description={article.seoDescription || article.description}
+  path={path}
+  type="article"
+  image={article.cover.src}
+  imageAlt={article.cover.alt}
+  imageWidth={article.cover.width}
+  imageHeight={article.cover.height}
+  imageType={article.cover.type}
+  publishedDate={article.publishedDate}
+  modifiedDate={article.updatedDate}
+  authorName={article.authorName}
+  schema={schema}
+  articleSlug={article.slug}
+  articleCategory={article.category}
+  activeNav="guides"
+>
+  <article class="learn-article-wrap">
+    <nav class="learn-breadcrumb" aria-label="Breadcrumb">
+      <a href="/learn/">Learn</a>
+      <span aria-hidden="true">/</span>
+      <a href={`/learn/category/${category.slug}/`}>{category.name}</a>
+      <span aria-hidden="true">/</span>
+      <span>{article.title}</span>
+    </nav>
+
+    <header class="learn-article-intro">
+      <p class="learn-eyebrow"><a href={`/learn/category/${category.slug}/`}>{category.name}</a></p>
+      <h1>{article.title}</h1>
+      <p class="learn-deck">{article.description}</p>
+      <div class="learn-byline">
+        <a href={article.authorUrl}>{article.authorName}</a>
+        <span aria-hidden="true">·</span>
+        <time datetime={article.publishedDate}>Published {formatDate(article.publishedDate)}</time>
+        {article.updatedDate && article.updatedDate !== article.publishedDate && (
+          <>
+            <span aria-hidden="true">·</span>
+            <time datetime={article.updatedDate}>Updated {formatDate(article.updatedDate)}</time>
+          </>
+        )}
+        <span aria-hidden="true">·</span>
+        <span>{article.readingMinutes} min read</span>
+      </div>
+    </header>
+
+    <figure class="learn-cover">
+      <img
+        src={article.cover.src}
+        width={article.cover.width}
+        height={article.cover.height}
+        alt={article.cover.alt}
+        fetchpriority="high"
+        decoding="async"
+      />
+      {article.cover.caption && <figcaption>{article.cover.caption}</figcaption>}
+    </figure>
+
+    <div class="learn-article-grid">
+      {toc.length > 1 && (
+        <aside class="learn-toc" aria-label="On this page">
+          <div class="learn-desktop-toc">
+            <div class="learn-toc-title">On this page</div>
+            <ol>
+              {toc.map((h) => (
+                <li class:list={[h.level === 3 && "sub"]}>
+                  <a href={`#${h.id}`}>{h.title}</a>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <details class="learn-mobile-toc">
+            <summary>On this page</summary>
+            <ol>
+              {toc.map((h) => (
+                <li><a href={`#${h.id}`}>{h.title}</a></li>
+              ))}
+            </ol>
+          </details>
+        </aside>
+      )}
+
+      <div class="learn-prose">
+        <Fragment set:html={article.markdown.html} />
+
+        {article.ctaHref && (
+          <section class="learn-cta-box" aria-label="Try this in Resume AI">
+            <p class="learn-eyebrow">{sample ? "Editable synthetic sample" : "Next step"}</p>
+            <h2>{sample ? sample.roleLabel : "Try Resume AI"}</h2>
+            <p>
+              {sample
+                ? `${sample.description} Opens a fresh guest draft in this tab without overwriting existing resumes or requiring an account.`
+                : "Create, import, edit, and export a resume in the browser with no account required."}
+            </p>
+            <div class="learn-actions">
+              <a
+                class="learn-btn"
+                href={article.ctaHref}
+                data-learn-cta
+                data-sample-slug={article.sampleSlug || ""}
+                data-article-slug={article.slug}
+              >
+                {article.ctaLabel}
+              </a>
+              <a class="learn-btn learn-btn-outline" href="/learn/">Browse all guides</a>
+            </div>
+          </section>
+        )}
+
+        {article.sources.length > 0 && (
+          <section class="learn-sources">
+            <h2>Sources</h2>
+            <ul>
+              {article.sources.map((src) => (
+                <li>
+                  <a href={src.url}>{src.title}</a>
+                  {src.accessedDate && <span class="learn-meta"> (accessed {formatDate(src.accessedDate)})</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {related.length > 0 && (
+          <section class="learn-related">
+            <h2>Related guides</h2>
+            <ul>
+              {related.map((other) => (
+                <li><a href={`/learn/${other.slug}/`}>{other.title}</a></li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {article.tags.length > 0 && (
+          <ul class="learn-tags" aria-label="Topics">
+            {article.tags.map((tag) => <li>{tag}</li>)}
+          </ul>
+        )}
+      </div>
+
+      {article.ctaHref && (
+        <aside class="learn-rail-cta" aria-label="Editable sample">
+          <div class="learn-toc-title">{sample ? "Editable sample" : "Resume AI"}</div>
+          <strong>{sample ? sample.roleLabel : "Try the free editor"}</strong>
+          <p class="learn-meta" style="margin:0;line-height:1.45;">
+            {sample ? sample.provenance : "No sign-in needed for guest editing or PDF export."}
+          </p>
+          <a
+            class="learn-btn"
+            href={article.ctaHref}
+            data-learn-cta
+            data-sample-slug={article.sampleSlug || ""}
+            data-article-slug={article.slug}
+          >
+            {article.ctaLabel}
+          </a>
+          <span class="learn-meta">Guest draft · PDF, Word, or LaTeX export</span>
+        </aside>
+      )}
+    </div>
+  </article>
+</LearnLayout>

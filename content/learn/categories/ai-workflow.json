@@ -1,0 +1,5 @@
+{
+  "name": "AI Workflow",
+  "description": "Fact-grounded prompts, tailoring without fabrication, and connecting your own AI assistant via MCP.",
+  "order": 5
+}

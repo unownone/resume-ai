@@ -15,6 +15,9 @@ test("maps every Resume AI route to a site section", () => {
   assert.equal(getSiteSection("/resumes/draft_01/revisions/3"), "preview");
   assert.equal(getSiteSection("/templates"), "templates");
   assert.equal(getSiteSection("/knowledge"), "knowledge");
+  assert.equal(getSiteSection("/learn"), "learn");
+  assert.equal(getSiteSection("/learn/"), "learn");
+  assert.equal(getSiteSection("/learn/write-strong-resume-bullets/"), "learn");
   assert.equal(getSiteSection("/connect"), "connect");
   assert.equal(getSiteSection("/authorize"), "auth");
   assert.equal(getSiteSection("/r/ada-lovelace"), "published");

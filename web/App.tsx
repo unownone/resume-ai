@@ -36,6 +36,7 @@ import { WorkspaceContent } from "./WorkspaceContent.tsx";
 import { createEditorStore } from "./workspace-redux.ts";
 import { preferredScheme } from "./appearance.ts";
 import { captureAnalyticsEvent } from "./analytics.ts";
+import { getPublishedLearnSample } from "./learn-samples.ts";
 import Logo from "./Logo.tsx";
 type WorkspaceProps = {
   state: Workspace;
@@ -222,7 +223,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     writePreference("destiny-scheme", "paper");
     writePreference("resume-density", next.density);
   }
-  const [modal, setModal] = useState<WorkspaceModal | null>(entry.kind === "workspace" && entry.create ? { kind: "New draft" } : null),
+  const [modal, setModal] = useState<WorkspaceModal | null>(
+    entry.kind === "workspace" && entry.create && !entry.sample ? { kind: "New draft" } : null
+  ),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [error, setError] = useState("");
@@ -382,6 +385,40 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     const query = params.toString();
     window.history.replaceState(null, "", workspacePath("Editor", entry.draft) + (query ? "?" + query : "") + location.hash);
   }, [entry, drafts]);
+  const sampleHandled = useRef(false);
+  useEffect(() => {
+    if (sampleHandled.current) return;
+    if (entry.kind !== "workspace" || !entry.create || !entry.sample) return;
+    sampleHandled.current = true;
+    const sample = getPublishedLearnSample(entry.sample);
+    if (!sample) {
+      toast("That example is unavailable.");
+      setModal({ kind: "New draft" });
+      return;
+    }
+    if (!guest) {
+      setModal({ kind: "Open sample", sample });
+      return;
+    }
+    const targetFolder = folder?.id || folders[0]?.id;
+    if (!targetFolder) return;
+    void act(
+      "draft_save",
+      {
+        name: sample.draftName,
+        folderId: targetFolder,
+        children: structuredClone(sample.children),
+        design: structuredClone(sample.design),
+      },
+      (s) => {
+        captureAnalyticsEvent("resume_created", { source: "sample", sample_slug: sample.slug });
+        const created = s.drafts.at(-1);
+        open(created);
+        if (created) window.history.replaceState(null, "", workspacePath("Editor", created.id));
+      },
+      "Loaded sample as a fresh guest draft."
+    );
+  }, [entry, guest, folder?.id, folders]);
   function stage(next: ResumeDraft) {
     // Only clear the buffer when its contents match the same base revision.
     // A newer MCP/server revision must not erase the pending-conflict signal.
@@ -672,6 +709,27 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           result.applied.length ? "Applied: " + result.applied.map(f => f.category + ": " + f.text).join("; ") : "Draft created",
         );
       }
+      case "Open sample": {
+        const sample = modal.sample;
+        const targetFolder = folder?.id || folders[0]?.id;
+        if (!targetFolder) return;
+        return act(
+          "draft_save",
+          {
+            name: name || sample.draftName,
+            folderId: targetFolder,
+            children: structuredClone(sample.children),
+            design: structuredClone(sample.design),
+          },
+          (s) => {
+            captureAnalyticsEvent("resume_created", { source: "sample", sample_slug: sample.slug });
+            const created = s.drafts.at(-1);
+            open(created);
+            if (created) window.history.replaceState(null, "", workspacePath("Editor", created.id));
+          },
+          "Sample copied into a new private draft.",
+        );
+      }
       case "Fork resume":
         if (!modalDraft) return;
         return act(
@@ -829,6 +887,20 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               {facts.length > 0 && <Label className="row"><Checkbox name="applyFacts" defaultChecked /> Apply matching saved knowledge to this draft</Label>}
               {facts.length > 0 && <details><summary>Knowledge available for this draft ({contentFromFacts(facts).applied.length})</summary><ul>{contentFromFacts(facts).applied.map(f => <li key={f.id}><strong>{f.category}</strong>: {f.text}</li>)}</ul><small>Only entries that match a section are applied. Other entries remain in your knowledge base.</small></details>}
               {save("Create draft")}
+            </>
+          );
+        case "Open sample":
+          return (
+            <>
+              <p>
+                Create a fresh private copy of the synthetic sample{" "}
+                <strong>{modal.sample.roleLabel}</strong> in{" "}
+                <strong>{folder?.name || folders[0]?.name || "your workspace"}</strong>.
+                Existing resumes will not be changed.
+              </p>
+              {nameInput(modal.sample.draftName, "Resume name")}
+              <small>{modal.sample.provenance}</small>
+              {save("Create sample copy")}
             </>
           );
         case "Fork resume":

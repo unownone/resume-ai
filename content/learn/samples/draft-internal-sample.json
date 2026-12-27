@@ -1,0 +1,12 @@
+{
+  "title": "Internal draft fixture",
+  "status": "draft",
+  "roleLabel": "Draft Sample - Do Not Publish",
+  "careerStage": "Internal test",
+  "draftName": "SECRET_DRAFT_SAMPLE_LEAK_CHECK",
+  "description": "Negative-test fixture verifying draft samples never leak into public builds or browser manifests.",
+  "provenance": "Synthetic negative-test fixture.",
+  "rights": "Apache-2.0 synthetic fixture",
+  "designJson": "{\"font\":\"Inter\",\"size\":10,\"gap\":12,\"margin\":16,\"color\":\"#184de7\",\"align\":\"left\",\"paper\":\"A4\"}",
+  "childrenJson": "[{\"id\":\"header\",\"type\":\"header\",\"text\":\"Draft Person\",\"children\":[]}]"
+}

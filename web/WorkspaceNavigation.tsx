@@ -212,6 +212,16 @@ function NavigationFooter({
 }) {
   return (
     <div className="workspace-nav-footer">
+      <a
+        href="/learn/"
+        className="workspace-nav-item"
+        aria-label="Learn guides"
+        title={compact ? "Learn guides" : undefined}
+        onClick={() => dismiss?.()}
+      >
+        <BookOpen size={17} aria-hidden="true" />
+        {!compact && <span className="workspace-nav-label">Learn</span>}
+      </a>
       <Button
         type="button"
         variant="ghost"

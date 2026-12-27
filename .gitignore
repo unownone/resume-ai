@@ -1,5 +1,8 @@
 node_modules
 dist
+.astro
+.astro-learn-output
+.generated
 .env*
 !.env.example
 .dev.vars
