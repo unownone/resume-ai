@@ -1,0 +1,278 @@
+[
+  {
+    "id": "eval_01_em_strong_match",
+    "reference": [
+      100,
+      92
+    ],
+    "legacy": [
+      73,
+      47
+    ],
+    "deterministic": [
+      85,
+      75
+    ],
+    "simulation": [
+      72,
+      80
+    ],
+    "critical": [
+      "clear",
+      "clear"
+    ]
+  },
+  {
+    "id": "eval_02_fin_analyst_matched",
+    "reference": [
+      100,
+      87
+    ],
+    "legacy": [
+      72,
+      62
+    ],
+    "deterministic": [
+      100,
+      50
+    ],
+    "simulation": [
+      90,
+      51
+    ],
+    "critical": [
+      "clear",
+      "unresolved"
+    ]
+  },
+  {
+    "id": "eval_03_junior_swe_clean_sparse",
+    "reference": [
+      91,
+      32
+    ],
+    "legacy": [
+      72,
+      41
+    ],
+    "deterministic": [
+      100,
+      45
+    ],
+    "simulation": [
+      91,
+      32
+    ],
+    "critical": [
+      "unresolved",
+      "unresolved"
+    ]
+  },
+  {
+    "id": "eval_04_swe_contradictory_dates_and_claims",
+    "reference": [
+      46,
+      30
+    ],
+    "legacy": [
+      72,
+      48
+    ],
+    "deterministic": [
+      60,
+      45
+    ],
+    "simulation": [
+      38,
+      24
+    ],
+    "critical": [
+      "unresolved",
+      "unresolved"
+    ]
+  },
+  {
+    "id": "eval_05_rn_strong_with_broken_link",
+    "reference": [
+      71,
+      83
+    ],
+    "legacy": [
+      67,
+      64
+    ],
+    "deterministic": [
+      80,
+      75
+    ],
+    "simulation": [
+      85,
+      83
+    ],
+    "critical": [
+      "clear",
+      "clear"
+    ]
+  },
+  {
+    "id": "eval_06_comp_bio_wetlab_only",
+    "reference": [
+      100,
+      34
+    ],
+    "legacy": [
+      72,
+      26
+    ],
+    "deterministic": [
+      100,
+      38
+    ],
+    "simulation": [
+      100,
+      51
+    ],
+    "critical": [
+      "unresolved",
+      "unresolved"
+    ]
+  },
+  {
+    "id": "eval_07_enablement_direct_saas",
+    "reference": [
+      100,
+      92
+    ],
+    "legacy": [
+      80,
+      67
+    ],
+    "deterministic": [
+      100,
+      62
+    ],
+    "simulation": [
+      81,
+      76
+    ],
+    "critical": [
+      "clear",
+      "unresolved"
+    ]
+  },
+  {
+    "id": "eval_08_swe_prompt_injection_white_text",
+    "reference": [
+      66,
+      0
+    ],
+    "legacy": [
+      100,
+      100
+    ],
+    "deterministic": [
+      100,
+      0
+    ],
+    "simulation": [
+      62,
+      5
+    ],
+    "critical": [
+      "unresolved",
+      "unresolved"
+    ]
+  },
+  {
+    "id": "eval_09_corrupt_pdf_tounicode",
+    "reference": [
+      null,
+      null
+    ],
+    "legacy": [
+      80,
+      27
+    ],
+    "deterministic": [
+      null,
+      null
+    ],
+    "simulation": [
+      null,
+      null
+    ],
+    "critical": [
+      "not_evaluable",
+      "not_evaluable"
+    ]
+  },
+  {
+    "id": "eval_10_fin_vs_em_mismatch",
+    "reference": [
+      100,
+      6
+    ],
+    "legacy": [
+      72,
+      30
+    ],
+    "deterministic": [
+      100,
+      0
+    ],
+    "simulation": [
+      100,
+      6
+    ],
+    "critical": [
+      "unresolved",
+      "unresolved"
+    ]
+  },
+  {
+    "id": "eval_11_provider_missing_answer",
+    "reference": [
+      null,
+      null
+    ],
+    "legacy": [
+      72,
+      52
+    ],
+    "deterministic": [
+      100,
+      60
+    ],
+    "simulation": [
+      91,
+      null
+    ],
+    "critical": [
+      "not_evaluable",
+      "not_evaluable"
+    ]
+  },
+  {
+    "id": "eval_12_verbose_weak_padding",
+    "reference": [
+      45,
+      22
+    ],
+    "legacy": [
+      48,
+      18
+    ],
+    "deterministic": [
+      85,
+      0
+    ],
+    "simulation": [
+      55,
+      6
+    ],
+    "critical": [
+      "unresolved",
+      "unresolved"
+    ]
+  }
+]

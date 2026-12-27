@@ -25,7 +25,7 @@ function judge(overrides = {}) {
     match: [
       { id: 'must-ts', rating: 1, evidence: [{ blockId: 'b2', start: 0, end: 10, quote: 'TypeScript' }] },
       { id: 'work-reporting', rating: 3, evidence: [span] },
-      { id: 'pref-cloud', state: 'not_applicable', evidence: [] },
+      { id: 'pref-cloud', state: 'not_applicable', rationale: 'Outside the confirmed scope', evidence: [] },
     ], ...overrides };
   return {
     evaluateQuality: async () => ({ providerId: 'fixture', modelId: 'fixture-v1', quality: base.quality }),
@@ -54,7 +54,7 @@ test('ambiguous evidence carries a score interval and does not become a confirme
   const result = await reviewResume(input, judge({ match: [
     { id: 'must-ts', state: 'ambiguous', rating: 2, upperRating: 4, evidence: [span] },
     { id: 'work-reporting', rating: 3, evidence: [span] },
-    { id: 'pref-cloud', state: 'not_applicable', evidence: [] },
+    { id: 'pref-cloud', state: 'not_applicable', rationale: 'Outside the confirmed scope', evidence: [] },
   ] }));
   assert.equal(result.criticalRequirementStatus, 'unresolved');
   assert.deepEqual(result.match.dimensions[0].interval, { low: 50, high: 100 });
@@ -79,9 +79,9 @@ test('positive ratings require exact visible spans; mandatory criteria cannot be
   ] });
   await assert.rejects(reviewResume(input, noEvidence), /provider_failed/);
   const mandatoryNA = judge({ match: [
-    { id: 'must-ts', state: 'not_applicable', evidence: [] },
+    { id: 'must-ts', state: 'not_applicable', rationale: 'Outside the confirmed scope', evidence: [] },
     { id: 'work-reporting', rating: 3, evidence: [span] },
-    { id: 'pref-cloud', state: 'not_applicable', evidence: [] },
+    { id: 'pref-cloud', state: 'not_applicable', rationale: 'Outside the confirmed scope', evidence: [] },
   ] });
   await assert.rejects(reviewResume(input, mandatoryNA), /provider_failed/);
 });
@@ -90,7 +90,7 @@ test('contradiction remains unresolved and an explicitly below-minimum mandatory
   const contradictory = judge({ match: [
     { id: 'must-ts', state: 'contradictory', rating: 4, evidence: [span] },
     { id: 'work-reporting', rating: 3, evidence: [span] },
-    { id: 'pref-cloud', state: 'not_applicable', evidence: [] },
+    { id: 'pref-cloud', state: 'not_applicable', rationale: 'Outside the confirmed scope', evidence: [] },
   ] });
   const unresolved = await reviewResume(input, contradictory);
   assert.equal(unresolved.criticalRequirementStatus, 'unresolved');
@@ -98,7 +98,7 @@ test('contradiction remains unresolved and an explicitly below-minimum mandatory
   const below = judge({ match: [
     { id: 'must-ts', state: 'demonstrated_below_minimum', rating: 2, evidence: [span] },
     { id: 'work-reporting', rating: 3, evidence: [span] },
-    { id: 'pref-cloud', state: 'not_applicable', evidence: [] },
+    { id: 'pref-cloud', state: 'not_applicable', rationale: 'Outside the confirmed scope', evidence: [] },
   ] });
   assert.equal((await reviewResume(input, below)).criticalRequirementStatus, 'gap');
 });
@@ -118,4 +118,18 @@ test('rounding helper uses ties to even', () => {
   assert.equal(roundHalfToEven(2.5), 2);
   assert.equal(roundHalfToEven(3.5), 4);
   assert.equal(roundHalfToEven(3.49), 3);
+});
+
+test('coverage distinguishes evaluated absence from evidence and rejects hidden provider fields', async () => {
+  const response = await judge().evaluateMatch();
+  response.match[0] = { id: 'must-ts', state: 'not_evidenced', rating: 0, evidence: [] };
+  const result = await reviewResume(input, judge(response));
+  assert.equal(result.match.weightedProcessCoverage, 1);
+  assert.equal(result.match.supportedEvidenceCoverage, 25 / 70);
+  assert.equal(result.match.perDimensionEntropyAndVariance, null);
+  response.match[0].unexpected = 'private provider data';
+  await assert.rejects(reviewResume(input, judge(response)), /provider_failed/);
+  delete response.match[0].unexpected;
+  delete response.match[2].rationale;
+  await assert.rejects(reviewResume(input, judge(response)), /provider_failed/);
 });

@@ -1,4 +1,5 @@
 /** Portable, deterministic Resume AI v2 review core. It has no provider or storage dependency. */
+import { z } from "zod";
 import scoringContract from "./review-engine/contract.json" with { type: "json" };
 
 export const RUBRIC_VERSION = "2.0.0-draft" as const;
@@ -113,8 +114,8 @@ export interface ReviewResult {
   providerId: string;
   modelId: string;
   status: "complete" | "incomplete" | "provider_failed";
-  quality: { score: number | null; dimensions: DimensionResult[] };
-  match: { score: number | null; dimensions: DimensionResult[] } | null;
+  quality: ScoreSummary;
+  match: ScoreSummary | null;
   criticalRequirementStatus: CriticalStatus;
   unresolvedMandatoryIds: string[];
   /** v1 evaluates only the editor tree and never infers export health. */
@@ -128,7 +129,7 @@ const allowedStates = new Set<EvidenceState>([
 ]);
 function assertInput(input: ReviewInput): void {
   if (!input || !input.revision || typeof input.revision.id !== "string" || !input.revision.id ||
-      typeof input.revision.hash !== "string" || !input.revision.hash || !Array.isArray(input.revision.blocks)) {
+      typeof input.revision.hash !== "string" || !input.revision.hash || !Array.isArray(input.revision.blocks) || !input.revision.blocks.length) {
     throw new Error("invalid_revision");
   }
   const ids = new Set<string>();
@@ -140,18 +141,32 @@ function assertInput(input: ReviewInput): void {
     ids.add(block.id);
   }
   if (input.job) {
-    if (typeof input.job.hash !== "string" || !input.job.hash || !Array.isArray(input.job.criteria)) throw new Error("invalid_frozen_job");
+    if (typeof input.job.hash !== "string" || !input.job.hash || !Array.isArray(input.job.criteria) || !input.job.criteria.length || input.job.criteria.length > 100) throw new Error("invalid_frozen_job");
     const cids = new Set<string>();
     for (const c of input.job.criteria) {
-      if (!c || !c.id || cids.has(c.id) || !c.text || !MATCH_DIMENSIONS.some(d => d.id === c.dimension) ||
-          (c.importance !== undefined && (!Number.isFinite(c.importance) || c.importance <= 0))) throw new Error("invalid_job_criterion");
+      if (!c || (c.threshold !== undefined && (!Number.isInteger(c.threshold) || c.threshold < 1 || c.threshold > 4)) || !c.id || cids.has(c.id) || !c.text || !MATCH_DIMENSIONS.some(d => d.id === c.dimension) ||
+          (c.importance !== undefined && (!Number.isFinite(c.importance) || c.importance <= 0 || c.importance > 1000000))) throw new Error("invalid_job_criterion");
       cids.add(c.id);
     }
   }
 }
 
+const answerSchema = z.strictObject({
+  id: z.string().min(1).max(100),
+  state: z.string().optional(),
+  rating: z.number().optional(),
+  upperRating: z.number().optional(),
+  rationale: z.string().trim().min(1).max(2000).optional(),
+  evidence: z.array(z.strictObject({
+    blockId: z.string().min(1).max(120), start: z.number(), end: z.number(),
+    quote: z.string().min(1).max(10000),
+  })).max(32),
+});
+
 function verifyAssessments(expected: string[], answers: CriterionAssessment[], blocks: VisibleBlock[]): Map<string, CriterionAssessment> {
-  if (!Array.isArray(answers)) throw new Error("provider_failed");
+  const parsed = z.array(answerSchema).length(expected.length).safeParse(answers);
+  if (!parsed.success) throw new Error("provider_failed");
+  answers = parsed.data as CriterionAssessment[];
   const byId = new Map<string, CriterionAssessment>();
   const blockById = new Map(blocks.map(b => [b.id, b]));
   for (const a of answers) {
@@ -159,7 +174,10 @@ function verifyAssessments(expected: string[], answers: CriterionAssessment[], b
     if (a.state === "not_applicable" || a.state === "input_incomplete" || a.state === "provider_failed") {
       if (a.rating !== undefined) throw new Error("provider_failed");
     } else if (!Number.isInteger(a.rating) || a.rating! < 0 || a.rating! > 4) throw new Error("provider_failed");
-    if (a.state === "not_evidenced" && a.rating !== 0) throw new Error("provider_failed");
+    if (a.state !== "ambiguous" && a.upperRating !== undefined) throw new Error("provider_failed");
+    if (a.state === "not_applicable" && !a.rationale) throw new Error("provider_failed");
+    if (a.state === "demonstrated_below_minimum" && !a.evidence.length) throw new Error("provider_failed");
+    if (a.state === "not_evidenced" && (a.rating !== 0 || a.evidence.length)) throw new Error("provider_failed");
     if (a.state === "demonstrated_below_minimum" && a.rating! > 2) throw new Error("provider_failed");
     if (a.state === "ambiguous" && (!Number.isInteger(a.upperRating) || a.upperRating! < a.rating! || a.upperRating! > 4)) throw new Error("provider_failed");
     if (a.rating !== undefined && a.rating > 0 && a.evidence.length === 0) throw new Error("provider_failed");
@@ -187,8 +205,41 @@ function calculate(dimensions: DimensionResult[]): number | null {
   if (!weight) return null;
   return roundHalfToEven(applicable.reduce((sum, d) => sum + d.weight * d.rating! * 25, 0) / weight);
 }
+interface ScoreSummary {
+  score: number | null;
+  dimensions: DimensionResult[];
+  weightedProcessCoverage: number | null;
+  supportedEvidenceCoverage: number | null;
+  ambiguityInterval: { low: number; high: number } | null;
+  // No calibrated distributions are available for choice-only judges.
+  perDimensionEntropyAndVariance: null;
+}
+
+function summarize(score: number | null, dimensions: DimensionResult[]): ScoreSummary {
+  const applicable = dimensions.filter(d => d.state !== "not_applicable");
+  const total = applicable.reduce((sum, d) => sum + d.weight, 0);
+  function coverage(predicate: (a: CriterionAssessment) => boolean) {
+    if (!total) return null;
+    return applicable.reduce((sum, d) => {
+      const items = (d.assessments ?? []).filter(a => a.state !== "not_applicable");
+      const weight = items.reduce((v, a) => v + a.weight, 0);
+      const covered = items.reduce((v, a) => v + (predicate(a) ? a.weight : 0), 0);
+      return sum + (weight ? d.weight * covered / weight : 0);
+    }, 0) / total;
+  }
+  const high = () => roundHalfToEven(applicable.reduce((sum, d) =>
+    sum + d.weight * (d.interval?.high ?? d.score!), 0) / total);
+  return { score, dimensions,
+    weightedProcessCoverage: coverage(a => a.state !== "input_incomplete" && a.state !== "provider_failed"),
+    supportedEvidenceCoverage: coverage(a => !!a.evidence.length && a.state !== "contradictory" && a.rating !== undefined),
+    ambiguityInterval: score === null ? null : { low: score, high: high() },
+    perDimensionEntropyAndVariance: null,
+  };
+}
+
 function resultFor(id: string, weight: number, a: CriterionAssessment): DimensionResult {
-  const result: DimensionResult = { id, weight, state: a.state ?? "complete", evidence: a.evidence };
+  const result: DimensionResult = { id, weight, state: a.state ?? "complete", evidence: a.evidence,
+    assessments: [{ ...a, dimension: id, weight: 1 }] };
   if (a.state === "contradictory") return result;
   if (a.rating !== undefined) {
     result.rating = a.rating;
@@ -235,6 +286,7 @@ export async function reviewResume(input: ReviewInput, judge: CriterionJudge): P
   if (snapshot(input) !== originalInput) throw new Error("provider_failed");
   if (!response || typeof response.providerId !== "string" || !response.providerId || typeof response.modelId !== "string" || !response.modelId) throw new Error("provider_failed");
   const qualityMap = verifyAssessments(QUALITY_DIMENSIONS.map(d => d.id), response.quality, input.revision.blocks);
+  if (response.quality.some(a => a.state === "not_applicable")) throw new Error("provider_failed");
   const qualityDimensions = QUALITY_DIMENSIONS.map(d => resultFor(d.id, d.weight, qualityMap.get(d.id)!));
   let matchDimensions: DimensionResult[] = [];
   let criticalRequirementStatus: CriticalStatus = "none_declared";
@@ -271,7 +323,11 @@ export async function reviewResume(input: ReviewInput, judge: CriterionJudge): P
         assessments: itemResults.map(({ c, a }) => ({ ...a, dimension: c.dimension, weight: c.importance ?? 1 })) };
     });
     // retain raw weighted dimension ratings; round only the final overall score
-    matchDimensions = evaluated.map(d => ({ ...d, rating: d.rating === undefined ? undefined : d.rating }));
+    matchDimensions = evaluated.map(d => ({
+      ...d, assessments: criteria.filter(c => c.dimension === d.id).map(c => ({
+        ...matchMap.get(c.id)!, dimension: c.dimension, weight: c.importance ?? 1,
+      })),
+    }));
     const mandatory = criteria.filter(c => c.dimension === "mandatory_requirements" || c.mandatory);
     if (mandatory.length) {
       let confirmedGap = false;
@@ -294,8 +350,8 @@ export async function reviewResume(input: ReviewInput, judge: CriterionJudge): P
     rubricVersion: RUBRIC_VERSION, parserVersion: PARSER_VERSION, revisionId: input.revision.id,
     resumeRevisionHash: input.revision.hash, ...(input.job ? { jdLensHash: input.job.hash } : {}),
     providerId: response.providerId, modelId: response.modelId, status,
-    quality: { score: qualityScore, dimensions: qualityDimensions },
-    match: input.job ? { score: matchScore, dimensions: matchDimensions } : null,
+    quality: summarize(qualityScore, qualityDimensions),
+    match: input.job ? summarize(matchScore, matchDimensions) : null,
     criticalRequirementStatus, unresolvedMandatoryIds,
     artifactIntegrity: { status: "unverified", format: null, digest: null, tested: "editor_revision_only" },
     editorChecks: editorChecks(input.revision.blocks),

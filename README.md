@@ -155,3 +155,7 @@ Resume AI is part of a set of independent tools from [ikr.one](https://ikr.one/)
 Original Resume AI code and the original bundled Destiny code are licensed under [Apache-2.0](LICENSE). Third-party assets retain their respective licenses; see [NOTICE](NOTICE).
 
 Made with love by [ikr.one](https://ikr.one/).
+
+### Candidate self-review backend (IKR-81, disabled)
+
+The approved working rubric measures general quality independently of an optional job description. It evaluates an exact visible editor revision. Export integrity remains unverified. The browser's local evidence checker remains available. Hosted scoring, automatic edits, publishing and employer ranking are outside this release. The next milestone is [independent validation and staging](docs/engineering/review-engine.md).
