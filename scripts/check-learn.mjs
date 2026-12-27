@@ -49,6 +49,14 @@ for (const file of await readdir(articleDir)) {
 
 // Draft-leak negative tests for samples.
 const sampleDir = resolve(root, "content/learn/samples");
+const assetsDir = resolve(dist, "assets");
+const jsBundleEntries = existsSync(assetsDir)
+  ? await Promise.all(
+      (await readdir(assetsDir))
+        .filter((f) => f.endsWith(".js"))
+        .map(async (f) => [`assets/${f}`, await readFile(resolve(assetsDir, f), "utf8")])
+    )
+  : [];
 for (const file of await readdir(sampleDir)) {
   if (!file.endsWith(".json")) continue;
   const entry = JSON.parse(await readFile(resolve(sampleDir, file), "utf8"));
@@ -61,8 +69,12 @@ for (const file of await readdir(sampleDir)) {
     ["sitemap", sitemap],
     ["RSS", rss],
     ["llms.txt", llms],
+    ...jsBundleEntries,
   ]) {
     assert(!body.includes(slug), `Draft sample leaked into ${label}: ${slug}`);
+    if (entry.draftName) {
+      assert(!body.includes(entry.draftName), `Draft sample name leaked into ${label}: ${entry.draftName}`);
+    }
   }
 }
 

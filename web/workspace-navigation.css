@@ -196,6 +196,9 @@
   box-shadow: none;
   white-space: nowrap;
 }
+.shell a.workspace-nav-item {
+  text-decoration: none;
+}
 .shell .workspace-nav-item[data-active] {
   background: var(--selection);
   color: var(--primary);

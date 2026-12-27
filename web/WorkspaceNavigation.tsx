@@ -24,6 +24,7 @@ import {
   FileText,
   Folder,
   FolderTree,
+  GraduationCap,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -212,16 +213,21 @@ function NavigationFooter({
 }) {
   return (
     <div className="workspace-nav-footer">
-      <a
-        href="/learn/"
+      <Button
+        asChild
+        variant="ghost"
         className="workspace-nav-item"
-        aria-label="Learn guides"
-        title={compact ? "Learn guides" : undefined}
-        onClick={() => dismiss?.()}
       >
-        <BookOpen size={17} aria-hidden="true" />
-        {!compact && <span className="workspace-nav-label">Learn</span>}
-      </a>
+        <a
+          href="/learn/"
+          aria-label="Learn guides"
+          title={compact ? "Learn guides" : undefined}
+          onClick={() => dismiss?.()}
+        >
+          <GraduationCap size={17} aria-hidden="true" />
+          {!compact && <span className="workspace-nav-label">Learn</span>}
+        </a>
+      </Button>
       <Button
         type="button"
         variant="ghost"

@@ -1,5 +1,5 @@
 import { isHistoricalFontAsset } from "./packages/fonts/historical.ts";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { isLearnPath } from "./server/learn-route.ts";
 import { sitePage } from "./server/pages.ts";
@@ -138,6 +138,42 @@ export default defineConfig(({ command, mode }) => ({
   },
   preview: {headers:{"Content-Security-Policy":"frame-ancestors 'none'","Referrer-Policy":"no-referrer"}},
   plugins: [{
+    name: "learn-samples",
+    resolveId(id) {
+      if (id === "virtual:learn-samples") return "\0virtual:learn-samples";
+    },
+    async load(id) {
+      if (id !== "\0virtual:learn-samples") return;
+      const dir = resolve(process.cwd(), "content/learn/samples");
+      const out: Record<string, unknown> = {};
+      if (existsSync(dir)) {
+        const files = (await readdir(dir)).filter((f) => f.endsWith(".json")).sort();
+        for (const file of files) {
+          const slug = file.slice(0, -5);
+          if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(slug)) continue;
+          const entry = JSON.parse(await readFile(resolve(dir, file), "utf8"));
+          if (entry?.status !== "published") continue;
+          const design = typeof entry.designJson === "string" ? JSON.parse(entry.designJson) : entry.design;
+          const children = typeof entry.childrenJson === "string" ? JSON.parse(entry.childrenJson) : entry.children;
+          if (!design || typeof design.font !== "string" || !Array.isArray(children) || !children.length) continue;
+          out[slug] = {
+            slug,
+            title: entry.title || entry.roleLabel,
+            status: "published",
+            roleLabel: String(entry.roleLabel || "").trim(),
+            careerStage: String(entry.careerStage || "").trim(),
+            draftName: String(entry.draftName || "").trim(),
+            description: String(entry.description || "").trim(),
+            provenance: String(entry.provenance || "").trim(),
+            rights: String(entry.rights || "").trim(),
+            design,
+            children,
+          };
+        }
+      }
+      return `export default ${JSON.stringify(out)};`;
+    },
+  }, {
     name: "isolate-resume-paper",
     enforce: "pre",
     transform(css, id) {

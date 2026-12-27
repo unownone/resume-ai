@@ -1,4 +1,4 @@
-import rawSamples from "../.generated/learn-samples.json";
+import rawSamples from "virtual:learn-samples";
 import type { ResumeDesign, ResumeNode } from "../packages/domain/types.ts";
 
 export interface LearnSample {
