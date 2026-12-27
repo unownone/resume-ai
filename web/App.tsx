@@ -1477,6 +1477,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         {page === "Agent access" && (
           <div className="stack">
             <AiStart copy={copy} />
+            <a href="https://ikr.one/skills/resume-ai/" target="_blank" rel="noreferrer">Browse skills and installation steps</a>
             <h3>Connect a hosted MCP client</h3>
             <p>
               Paste the server address into your client, then sign in and review
@@ -1741,7 +1742,6 @@ function AiStart({copy}: {copy: (text: string) => Promise<void>}) {
             <a href={marketplace} target="_blank" rel="noreferrer">github.com/unownone/skills</a>
             <Button type="button" variant="link" onClick={() => copy(marketplace)}>Copy repository URL</Button>
           </div>
-          <a href="https://ikr.one/skills/resume-ai/" target="_blank" rel="noreferrer">Browse skills and installation steps</a>
         </AccordionContent>
       </AccordionItem>
     </Accordion>
