@@ -256,3 +256,36 @@ test("portable TeX combines a verified root inline heading in editable native fl
  assert.doesNotMatch(fallback,/ResumeAIInlineHeading/);
  assert.match(fallback,/\\ResumeAISection\{Next heading\}/);
 });
+
+test("LaTeX exports tabWidth makebox, emphasisFont with bfseries fallback, borderless hyperref, and bundles emphasisFont", async () => {
+  const { latexZip } = await import("./index.ts");
+  const { portableReferencedFamilies } = await import("./portable-fonts.ts");
+  const { readTexZip } = await import("./project-import.ts");
+  const draft = {
+    design: {
+      font: "Noto Sans", size: 10.5, gap: 5, margin: 10, color: "#d05a42", align: "left", paper: "A4",
+      typography: { emphasisFont: "Space Grotesk", underlineLinks: false },
+    },
+    children: [
+      { id: "hdr", type: "header", text: "Casey Example", typography: { align: "center", size: 24, color: "#000000" } },
+      { id: "cnt", type: "contact", text: "casey@example.test", typography: { align: "center", size: 10.5, color: "#000000" }, richText: [{ text: "casey@example.test", href: "mailto:casey@example.test", color: "#d05a42" }] },
+      { id: "emp", type: "experience", text: "Northwind Fictional", dates: "2022–2025", typography: { font: "Noto Sans", size: 10.5, color: "#000000" } },
+      { id: "kv", type: "paragraph", text: "Languages\tTypeScript, Go", typography: { font: "Noto Sans", size: 10.5, tabWidth: 97, color: "#000000" }, richText: [{ text: "Languages", bold: true }, { text: "\tTypeScript, Go" }] },
+      { id: "proj", type: "paragraph", text: "Toolkit", trailingDetail: { text: "toolkit.example.test", href: "https://toolkit.example.test", typography: { font: "Noto Sans", size: 10.5, color: "#d05a42" } } },
+    ],
+  };
+  assert.deepEqual(portableReferencedFamilies(draft), ["Noto Sans", "Space Grotesk"]);
+  const plainTex = latex(draft);
+  assert.match(plainTex, /\\makebox\[97bp\]\[l\]\{\{\\fontspec\{Space Grotesk\}\\bfseries Languages\}\}TypeScript, Go/);
+  assert.match(plainTex, /Northwind Fictional\\hfill \{.*2022–2025\}/);
+  assert.match(plainTex, /\\href\{https:\/\/toolkit\.example\.test\}\{\\ResumeAIRunSize\{10\.5bp\}\{\\textcolor\[HTML\]\{D05A42\}\{toolkit\.example\.test\}\}\}/);
+  const zipFiles = await readTexZip(latexZip(draft));
+  const portableTex = new TextDecoder().decode(zipFiles.get("main.tex"));
+  assert.match(portableTex, /pdfborder=\{0 0 0\}/);
+  assert.match(portableTex, /\\makebox\[97bp\]\[l\]\{\{\\ResumeAIFace/);
+  assert.match(portableTex, /\\ResumeAIEmployer\{Northwind Fictional\}\{/);
+  // Multi-line tab text must skip makebox safely
+  const multiLine = { ...draft, children: [{ id: "m", type: "paragraph", text: "A\tB\nC", typography: { tabWidth: 97 } }] };
+  assert.doesNotMatch(latex(multiLine), /\\makebox\[97bp\]/);
+});
+

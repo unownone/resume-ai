@@ -59,6 +59,7 @@ import { proposePdfGroups,applyPdfGroup } from "./pdf-group-review.ts";
 import { uniformPdfPaper } from "./import-paper.ts";
 import { correctImport,importCounts,reviewFinding,importWarningKey,ImportOutcomeUnknown,pdfSourceNotice } from "./import-review.ts";
 import type { ReviewCorrection } from "./import-review.ts";
+import { autoStructurePdfImport, type AutoStructuredPdfResult } from "./pdf-auto-structure.ts";
 import Preview,{captureParagraphMetrics,captureRegionParagraphMetrics,type RegionParagraphMetric} from "./Preview.tsx";
 
 type Candidate = { evidence:Evidence;provenance:ReturnType<typeof match>["provenance"];children:ResumeNode[]; design:Partial<ResumeDesign>; warnings:ImportWarning[]; detail:string; paperBasis?:"tex-declared"|"pdf-measured" };
@@ -68,7 +69,7 @@ const schema=z.strictObject(importEvidence);
 const stagedChildren=childrenSchema(z.strictObject({}));
 const stages=["Choose file","Read","Match","Review"] as const;
 const ReviewPreview=memo(Preview);
-const kinds=["header","heading","experience-heading","employer","role","paragraph","bullet"] as const;
+const kinds=["header","contact","heading","experience-heading","employer","role","paragraph","bullet"] as const;
 function sourceLabel(issue:TexProjectIssue){return issue.file+":"+issue.line+": "+issue.message;}
 function match(input:Evidence) {
   const result=stageImport(schema.parse(input));
@@ -118,7 +119,8 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [acceptedPitch,setAcceptedPitch]=useState("");
   const [continuations,setContinuations]=useState<ContinuationPair[]>([]);
   const [preserveInset,setPreserveInset]=useState(false),[adjustInset,setAdjustInset]=useState<string|null>(null);
-  const clearPdfReview=()=>{setAcceptedHistorical("");setExplicitHistorical(null);setAcceptedSides("");setAcceptedPitch("");setAcceptedDateFace("");setDatePairs([]);setDetailPairs([]);setContinuations([]);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);};
+  const [autoPdf,setAutoPdf]=useState<AutoStructuredPdfResult|null>(null);
+  const clearPdfReview=()=>{setAutoPdf(null);setAcceptedHistorical("");setExplicitHistorical(null);setAcceptedSides("");setAcceptedPitch("");setAcceptedDateFace("");setDatePairs([]);setDetailPairs([]);setContinuations([]);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);};
   const [restaged,setRestaged]=useState(false);
   const [paperWarning,setPaperWarning]=useState<string|undefined>(undefined);
   useEffect(()=>()=>active.current?.abort(),[]);
@@ -156,11 +158,12 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     setBusy(true);setError("");setStage(1);setCandidate(null);setAccept(false);setConfirmReplace(false);setPdfSource(null);setTexSource(null);clearTexReview();clearPdfReview();
     const signal=controller.signal;
     try{
-      let input:unknown,detail="Extracted evidence JSON",nextDesign={...design},paperBasis:Candidate["paperBasis"];
+      let input:unknown,detail="Extracted evidence JSON",nextDesign={...design},paperBasis:Candidate["paperBasis"],extractedPdf:PdfFontEvidence|null=null;
       if(/\.pdf$/iu.test(file.name)){
         const {extractBrowserPdfEvidence}=await import("./pdf-import.ts");
         const pdf=await extractBrowserPdfEvidence(file,{signal});
         signal.throwIfAborted();
+        extractedPdf=pdf;
         setPdfSource(pdf);detail=pdf.pages.length+" PDF source pages";input=pdf.evidence;
         const paper=uniformPdfPaper(pdf.pages);if(paper){nextDesign={...nextDesign,paper};paperBasis="pdf-measured";}
       }else if(/\.(tex|zip)$/iu.test(file.name)){
@@ -194,6 +197,16 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       const paper=paperBasis?nextDesign.paper:undefined;
       if(paper!==paperProposal.current)setPreservePaper(false);
       paperProposal.current=paper;
+      if(extractedPdf){
+        const autoResult=autoStructurePdfImport(extractedPdf,nextDesign);
+        const s=autoResult.summary;
+        const shouldAuto=s.applied&&(Boolean(s.bodyFont)||s.sections>=2||s.keyValues>0||s.continuations>0||s.bullets>0);
+        if(shouldAuto){
+          setAutoPdf(autoResult);
+          if(autoResult.design.font)setReviewFont(autoResult.design.font);
+          if(autoResult.design.paper)setPreservePaper(true);
+        }
+      }
       setCandidate({evidence:reviewed,provenance:reviewedResult.provenance,children:reviewedResult.children,design:nextDesign,warnings:reviewedResult.warnings,detail,paperBasis});setStage(3);
     }catch(e){if(!signal.aborted)setError(e instanceof Error?e.message:"Unable to read this file.");}
     finally{if(!signal.aborted)setBusy(false);}
@@ -204,7 +217,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     try{
       const next=correctImport(reviewEvidence,correction);
       const result=match(next);
-      clearTexReview();setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});
+      setAutoPdf(null);clearTexReview();setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});
       setAccept(false);setConfirmReplace(false);setError("");
     }catch(e){setError(e instanceof Error?e.message:"Could not correct this row.");}
   }
@@ -219,7 +232,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     try{
       const next=restore?detachPdfRoleDate(pdfSource,reviewEvidence,pair):attachPdfRoleDate(pdfSource,reviewEvidence,pair);
       const result=match(next);
-      setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});
+      setAutoPdf(null);setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});
       setDatePairs(previous=>restore?previous.filter(p=>p.roleSourceId!==pair.roleSourceId):[...previous,pair]);
       setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);setError("");
     }catch(e){setError(e instanceof Error?e.message:"Could not review source date.");}
@@ -229,7 +242,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     try{
       const next=restore?detachPdfTrailingDetail(pdfSource,reviewEvidence,pair):attachPdfTrailingDetail(pdfSource,reviewEvidence,pair);
       const result=match(next);
-      setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});
+      setAutoPdf(null);setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});
       setDetailPairs(previous=>restore?previous.filter(p=>p.labelSourceId!==pair.labelSourceId):[...previous,pair]);
       setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);setError("");
     }catch(e){setError(e instanceof Error?e.message:"Could not review the source right-side detail.");}
@@ -239,7 +252,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     try{
       const next=restore?detachPdfContinuation(pdfSource,reviewEvidence,pair):attachPdfContinuation(pdfSource,reviewEvidence,pair);
       const result=match(next);
-      setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});
+      setAutoPdf(null);setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});
       setContinuations(previous=>restore?previous.filter(p=>p.firstSourceId!==pair.firstSourceId):[...previous,pair]);
       setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);setError("");
     }catch(e){setError(e instanceof Error?e.message:"Could not review source continuation.");}
@@ -248,14 +261,14 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     if(!pdfSource||!reviewEvidence||!candidate||busy||outcomeUnknown)return;
     try{
       const next=applyPdfGroup(pdfSource,reviewEvidence,proposal),result=match(next);
-      setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});
+      setAutoPdf(null);setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});
       setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);
     }catch(e){setError(e instanceof Error?e.message:"Could not review source grouping.");}
   }
   function reviewRegionGroup(proposal:PdfRegionGroup){
     if(!pdfSource||!reviewEvidence||!candidate||busy||outcomeUnknown)return;
     try{const next=applyPdfRegionGroup(pdfSource,reviewEvidence,proposal),result=match(next);
-      setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);
+      setAutoPdf(null);setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);
     }catch(e){setError(e instanceof Error?e.message:"Source region grouping could not be reviewed.");}
   }
   const groupingProposals=useMemo(()=>pdfSource&&reviewEvidence?proposePdfGroups(pdfSource,reviewEvidence):[],[pdfSource,reviewEvidence]);
@@ -872,18 +885,20 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   async function create(){
     if(!candidate||applyBlocked||committing.current)return;
     committing.current=true;setBusy(true);setError("");
-    try{await apply({name:replace?replacement!.name:name.trim(),folderId:replace?replacement!.folderId:folderId,children:spacingChildren!,design:spacingDesign!},replace?replacement!:undefined);}
+    const outChildren=autoPdf?.children??spacingChildren!;
+    const outDesign=autoPdf?.design??spacingDesign!;
+    try{await apply({name:replace?replacement!.name:name.trim(),folderId:replace?replacement!.folderId:folderId,children:outChildren,design:outDesign},replace?replacement!:undefined);}
     catch(e){if(e instanceof ImportOutcomeUnknown)setOutcomeUnknown(true);setError(e instanceof Error?e.message:"Could not create resume.");setBusy(false);}
     finally{committing.current=false;}
   }
   const state=busy?"loading":outcomeUnknown?"blocked":error?"retry":candidate?(!accept?"warning":"success"):"empty";
-  const counts=useMemo(()=>candidate?importCounts(candidate.children):null,[candidate]);
+  const counts=useMemo(()=>candidate?importCounts(autoPdf?.children??candidate.children):null,[candidate,autoPdf]);
   const missingPaths=useMemo(()=>[...new Set(issues.filter(issue=>issue.kind!=="unsupported"&&issue.path&&!additional.has(issue.path)).map(issue=>issue.path!))],[issues,additional]);
-  const previewDraft=useMemo(()=>spacingChildren&&spacingDesign?{children:spacingChildren,design:spacingDesign}:null,[spacingChildren,spacingDesign]);
+  const previewDraft=useMemo(()=>autoPdf?{children:autoPdf.children,design:autoPdf.design}:spacingChildren&&spacingDesign?{children:spacingChildren,design:spacingDesign}:null,[autoPdf,spacingChildren,spacingDesign]);
   return <TransferDialog open onClose={()=>{if(!committing.current){active.current?.abort();close()}}} title="Import resume" stage={stages[stage]} state={state}
       appearance={{dark,scheme}} preview={candidate?<Collapsible open={previewVisible} onOpenChange={setPreviewVisible}>
         <CollapsibleTrigger asChild><Button variant="ghost" type="button">{previewVisible?"Hide candidate preview":"Show candidate preview"}</Button></CollapsibleTrigger>
-        <CollapsibleContent><p className="muted">Editable candidate preview · not source fidelity</p>{previewDraft&&<ReviewPreview readonly draft={previewDraft}/>}</CollapsibleContent>
+        <CollapsibleContent><p className="muted">{autoPdf?"Auto-structured candidate preview · verify before saving":"Editable candidate preview · not source fidelity"}</p>{previewDraft&&<ReviewPreview readonly draft={previewDraft}/>}</CollapsibleContent>
       </Collapsible>:<TransferPaper working={busy}>Choose a resume to review</TransferPaper>}
       actions={<><Button variant="ghost" type="button" disabled={committing.current} onClick={()=>{active.current?.abort();close()}}>{outcomeUnknown?"Close and inspect workspace":"Cancel"}</Button>{candidate?<Button disabled={applyBlocked} onClick={()=>void create()}>{replace?"Replace saved resume":"Create imported resume"}</Button>:<Button disabled={!file||busy} onClick={()=>void read()}>{busy?<><Spinner/>Reading…</>:stage===0?"Read and review":"Retry read"}</Button>}</>}>
     <TransferSteps labels={stages} current={stage}/>
@@ -909,11 +924,21 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     {error&&<TransferFinding severity="blocked" title="Could not continue">{error}</TransferFinding>}
     {candidate&&counts&&<div inert={busy||outcomeUnknown}>
       <TransferSummary items={[{label:"Destination",value:replace&&replacement?replacement.name+" · Replace revision "+replacement.revision:folderName+(guest?" · New guest draft":" · New private resume")},{label:"Sections",value:String(counts.sections)},{label:"Total blocks",value:String(counts.blocks)}]}/>
+      {autoPdf&&<TransferFinding severity="warning" title="Auto-detected structure & styling">
+        <TransferSummary items={[
+          ...(autoPdf.summary.paper?[{label:"Paper",value:autoPdf.summary.paper}]:[]),
+          ...(autoPdf.summary.bodyFont?[{label:"Fonts",value:autoPdf.summary.bodyFont+(autoPdf.summary.emphasisFont?" + "+autoPdf.summary.emphasisFont:"")}]:[]),
+          {label:"Structure",value:`${autoPdf.summary.sections} sections · ${autoPdf.summary.employers} employers · ${autoPdf.summary.roles} roles · ${autoPdf.summary.bullets} bullets`},
+          {label:"Details",value:`${autoPdf.summary.continuations} joined wraps · ${autoPdf.summary.dates} dates · ${autoPdf.summary.details} right details · ${autoPdf.summary.keyValues} aligned rows · ${autoPdf.summary.dividers} rules`},
+          ...(autoPdf.summary.linkColor||autoPdf.summary.borderlessLinks?[{label:"Links",value:[autoPdf.summary.linkColor,autoPdf.summary.borderlessLinks?"no underline":""].filter(Boolean).join(" · ")}]:[]),
+        ]}/>
+        <Button variant="outline" type="button" onClick={()=>{setAutoPdf(null);setAccept(false);setConfirmReplace(false);}}>Reset to raw rows for manual review</Button>
+      </TransferFinding>}
       {replacement&&<Field><FieldLabel htmlFor="import-destination">Import destination</FieldLabel><NativeSelect id="import-destination" value={replace?"replace":"new"} onChange={e=>{setReplace(e.target.value==="replace");setConfirmReplace(false);setAccept(false);}}><NativeSelectOption value="new">New resume (recommended)</NativeSelectOption><NativeSelectOption value="replace" disabled={replacementUnavailable}>Replace {replacement.name} (revision {replacement.revision})</NativeSelectOption></NativeSelect>
       {replacementUnavailable&&<FieldDescription>Replacement is unavailable because the saved revision changed, is locked, or has unsaved edits. Reopen review before replacing it.</FieldDescription>}
       </Field>}
       {replace?<Field orientation="horizontal"><Checkbox id="confirm-import-replace" checked={confirmReplace} onCheckedChange={v=>setConfirmReplace(v===true)}/><FieldLabel htmlFor="confirm-import-replace">I confirm replacing the saved resume content and design, including removal of its current portrait. Published revisions are unchanged.</FieldLabel></Field>:<Field><FieldLabel htmlFor="import-resume-name">Resume name</FieldLabel><Input id="import-resume-name" value={name} maxLength={150} onChange={e=>setName(e.target.value)}/></Field>}
-      <Field><FieldLabel htmlFor="import-review-font">Font for editable draft</FieldLabel><NativeSelect id="import-review-font" value={reviewFont} onChange={e=>{setReviewFont(e.target.value);clearTexReview();setPreserveFonts(false);setAccept(false);setConfirmReplace(false);}}>{[...new Set([reviewFont,design.font||"Inter","Inter","Instrument Sans","Noto Sans","Space Grotesk","Source Serif 4",...Object.keys(historicalPortableFamilies),...issues.flatMap(issue=>[issue.fontMatch,issue.proposedFallback].filter((font):font is string=>!!font&&isResumeFont(font))),...(originalEvidence?.rows.flatMap(row=>row.observedFont&&isResumeFont(row.observedFont)?[row.observedFont]:[])??[])])].map(font=><NativeSelectOption key={font} value={font}>{font}</NativeSelectOption>)}</NativeSelect><FieldDescription>Choose a substitute if the original font was not verified.</FieldDescription></Field>
+      <Field><FieldLabel htmlFor="import-review-font">Font for editable draft</FieldLabel><NativeSelect id="import-review-font" value={reviewFont} onChange={e=>{setReviewFont(e.target.value);setAutoPdf(null);clearTexReview();setPreserveFonts(false);setAccept(false);setConfirmReplace(false);}}>{[...new Set([reviewFont,design.font||"Inter","Inter","Instrument Sans","Noto Sans","Space Grotesk","Source Serif 4",...Object.keys(historicalPortableFamilies),...issues.flatMap(issue=>[issue.fontMatch,issue.proposedFallback].filter((font):font is string=>!!font&&isResumeFont(font))),...(originalEvidence?.rows.flatMap(row=>row.observedFont&&isResumeFont(row.observedFont)?[row.observedFont]:[])??[])])].map(font=><NativeSelectOption key={font} value={font}>{font}</NativeSelectOption>)}</NativeSelect><FieldDescription>Choose a substitute if the original font was not verified.</FieldDescription></Field>
       {!!texHistoricalOptions.length&&<Field><FieldLabel htmlFor="review-tex-font-version">Declared TeX font version</FieldLabel><NativeSelect id="review-tex-font-version" value={texHistoricalOptions.includes(texHistoricalChoice)?texHistoricalChoice:""} onChange={e=>{setTexHistoricalChoice(e.target.value);setAcceptedTexType("");setAcceptedTexMargins("");setAcceptedTexDate("");setAcceptedTexGaps("");setAccept(false);setConfirmReplace(false);}}><NativeSelectOption value="">Current declared family (source version unspecified)</NativeSelectOption>{texHistoricalOptions.map(font=><NativeSelectOption key={font} value={font}>{font} — explicitly select this known source version</NativeSelectOption>)}</NativeSelect><FieldDescription>TeX family names do not prove a historical font version. Select a separately licensed version only if you know the source used it. No source font files are imported.</FieldDescription></Field>}
       {texProposal?.linkStyle&&<Field orientation="horizontal"><Checkbox id="review-tex-links" checked={useTexLinks} onCheckedChange={v=>{setAcceptedTexLinks(v===true?texKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-tex-links">Use verified TeX link styling: {texProposal.linkStyle.color}, no underline</FieldLabel><FieldDescription>Literal hyperref colorlinks, matching named accent and zero PDF border were independently recognized. Unknown settings are not inferred.</FieldDescription></Field>}
       {texProposal&&(texProposal.rows.length>0||Object.keys(texProposal.design).length>0)&&<Field>

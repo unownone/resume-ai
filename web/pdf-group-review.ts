@@ -57,3 +57,185 @@ export function applyPdfGroup(source:PdfEvidence,review:ImportEvidence,proposal:
  if(!selected)throw Error("Source grouping proposal changed; review the new evidence.");
  return {...review,rows:review.rows.map(row=>row.sourceId!==selected.sourceId?row:({...row,kind:selected.kind,...(selected.marker?{runs:[{...row.runs[0],text:row.runs[0].text.slice(selected.marker.length)},...row.runs.slice(1)]}:{})}))};
 }
+
+const experienceHeadingRe = /^(?:work |professional |relevant )?experience$/iu;
+const contactCueRe = /(?:@|mailto:|tel:|\+\d{1,3}[\s.-]?\d|\bgithub\b|\blinkedin\b|\bportfolio\b|\s[·|•]\s)/iu;
+const dateCellRe = /^(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+)?(?:19|20)\d{2}(?:\s*(?:[-–—]|\bto\b)\s*(?:(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+)?(?:19|20)\d{2}|Present|Current|Now))?$/iu;
+const boldFaceRe = /(?:bold|semibold|demibold|extrabold|black|heavy)/iu;
+const bulletStartRe = /^\s*([•◦▪‣⁃–*])\s+/u;
+
+function hasRuleUnder(source: PdfEvidence, pageNum: number, bbox: readonly number[], widthPt: number): boolean {
+  const pageVisual = source.visualEvidence?.pages.find(p => p.page === pageNum);
+  if (!pageVisual) return false;
+  return pageVisual.elements.some(e =>
+    e.kind === "rule" &&
+    Math.abs(e.bbox[1] - e.bbox[3]) <= 0.5 &&
+    e.bbox[2] - e.bbox[0] >= widthPt * 0.5 &&
+    e.bbox[1] >= bbox[3] - 1 &&
+    e.bbox[1] <= bbox[3] + 14,
+  );
+}
+
+/**
+ * Rich single-column structural detector used by auto-import.
+ * Identifies header (left or centered), contact, headings (larger type, bold+rule,
+ * or ALL-CAPS), bullets, and experience hierarchy (employers with nested roles
+ * and either role-level or employer-level right-aligned dates).
+ */
+export function proposeRichPdfGroups(
+  source: PdfEvidence,
+  review: ImportEvidence,
+): Proposal[] {
+  if (review.format !== "pdf") return [];
+  const allRows = review.rows;
+  const geomById = new Map<string, { page: PdfEvidence["pages"][number]; g: PdfEvidence["pages"][number]["rows"][number] }>();
+  const allSizes: number[] = [];
+  for (const page of source.pages) {
+    if (page.rotation || source.warnings.some(w => w.page === page.page && w.code === "rotated_text_order_unverified")) continue;
+    for (const g of page.rows) {
+      geomById.set(g.sourceId, { page, g });
+      if (g.measuredSizePt !== undefined && g.measuredSizePt >= 6 && g.measuredSizePt <= 60) allSizes.push(g.measuredSizePt);
+    }
+  }
+  if (allSizes.length < 3) return proposePdfGroups(source, review);
+  allSizes.sort((a, b) => a - b);
+  const median = allSizes[Math.floor(allSizes.length / 2)];
+
+  const proposals: Proposal[] = [];
+  const assigned = new Map<string, Kind>();
+  const push = (row: ImportEvidence["rows"][number], kind: Kind, reason: string, marker?: string) => {
+    if (assigned.has(row.sourceId) || !row.page) return;
+    assigned.set(row.sourceId, kind);
+    proposals.push({ sourceId: row.sourceId, page: row.page, kind, reason, ...(marker ? { marker } : {}) });
+  };
+
+  const hasRightDate = (idx: number): boolean => {
+    const cur = allRows[idx], next = allRows[idx + 1];
+    if (!cur || !next || cur.page !== next.page) return false;
+    const a = geomById.get(cur.sourceId), b = geomById.get(next.sourceId);
+    if (!a || !b) return false;
+    const dt = text(next).trim();
+    if (!dateCellRe.test(dt) || next.runs.some(r => r.link)) return false;
+    return Math.abs(a.g.bbox[3] - b.g.bbox[3]) <= 1.25 &&
+      b.g.bbox[0] - a.g.bbox[2] >= 18 &&
+      a.g.bbox[0] < a.page.widthPt * 0.45 &&
+      b.g.bbox[0] > b.page.widthPt * 0.55;
+  };
+  const dateRowIds = new Set<string>();
+  for (let i = 0; i < allRows.length - 1; i++) {
+    if (hasRightDate(i)) dateRowIds.add(allRows[i + 1].sourceId);
+  }
+  const isBoldRow = (row: ImportEvidence["rows"][number]) => {
+    const obs = row.observedFont ?? "";
+    if (boldFaceRe.test(obs)) return true;
+    const spans = source.visualEvidence?.rows[row.sourceId];
+    return !!spans?.length && spans.every(s => !s.text.trim() || boldFaceRe.test(s.faceName ?? ""));
+  };
+  const bulletPrefixOf = (row: ImportEvidence["rows"][number]): string | undefined => {
+    const first = row.runs[0];
+    if (!first || first.link) return undefined;
+    const m = bulletStartRe.exec(text(row));
+    if (!m) return undefined;
+    const prefix = m[0];
+    if (text(row).length <= prefix.length) return undefined;
+    // Allow prefix inside run[0] OR split across run[0] ("•") + whitespace in run[1].
+    if (first.text.length >= prefix.length) return prefix;
+    if (/^\s*[•◦▪‣⁃–*]\s*$/u.test(first.text) && !row.runs[1]?.link && prefix.startsWith(first.text)) return prefix;
+    return undefined;
+  };
+  const isBulletRow = (row: ImportEvidence["rows"][number]) => !!bulletPrefixOf(row);
+
+  // Pass 1: header, contact, headings, bullets.
+  for (let i = 0; i < allRows.length; i++) {
+    const row = allRows[i];
+    if (row.kind !== "paragraph" || dateRowIds.has(row.sourceId)) continue;
+    const entry = geomById.get(row.sourceId);
+    if (!entry) continue;
+    const { page, g } = entry;
+    const value = text(row).trim();
+    const crowded = source.warnings.some(w => w.page === page.page && w.code === "multi_column_reading_order_requires_review");
+
+    const bulletPrefix = bulletPrefixOf(row);
+    if (bulletPrefix) {
+      push(row, "bullet", "Explicit bullet marker in source text; use editable marker instead.", bulletPrefix);
+      continue;
+    }
+    if (crowded || g.measuredSizePt === undefined || value.length > 90) continue;
+
+    if (page.page === 1 && i === 0 && g.bbox[1] < page.heightPt * 0.2 && g.measuredSizePt >= median * 1.45) {
+      push(row, "header", "First top-area row with substantially larger measured type.");
+      continue;
+    }
+    if (page.page === 1 && i > 0 && i <= 2 && assigned.get(allRows[0].sourceId) === "header" &&
+        (row.runs.some(r => r.link) || contactCueRe.test(value)) &&
+        g.measuredSizePt <= median * 1.15 && !hasRightDate(i)) {
+      push(row, "contact", "Contact/link line directly below header.");
+      continue;
+    }
+    const larger = g.measuredSizePt >= median * 1.12;
+    const ruled = isBoldRow(row) && hasRuleUnder(source, page.page, g.bbox, page.widthPt);
+    const allCaps = value.length >= 3 && value === value.toUpperCase() && /[A-Z]{3}/.test(value) && isBoldRow(row);
+    if (value.length <= 60 && !/[.!?;:]$/u.test(value) && !hasRightDate(i) && g.bbox[0] < page.widthPt * 0.35 && (larger || ruled || allCaps)) {
+      const kind: Kind = experienceHeadingRe.test(value) ? "experience-heading" : "heading";
+      push(row, kind, larger ? "Short heading with larger measured type." : ruled ? "Bold heading with full-width rule underneath." : "Uppercase bold heading.");
+    }
+  }
+
+  // Pass 2: inside experience sections, detect employers and roles cleanly.
+  const isRightCell = (idx: number) => dateRowIds.has(allRows[idx]?.sourceId ?? "");
+  const isShortStandalone = (idx: number) => {
+    const r = allRows[idx];
+    if (!r || assigned.has(r.sourceId) || dateRowIds.has(r.sourceId)) return false;
+    const v = text(r).trim();
+    return v.length > 0 && v.length <= 85 && !/[.!?]$/u.test(v) && !isBulletRow(r);
+  };
+  let inExp = false;
+  for (let i = 0; i < allRows.length; i++) {
+    const row = allRows[i];
+    const kind = assigned.get(row.sourceId) ?? row.kind;
+    if (kind === "experience-heading") { inExp = true; continue; }
+    if (kind === "heading" || kind === "header") { inExp = false; continue; }
+    if (!inExp || assigned.has(row.sourceId) || dateRowIds.has(row.sourceId)) continue;
+
+    // Skip date rows when peeking ahead.
+    const nextIdxAfter = (from: number) => {
+      let j = from + 1;
+      while (j < allRows.length && isRightCell(j)) j++;
+      return j;
+    };
+    const nextIdx = nextIdxAfter(i);
+    const nextRow = allRows[nextIdx];
+    const nextKind = nextRow ? (assigned.get(nextRow.sourceId) ?? nextRow.kind) : undefined;
+    const rowHasDate = hasRightDate(i);
+    const nextHasDate = nextRow ? hasRightDate(nextIdx) : false;
+
+    if (rowHasDate) {
+      // Dated employer followed immediately by an undated role title -> employer + role.
+      if (isShortStandalone(nextIdx) && !nextHasDate && isBoldRow(nextRow)) {
+        const afterNext = nextIdxAfter(nextIdx);
+        const afterKind = allRows[afterNext] ? (assigned.get(allRows[afterNext].sourceId) ?? allRows[afterNext].kind) : undefined;
+        if (afterKind === "bullet") {
+          push(row, "employer", "Dated employer header followed by role title and bullets.");
+          push(nextRow, "role", "Role title under dated employer header.");
+          i = nextIdx;
+          continue;
+        }
+      }
+      push(row, "role", "Aligned independent date on the same baseline.");
+    } else if (isShortStandalone(i) && (nextHasDate || (isShortStandalone(nextIdx) && nextKind !== "bullet" && isBoldRow(row)))) {
+      if (nextHasDate) {
+        push(row, "employer", "Employer heading directly preceding dated role.");
+      } else {
+        const afterNext = nextIdxAfter(nextIdx);
+        const afterKind = allRows[afterNext] ? (assigned.get(allRows[afterNext].sourceId) ?? allRows[afterNext].kind) : undefined;
+        if (afterKind === "bullet" && isBoldRow(row)) {
+          push(row, "employer", "Employer heading preceding role title and bullets.");
+          push(nextRow, "role", "Role title under employer heading.");
+          i = nextIdx;
+        }
+      }
+    }
+  }
+
+  return proposals;
+}

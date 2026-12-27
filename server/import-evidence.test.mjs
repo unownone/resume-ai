@@ -112,3 +112,36 @@ test("shared row budget keeps flat and grouped dense evidence without fabricatin
  assert(catalog.draft_save.inputSchema.safeParse({...input,children:nested.children}).success);
  assert(catalog.draft_verify.inputSchema.safeParse({id:"d",revision:1,expected:flat.children}).success);
 });
+
+test("stages contact rows, employer-level dates, and linked trailingDetail",async()=>{
+ const staged=await call("import_stage",{format:"pdf",rows:[
+   evidence("name","header","Jordan Example"),
+   evidence("info","contact","GitHub · jordan@example.test",{runs:[
+     {text:"GitHub",link:{href:"https://github.com/example",evidence:"exact-annotation-span"}},
+     {text:" · "},
+     {text:"jordan@example.test",link:{href:"mailto:jordan@example.test",evidence:"exact-annotation-span"}},
+   ]}),
+   evidence("work","experience-heading","Work Experience"),
+   evidence("co","employer","Acme Labs",{date:{text:"Apr 2023 – Jul 2023",basis:"separate-right-aligned-cell"}}),
+   evidence("job","role","Software Engineer, Intern"),
+   evidence("b","bullet","Built pipelines."),
+   evidence("proj","heading","Projects"),
+   evidence("p1","paragraph","Sample Project",{detail:{text:"example.test",href:"https://example.test",basis:"separate-right-aligned-cell"}}),
+ ]});
+ assert.equal(staged.children[0].type,"header");
+ assert.equal(staged.children[1].type,"contact");
+ assert.equal(staged.children[1].richText[0].href,"https://github.com/example");
+ const exp=staged.children[2];
+ assert.equal(exp.type,"section");
+ assert.equal(exp.kind,"experience");
+ assert.equal(exp.children[0].type,"experience");
+ assert.equal(exp.children[0].dates,"Apr 2023 – Jul 2023");
+ assert.equal(exp.children[0].children[0].type,"role");
+ assert.equal(exp.children[0].children[0].dates,undefined);
+ const proj=staged.children[3].children[0];
+ assert.deepEqual(proj.trailingDetail,{text:"example.test",href:"https://example.test"});
+ assert.equal(staged.warnings.length,0);
+ await assert.rejects(call("import_stage",{format:"pdf",rows:[
+   evidence("p1","paragraph","Bad detail",{detail:{text:"x",href:"javascript:alert(1)",basis:"separate-right-aligned-cell"}}),
+ ]}));
+});

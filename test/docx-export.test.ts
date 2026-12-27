@@ -627,3 +627,45 @@ test("complete literal authored Word flow applies only legal adopted-font relati
  assert.ok(applicableNativeDisplayBaselines(sameSource));assert.ok(applicableNativeAdvanceWitnesses(sameSource));
  delete sameSource.design.nativeAdvanceWitnesses.basis;assert.equal(applicableNativeDisplayBaselines(sameSource),undefined);
 });
+
+test("Word exports custom tabWidth stop, emphasisFont, borderless links, contact, employer dates, linked detail, and dividers", () => {
+  const draft: ResumeDraft = {
+    id: "rich-word", folderId: "synthetic", name: "Rich fictional", revision: 1,
+    design: {
+      font: "Noto Sans", size: 10.5, gap: 5, paper: "A4", color: "#d05a42",
+      marginTop: 10, marginBottom: 10, marginLeft: 10, marginRight: 10,
+      typography: { emphasisFont: "Space Grotesk", underlineLinks: false, date: { font: "Noto Sans", size: 10.5, italic: true, color: "#000000" } },
+    },
+    children: [
+      { id: "hdr", type: "header", text: "Casey Example", typography: { align: "center", size: 24, weight: 400, color: "#000000" } },
+      { id: "cnt", type: "contact", text: "casey@example.test", typography: { align: "center", size: 10.5, color: "#000000" }, richText: [{ text: "casey@example.test", href: "mailto:casey@example.test", color: "#d05a42" }] },
+      { id: "exp", type: "section", kind: "experience", text: "Experience", typography: { font: "Space Grotesk", size: 14, weight: 700, color: "#000000" }, dividerAfter: { color: "#000000", widthPt: 0.4, gapPt: 2 }, children: [
+        { id: "emp", type: "experience", text: "Northwind Fictional", dates: "2022–2025", typography: { font: "Space Grotesk", size: 10.5, weight: 700, color: "#000000" }, children: [
+          { id: "role", type: "role", text: "Lead Engineer", typography: { font: "Space Grotesk", size: 10.5, weight: 700, color: "#000000" }, children: [
+            { id: "lst", type: "list", text: "", children: [
+              { id: "b1", type: "bullet", text: "Built APIs.", typography: { font: "Noto Sans", size: 10.5, color: "#000000" }, richText: [{ text: "Built ", bold: true }, { text: "APIs." }] },
+            ]},
+          ]},
+        ]},
+      ]},
+      { id: "proj", type: "paragraph", text: "Toolkit", trailingDetail: { text: "toolkit.example.test", href: "https://toolkit.example.test", typography: { font: "Noto Sans", size: 10.5, color: "#d05a42" } }, typography: { font: "Space Grotesk", size: 10.5, weight: 700, color: "#d05a42" } },
+      { id: "kv", type: "paragraph", text: "Languages\tTypeScript, Go", typography: { font: "Noto Sans", size: 10.5, tabWidth: 97, color: "#000000" }, richText: [{ text: "Languages", bold: true }, { text: "\tTypeScript, Go" }] },
+    ],
+  };
+  const { bytes, warnings } = encodeResumeDocx(draft);
+  const entries = storedEntries(bytes);
+  const doc = entries.get("word/document.xml")!;
+  const rels = entries.get("word/_rels/document.xml.rels")!;
+  assert.match(doc, /<w:tab w:val="left" w:pos="1940"\/>/);
+  assert.match(doc, /<w:tab w:val="right" w:pos="/);
+  assert.match(doc, /w:ascii="Space Grotesk"/);
+  assert.match(doc, /Northwind Fictional/);
+  assert.match(doc, /2022–2025/);
+  assert.match(doc, /toolkit\.example\.test/);
+  assert.match(rels, /https:\/\/toolkit\.example\.test/);
+  assert.match(rels, /mailto:casey@example\.test/);
+  assert.doesNotMatch(doc, /<w:u w:val="single"\/>/);
+  assert.match(doc, /<w:bottom w:val="single"/);
+  assert.ok(!warnings.some(w => /tab width/i.test(w)));
+});
+

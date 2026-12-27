@@ -271,7 +271,7 @@ function planResumeDocx(draft: DocxDraft,historicalAssets?:HistoricalWordAssets,
       const color=localColor??(accent?validColor(settings.color):!design.layout?(node.type==="contact"?"455B57":"172C29"):undefined);
       const alignment=nativeMixedJustified.has(node.id)?"justify":typography.align||settings.align||"left";
       const jc=alignment==="justify"?"both":["left","center","right"].includes(alignment)?alignment:"left";
-      if(typography.tabWidth!==undefined)warnings.add("Custom tab widths are not reproduced; actual text tabs use Word defaults and dated rows use a right tab stop.");
+      const customTabWidth=bounded(typography.tabWidth,12,240);
       const appearance:ResolvedRun={font:roleFont,size,weight,color,italic:typography.italic,underline:typography.underline,strike:typography.strike,tracking:bounded(typography.letterSpacing,-2,6)??(!design.layout?(node.type==="header"?-.035*size:node.type==="section"?-.02*size:undefined):undefined),emphasisFont:fontName(design.typography?.emphasisFont),underlineLinks:design.typography?.underlineLinks,linkColor:validColor(design.color)};
       if(node.style?.layout)warnings.add("Block-specific template positioning is not reproduced in Word.");
       if(node.style && ["paper","margin","marginTop","marginRight","marginBottom","marginLeft","typography"].some(key=>Object.hasOwn(node.style!,key)))warnings.add("Block-specific paper settings, margins and document typography use document-level Word settings.");
@@ -599,11 +599,16 @@ function planResumeDocx(draft: DocxDraft,historicalAssets?:HistoricalWordAssets,
         (typography.italic?"<w:i/>":'<w:i w:val="0"/>')+
         (baseInk?`<w:color w:val="${baseInk}"/>`:"")+
         `<w:sz w:val="${halfPt(size)}"/><w:szCs w:val="${halfPt(size)}"/>`;
+      const tabStops=[
+        ...(customTabWidth!==undefined?[`<w:tab w:val="left" w:pos="${Math.round(customTabWidth*20)}"/>`]:[]),
+        ...(hasDetails?[`<w:tab w:val="right" w:pos="${tab}"/>`]:[]),
+      ];
+      const tabsXml=tabStops.length?`<w:tabs>${tabStops.join("")}</w:tabs>`:listTab;
       const props=`<w:pStyle w:val="${style}"/>`+
         (node.pageBreakBefore?"<w:pageBreakBefore/>":"")+
         (node.type==="bullet" && currentList ? `<w:numPr><w:ilvl w:val="${currentList.level}"/><w:numId w:val="${currentList.id}"/></w:numPr>`:"")+
         dividerXml+
-        (hasDetails?`<w:tabs><w:tab w:val="right" w:pos="${tab}"/></w:tabs>`:listTab)+
+        tabsXml+
         `<w:spacing w:before="${Math.round(before*20)}" w:after="0"${autoLeading!==undefined?` w:line="${autoLeading}" w:lineRule="auto"`:line!==undefined?` w:line="${Math.round(Math.max(size*line,inline?headingSize*(bounded(hType.lineHeight,1,3)??resumeRowLeading("section")):0)*20)}" w:lineRule="atLeast"`:""}/>${listIndent}<w:jc w:val="${jc}"/>`;
       const visible=title.some(r=>r.text.trim())||hasDetails;
       if(visible){hasVisibleParagraph=true;recordHistorical(roleFont,weight,Boolean(typography.italic));}

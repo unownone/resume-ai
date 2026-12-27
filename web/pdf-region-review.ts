@@ -41,6 +41,54 @@ function alignedDate(source:PdfEvidence,page:Page,rows:Geometry[],idx:number){
   b[2]-b[0]<=page.widthPt*.4&&rows.filter(r=>Math.abs(r.bbox[3]-a[3])<=.75).length===2;
 }
 
+const detailCellPattern = /^(?:\([^()]{1,40}\)|(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s]*)?)$/iu;
+
+function alignedRightDetail(source: PdfEvidence, page: Page, rows: Geometry[], idx: number) {
+  const current = rows[idx], previous = rows[idx - 1];
+  if (!previous) return false;
+  const original = source.evidence.rows.find(r => r.sourceId === current.sourceId);
+  if (!original) return false;
+  const value = text(original).trim();
+  if (!value || !detailCellPattern.test(value)) return false;
+  const a = previous.bbox, b = current.bbox;
+  return a[0] < page.widthPt * 0.45 && b[0] > page.widthPt * 0.5 && b[0] - a[2] >= 18 &&
+    Math.abs(b[3] - a[3]) <= 1.25 && b[2] - b[0] <= page.widthPt * 0.42 &&
+    rows.filter(r => Math.abs(r.bbox[3] - a[3]) <= 1.25).length === 2;
+}
+
+function centeredSoloRow(page: Page, rows: Geometry[], row: Geometry) {
+  const [lx, , rx, base] = row.bbox;
+  const center = (lx + rx) / 2;
+  if (Math.abs(center - page.widthPt / 2) > 4 || rx - lx >= page.widthPt * 0.88) return false;
+  return !rows.some(other => other !== row && Math.abs(other.bbox[3] - base) <= 1.25);
+}
+
+function keyValueRightIds(source: PdfEvidence, page: Page, rows: Geometry[]): Set<string> {
+  const pairs: { left: Geometry; right: Geometry; tabX: number }[] = [];
+  for (let i = 0; i < rows.length - 1; i++) {
+    const a = rows[i], b = rows[i + 1];
+    const [ax, , ar, ab] = a.bbox, [bx, , br, bb] = b.bbox;
+    if (Math.abs(ab - bb) > 1.25 || ax >= page.widthPt * 0.25 || ar - ax > page.widthPt * 0.35 ||
+      bx - ar < 8 || bx > page.widthPt * 0.45 || br <= bx) continue;
+    if (rows.filter(r => Math.abs(r.bbox[3] - ab) <= 1.25).length !== 2) continue;
+    const orig = source.evidence.rows.find(r => r.sourceId === a.sourceId);
+    const lt = orig ? text(orig).trim() : "";
+    if (!lt || lt.length > 40 || /[.!?]$/u.test(lt)) continue;
+    pairs.push({ left: a, right: b, tabX: bx });
+  }
+  const ids = new Set<string>();
+  for (let i = 0; i < pairs.length; i++) {
+    let end = i + 1;
+    while (end < pairs.length && Math.abs(pairs[end].tabX - pairs[i].tabX) <= 1.5 &&
+      pairs[end].right.bbox[3] - pairs[end - 1].right.bbox[3] <= 28) end++;
+    if (end - i >= 2) {
+      for (let k = i; k < end; k++) ids.add(pairs[k].right.sourceId);
+    }
+    i = end - 1;
+  }
+  return ids;
+}
+
 /** Classify only a unique complete nonoverlapping two-region flow. Raw source
  * reading order must be lead then a contiguous left/right or right/left stream.
  * A date-cell false column is ignored only for proving a single column. */
@@ -79,7 +127,8 @@ export function classifyPdfSourceRegions(source:PdfEvidence):PdfSourceRegion[]|u
   }
   if(candidates.length===1){out.push(candidates[0]);continue;}
   if(candidates.length>1)return;
-  const body=rows.filter((r,i)=>!independentCells.has(r.sourceId)&&!alignedDate(source,page,rows,i));
+  const kvRight=keyValueRightIds(source,page,rows);
+  const body=rows.filter((r,i)=>!independentCells.has(r.sourceId)&&!kvRight.has(r.sourceId)&&!alignedDate(source,page,rows,i)&&!alignedRightDetail(source,page,rows,i)&&!centeredSoloRow(page,rows,r));
   const x=body.map(r=>r.bbox[0]);
   if(!body.length||Math.max(...x)-Math.min(...x)>page.widthPt*.1)return;
   out.push({mode:"single",page:page.page,main:ids(rows)});

@@ -85,7 +85,7 @@ function escapeText(text: string) {
     .replaceAll("\n", "\\par\n");
 }
 
-function renderRuns(runs: readonly RichTextRun[]): string {
+function renderRuns(runs: readonly RichTextRun[], emphasisCmd?: string): string {
   // xcolor's leading-space suppression can discard an authored word break
   // at a scoped color boundary. Emit one native control-space only when the
   // next colored run actually begins with an interword gap on this line.
@@ -102,7 +102,7 @@ function renderRuns(runs: readonly RichTextRun[]): string {
     let text = boundary ? "\\ "+escapeText(chunk.replace(/^ +/u,"")) : escapeText(chunk);
     if(chunk.trim())lineHasText=true;
     previousEndsSpace=/\s$/u.test(chunk);
-    if (run.bold) text = "\\textbf{" + text + "}";
+    if (run.bold) text = emphasisCmd ? `{${emphasisCmd} ${text}}` : "\\textbf{" + text + "}";
     if (run.italic) text = "\\textit{" + text + "}";
     if (run.underline) text = "\\uline{" + text + "}";
     if (run.strike) text = "\\sout{" + text + "}";
@@ -169,6 +169,9 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
   const nativePanelOffsets=segments?.some(s=>s.mode==="columns"&&s.readingOrder==="left-first"&&(s.leftPanel?.startPt??0)>0);
   const [top,right,bottom,left]=resolvePageMargins(design);
   const nativeTop=segments?.some(s=>s.topInsetMm!==undefined&&s.topInsetMm!==top);
+  const hasExplicitDividers = (nodes: readonly ResumeNode[]): boolean =>
+    nodes.some(n => !n.hidden && (Boolean(n.dividerAfter) || Boolean(n.children && hasExplicitDividers(n.children))));
+  const suppressDefaultContactRule = hasExplicitDividers(draft.children);
   let suppressFirstGap=false, insideReviewedFlow=false;
   const fonts = new Set([design.font]);
   // Fontspec constructs a font family once per effective selection, not once
@@ -226,8 +229,9 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
     const accent = node.type === "section" || node.type === "subtitle" || (portable&&node.type==="experience");
     const localColor = portable&&typeof typography.color==="string"&&/^#[0-9a-f]{6}$/iu.test(typography.color)?typography.color:node.style?.color;
     const color = localColor ?? (accent ? style.color : node.type === "contact" ? "#455b57" : "#172c29");
-    const render = (runs:readonly RichTextRun[]) => renderRuns(portable&&(typography.underline||typography.strike)?
-      runs.map(run=>({...run,...(typography.underline?{underline:true}:{}),...(typography.strike?{strike:true}:{})})):runs);
+    const emphasisFamily = design.typography?.emphasisFont && isResumeFont(design.typography.emphasisFont) ? design.typography.emphasisFont : undefined;
+    const render = (runs:readonly RichTextRun[], empCmd?:string) => renderRuns(portable&&(typography.underline||typography.strike)?
+      runs.map(run=>({...run,...(typography.underline?{underline:true}:{}),...(typography.strike?{strike:true}:{})})):runs, empCmd);
     if (node.text.trim()&&!consumed.has(node.id)) {
       const explicitBreak=!insideReviewedFlow&&root&&node.type==="section"&&node.pageBreakBefore&&rows.length;
       if(explicitBreak)rows.push(String.raw`\newpage`);
@@ -245,7 +249,32 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
         const split = roleParts(plainInlineText(runs), runs, node.dates);
         return node.type === "role" || split.dates.length ? split : null;
       })() : null;
-      const title = render(parts ? parts.title : richTextForNode(node));
+      const rowTabWidth = bounded(typography.tabWidth, 12, 240);
+      const rawNodeRuns = parts ? parts.title : richTextForNode(node);
+      const empIsBundled = portable && Boolean(bundledFonts?.families.some(f => f.family === emphasisFamily));
+      const empCmd = emphasisFamily && emphasisFamily !== (portable ? (portableRowFont(style.font, typographyFont) ?? style.font) : style.font) && rawNodeRuns.some(r => r.bold)
+        ? (() => { fonts.add(emphasisFamily); return fontCommand("fontspec", emphasisFamily, 700) + (empIsBundled ? "" : "\\bfseries"); })()
+        : undefined;
+      const renderTabTitle = (runs: readonly RichTextRun[]) => {
+        const full = runs.map(r => r.text).join("");
+        const tabAt = full.indexOf("\t");
+        if (rowTabWidth === undefined || tabAt <= 0 || full.indexOf("\t", tabAt + 1) >= 0 || full.includes("\n")) return render(runs, empCmd);
+        const left: RichTextRun[] = [], right: RichTextRun[] = [];
+        let cursor = 0;
+        for (const r of runs) {
+          const end = cursor + r.text.length;
+          if (end <= tabAt) left.push(r);
+          else if (cursor >= tabAt + 1) right.push(r);
+          else {
+            const a = r.text.slice(0, tabAt - cursor), b = r.text.slice(tabAt + 1 - cursor);
+            if (a) left.push({ ...r, text: a });
+            if (b) right.push({ ...r, text: b });
+          }
+          cursor = end;
+        }
+        return String.raw`\makebox[${length(rowTabWidth)}][l]{${render(left, empCmd)}}${render(right, empCmd)}`;
+      };
+      const title = !parts && !trailing ? renderTabTitle(rawNodeRuns) : render(rawNodeRuns, empCmd);
       const h=pairs.get(node.id),ht=h?.typography??{},ha=ht.align??design.align;
       // TeX normal paragraph fill stretches only non-final lines; the
       // literal inline heading shares the naturally ragged final line.
@@ -401,7 +430,7 @@ ${firstEdge}${semanticText}${inlineText}${edge}`;
       }
       // Only the layout-free Preview has a ruled contact row. A declared
       // template uses its own unsupported decoration and must not be guessed.
-      if(portable&&node.type==="contact"&&!design.layout)
+      if(portable&&node.type==="contact"&&!design.layout&&!suppressDefaultContactRule)
         rows.push(String.raw`\vspace{${length(size*.95)}}{\color[HTML]{445450}\hrule${box?" height 0.75bp":""}}`);
     }
     const shares=node.type==="section"||node.type==="header";
@@ -496,7 +525,7 @@ ${firstEdge}${semanticText}${inlineText}${edge}`;
 \usepackage{fontspec,xcolor}
 ${hasPortrait ? String.raw`\usepackage{graphicx}` + "\n" : ""}\usepackage[normalem]{ulem}
 ${portable?String.raw`\definecolor{ResumeAILink}{HTML}{${design.color.slice(1)}}
-\usepackage[colorlinks=true,urlcolor=ResumeAILink]{hyperref}`:String.raw`\usepackage[hidelinks]{hyperref}`}
+\usepackage[colorlinks=true,urlcolor=ResumeAILink${design.typography?.underlineLinks===false?",pdfborder={0 0 0}":""}]{hyperref}`:String.raw`\usepackage[hidelinks]{hyperref}`}
 ${portable ? portableCommands+"\n" : ""}${rows.some(row=>row.includes("\\ResumeAILeadGapPair{"))?portableLeadBaselineGapCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIPreferWholeWords"))?portableWholeWordFlowCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIInlineHeading{"))?portableInlineHeadingCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIHangingBullet{"))?portableHangingMarkerCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIPlainTrailingDetail{"))?portablePlainDetailCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIStyledTrailingDetail{"))?portableStyledDetailCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIRunSize{"))?portableInlineSizeCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIRunSpace{"))?portableInlineSpaceCommand+"\n":""}${nativeColumns?portableFlowCommands+"\n":""}${nativePanels?portablePanelCommands+"\n":""}${nativePanelOffsets?portableOffsetPanelCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIFlowPageInset{"))?portableFlowInsetCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIFlowPanelPageInset{"))?portablePanelInsetCommand+"\n":""}${rows.some(row=>row.includes("\\ResumeAIFlowOffsetPanelPageInset{"))?portableOffsetPanelInsetCommand+"\n":""}${nativeTop?portableTopInsetCommand+"\n":""}${fontCommand("setmainfont",design.font)}${fontAliases.size?"\n"+[...fontAliases].map(([spec,name])=>spec.replace(/^\\fontspec/,"\\newfontfamily\\"+name)).join("\n"):""}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}

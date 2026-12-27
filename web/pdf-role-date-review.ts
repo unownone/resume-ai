@@ -13,7 +13,7 @@ export function proposePdfRoleDates(source:PdfEvidence,review:ImportEvidence):Da
  if(review.format!=="pdf")return [];
  return review.rows.flatMap((role,index)=>{
    const date=review.rows[index+1];
-   if(role.kind!=="role"||role.date||!date||date.kind!=="paragraph"||date.date||!plain(date))return [];
+   if((role.kind!=="role"&&role.kind!=="employer")||role.date||!date||date.kind!=="paragraph"||date.date||!plain(date))return [];
    const originalIndex=source.evidence.rows.findIndex(r=>r.sourceId===role.sourceId);
    const originalRole=source.evidence.rows[originalIndex],originalDate=source.evidence.rows[originalIndex+1];
    if(!originalRole||!originalDate||originalDate.sourceId!==date.sourceId||role.page!==date.page||
@@ -27,9 +27,9 @@ export function proposePdfRoleDates(source:PdfEvidence,review:ImportEvidence):Da
    if(!a||!b||a.measuredSizePt===undefined||b.measuredSizePt===undefined)return [];
    const [lx,ly,rx,baseline]=a.bbox,[dx,dy,dr,db]=b.bbox;
    if(![lx,ly,rx,baseline,dx,dy,dr,db].every(Number.isFinite)||
-      Math.abs(baseline-db)>.75||dx-rx<18||lx<0||lx>page.widthPt*.45||dx<page.widthPt*.55||
-      dr>page.widthPt||dr-dx>page.widthPt*.4||rx<=lx||dr<=dx||
-      page.rows.some(r=>r!==a&&r!==b&&Math.abs(r.bbox[3]-baseline)<=.75))return [];
+      Math.abs(baseline-db)>1.25||dx-rx<18||lx<0||lx>page.widthPt*.45||dx<page.widthPt*.55||
+      dr>page.widthPt+.5||dr-dx>page.widthPt*.4||rx<=lx||dr<=dx||
+      page.rows.some(r=>r!==a&&r!==b&&Math.abs(r.bbox[3]-baseline)<=1.25))return [];
    return [{roleSourceId:role.sourceId,dateSourceId:date.sourceId,page:page.page,text}];
  });
 }
