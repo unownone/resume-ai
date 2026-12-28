@@ -5,6 +5,7 @@ import type { ResumeDatabase } from "./contracts.ts";
 // has passed the non-billable gate. A key or a user credit cannot enable it.
 export const hostedReviewPolicy = Object.freeze({
   enabled: false,
+  providerFreeOnlyVerified: false,
   guestEnabled: false,
   allowedModels: Object.freeze([]),
   maxProviderCalls: 0,

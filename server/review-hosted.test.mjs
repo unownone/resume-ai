@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { reserveReview, getReviewBalance, deleteReviewResult } from "./review-ledger.ts";
+import { database } from "./local-db.ts";
+import { operations } from "./service.ts";
+import { handle } from "./worker.ts";
+import { createReviewHandler } from "./review-hosted.ts";
+import { createJevTransport, HOSTED_REVIEW_ENDPOINT, HOSTED_REVIEW_MODEL } from "./review-hosted-provider.ts";
+const origin = "https://local.test";
+const uid = "synthetic-owner";
+const owner = "another-owner";
+const fixtureKey = "synthetic-only-key";
+const headers = { Origin: origin, "Content-Type": "application/json", Authorization: "Bearer dev" };
+const req = (path, body, patch = {}) => new Request(origin + "/api/reviews/" + path, {
+  method: "POST", headers, body: JSON.stringify(body), ...patch,
+});
+async function seed(db) {
+  const call = operations(db, uid, origin, true, true);
+  const { drafts: [sample] } = await call("workspace", {});
+  await call("draft_save", { id: sample.id, revision: sample.revision, folderId: sample.folderId,
+    name: "Synthetic", design: sample.design, children: [
+      { id: "head", type: "header", text: "Synthetic Person" },
+      { id: "one", type: "paragraph", text: "Built SQL reporting pipeline, reducing latency by half. Contact foo@example.test." },
+      { id: "private", type: "paragraph", hidden: true, text: "hidden-secret-content" },
+  ] });
+  return { target: { id: sample.id, revision: sample.revision + 1 }, idempotencyKey: "synthetic-quote-key_0001", consent: true };
+}
+function mocked(call, mode = "ok") {
+  return createJevTransport(fixtureKey, async (url, init) => {
+    assert.equal(url, HOSTED_REVIEW_ENDPOINT);
+    assert.equal(init.method, "POST");
+    assert.equal(init.headers.Authorization, "Bearer " + fixtureKey);
+    assert.equal(init.redirect, "error");
+    assert.ok(init.signal);
+    const body = JSON.parse(init.body);
+    assert.equal(body.model, HOSTED_REVIEW_MODEL);
+    assert.ok(!JSON.stringify(body).includes("hidden-secret-content"));
+    assert.ok(!JSON.stringify(body).includes("foo@example.test"));
+    assert.ok(!JSON.stringify(body).includes("Synthetic Person"));
+    call.count++;
+    if (mode === "bad-http") return new Response("must not leak", { status: 503 });
+    const answers = Object.fromEntries(Object.keys(body.questions).map(q => [q, {
+      type: "choice", choice: q.startsWith("rating") ? "r3" : mode === "bad-evidence" ? "b999" : "b0",
+      probabilities: {}, confidence: 0.9,
+    }]));
+    return Response.json({ model: mode === "wrong-model" ? "jev-other" : HOSTED_REVIEW_MODEL, answers,
+      usage: { input_tokens: 123, output_tokens: 12 } });
+  });
+}
+async function json(handler, path, body, account = uid, patch) {
+  const r = await handler(req(path, body, patch), account);
+  return { status: r.status, value: await r.json() };
+}
+test("Worker dark gate never enables hosted calls even with flag plus synthetic key; guest denied", async () => {
+  const DB = database();
+  for (const [request, expected] of [
+    [req("quote", {}), 503],
+    [req("quote", {}, { headers: { Origin: origin } }), 401],
+  ]) {
+    const r = await handle(request, { DB, TYPESAFE_API_KEY: fixtureKey, HOSTED_REVIEW_ENABLED: "true" }, true);
+    assert.equal(r.status, expected);
+  }
+  assert.equal((await DB.prepare("SELECT count(*) n FROM review_jobs").first()).n, 0);
+});
+test("authenticated exact revision, combined review, verified scores, atomic settlement, replay and private status", async () => {
+  const db = database(), input = await seed(db), calls = { count: 0 };
+  const handler = createReviewHandler(db, mocked(calls));
+  input.job = { confirmed: true, text: "SQL", criteria: [{ id: "sql", start: 0, end: 3, dimension: "mandatory_requirements" }] };
+  assert.equal((await json(handler, "quote", input, owner)).status, 404);
+  assert.equal((await json(handler, "quote", { ...input, consent: false })).status, 400);
+  const quote = (await json(handler, "quote", input)).value;
+  assert.equal(quote.cost, 1); assert.equal(quote.available, 5); assert.equal(calls.count, 0);
+  assert.equal((await json(handler, "start", { ...input, quoteDigest: "0".repeat(64), expiresAt: quote.expiresAt })).status, 409);
+  const start = { ...input, quoteDigest: quote.quoteDigest, expiresAt: quote.expiresAt };
+  const r = await json(handler, "start", start);
+  assert.equal(r.status, 200, JSON.stringify(r.value));
+  assert.equal(r.value.status, "committed", JSON.stringify(r.value));
+  assert.equal(r.value.result.quality.score, 75);
+  assert.equal(r.value.result.match.score, 75);
+  assert.equal(r.value.result.artifactIntegrity.status, "unverified");
+  assert.equal(r.value.result.modelId, HOSTED_REVIEW_MODEL);
+  assert.equal(r.value.result.providerUsage.inputTokens, 246);
+  assert.equal(r.value.result.providerUsage.outputTokens, 24);
+  assert.equal(r.value.result.providerUsage.requests, 2);
+  assert.equal(r.value.result.providerUsage.estimatedUsdMicros, 11);
+  assert.equal(r.value.result.providerUsage.billedUsdMicros, null);
+  assert.equal(calls.count, 2);
+  assert.deepEqual(r.value.balance, { available: 4, reserved: 0, committed: 1 });
+  const replay = await json(handler, "start", start);
+  assert.equal(replay.value.jobId, r.value.jobId);
+  assert.equal(calls.count, 2);
+  const history = await json(handler, "status", { jobId: r.value.jobId });
+  assert.equal(history.value.result.quality.score, 75);
+  assert.equal((await json(handler, "status", { jobId: r.value.jobId }, owner)).status, 404);
+  assert.equal((await json(handler, "cancel", { jobId: r.value.jobId }, owner)).status, 404);
+  const metrics = (await db.prepare("SELECT input_tokens,output_tokens,billed_usd_micros FROM review_attempts").all()).results;
+  assert.deepEqual(metrics.map(m => ({...m})), [{ input_tokens:123,output_tokens:12,billed_usd_micros:null }, { input_tokens:123,output_tokens:12,billed_usd_micros:null }]);
+  assert.equal((await db.prepare("SELECT count(*) n FROM publications").first()).n, 0);
+});
+for (const mode of ["bad-http", "wrong-model", "bad-evidence"]) {
+  test("failure releases credit and exposes no provider details: " + mode, async () => {
+    const db = database(), input = await seed(db), calls = { count: 0 };
+    const handler = createReviewHandler(db, mocked(calls, mode));
+    const quote = (await json(handler, "quote", input)).value;
+    const result = await json(handler, "start", { ...input, quoteDigest: quote.quoteDigest, expiresAt: quote.expiresAt });
+    assert.equal(result.value.status, "released", JSON.stringify(result.value));
+    assert.deepEqual(result.value.balance, {available:5,reserved:0,committed:0});
+    assert.ok(!result.value.result);
+    assert.doesNotMatch(JSON.stringify(result.value), /must not leak|synthetic-only-key/);
+    assert.equal(calls.count, 1);
+  });
+}
+test("usage and same-origin gate, expired reservation recovery", async () => {
+  const db = database(), input = await seed(db), calls = {count:0};
+  const handler = createReviewHandler(db, mocked(calls));
+  assert.equal((await json(handler, "usage", {}, uid, { headers: {Origin:"https://evil.test"} })).status, 403);
+  assert.equal((await json(handler, "usage", {})).value.balance.available, 5);
+  // Reserve a genuine durable job, then simulate the worker dying before
+  // provider dispatch/settlement (past lease, no result).
+  const principalId = createHash("sha256").update("account:" + uid).digest("hex");
+  const expired = await reserveReview(db, {
+    principalId, principalKind: "account", idempotencyKey: "expired-synthetic-request", requestDigest: "expired-synthetic-digest", canonicalKey: "expired-synthetic-canonical"
+  }, { now: Date.now() - 6000, leaseMs: 5000 });
+  const recovered = await json(handler, "status", {jobId:expired.jobId});
+  assert.equal(recovered.value.status, "released");
+  assert.equal(recovered.value.releaseReason, "operator-recovery");
+  assert.equal(recovered.value.balance.available, 5);
+  assert.equal(calls.count, 0);
+});
+
+test("a deleted free cache cannot silently become a charged request", async () => {
+  const db = database(), input = await seed(db), calls = { count: 0 };
+  const handler = createReviewHandler(db, mocked(calls));
+  const q1 = (await json(handler, "quote", input)).value;
+  const old = (await json(handler, "start", { ...input, quoteDigest:q1.quoteDigest, expiresAt:q1.expiresAt })).value;
+  const next = { ...input, idempotencyKey: "synthetic-quote-key_0002" };
+  const q2 = (await json(handler, "quote", next)).value;
+  assert.equal(q2.cost, 0);
+  const principalId = createHash("sha256").update("account:" + uid).digest("hex");
+  await deleteReviewResult(db, {principalId, principalKind:"account"}, old.jobId);
+  const rejected = await json(handler, "start", { ...next, quoteDigest:q2.quoteDigest, expiresAt:q2.expiresAt });
+  assert.equal(rejected.status, 409);
+  assert.equal(calls.count, 1);
+  assert.deepEqual(await getReviewBalance(db, principalId, "account"), {available:4,reserved:0,committed:1});
+});
+test("real Miniflare D1 review route settles once and recovers concurrent duplicate", async () => {
+  const mf = new Miniflare(await convertV4MiniflareOptions({
+    compatibilityDate: "2026-05-01", modules:true,
+    script: 'export default {fetch(){return new Response("offline")}}', d1Databases:["DB"]
+  }));
+  try {
+    const db = await mf.getD1Database("DB");
+    for (const path of ["schema.sql","oauth.sql","../migrations/0002_review_ledger.sql","../migrations/0003_review_usage.sql"]) {
+      const statements = readFileSync(new URL(path,import.meta.url),"utf8")
+        .replace(/^--.*$/gm,"").trim().split(/\n(?=CREATE )/);
+      await db.batch(statements.map(sql => db.prepare(sql)));
+    }
+    const input = await seed(db), calls = {count:0};
+    const handler = createReviewHandler(db, mocked(calls));
+    const q = (await json(handler, "quote", input)).value;
+    const args = {...input, quoteDigest:q.quoteDigest, expiresAt:q.expiresAt};
+    const replies = await Promise.all([json(handler,"start",args),json(handler,"start",args)]);
+    assert.ok(replies.every(r => r.status===200), JSON.stringify(replies));
+    assert.equal(replies[0].value.jobId,replies[1].value.jobId);
+    const recovered = (await json(handler,"status",{jobId:replies[0].value.jobId})).value;
+    assert.equal(recovered.status,"committed");
+    assert.equal(recovered.result.quality.score,75);
+    assert.equal(calls.count,1);
+    assert.deepEqual(recovered.balance,{available:4,reserved:0,committed:1});
+  } finally { await mf.dispose(); }
+});
+test("in-flight cancel wins against late response; match is not dispatched", async () => {
+  const db = database(), input = await seed(db), calls = {count:0};
+  input.job={confirmed:true,text:"SQL",criteria:[{id:"sql",start:0,end:3,dimension:"mandatory_requirements"}]};
+  let began, resume;
+  const entered = new Promise(resolve => { began=resolve; });
+  const wait = new Promise(resolve => { resume=resolve; });
+  const provider = mocked(calls);
+  const handler = createReviewHandler(db, async (...args) => {
+    began();
+    await wait;
+    return provider(...args);
+  });
+  const q = (await json(handler,"quote",input)).value;
+  const running = json(handler,"start",{...input,quoteDigest:q.quoteDigest,expiresAt:q.expiresAt});
+  await entered;
+  const pending = (await json(handler,"quote",input)).value;
+  assert.equal(pending.jobStatus,"reserved");
+  const cancelled = (await json(handler,"cancel",{jobId:pending.jobId})).value;
+  assert.equal(cancelled.status,"released");
+  assert.equal(cancelled.releaseReason,"cancelled");
+  resume();
+  const result = (await running).value;
+  assert.equal(result.status,"released");
+  assert.equal(calls.count,1);
+  assert.equal(result.result,undefined);
+  assert.deepEqual(result.balance,{available:5,reserved:0,committed:0});
+});

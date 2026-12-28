@@ -22,6 +22,8 @@ export interface WorkerEnvironment<Database extends ResumeDatabase = ResumeDatab
   DB: Database;
   ASSETS?: { fetch(request: Request): Promise<Response> };
   FIREBASE_PROJECT?: string;
+  TYPESAFE_API_KEY?: string;
+  HOSTED_REVIEW_ENABLED?: string;
   JOBOS_RESUME_TRANSFER_ORIGINS?: string;
   JOBOS_RESUME_TRANSFER_SECRET?: string;
 }
