@@ -78,14 +78,15 @@ try {
   await documentAction(page,"Resume settings");
   const settings = page.getByRole("dialog", { name: "Resume settings" });
   await settings.getByRole("button", { name: "Review against a job…" }).click();
-  const review = page.getByRole("complementary", { name: "Review against a job" });
+  const review = page.getByRole("complementary", { name: "Resume review" });
+  await review.getByRole("button",{name:"Check evidence locally · free"}).click();
   await review.getByRole("textbox", { name: "Job description" }).fill("Requirements\n- Experience with TypeScript\n- Kubernetes experience");
   await review.getByRole("button", { name: "Find criteria" }).click();
   const check = review.getByRole("button", { name: "Check selected evidence" });
   assert.equal(await check.isDisabled(), true);
   await review.getByRole("checkbox", { name: "TypeScript", exact: true }).check();
   await check.click();
-  await review.getByText("Shown in experience or projects", { exact: true }).waitFor();
+  await review.getByText("Shown in experience or projects", { exact: true }).first().waitFor();
   assert.equal(await review.getByText("Not visible in this draft", { exact: true }).count(), 0);
   await review.getByRole("button", { name: "View evidence for TypeScript" }).click();
   await review.waitFor({ state: "hidden" });

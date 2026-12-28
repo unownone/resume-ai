@@ -198,6 +198,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   const [styleHost,setStyleHost]=useState<HTMLDivElement|null>(null);
   const [reviewPanel,setReviewPanel]=useState<{draftId:string;open:boolean}|null>(null);
   const reviewTrigger=useRef<HTMLButtonElement|null>(null);
+  const reviewPreviousPreview=useRef(false);
   const [importOpen,setImportOpen]=useState(false);
   const [importFile,setImportFile]=useState<File|null>(null);
   const [importTarget,setImportTarget]=useState<ResumeDraft|null>(null);
@@ -347,9 +348,11 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       open(target);
     }
     close();
+    reviewPreviousPreview.current=page==="Editor"&&draftId===target.id?mobilePreview:false;
+    if(matchMedia("(max-width: 767px)").matches)setMobilePreview(true);
     setReviewPanel({draftId:target.id,open:true});
   }
-  function closeReview() {setReviewPanel(previous=>previous?{...previous,open:false}:null);}
+  function closeReview() {setReviewPanel(previous=>previous?{...previous,open:false}:null);setMobilePreview(reviewPreviousPreview.current);}
   function viewReviewEvidence(id:string) {
     if(!draft||!nodePath(draft.children,id).length)return;
     closeReview();
@@ -1794,7 +1797,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
             </motion.div>
             {tab==="Content"&&lockMode==="unlocked"&&<div className="context-style-host" ref={setStyleHost}/>}
             {reviewPanel?.draftId===draft.id&&!reviewing&&<DestinyPortalProvider value={shell??undefined}>
-              <JobReview key={draft.id} draft={draft} open={panelOpen} onOpenChange={open=>open?openReview(draft):closeReview()} returnFocusRef={reviewTrigger} selectBlock={viewReviewEvidence}/>
+              <JobReview key={draft.id} draft={draft} dirty={dirty} open={panelOpen} onOpenChange={open=>open?openReview(draft):closeReview()} returnFocusRef={reviewTrigger} selectBlock={viewReviewEvidence}/>
             </DestinyPortalProvider>}
           </main>
         ) : (

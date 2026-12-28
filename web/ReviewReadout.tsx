@@ -2,6 +2,7 @@
 // network or persistence code, and is NOT imported by the production editor.
 // Only verified, authorized server results may eventually reach it.
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Badge, Button, MetricReadout, UsageDial } from "@unownone/destiny";
+import "./review-readout.css";
 import type { ReviewResult, DimensionResult } from "../server/review-engine.ts";
 
 const dimensions: Record<string,string> = {
@@ -24,13 +25,13 @@ function Score({label,summary,stale}:{label:string;summary:ReviewResult["quality
   return <MetricReadout label={label} value={summary.score} max={100} status={stale?"Historical revision":interval&&interval.low!==interval.high?`Supported range ${interval.low}–${interval.high}`:undefined} breakdown={{label:"Breakdown",items:summary.dimensions.map(d=>({label:dimensions[d.id]??d.id,value:displayDimension(d),explanation:`${dimensionStates[d.state]} · ${d.weight}% rubric weight. ${d.evidence.length} verified evidence span${d.evidence.length===1?"":"s"}.`}))}}/>;
 }
 export function ReviewReadout(props:ReviewReadoutState){
- if(props.state!=="complete")return <section aria-label="Review metrics" className="stack"><MetricReadout label="Resume quality" state={props.state} status={props.status}/><MetricReadout label="Job match" state={props.state} status={props.status}/></section>;
+ if(props.state!=="complete")return <section aria-label="Review metrics" className="review-score-grid"><MetricReadout label="Resume quality" state={props.state} status={props.status}/><MetricReadout label="Job match" state={props.state} status={props.status}/></section>;
  const {result}=props,stale=result.revisionId!==props.currentRevision.id||result.resumeRevisionHash!==props.currentRevision.hash;
  const receipt={"hosted-credit":"1 credit used","guest-trial":"Free guest trial used",cached:"Cached review · no additional charge",local:"Local review · free"}[props.receipt];
  const evidence=Array.from(new Map([...result.quality.dimensions,...(result.match?.dimensions??[])].flatMap(d=>d.evidence.map(span=>[`${span.blockId}:${span.start}:${span.end}`,span] as const))).values());
  return <section className="stack" aria-label="Review metrics">
    <div className="row wrap"><Badge variant="outline">{props.source==="fixture"?"Synthetic fixture · not an actual review":props.source==="local"?"Local result":"Hosted result"}</Badge><Badge variant="secondary">{receipt}</Badge>{stale&&<Badge variant="outline">Stale · previous revision</Badge>}</div>
-   <Score label="Resume quality" summary={result.quality} stale={stale}/><Score label="Job match" summary={result.match} stale={stale}/>
+   <div className="review-score-grid"><Score label="Resume quality" summary={result.quality} stale={stale}/><Score label="Job match" summary={result.match} stale={stale}/></div>
    <div className="row wrap"><Badge variant={result.criticalRequirementStatus==="gap"?"destructive":"outline"}>{critical[result.criticalRequirementStatus]}</Badge><Badge variant="outline">{result.artifactIntegrity.status==="unverified"?"Export artifact unverified":"Export artifact: "+result.artifactIntegrity.status}</Badge></div>
    <small>Document evidence, not an ATS pass rate or probability of hire. Rubric {result.rubricVersion} · {result.providerId} / {result.modelId}</small>
    <Accordion type="single" collapsible><AccordionItem value="evidence"><AccordionTrigger>Verified evidence ({evidence.length})</AccordionTrigger><AccordionContent>

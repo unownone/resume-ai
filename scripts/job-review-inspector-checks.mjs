@@ -1,7 +1,7 @@
 // Real product guest flow; only fictional editor data, no hosted review or API mutations.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { mkdirSync } from "node:fs";
+import { mkdirSync,readFileSync } from "node:fs";
 import { join } from "node:path";
 import { documentAction } from "./workspace-menu-helpers.mjs";
 const origin = new URL(process.env.BASE_URL);
@@ -15,7 +15,7 @@ try {
  const page=await context.newPage();
  const writes=[];
  page.on("request",r=>{if(new URL(r.url()).pathname.startsWith("/api/")&&r.method()!=="GET")writes.push(r.url())});
- await page.goto(new URL("/resumes/new",origin).href);
+ await page.goto(new URL("/resumes/new?guest-test",origin).href);
  const create=page.getByRole("dialog",{name:"New draft"});
  await create.getByRole("textbox",{name:"Name"}).fill("Fictional platform engineer");
  await create.getByRole("button",{name:"Create draft"}).click();
@@ -27,25 +27,32 @@ try {
  const button=page.getByRole("button",{name:"Review",exact:true});
  await capture(page,"desktop-before");
  await button.click();
- let inspector=page.getByRole("complementary",{name:"Review against a job"});
+ let inspector=page.getByRole("complementary",{name:"Resume review"});
  await inspector.waitFor();
  assert.equal(await button.getAttribute("aria-expanded"),"true");
- assert.equal(await page.getByRole("dialog",{name:"Review against a job"}).count(),0);
+ assert.equal(await page.getByRole("dialog",{name:"Resume review"}).count(),0);
+ await inspector.getByRole("button",{name:"Check evidence locally · free"}).click();
  await inspector.getByRole("textbox",{name:"Job description"}).fill("Requirements\n- Experience with TypeScript\n- Kubernetes experience");
  await inspector.getByRole("button",{name:"Find criteria"}).click();
  await inspector.getByRole("checkbox",{name:"TypeScript",exact:true}).check();
  await inspector.getByRole("checkbox",{name:"Kubernetes",exact:true}).check();
  await inspector.getByRole("button",{name:"Check selected evidence"}).click();
- await inspector.getByText("Shown in experience or projects",{exact:true}).waitFor();
- await inspector.getByText("Not visible in this draft",{exact:true}).waitFor();
+ await inspector.getByText("Shown in experience or projects",{exact:true}).first().waitFor();
+ await inspector.getByRole("button",{name:/Evidence in this draft/}).click();
+ await inspector.getByText("Not visible in this draft",{exact:true}).first().waitFor();
+ await inspector.getByRole("button",{name:/Evidence in this draft/}).click();
  assert.equal(await inspector.getByText("On this device · Free",{exact:true}).count(),1);
- assert.equal(await inspector.getByText("Resume quality",{exact:true}).count(),0);
- assert.equal(await inspector.getByText("Job match",{exact:true}).count(),0);
+ assert.equal(await inspector.getByRole("group",{name:"Resume quality"}).getByText("Not reviewed",{exact:true}).count(),1);
+ assert.equal(await inspector.getByRole("group",{name:"Job match"}).getByText("Not reviewed",{exact:true}).count(),1);
+ assert.equal(await inspector.locator(".destiny-metric-value").count(),0);
+ await inspector.getByRole("button",{name:"Ignore",exact:true}).click();
+ await inspector.getByRole("button",{name:"Restore",exact:true}).click();
+ await page.getByText("Draft created",{exact:true}).waitFor({state:"hidden"});
  await capture(page,"desktop-after");
  await inspector.getByRole("button",{name:"Close inspector"}).click();
  await inspector.waitFor({state:"hidden"});
  await button.click();
- await inspector.getByText("Shown in experience or projects",{exact:true}).waitFor();
+ await inspector.getByText("Shown in experience or projects",{exact:true}).first().waitFor();
  await inspector.getByRole("button",{name:"View evidence for TypeScript"}).click();
  await inspector.waitFor({state:"hidden"});
  await page.waitForFunction(()=>document.activeElement?.value?.includes("Built TypeScript"));
@@ -60,17 +67,19 @@ try {
  await documentAction(page,"Resume settings");
  await page.getByRole("dialog",{name:"Resume settings"}).getByRole("button",{name:"Review against a job…"}).click();
  await inspector.waitFor();
+ const editCriteria=inspector.getByRole("button",{name:"Edit criteria",exact:true});
+ if(await editCriteria.isVisible())await editCriteria.click();
  await inspector.getByRole("button",{name:"Check selected evidence"}).click();
- await inspector.getByText("Shown in experience or projects",{exact:true}).waitFor();
+ await inspector.getByText("Shown in experience or projects",{exact:true}).first().waitFor();
  await inspector.getByRole("button",{name:"Close inspector"}).click();
  await inspector.waitFor({state:"hidden"});
  for(const width of [390,320]){
    await page.setViewportSize({width,height:900});
    await capture(page,`mobile-${width}-before`);
    await button.click();
-   const sheet=page.getByRole("dialog",{name:"Review against a job"});
+   const sheet=page.getByRole("dialog",{name:"Resume review"});
    await sheet.waitFor();
-   await sheet.getByText("Shown in experience or projects",{exact:true}).waitFor();
+   await sheet.getByText("Shown in experience or projects",{exact:true}).first().waitFor();
    const bounds=await sheet.boundingBox();
    assert(bounds && bounds.width<=width+1 && bounds.x>=-1,"Mobile sheet fits viewport");
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,"No page horizontal overflow");
@@ -79,13 +88,34 @@ try {
    await sheet.waitFor({state:"hidden"});
    await page.waitForFunction(()=>document.activeElement?.value?.includes("Built TypeScript"));
  }
+ const longJD=process.env.REVIEW_LONG_JD_FILE?readFileSync(process.env.REVIEW_LONG_JD_FILE,"utf8"):`Backend engineer. Our fictional startup designs high-throughput backend services. ${"System design and development: implement scalable backend services using Java, Spring Boot, microservices, MySQL, ClickHouse, MongoDB, Redis, Docker, Kubernetes, AWS, Kafka, TypeScript, REST APIs, JWT, observability, CI/CD and comprehensive tests. ".repeat(10)}\nRequirements\n- Experience with TypeScript\n- Kafka\n- Kubernetes\n- Redis\n- Java\n- Spring Boot\n- MySQL\n- ClickHouse\n- Docker\n- AWS\n- MongoDB\n- REST API\n- CI/CD`;
+ for(const width of [1440,1280,1024,390,320]){
+   await page.setViewportSize({width,height:900});await button.click();
+   const panel=page.getByRole(width<768?"dialog":"complementary",{name:"Resume review"});await panel.waitFor();
+   const edit=panel.getByRole("button",{name:"Edit criteria",exact:true});if(await edit.isVisible())await edit.click();
+   const jd=panel.getByRole("textbox",{name:"Job description"});await jd.fill(longJD+"\nFixture viewport "+width);
+   const body=panel.locator('[data-slot="inspector-body"]');const footer=panel.locator('[data-slot="inspector-footer"]');
+   assert(await footer.isVisible());assert(await body.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+   const bounds=await panel.boundingBox();assert(bounds&&bounds.x>=-1&&bounds.x+bounds.width<=width+1);
+   if(width<768)assert(bounds.height<=900*.8+2);
+   if(width>=768){assert.equal(await page.locator('.editor > .inspector').isVisible(),false);assert.equal(await page.locator('.editor > .canvas').isVisible(),true);}
+   await panel.getByRole("button",{name:"Find criteria"}).click();await panel.getByText("Confirm the criteria to check",{exact:true}).waitFor();
+   assert(await body.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+   if(width===1440||width===390)await capture(page,`long-jd-${width}`);
+   await panel.getByRole("button",{name:"Close inspector"}).click();await panel.waitFor({state:"hidden"});
+ }
+ await page.setViewportSize({width:390,height:900});
  await page.goto(new URL("/review-example.html",origin).href);
  await page.getByText("Synthetic fixture · not an actual review",{exact:true}).waitFor();
  await page.getByRole("group",{name:"Resume quality"}).getByRole("button",{name:"Resume quality Breakdown"}).click();
+ if(output)await page.screenshot({path:join(output,"fictional-scores-breakdown.png"),animations:"disabled",fullPage:true});
  await page.getByRole("button",{name:/Impact & evidence/}).click();
  await page.getByText(/35% rubric weight/).waitFor();
+ await capture(page,"fictional-score-badge-explanation");
  await page.getByRole("button",{name:"pending",exact:true}).click();
  assert.equal(await page.getByRole("group",{name:"Resume quality"}).getAttribute("aria-busy"),"true");
+ await capture(page,"fictional-pending-scores");
  await page.getByRole("button",{name:"unavailable",exact:true}).click();
  await page.getByRole("group",{name:"Resume quality"}).getByText("Review unavailable",{exact:true}).waitFor();
  await page.getByRole("button",{name:"complete",exact:true}).click();
@@ -96,10 +126,11 @@ try {
  await page.getByRole("button",{name:"Ignore feedback"}).click();
  await page.getByRole("button",{name:"Restore feedback"}).waitFor();
  await page.getByText("0/5 credits left",{exact:true}).waitFor();
+ if(output)await page.screenshot({path:join(output,"fictional-account-credits.png"),animations:"disabled",fullPage:true});
  await page.getByRole("button",{name:"Toggle guest"}).click();
  await page.getByText("0/1 trial reviews left",{exact:true}).waitFor();
  await page.getByText("Different context · no delta",{exact:true}).waitFor();
- await capture(page,"fictional-hosted-states-not-live");
+ if(output)await page.screenshot({path:join(output,"fictional-hosted-states-not-live.png"),animations:"disabled",fullPage:true});
  assert.deepEqual(writes,[],"Local guest review must never send API writes");
  console.log("Guest Review inspector: desktop, mobile 390/320, close/reopen, stale evidence, Settings fallback, focused evidence and no API writes passed.");
 }finally{await browser.close();}

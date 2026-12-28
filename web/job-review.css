@@ -1,47 +1,26 @@
-.job-review {
-  font-size: .93rem;
-  line-height: 1.48;
-}
-.job-review :is(p, h3, h4) { margin: 0; }
-.job-review textarea { min-height: 7.5rem; resize: vertical; }
-.job-review-criteria {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 6px;
-}
-.job-review-criterion {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 6px 8px;
-}
-.job-review-findings {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.job-review-findings > li {
-  border-top: 1px solid var(--border);
-  padding-block: 8px;
-  overflow-wrap: anywhere;
-}
-/* Destiny ResponsiveInspector is a desktop dock and a modal Sheet on phones.
-   This layout is scoped to the open review only; document/print styling stays untouched. */
-.shell .resume-review-trigger { flex:none; white-space:nowrap; }
-.shell .resume-review-trigger[aria-expanded=true] { color:var(--accent); background:var(--tint); }
-.shell .editor > :is(.resume-review-inspector,.review-opening) { width:clamp(280px,27vw,360px); flex:0 0 clamp(280px,27vw,360px); min-height:0; border-inline-start:1px solid var(--border); }
-.shell .review-opening { padding:16px; font-size:.9rem; color:var(--quiet); }
-.shell .resume-review-inspector [data-slot="inspector-body"] { min-width:0; overscroll-behavior:contain; }
-.shell .job-review > .row { gap:8px; }
-.shell .job-review .job-review-criterion { max-width:100%; overflow-wrap:anywhere; }
-@media (min-width:768px) and (max-width:1200px) {
-  .shell .editor:has(> .resume-review-inspector) .inspector { width:clamp(250px,30vw,370px); }
-}
+.job-review { display:grid; gap:14px; min-width:0; font-size:.9rem; line-height:1.45; overflow-wrap:anywhere; }
+.job-review :is(p,h3,blockquote,ul) { margin:0; }
+.job-review-context,.job-review-section-heading,.job-review-actions { display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0; }
+.job-review-context { color:var(--quiet);font-size:.8rem; }
+.job-review-note { color:var(--quiet);font-size:.82rem; }
+.job-review-fields,.job-review-result,.job-review-selected { display:grid;gap:9px;min-width:0; }
+.job-review-fields textarea { min-height:6rem;max-height:32dvh;resize:vertical;overflow:auto;font-size:16px; }
+.job-review-criteria { display:flex;flex-wrap:wrap;gap:6px;min-width:0; }
+.job-review-criterion { display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:var(--radius);padding:6px 8px;max-width:100%;overflow-wrap:anywhere; }
+.job-review-findings { list-style:none;padding:0;display:grid;gap:3px;min-width:0; }
+.job-review-findings > li { min-width:0; }
+.job-review-finding { justify-content:space-between;min-width:0;width:100%;height:auto;min-height:36px;padding:6px;text-align:start;white-space:normal;flex-wrap:wrap;gap:4px; }
+.job-review-finding > span { overflow-wrap:anywhere; }
+.job-review-finding[aria-pressed=true] { color:var(--accent);background:var(--tint); }
+.job-review-selected { border-top:1px solid var(--border);padding-block-start:14px;justify-items:start; }
+.job-review-selected blockquote { padding:10px 12px;border-inline-start:2px solid var(--accent);background:var(--stage);overflow-wrap:anywhere;max-inline-size:100%; }
+.job-review-selected h3 { font-size:1rem; }
+.shell .resume-review-trigger { flex:none;white-space:nowrap; }
+.shell .resume-review-trigger[aria-expanded=true] { color:var(--accent);background:var(--tint); }
+.shell .editor > .resume-review-inspector { width:clamp(320px,31vw,410px);flex:0 0 clamp(320px,31vw,410px);min-height:0;max-height:100%;border-inline-start:1px solid var(--border); }
+.shell .resume-review-inspector [data-slot="inspector-body"] { min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain; }
+.shell .resume-review-inspector [data-slot="inspector-footer"] > button { width:100%; }
+@media (min-width:768px) { .shell .editor:has(> .resume-review-inspector) > .inspector { display:none; } }
 @media (max-width:767px) {
-  .shell .editor > .review-opening { position:absolute; width:auto; flex:none; right:12px; bottom:12px; z-index:2; border:1px solid var(--border); background:var(--bg); border-radius:var(--radius); }
-  .shell .resume-review-inspector .job-review textarea { font-size:16px; }
-  .shell .resume-review-inspector .job-review-criterion { min-height:44px; }
+  .shell .resume-review-inspector :is(.job-review-criterion,.job-review-finding,.job-review-actions > button,[data-slot="inspector-footer"] > button) { min-height:44px; }
 }
