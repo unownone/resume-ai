@@ -12,12 +12,11 @@ command -v docker >/dev/null || { echo "Docker CLI unavailable; no image built o
 docker info >/dev/null || { echo "Docker daemon unavailable" >&2; exit 1; }
 mkdir -p "$output"; output="$(cd "$output" && pwd)"
 scratch="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$scratch"' EXIT
-mkdir -p "$scratch/context/vendor"
+mkdir -p "$scratch/context"
 git -C "$worktree" archive --format=tar HEAD > "$scratch/source.tar"
 for f in package.json package-lock.json scripts/fidelity-requirements.txt; do
   git -C "$worktree" show "HEAD:$f" > "$scratch/context/${f##*/}"
 done
-git -C "$worktree" archive --format=tar HEAD vendor | tar -xf - -C "$scratch/context"
 cp "$here"/{Dockerfile,entrypoint.sh,docx-native.sh} "$scratch/context/"
 # Build only from committed dependency inputs + harness, not the entire repository.
 # Cache Docker layers keyed by exact manifests; npm never substitutes versions.
