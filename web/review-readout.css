@@ -18,3 +18,8 @@
 .review-credit-inline {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
 .review-credit-inline > div:last-child {display:grid;gap:2px;min-width:0}
 @media (max-width:767px) {.review-evidence-actions > button,.review-evidence-choice {min-height:44px}}
+/* Keep both Destiny breakdown actions readable in the narrow two-card layout.
+   Do not reduce text size or the 44px touch target. */
+@media (max-width:360px) {
+ .review-score-grid .destiny-metric [data-slot="accordion-trigger"] {padding-inline:4px;gap:4px;white-space:nowrap;align-items:center}
+}
