@@ -44,3 +44,7 @@ Use `export_docx` with read scope and the exact owned `id` and `revision`. First
 ### Reusable knowledge blocks
 
 `workspace` returns private knowledge entries, including optional `content` trees. Each tree keeps semantic node types, text, dates, nesting and hidden state; it does not carry a resume template or typography. Search category, text and nested content to find evidence. `fact_save` accepts an optional one-element `content` array using the resume node schema. Existing text-only facts remain valid. A copied block is independent and references the originating fact; do not overwrite another draft or assume subsequent fact edits refresh it. Confirm the intended content with the owner before saving or applying it.
+
+### Candidate self-review
+
+Use the existing local evidence checker for a candidate's own document. Do not describe it as a hosted score, an ATS test or a probability of selection. The v2 backend is disabled. Never substitute a simulated score. Keep local reviews offline by default. Saving a result, accepting suggested target tags, editing a revision and publishing each need separate owner authorization.
