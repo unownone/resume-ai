@@ -20,8 +20,18 @@ export type ReviewEvidenceSpan = {
 export type ReviewBindingResult = {
   revisionId: string;
   resumeRevisionHash: string;
-  quality: { dimensions: Array<{ evidence: ReviewEvidenceSpan[] }> };
-  match?: { dimensions: Array<{ evidence: ReviewEvidenceSpan[] }> } | null;
+  quality: {
+    dimensions: Array<{
+      evidence: ReviewEvidenceSpan[];
+      assessments?: Array<{ evidence: ReviewEvidenceSpan[] }>;
+    }>;
+  };
+  match?: {
+    dimensions: Array<{
+      evidence: ReviewEvidenceSpan[];
+      assessments?: Array<{ evidence: ReviewEvidenceSpan[] }>;
+    }>;
+  } | null;
 };
 
 async function sha256(value: unknown): Promise<string> {
@@ -191,7 +201,10 @@ export function useReviewBinding(
     const evidence = [
       ...result.quality.dimensions,
       ...(result.match?.dimensions ?? []),
-    ].flatMap((dimension) => dimension.evidence);
+    ].flatMap((dimension) => [
+      ...dimension.evidence,
+      ...(dimension.assessments ?? []).flatMap((a) => a.evidence),
+    ]);
     return verifyReviewBinding({
       reviewedRevisionHash: result.resumeRevisionHash,
       currentRevisionHash: currentHash,

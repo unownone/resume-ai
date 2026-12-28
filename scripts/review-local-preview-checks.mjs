@@ -5,6 +5,8 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { currentReviewRevisionHash } from "../web/review-binding.ts";
 import { reviewResume, QUALITY_DIMENSIONS } from "../server/review-engine.ts";
+import { freezeReviewLens } from "../server/review-source.ts";
+import { proposeReviewCriteria } from "../web/hosted-review-api.ts";
 const base = new URL(process.env.BASE_URL);
 assert(["127.0.0.1", "localhost", "[::1]"].includes(base.hostname));
 const workspace = await fetch(new URL("/api/workspace", base), {
@@ -54,11 +56,61 @@ const result = await reviewResume(
   },
 );
 assert.equal(result.status, "complete");
+// Produce a real, synthetic engine result with a frozen JD lens. This fixture
+// exercises the independent confirmation path; the adjacent lens is never
+// imported as proof of what the owner reviewed.
+const jobDescription = "Requirements\nDesign accessible forms.\nResponsibilities\nTest prototypes with clinical teams.";
+const proposedCriteria = proposeReviewCriteria(jobDescription);
+assert.equal(proposedCriteria.length, 2);
+const frozenJob = await freezeReviewLens({
+  confirmed: true,
+  text: jobDescription,
+  criteria: proposedCriteria,
+});
+const matchedResult = await reviewResume(
+  {
+    revision: {
+      id: draft.id + ":" + draft.revision,
+      hash: await currentReviewRevisionHash(draft),
+      blocks: [{ id: node.id, section: "work", text: node.text, visible: true }],
+    },
+    job: frozenJob,
+  },
+  {
+    async evaluateQuality() {
+      return {
+        providerId: "local-byok:jev",
+        modelId: "synthetic-test",
+        quality: QUALITY_DIMENSIONS.map((d, i) => ({
+          id: d.id,
+          rating: 3,
+          evidence: [spans[i % 2]],
+        })),
+      };
+    },
+    async evaluateMatch(request) {
+      return {
+        providerId: "local-byok:jev",
+        modelId: "synthetic-test",
+        match: request.job.criteria.map((criterion, i) => ({
+          id: criterion.id,
+          rating: 3,
+          evidence: [spans[i % spans.length]],
+        })),
+      };
+    },
+  },
+);
+assert.equal(matchedResult.status, "complete");
+assert.ok(matchedResult.match);
+assert.equal(matchedResult.jdLensHash, frozenJob.hash);
 const browser = await chromium.launch({
   executablePath: process.env.CHROME,
   args: ["--no-sandbox"],
 });
 try {
+  const built=process.env.RESUME_BUILT_UI==="1";
+  if(!built){
   const page = await browser.newPage({
     viewport: { width: 1280, height: 900 },
     reducedMotion: "reduce",
@@ -164,6 +216,101 @@ try {
     assert.deepEqual(writes,["/api/reviews/local/availability","/api/reviews/local/import","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/feedback/list","/api/reviews/feedback/action","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/feedback/list","/api/reviews/feedback/action","/api/reviews/local/delete"]);
     await account.close();
     console.log("Explicit local account save/read/exact evidence ignore/restore/delete passed at "+width+"px with no hosted review calls");
+  }
+  }
+  // Independent matched-lens confirmation must precede an account write. The
+  // result is genuine reviewResume output, while the user separately supplies
+  // the exact job text and confirms the selected criteria in the UI.
+  for (const width of [1440, 390, 320]) {
+    const matched = await browser.newPage({
+      viewport: { width, height: width===320?700:width===390?844:940 },
+      reducedMotion: "reduce",
+    });
+    const requests = [];
+    matched.on("request", request => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith("/api/reviews/")) requests.push(url.pathname);
+    });
+    // A production bundle has no development login. Restore the fictional
+    // workspace through its ordinary guest handoff and exercise offline UI.
+    if(built)await matched.addInitScript(draft=>sessionStorage.setItem("resume-guest-account-handoff:v1", JSON.stringify({at:Date.now(),draft})), draft);
+    await matched.goto(new URL("/resumes/" + draft.id, base).href);
+    await matched.getByRole("button", { name: "Review", exact: true }).click();
+    await matched.getByRole("button", { name: "Import local result" }).click();
+    const file = matched.getByLabel("Choose local review JSON");
+    await matched.locator("#local-review-file:enabled").waitFor();
+    await file.setInputFiles({
+      name: "synthetic-matched-review.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({result:matchedResult,jobLens:{confirmed:true,text:jobDescription,criteria:proposedCriteria}})),
+    });
+    await matched.getByText("Unbound", { exact: true }).waitFor();
+    const save = matched.getByRole("button", { name: "Save privately", exact: true });
+    assert.equal(await save.count(), 0);
+    assert.deepEqual(requests, [], "Importing and viewing an unbound result sends no review request");
+    if (process.env.REVIEW_SCREENSHOT_DIR) {
+      mkdirSync(process.env.REVIEW_SCREENSHOT_DIR, { recursive: true });
+      await matched.screenshot({ path: join(process.env.REVIEW_SCREENSHOT_DIR, `matched-byok-unbound-${width}.png`), animations: "disabled" });
+    }
+
+    await matched.getByRole("button", { name: "Confirm job description", exact: true }).click();
+    const jd = matched.getByLabel("Original job description");
+    assert.equal(await jd.inputValue(),"","Bundled text must not prefill confirmation");
+    await jd.fill("Requirements\nDesign accessible forms.\nResponsibilities\nTest prototypes with hospital teams.");
+    const criteria = matched.getByRole("checkbox", { name: "These are the criteria I reviewed." });
+    await criteria.check();
+    if (process.env.REVIEW_SCREENSHOT_DIR) {
+      await matched.screenshot({ path: join(process.env.REVIEW_SCREENSHOT_DIR, `matched-byok-confirm-${width}.png`), animations: "disabled" });
+    }
+    await matched.getByRole("button", { name: "Match to review", exact: true }).click();
+    await matched.getByText("Job description or criteria do not match this review.", { exact: true }).waitFor();
+    assert.equal(await save.count(), 0, "A different JD cannot bind the result");
+    assert.deepEqual(requests, [], "A mismatched JD does not call account or hosted review APIs");
+
+    // Change requests clear the candidate match. Re-enter exact text and
+    // independently tick the parser's criteria before matching again.
+    await jd.fill(jobDescription);
+    await criteria.check();
+    await matched.getByRole("button", { name: "Match to review", exact: true }).click();
+    await matched.getByRole("heading", { name: "Job description matched" }).waitFor();
+    await matched.getByRole("button", { name: "Change job description", exact: true }).click();
+    await jd.fill(jobDescription + "\nPreferred: patient care.");
+    assert.equal(await matched.getByRole("heading", { name: "Job description matched" }).count(), 0, "Editing after a successful match clears it");
+    assert.equal(await save.count(), 0, "A changed JD cannot be saved against the old lens");
+    assert.deepEqual(requests, []);
+
+    await jd.fill(jobDescription);
+    await criteria.check();
+    if (process.env.REVIEW_SCREENSHOT_DIR) {
+      await matched.screenshot({ path: join(process.env.REVIEW_SCREENSHOT_DIR, `matched-byok-confirm-${width}.png`), animations: "disabled" });
+    }
+    await matched.getByRole("button", { name: "Match to review", exact: true }).click();
+    await matched.getByText("Job description matched", { exact: true }).waitFor();
+    assert.equal(await save.count(), 0, "Account availability remains an explicit check");
+    assert.deepEqual(requests, [], "Confirmation, parser selection and match remain local");
+    if (process.env.REVIEW_SCREENSHOT_DIR) {
+      await matched.screenshot({ path: join(process.env.REVIEW_SCREENSHOT_DIR, `matched-byok-matched-${width}.png`), animations: "disabled" });
+    }
+    if(built){
+      assert.equal(await matched.getByRole("button",{name:"Check account saving"}).count(),0);
+      assert.deepEqual(requests,[]);
+    }else{
+    await matched.getByRole("button", { name: "Check account saving", exact: true }).click();
+    await matched.getByRole("button", { name: "Save privately", exact: true }).waitFor();
+    assert.equal(await save.isEnabled(), true, "Explicit availability check unlocks the private save");
+    assert.deepEqual(requests, ["/api/reviews/local/availability"]);
+    await matched.getByRole("button", { name: "Save privately", exact: true }).click();
+    await matched.getByText("Saved privately", { exact: true }).waitFor();
+    assert.deepEqual(requests, ["/api/reviews/local/availability", "/api/reviews/local/import"]);
+    }
+    await matched.getByRole("button", { name: "Review scores and evidence" }).click();
+    await matched.getByRole("button", { name: "Go to block" }).waitFor();
+    const body = matched.locator('[data-slot="inspector-body"]');
+    assert.equal(await body.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+    assert.equal(await matched.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "The matched flow must not clip horizontally");
+    if(built)assert.deepEqual(requests,[]);
+    await matched.close();
+    console.log(`Independent JD match, edit invalidation and ${built?"offline guest isolation":"explicit private save"} passed at ${width}px`);
   }
 } finally {
   await browser.close();

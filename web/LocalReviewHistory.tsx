@@ -46,7 +46,7 @@ export function LocalReviewHistory({draft,dirty,owner,transport,selectBlock,onDe
           if(live()){setItems(old=>old?.filter(r=>r.id!==item.id)??[]);setSelected(old=>old?.id===item.id?null:old);setConfirm(null);onDeleted(item.id)}
         })}>Delete saved result</Button><Button size="sm" variant="ghost" type="button" onClick={()=>setConfirm(null)}>Keep result</Button>
       </div>}
-      {selected?.id===item.id&&<OwnerReviewReadout owner={owner} transport={transport} draft={draft} dirty={dirty} review={{source:"local",id:item.id}} state="complete" result={selected.result} source="local" receipt="local" currentRevision={{id:draft.id+":"+draft.revision,hash:binding.isBound(selected.result)?binding.currentHash:""}} onEvidence={item.lensHash===null&&binding.isBound(selected.result)?id=>selectBlock(id.split(":")[0]):undefined}/>}
+      {selected?.id===item.id&&<OwnerReviewReadout owner={owner} transport={transport} draft={draft} dirty={dirty} review={{source:"local",id:item.id}} state="complete" result={selected.result} source="local" receipt="local" currentRevision={{id:draft.id+":"+draft.revision,hash:binding.isBound(selected.result)?binding.currentHash:""}} onEvidence={binding.isBound(selected.result)?id=>selectBlock(id.split(":")[0]):undefined}/>}
     </article>)}
     {items&& !writable&&<small>Save edits and unlock the resume before deleting saved results.</small>}
   </section>;

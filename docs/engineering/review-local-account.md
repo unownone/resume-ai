@@ -1,6 +1,6 @@
 # Local BYOK account save (IKR-83)
 
-Local result JSON preview stays on-device unless an authenticated owner explicitly selects **Save to account**. General results can be saved; the job-match preview remains local-only in the UI until there is a separately confirmed job-lens workflow. A purported lens bundled beside a result is not independent confirmation.
+Local result JSON stays on-device until an authenticated owner chooses **Save to account** (general) or **Save privately** (matched). For a matched result, **Confirm job description** starts empty. Paste the original text, check the exact proposed criteria, categories and credential flags, then choose **Match to review**. Text bundled with an import never supplies confirmation. A mismatch keeps navigation and saving unavailable. Changes invalidate the match. Checking account availability sends no job text.
 
 The account-only POST `/api/reviews/local/import` accepts a confirmed exact current revision and strict local result; optional `confirmedLens` is independently frozen and hashed server-side. Every dimension and assessment evidence span is checked against the canonical redacted visible revision; a job-match also must bind the frozen criteria. The server never treats imported claims as verified, invokes an evaluator, or charges a hosted credit. Job text is used transiently to verify its lens digest; it is not persisted. Imported review scores are self-reported and not comparable to hosted scores. The strict result contract rejects keys, provider usage and hosted attestations.
 

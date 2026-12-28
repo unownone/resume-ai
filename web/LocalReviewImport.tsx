@@ -1,10 +1,11 @@
-import { Badge, Button, Input, Label } from "@unownone/destiny";
+import { LocalReviewLens } from "./LocalReviewLens.tsx";
+import { Accordion, AccordionItem, AccordionTrigger, AccordionContent, Badge, Button, Input, Label } from "@unownone/destiny";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import { ReviewReadout } from "./ReviewReadout.tsx";
 import { LocalReviewHistory } from "./LocalReviewHistory.tsx";
 import { localReviewAccountAvailable, saveLocalReview, type LocalReviewRecord } from "./local-review-account-api.ts";
-import type { ReviewTransport } from "./hosted-review-api.ts";
+import type { ReviewLens, ReviewTransport } from "./hosted-review-api.ts";
 import { useReviewBinding } from "./review-binding.ts";
 import {
   validateLocalReviewImport,
@@ -21,7 +22,7 @@ type Props = {
 };
 type Preview = {
   imported: ImportedReview;
-  jobBound: boolean;
+  fileName: string;
   hasSelfReportedLens: boolean;
 };
 
@@ -29,6 +30,7 @@ type Preview = {
  * reads a user-selected JSON file in memory; only an explicit account-save action uploads the validated result. */
 export function LocalReviewImport({ draft, dirty, selectBlock, owner, transport }: Props) {
   const binding = useReviewBinding(draft, dirty);
+  const [lens,setLens]=useState<ReviewLens>();
   const [preview, setPreview] = useState<Preview>();
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
@@ -46,7 +48,7 @@ export function LocalReviewImport({ draft, dirty, selectBlock, owner, transport 
     setSaving(false);
     setSaved(undefined);
     setAvailability("unknown");
-    setPreview(undefined);
+    setPreview(undefined);setLens(undefined);
     setError("");
     if (input.current) input.current.value = "";
     return()=>{generation.current++;availabilityGeneration.current++};
@@ -54,7 +56,7 @@ export function LocalReviewImport({ draft, dirty, selectBlock, owner, transport 
 
   async function choose(file?: File) {
     const token = ++generation.current;
-    setPreview(undefined);
+    setPreview(undefined);setLens(undefined);
     setSaved(undefined);
     setError("");
     if (!file) return;
@@ -95,7 +97,7 @@ export function LocalReviewImport({ draft, dirty, selectBlock, owner, transport 
           imported,
           // A lens shipped beside a result in the same untrusted file is
           // self-reported, never an independent binding for evidence jumps.
-          jobBound: imported.result.match === null,
+          fileName: file.name,
           hasSelfReportedLens,
         });
     } catch {
@@ -109,9 +111,11 @@ export function LocalReviewImport({ draft, dirty, selectBlock, owner, transport 
   }
 
   const verifiedCurrent = preview && binding.isBound(preview.imported.result);
-  const canJump = !!verifiedCurrent && preview.jobBound && !dirty;
+  const matchedFile=!!preview?.imported.result.match;
+  const bound=!matchedFile||!!lens;
+  const canJump = !!verifiedCurrent && bound && !dirty;
   const writable=(draft.lockMode??"unlocked")==="unlocked";
-  const canSave=Boolean(availability==="ready"&&owner&&transport&&preview&&verifiedCurrent&&preview.jobBound&&writable&&!dirty&&!saved);
+  const canSave=Boolean(availability==="ready"&&owner&&transport&&preview&&verifiedCurrent&&bound&&writable&&!dirty&&!saved);
   async function checkAvailability(){
     if(!owner||!transport||availability==="checking")return;
     const token=availabilityGeneration.current;
@@ -126,15 +130,29 @@ export function LocalReviewImport({ draft, dirty, selectBlock, owner, transport 
     const token=++generation.current;
     setSaving(true);setError("");
     try{
-      const record=await saveLocalReview(transport,{id:draft.id,revision:draft.revision},preview.imported.result);
+      const record=await saveLocalReview(transport,{id:draft.id,revision:draft.revision},preview.imported.result,lens);
       if(token===generation.current)setSaved(record);
     }catch(reason){
       if(token===generation.current&&reason instanceof Error&&reason.message==="LOCAL_REVIEW_STORAGE_DISABLED")setAvailability("unavailable");
       if(token===generation.current)setError("Could not save this local result. Check the current revision, lock and account, then try again.");
     }finally{if(token===generation.current)setSaving(false)}
   }
+  const readout=preview&&(<ReviewReadout
+            state="complete"
+            result={preview.imported.result}
+            source="local"
+            receipt="local"
+            currentRevision={{
+              id: `${draft.id}:${draft.revision}`,
+              hash: binding.currentHash ?? "",
+            }}
+            onEvidence={
+              canJump ? (id) => selectBlock(id.split(":")[0]) : undefined
+            }
+          />);
   return (
     <section className="stack" aria-label="Import local review">
+      <div className="stack" hidden={matchedFile} style={matchedFile?{display:"none"}:undefined}>
       <header>
         <h2>Local review</h2>
         <p>
@@ -151,6 +169,7 @@ export function LocalReviewImport({ draft, dirty, selectBlock, owner, transport 
         disabled={reading || saving || dirty || !binding.currentHash}
         onChange={(event) => void choose(event.currentTarget.files?.[0])}
       />
+      </div>
       {dirty && (
         <p role="status">
           Save the current edits before importing a result. Stale evidence
@@ -161,44 +180,28 @@ export function LocalReviewImport({ draft, dirty, selectBlock, owner, transport 
       {error && <p role="alert">{error}</p>}
       {preview && (
         <>
+          {matchedFile?<LocalReviewLens result={preview.imported.result} fileName={preview.fileName} revision={draft.revision}
+            bundled={preview.hasSelfReportedLens} lens={lens} onChange={value=>{setError("");setLens(value)}}
+            current={!!verifiedCurrent} saving={saving} saved={!!saved}/>:
           <div className="row wrap">
             <Badge variant="outline">Local BYOK · untrusted import</Badge>
             <Badge variant="secondary">{saved?"Saved to account":"Not saved"}</Badge>
-            {!preview.jobBound && (
-              <Badge variant="outline">
-                {preview.hasSelfReportedLens
-                  ? "Job lens self-reported · unbound · no evidence navigation"
-                  : "Job lens unbound · no evidence navigation"}
-              </Badge>
-            )}
+          </div>}
             {!verifiedCurrent && (
               <Badge variant="secondary">
                 Stale evidence · navigation disabled
               </Badge>
             )}
-          </div>
-          <ReviewReadout
-            state="complete"
-            result={preview.imported.result}
-            source="local"
-            receipt="local"
-            currentRevision={{
-              id: `${draft.id}:${draft.revision}`,
-              hash: binding.currentHash ?? "",
-            }}
-            onEvidence={
-              canJump ? (id) => selectBlock(id.split(":")[0]) : undefined
-            }
-          />
-          <small className="review-result-note">
-            Imported scores and claims are untrusted. They are shown as supplied
-            and are not recalculated or authenticated. Only an explicit Save to account stores a private copy.
-          </small>
-          {availability==="ready"&&owner&&transport&&preview.jobBound&&<div className="row wrap">
-            <Button type="button" size="sm" disabled={!canSave||saving} onClick={()=>void save()}>{saving?"Saving…":saved?"Saved":"Save to account"}</Button>
-            <small>No hosted credit used. Private copy only.</small>
+          {matchedFile?<Accordion type="single" collapsible><AccordionItem value="scores"><AccordionTrigger>Review scores and evidence</AccordionTrigger><AccordionContent>{readout}</AccordionContent></AccordionItem></Accordion>:readout}
+          {!matchedFile&&<small className="review-result-note">Imported scores are self-reported. Saving stores a private copy.</small>}
+          {matchedFile&&bound&&!saved&&owner&&writable&&<div className="local-lens-save">
+            <strong>Save to your private history?</strong>
+            <p className="job-review-note">Saving sends the job text for a one-time check. Only the review and a fingerprint of the job description are kept.</p>
           </div>}
-          {!preview.jobBound&&<small>Job-match account save needs an independently confirmed job lens. Preview stays local.</small>}
+          {availability==="ready"&&owner&&transport&&bound&&(!matchedFile||!saved)&&<div className={matchedFile?"job-review-fields":"row wrap"}>
+            <Button type="button" size="sm" disabled={!canSave||saving} onClick={()=>void save()}>{saving?"Saving…":saved?"Saved":matchedFile?"Save privately":"Save to account"}</Button>
+            {!matchedFile&&<small>No hosted credit used. Private copy only.</small>}
+          </div>}
           {owner&&!writable&&<small>Unlock the resume before saving a local result.</small>}
           {!owner&&<small>Sign in to save a private copy.</small>}
           <Button
@@ -208,7 +211,7 @@ export function LocalReviewImport({ draft, dirty, selectBlock, owner, transport 
             disabled={reading||saving}
             onClick={() => {
               generation.current++;
-              setPreview(undefined);
+              setPreview(undefined);setLens(undefined);
               setSaved(undefined);
               setError("");
               if (input.current) input.current.value = "";
@@ -218,13 +221,13 @@ export function LocalReviewImport({ draft, dirty, selectBlock, owner, transport 
           </Button>
         </>
       )}
-      {owner&&transport&&availability!=="ready"&&<div className="stack">
+      {bound&&owner&&transport&&availability!=="ready"&&<div className="stack">
         <Button size="sm" variant="outline" type="button" disabled={availability==="checking"||reading||saving} onClick={()=>void checkAvailability()}>
           {availability==="checking"?"Checking account storage…":availability==="unavailable"?"Check again":"Check account saving"}
         </Button>
         {availability==="unavailable"&&<small role="status">Account saving is unavailable. Local preview still works.</small>}
       </div>}
-      {availability==="ready"&&owner&&transport&&<LocalReviewHistory {...{draft,dirty,owner,transport,selectBlock}} onDeleted={id=>setSaved(old=>old?.id===id?undefined:old)} onUnavailable={()=>setAvailability("unavailable")}/>}
+      {bound&&availability==="ready"&&owner&&transport&&<LocalReviewHistory {...{draft,dirty,owner,transport,selectBlock}} onDeleted={id=>setSaved(old=>old?.id===id?undefined:old)} onUnavailable={()=>setAvailability("unavailable")}/>}
     </section>
   );
 }

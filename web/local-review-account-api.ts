@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { RUBRIC_VERSION, PARSER_VERSION, type ReviewResult } from "../server/review-engine.ts";
 import { validateLocalReviewImport } from "./review-local-import.ts";
-import type { ReviewTransport, ReviewTarget } from "./hosted-review-api.ts";
+import { validateLocalLens } from "./local-review-lens.ts";
+import { reviewLensHash, type ReviewLens, type ReviewTransport, type ReviewTarget } from "./hosted-review-api.ts";
 
 const digest=z.string().regex(/^[a-f0-9]{64}$/u);
 const resultId=z.string().regex(/^lr_[a-f0-9-]{36}$/u);
@@ -16,15 +17,21 @@ export type LocalReviewRecord=z.infer<typeof record>;
 export async function localReviewAccountAvailable(transport:ReviewTransport) {
   return z.strictObject({available:z.boolean()}).parse(await transport("local/availability",{})).available;
 }
-export async function saveLocalReview(transport:ReviewTransport,target:ReviewTarget,result:ReviewResult) {
-  // Job-specific previews stay local until an independent confirmed lens UI exists.
-  if(result.match!==null)throw Error("UNBOUND_JOB_LENS");
-  const r=z.strictObject({saved:z.literal(true),replayed:z.boolean(),record}).parse(await transport("local/import",{target,result,confirm:true}));
+export async function saveLocalReview(transport:ReviewTransport,target:ReviewTarget,result:ReviewResult,confirmedLens?:ReviewLens) {
+  if(result.match!==null) {
+    if(!confirmedLens)throw Error("UNBOUND_JOB_LENS");
+    await validateLocalLens(result,confirmedLens);
+  } else if(confirmedLens || result.jdLensHash!==undefined) throw Error("INVALID_LENS_BINDING");
+  if(result.revisionId!==`${target.id}:${target.revision}`||!digest.safeParse(result.resumeRevisionHash).success)throw Error("INVALID_REVISION_BINDING");
+  const r=z.strictObject({saved:z.literal(true),replayed:z.boolean(),record}).parse(await transport("local/import",{target,result,confirm:true,...(confirmedLens?{confirmedLens}:{})}));
   if(r.record.draftId!==target.id||r.record.revision!==target.revision||r.record.revisionHash!==result.resumeRevisionHash||
-     r.record.lensHash!==null||r.record.providerId!==result.providerId||r.record.modelId!==result.modelId||r.record.qualityScore!==result.quality.score)
+     r.record.lensHash!==(confirmedLens?result.jdLensHash:null)||r.record.providerId!==result.providerId||r.record.modelId!==result.modelId||r.record.qualityScore!==result.quality.score||
+     r.record.matchScore!==(result.match?.score??null))
     throw Error("INVALID_RECEIPT");
   return r.record;
 }
+
+export { validateLocalLens } from "./local-review-lens.ts";
 export async function listLocalReviews(transport:ReviewTransport,draftId:string) {
   const {items}=z.strictObject({items:z.array(record).max(50)}).parse(await transport("local/list",{draftId}));
   if(items.some(x=>x.draftId!==draftId)||new Set(items.map(x=>x.id)).size!==items.length)throw Error("INVALID_RECEIPT");
