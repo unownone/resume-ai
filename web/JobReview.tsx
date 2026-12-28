@@ -1,5 +1,5 @@
-import { Badge, Button, Checkbox, Label, Textarea } from "@unownone/destiny";
-import { useId, useMemo, useState } from "react";
+import { Badge, Button, Checkbox, Label, Textarea, ResponsiveInspector } from "@unownone/destiny";
+import { useId, useMemo, useState, type RefObject } from "react";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import {
   jobReviewEvidenceKey, reviewAgainstJob, suggestReviewCriteria, type LocalJobReview,
@@ -14,8 +14,11 @@ const labels = {
   "not-visible": "Not visible in this draft",
 } as const;
 
-export default function JobReview({ draft, selectBlock }: {
+export default function JobReview({ draft, open, onOpenChange, returnFocusRef, selectBlock }: {
   draft: ResumeDraft;
+  open: boolean;
+  onOpenChange: (open:boolean)=>void;
+  returnFocusRef: RefObject<HTMLElement|null>;
   selectBlock: (id: string) => void;
 }) {
   const fieldId = useId();
@@ -48,13 +51,14 @@ export default function JobReview({ draft, selectBlock }: {
     }
   }
 
-  return <section className="job-review stack" aria-label="Job review">
+  return <ResponsiveInspector open={open} onOpenChange={onOpenChange} title="Review against a job" description="Free local evidence check" returnFocusRef={returnFocusRef} className="resume-review-inspector">
+  <section className="job-review stack" aria-label="Job review">
     <div className="row wrap">
-      <p className="grow">Check what this draft already shows. Nothing is sent or saved.</p>
-      <Badge variant="outline">On this device</Badge>
+      <p className="grow">Check what this draft shows. No score, credit or network request.</p>
+      <Badge variant="outline">On this device · Free</Badge>
     </div>
     <Label htmlFor={fieldId}>Job description</Label>
-    <Textarea id={fieldId} data-focus autoFocus rows={5} maxLength={24_000} value={description}
+    <Textarea id={fieldId} data-focus rows={5} maxLength={24_000} value={description}
       placeholder="Paste the job description"
       onChange={(event) => { setDescription(event.currentTarget.value); setError(""); }} />
     <div><Button type="button" variant="outline" disabled={!description.trim()} onClick={prepare}>Find criteria</Button></div>
@@ -103,5 +107,6 @@ export default function JobReview({ draft, selectBlock }: {
       </ul>
       <small>This checks evidence, not your ATS score or hiring chances.</small>
     </section>}
-  </section>;
+  </section>
+  </ResponsiveInspector>;
 }

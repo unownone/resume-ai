@@ -28,3 +28,20 @@
   padding-block: 8px;
   overflow-wrap: anywhere;
 }
+/* Destiny ResponsiveInspector is a desktop dock and a modal Sheet on phones.
+   This layout is scoped to the open review only; document/print styling stays untouched. */
+.shell .resume-review-trigger { flex:none; white-space:nowrap; }
+.shell .resume-review-trigger[aria-expanded=true] { color:var(--accent); background:var(--tint); }
+.shell .editor > :is(.resume-review-inspector,.review-opening) { width:clamp(280px,27vw,360px); flex:0 0 clamp(280px,27vw,360px); min-height:0; border-inline-start:1px solid var(--border); }
+.shell .review-opening { padding:16px; font-size:.9rem; color:var(--quiet); }
+.shell .resume-review-inspector [data-slot="inspector-body"] { min-width:0; overscroll-behavior:contain; }
+.shell .job-review > .row { gap:8px; }
+.shell .job-review .job-review-criterion { max-width:100%; overflow-wrap:anywhere; }
+@media (min-width:768px) and (max-width:1200px) {
+  .shell .editor:has(> .resume-review-inspector) .inspector { width:clamp(250px,30vw,370px); }
+}
+@media (max-width:767px) {
+  .shell .editor > .review-opening { position:absolute; width:auto; flex:none; right:12px; bottom:12px; z-index:2; border:1px solid var(--border); background:var(--bg); border-radius:var(--radius); }
+  .shell .resume-review-inspector .job-review textarea { font-size:16px; }
+  .shell .resume-review-inspector .job-review-criterion { min-height:44px; }
+}

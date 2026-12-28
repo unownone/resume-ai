@@ -78,7 +78,7 @@ try {
   await documentAction(page,"Resume settings");
   const settings = page.getByRole("dialog", { name: "Resume settings" });
   await settings.getByRole("button", { name: "Review against a job…" }).click();
-  const review = page.getByRole("dialog", { name: "Review against a job" });
+  const review = page.getByRole("complementary", { name: "Review against a job" });
   await review.getByRole("textbox", { name: "Job description" }).fill("Requirements\n- Experience with TypeScript\n- Kubernetes experience");
   await review.getByRole("button", { name: "Find criteria" }).click();
   const check = review.getByRole("button", { name: "Check selected evidence" });
