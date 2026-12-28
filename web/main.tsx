@@ -30,7 +30,7 @@ import "./logo.css";
 import Logo from "./Logo.tsx";
 import { GateAttribution } from "./Attribution.tsx";
 import { preferredScheme } from "./appearance.ts";
-import { readPreference, makeWorkspaceRevalidator } from "./workspace-state.ts";
+import { clearWorkspaceCache, makeWorkspaceRevalidator, readPreference, readWorkspaceCache, writeWorkspaceCache } from "./workspace-state.ts";
 import { createWorkspaceInbox, type WorkspaceSnapshot } from "./workspace-redux.ts";
 import { identifyAnalyticsUser, initAnalytics, resetAnalyticsUser } from "./analytics.ts";
 import { workspaceBootContents } from "./workspace-boot.ts";
@@ -41,6 +41,9 @@ const App = lazy(loadApp);
 const dev = import.meta.env.DEV && !new URLSearchParams(location.search).has("guest-test");
 const route = siteRoute(location);
 if (route.kind === "workspace") void loadApp().catch(() => {});
+const firebaseModules = !dev && route.kind !== "public" && route.kind !== "missing"
+  ? Promise.all([import("firebase/app"), import("firebase/auth")])
+  : null;
 const preview = route.kind === "revision";
 const consent = route.kind === "authorize";
 type Identity = { uid: string | null; generation: number };
@@ -176,10 +179,10 @@ function Root() {
       return;
     }
     Promise.all([
-      import("firebase/app"), import("firebase/auth"),
+      (firebaseModules ?? Promise.all([import("firebase/app"), import("firebase/auth")])),
       cloudflarePreview ? previewAuthConfig() : authOptions(String(config)),
     ])
-      .then(([app, f, options]) => {
+      .then(([[app, f], options]) => {
         if (!live) return;
         const sameOrigin = !cloudflarePreview && import.meta.env.VITE_FIREBASE_SAME_ORIGIN_AUTH === "1"
           && window.location.protocol === "https:";
@@ -199,17 +202,33 @@ function Root() {
               setLoginPending(false);
             }
           },
-          logout: () => f.signOut(service),
+          logout: () => {
+            if (session?.uid) clearWorkspaceCache(session.uid);
+            return f.signOut(service);
+          },
         });
         // Firebase owns the callback, CSRF checks, and provider credentials.
         flow.completeRedirect().catch((e) => { if (live) setLoginError(loginErrorMessage(e)); });
         unsubscribe = f.onAuthStateChanged(service, (u) => {
           if (!live) return;
           const previousUid = session?.uid ?? null;
+          const nextUid = u?.uid ?? null;
+          if (previousUid && previousUid !== nextUid) clearWorkspaceCache(previousUid);
           session = u;
           if (u?.uid) identifyAnalyticsUser(u.uid);
           else if (previousUid) resetAnalyticsUser();
-          switchIdentity(u?.uid ?? null);
+          switchIdentity(nextUid);
+          if (nextUid && !preview && !consent) {
+            const cached = readWorkspaceCache(nextUid, workspaceData);
+            if (cached) {
+              inbox.dispatch({
+                type: "workspace/snapshot",
+                owner: nextUid,
+                generation: identity.current.generation,
+                snapshot: { kind: "workspace", value: cached, version: cached.version },
+              });
+            }
+          }
           setUser(u ? { uid: u.uid, name: u.displayName, email: u.email } : null);
           setAuthenticated(true);
         }, (e) => {
@@ -225,8 +244,10 @@ function Root() {
     return () => { live = false; unsubscribe?.(); };
   }, []);
   const update = (snapshot: WorkspaceSnapshot, expected: Identity) => {
-    if (identity.current === expected && expected.uid)
+    if (identity.current === expected && expected.uid) {
+      if (snapshot.kind === "workspace") writeWorkspaceCache(expected.uid, snapshot.value);
       inbox.dispatch({ type: "workspace/snapshot", owner: expected.uid, generation: expected.generation, snapshot });
+    }
   };
   async function call<K extends WorkspaceAction>(key: K, ...[args]: WorkspaceArgs<K>): Promise<WorkspaceResult<K>> {
     if (identity.current !== scope) throw Error("Account changed; please try again.");
@@ -268,6 +289,7 @@ function Root() {
         if (!current()) return;
         // Don't evict visible edits for an offline or interrupted refresh.
         if ((failureField(e, "status") === 401 || ["auth/user-token-expired", "auth/user-disabled", "auth/invalid-user-token"].includes(String(failureField(e, "code"))))) {
+          clearWorkspaceCache(expected.uid);
           session = null;
           switchIdentity(null);
           setUser(null);

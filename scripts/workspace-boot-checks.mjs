@@ -41,7 +41,8 @@ try {
       export const getAuth=()=>({}); export class GoogleAuthProvider {}
       export function onAuthStateChanged(auth,fn){const timer=setTimeout(()=>fn(${sample.owner?'{uid:"boot-test-owner",displayName:"Fixture",email:"fixture@example.invalid",getIdToken:async()=>"dev"}':'null'}),1200);return()=>clearTimeout(timer);}
       export const getRedirectResult=async()=>null; export const signOut=async()=>{};`}));
-    await page.route("**/api/workspace",async r=>{await pause(650);await r.fulfill({json:ownerWorkspace});});
+    let workspaceDelay = 650;
+    await page.route("**/api/workspace",async r=>{await pause(workspaceDelay);await r.fulfill({json:ownerWorkspace});});
     async function verify(reload){
       if(reload)await page.reload({waitUntil:"commit"});else await page.goto(new URL("/?guest-test",base).href,{waitUntil:"commit"});
       await page.locator("[data-workspace-boot]:visible").waitFor();
@@ -69,6 +70,56 @@ try {
       console.log(`${sample.width}px ${sample.theme} ${sample.rail} ${sample.owner?"owner":"guest"} ${reload?"reload":"cold"}: ${JSON.stringify({boot,actual,frames:evidence.frames.length})}`);
     }
     await verify(false);await verify(true);
+    if (sample.owner && ownerWorkspace.drafts[0]?.id) {
+      const draftId = ownerWorkspace.drafts[0].id;
+      await page.goto(new URL(`/resumes/${draftId}?guest-test`, base).href, { waitUntil: "commit" });
+      await page.locator("[data-workspace-boot]:visible").waitFor();
+      const bootEditor = await page.evaluate(() => {
+        const s = document.querySelector("[data-workspace-boot]");
+        const paper = s.querySelector(".boot-paper");
+        return {
+          background: getComputedStyle(s).backgroundColor,
+          header: s.querySelector(".boot-header").getBoundingClientRect().height,
+          rail: s.querySelector(".boot-rail").getBoundingClientRect().width,
+          inspector: s.querySelector(".boot-inspector").getBoundingClientRect().width,
+          tabs: s.querySelector(".boot-tabs").getBoundingClientRect().height,
+          paperTop: paper ? paper.getBoundingClientRect().top : null,
+          privateText: s.textContent.includes("fixture@example.invalid"),
+          actions: s.querySelectorAll("button,a,input").length,
+        };
+      });
+      assert.equal(bootEditor.privateText, false);
+      assert.equal(bootEditor.actions, 0);
+      // Warm reload: SWR cache should paint editor before delayed /api/workspace finishes.
+      workspaceDelay = 1800;
+      const tStart = Date.now();
+      await page.reload({ waitUntil: "commit" });
+      await page.locator(".destiny.shell .editor").waitFor();
+      const warmMs = Date.now() - tStart;
+      await page.waitForSelector(".preview-frame");
+      const actualEditor = await page.evaluate(() => {
+        const s = document.querySelector(".destiny.shell");
+        const frame = s.querySelector(".preview-frame");
+        return {
+          background: getComputedStyle(s).backgroundColor,
+          header: s.querySelector(".workspace-header").getBoundingClientRect().height,
+          rail: s.querySelector(".workspace-nav-rail").getBoundingClientRect().width,
+          inspector: s.querySelector(".inspector").getBoundingClientRect().width,
+          tabs: s.querySelector(".inspector .tabs").getBoundingClientRect().height,
+          paperTop: frame ? frame.getBoundingClientRect().top : null,
+        };
+      });
+      assert.equal(bootEditor.background, actualEditor.background, "Editor Paper theme flash");
+      assert(Math.abs(bootEditor.header - actualEditor.header) <= 1, `Editor header shift: ${JSON.stringify({ bootEditor, actualEditor })}`);
+      assert(Math.abs(bootEditor.rail - actualEditor.rail) <= 1, `Editor rail shift: ${JSON.stringify({ bootEditor, actualEditor })}`);
+      assert(Math.abs(bootEditor.inspector - actualEditor.inspector) <= 1, `Editor inspector shift: ${JSON.stringify({ bootEditor, actualEditor })}`);
+      assert(Math.abs(bootEditor.tabs - actualEditor.tabs) <= 1, `Editor tabs shift: ${JSON.stringify({ bootEditor, actualEditor })}`);
+      if (bootEditor.paperTop !== null && actualEditor.paperTop !== null) {
+        assert(Math.abs(bootEditor.paperTop - actualEditor.paperTop) <= 4, `Editor paper top shift: ${JSON.stringify({ bootEditor, actualEditor })}`);
+      }
+      assert(warmMs < 3500, `Expected warm SWR reload before slow API completed, took ${warmMs}ms`);
+      console.log(`editor warm reload (${sample.width}px ${sample.theme}): ${JSON.stringify({ bootEditor, actualEditor, warmMs })}`);
+    }
     await context.close();
   }
 } finally { await browser.close(); }
