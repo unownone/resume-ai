@@ -83,8 +83,8 @@ export async function issueGuestTrial(db: WorkerDatabase, req: Request, trustedI
 // tombstone or grant (which would permit a second free trial). No guest
 // result should survive 24h; scheduling cleanup remains an activation gate.
 export async function reapGuestPrivacy(db: WorkerDatabase, now = Date.now()) {
-  await reapExpiredReservations(db, now);
-  await db.batch([
+  const reaped=await reapExpiredReservations(db, now);
+  const changes=await db.batch([
     db.prepare(`DELETE FROM review_results WHERE job_id IN
       (SELECT r.job_id FROM review_results r JOIN review_jobs j ON j.id=r.job_id
        WHERE j.principal_kind='guest' AND r.created_at<=? LIMIT 25)`).bind(now-dayMs),
@@ -92,4 +92,5 @@ export async function reapGuestPrivacy(db: WorkerDatabase, now = Date.now()) {
     db.prepare("DELETE FROM review_guest_networks WHERE (day,network_digest) IN (SELECT day,network_digest FROM review_guest_networks WHERE expires_at<=? LIMIT 100)").bind(now),
     db.prepare("DELETE FROM review_guest_salts WHERE day IN (SELECT day FROM review_guest_salts WHERE expires_at<=? LIMIT 100)").bind(now),
   ]);
+  return {reaped,guestResultsRemoved:Array.isArray(changes)?Number(changes[0]?.meta?.changes??0):null};
 }

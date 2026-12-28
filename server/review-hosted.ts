@@ -8,6 +8,7 @@ import { createJevTransport, HOSTED_REVIEW_MODEL } from "./review-hosted-provide
 import { hostedReviewPolicy, recordReviewAttempt, reserveFreeProviderDispatch, MAX_SYSTEM_ONE_INPUT_TOKENS, type FreeAllowance } from "./review-usage.ts";
 import { quoteReview, reserveReview, commitReview, releaseReview, reapExpiredReservations,
   ensureAccountReviewBalance, ensureGuestReviewBalance, readReviewResult, deleteReviewResult, type ReviewIdentity } from "./review-ledger.ts";
+import { readReviewPhase, setReviewPhase } from "./review-progress.ts";
 import { issueGuestTrial, readGuestTrial, reapGuestPrivacy, type GuestTrial } from "./review-guest.ts";
 export const reviewAccountRequest = z.strictObject({
   target: z.strictObject({ id, revision: z.number().int().positive() }),
@@ -93,8 +94,10 @@ const resetFor = (owner: Owner, now: number) => owner.principalKind === "guest" 
 async function projectJob(db: WorkerDatabase, owner: Owner, jobId: string) {
   const job = await readJob(db, owner, jobId);
   const result = job.status === "committed" ? await readReviewResult(db, owner, jobId) : null;
+  const progress=job.status==="reserved"?await readReviewPhase(db,owner,jobId):null;
   return {
     jobId, status: job.status,
+    ...(progress??{}),
     ...(result && { result: JSON.parse(result.result_json) }),
     ...(owner.principalKind === "guest" && job.status === "committed" && !result && {resultUnavailable:true}),
     ...(job.release_reason && { releaseReason: job.release_reason }),
@@ -200,6 +203,10 @@ export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typ
         let budgetExhausted = false;
         let inputTokens = 0, outputTokens = 0;
         try {
+          // The exact snapshot was already authorized/selected in preflight;
+          // engine now validates the frozen input. This is actual work, not a
+          // fabricated progress percentage.
+          await setReviewPhase(db,owner,lease.jobId,lease.leaseToken,"scanning");
           const modelDigest = await digest(HOSTED_REVIEW_MODEL);
           // Public undiscounted list-rate estimate only, independent from free
           // allowance or actual bill. Promotions/contract rates may differ.
@@ -212,6 +219,7 @@ export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typ
               if (row.status !== "reserved" || row.lease_token !== lease.leaseToken) throw Error("LEASE_INVALID");
               const n = ++attempt;
               if (n > 2) throw Error("PROVIDER_UNAVAILABLE");
+              await setReviewPhase(db,owner,lease.jobId,lease.leaseToken,n===1?"evaluating_quality":"evaluating_match");
               // Production wrappers always supply configured finite allowance.
               // Test seams may omit it only with mocked fetch, no live traffic.
               if (allowance) {
@@ -244,12 +252,14 @@ export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typ
             },
           });
           const result = await reviewResume(input, judge);
+          await setReviewPhase(db,owner,lease.jobId,lease.leaseToken,"verifying");
           if (result.status !== "complete" || result.quality.score === null ||
               (input.job && result.match?.score == null) || req.signal.aborted)
             throw Error("INVALID_RESULT");
           const resultJson = JSON.stringify({ ...result, verified: true, providerMode: "hosted", promptVersion: SYSTEM_ONE_PROMPT,
             providerUsage: { inputTokens, outputTokens, requests: attempt, estimatedUsdMicros: estimateMicros(inputTokens),
               billedUsdMicros: null, rateDigest } });
+          await setReviewPhase(db,owner,lease.jobId,lease.leaseToken,"committing");
           await commitReview(db, { ...lease, resultJson, resultDigest: "sha256:" + await digest(resultJson) });
         } catch (error) {
           const reason = req.signal.aborted ? "cancelled" : budgetExhausted ? "provider-budget-exhausted" : error instanceof Error && error.message === "INVALID_RESULT" ? "invalid-result" : "provider-failure";

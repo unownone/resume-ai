@@ -5,6 +5,11 @@ import { z } from "zod";
 import type { SystemOneRequest } from "./review-system-one.ts";
 export const HOSTED_REVIEW_MODEL = "jev-1.16.0";
 export const HOSTED_REVIEW_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
+/** Deliberately sanitized: status only, no provider body, key or input. */
+export class JevTransportUnavailable extends Error {
+  readonly status: number | null;
+  constructor(status: number | null = null) { super("PROVIDER_UNAVAILABLE"); this.status=status; }
+}
 const usage = z.object({
   input_tokens: z.number().int().nonnegative().max(64000),
   output_tokens: z.number().int().nonnegative().max(1000000000),
@@ -20,7 +25,7 @@ export function createJevTransport(key: string, fetcher: typeof fetch = (...args
         method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
         body, signal, redirect: "error", cache: "no-store",
       });
-      if (!response.ok) throw Error("PROVIDER_UNAVAILABLE");
+      if (!response.ok) throw new JevTransportUnavailable(response.status);
       // Bound untrusted response even when Content-Length is absent/false.
       const reader = response.body?.getReader();
       if (!reader) throw Error("PROVIDER_UNAVAILABLE");
@@ -40,9 +45,11 @@ export function createJevTransport(key: string, fetcher: typeof fetch = (...args
       const raw: unknown = JSON.parse(text);
       const meta = z.object({ model: z.literal(HOSTED_REVIEW_MODEL), usage, answers: z.record(z.string(), z.unknown()) }).parse(raw);
       return meta;
-    } catch {
-      // No provider body, input, secret or exception message reaches logs/UI.
-      throw Error("PROVIDER_UNAVAILABLE");
+    } catch (error) {
+      // Preserve only sanitized HTTP status for controlled calibration. No
+      // provider body, input, secret or exception message reaches logs/UI.
+      if (error instanceof JevTransportUnavailable) throw error;
+      throw new JevTransportUnavailable();
     }
   };
 }

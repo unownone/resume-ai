@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {database} from "./local-db.ts";
+import {reserveReview,getReviewBalance,releaseReview,commitReview} from "./review-ledger.ts";
+import {setReviewPhase,readReviewPhase} from "./review-progress.ts";
+import {runReviewMaintenance} from "./review-maintenance.ts";
+import {createHash} from "node:crypto";
+const owner={principalId:"synthetic-phase-owner",principalKind:"account"};
+const identity={...owner,idempotencyKey:"synthetic-phase-req",requestDigest:"synthetic-phase-digest",canonicalKey:"synthetic-phase-canonical"};
+test("phase progress only for authoritative current leased owner; monotonic and private",async()=>{
+  const db=database(),now=Date.now();
+  const job=await reserveReview(db,identity,{now});
+  await setReviewPhase(db,owner,job.jobId,job.leaseToken,"scanning",now);
+  assert.deepEqual(await readReviewPhase(db,owner,job.jobId),{phase:"scanning",phaseUpdatedAt:now});
+  await setReviewPhase(db,owner,job.jobId,job.leaseToken,"evaluating_quality",now+5);
+  assert.equal(await readReviewPhase(db,{...owner,principalId:"synthetic-foreign-owner"},job.jobId),null);
+  await assert.rejects(setReviewPhase(db,{...owner,principalId:"synthetic-foreign-owner"},job.jobId,job.leaseToken,"evaluating_match",now+10),/LEASE_INVALID/);
+  await assert.rejects(setReviewPhase(db,owner,job.jobId,job.leaseToken,"scanning",now+10),/LEASE_INVALID/);
+  await releaseReview(db,{...job,principalId:owner.principalId,reason:"cancelled",now:now+10});
+  assert.equal(await readReviewPhase(db,owner,job.jobId),null);
+  await assert.rejects(setReviewPhase(db,owner,job.jobId,job.leaseToken,"verifying",now+15),/LEASE_INVALID/);
+});
+test("bounded maintenance releases expired lease and removes terminal progress without deleting account result",async()=>{
+  const db=database(),now=Date.now();
+  const expired=await reserveReview(db,identity,{now:now-10000,leaseMs:5000});
+  await setReviewPhase(db,owner,expired.jobId,expired.leaseToken,"scanning",now-9000);
+  const complete=await reserveReview(db,{...identity,idempotencyKey:"synthetic-phase-req-2",canonicalKey:"synthetic-phase-canon-2"},{now});
+  await setReviewPhase(db,owner,complete.jobId,complete.leaseToken,"committing",now);
+  const resultJson=JSON.stringify({status:"complete",verified:true,providerMode:"hosted",providerId:"jev",
+    quality:{score:50},match:null,artifactIntegrity:{status:"unverified"}});
+  await commitReview(db,{...complete,principalId:owner.principalId,resultJson,resultDigest:"sha256:"+createHash("sha256").update(resultJson).digest("hex"),now});
+  assert.deepEqual(await getReviewBalance(db,owner.principalId,"account",now),{available:3,reserved:1,committed:1});
+  const cleaned=await runReviewMaintenance(db,now);
+  assert.equal(cleaned.ready,true);
+  assert.equal(cleaned.reaped,1);
+  assert.equal(cleaned.terminalProgressRemoved,2);
+  assert.equal((await db.prepare("SELECT count(*) n FROM review_job_progress").first()).n,0);
+  assert.equal((await db.prepare("SELECT count(*) n FROM review_results").first()).n,1);
+  assert.deepEqual(await getReviewBalance(db,owner.principalId,"account",now),{available:4,reserved:0,committed:1});
+});
