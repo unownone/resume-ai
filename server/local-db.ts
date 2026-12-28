@@ -11,7 +11,12 @@ type LocalStatement = ResumeStatement & { sql: string; values: SqlValue[] };
 
 export function database(path = ":memory:"): LocalDatabase {
   const db = new DatabaseSync(path, { timeout: 5_000 });
-  for (const file of ["schema", "oauth", "review-ledger"])
+  for (const file of [
+    "schema",
+    "oauth",
+    "../migrations/0002_review_ledger",
+    "../migrations/0003_review_usage",
+  ])
     db.exec(
       readFileSync(new URL("./" + file + ".sql", import.meta.url), "utf8"),
     );
@@ -37,13 +42,17 @@ export function database(path = ":memory:"): LocalDatabase {
     prepare(sql): ResumeStatement {
       function bind(...values: SqlValue[]): ResumeStatement {
         const stmt = db.prepare(sql);
-        return Object.assign({
-          bind,
-          // The SQL projection determines its row shape, as it does in D1.
-          first: async <T>() => (stmt.get(...values) as T | undefined) ?? null,
-          run: async () => ({ meta: stmt.run(...values), success: true }),
-          all: async <T>() => ({ results: stmt.all(...values) as T[] }),
-        }, { sql, values }) as LocalStatement;
+        return Object.assign(
+          {
+            bind,
+            // The SQL projection determines its row shape, as it does in D1.
+            first: async <T>() =>
+              (stmt.get(...values) as T | undefined) ?? null,
+            run: async () => ({ meta: stmt.run(...values), success: true }),
+            all: async <T>() => ({ results: stmt.all(...values) as T[] }),
+          },
+          { sql, values },
+        ) as LocalStatement;
       }
       return {
         bind,

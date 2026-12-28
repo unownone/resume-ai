@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS review_jobs (
   idempotency_key TEXT NOT NULL,
   request_digest TEXT NOT NULL,
   canonical_key TEXT NOT NULL,
+  needs_match INTEGER NOT NULL CHECK(needs_match IN (0,1)),
   status TEXT NOT NULL CHECK (status IN ('reserved','committed','released')),
   lease_token TEXT,
   lease_expires_at INTEGER,
@@ -62,3 +63,6 @@ CREATE TABLE IF NOT EXISTS review_results (
   result_json TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS review_guest_principal_once ON review_credit_grants(principal_id) WHERE source='guest-trial';
+CREATE INDEX IF NOT EXISTS review_expired_leases ON review_jobs(lease_expires_at) WHERE status='reserved';

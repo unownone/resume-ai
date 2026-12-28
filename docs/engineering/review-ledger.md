@@ -39,3 +39,9 @@ npm run typecheck
 ```
 
 The SQLite tests exercise multiple connections to a temporary file and use synthetic opaque identifiers/results only. These checks establish local transaction behavior, not Cloudflare staging/production behavior, provider spend, human score validity, or permission to enable hosted reviews.
+
+## Dark release constraints
+
+Apply the additive files in order, first `migrations/0002_review_ledger.sql`, then `migrations/0003_review_usage.sql`. The local adapter loads the same files. No migration runs on the Worker automatically. Keep the hosted policy disabled and its maximum calls at zero. The operator metrics module records only enumerated states, opaque model/rate digests, durations and nullable counts or USD micro-units. Missing usage stays unknown. Report failed spend separately from entitlement settlement.
+
+Set `needsMatch` from the confirmed lens, include it in the canonical and request digests, and submit the complete engine output with trusted verification and hosted-mode markers. Never trust a client assertion of those markers. The ledger verifies the result envelope and digest. The upstream verifier owns evidence and provider authenticity. A purge via `deleteReviewResult` removes private output, leaves the job tombstone and allows a fresh quote with a new key. Use a pseudonymous principal. Guest trial IDs need consent, server issuance and external throttling before guest activation. A new unrelated identity cannot be recognized by this primitive alone. Durable scheduling, guest issuance, retention policy, operator access and live staging remain separate gates.
