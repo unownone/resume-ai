@@ -1,3 +1,4 @@
+import { LocalReviewImport } from "./LocalReviewImport.tsx";
 import { Badge, Button, Checkbox, Label, Input, Textarea, ResponsiveInspector, Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@unownone/destiny";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { ResumeDraft } from "../packages/domain/types.ts";
@@ -5,6 +6,8 @@ import { jobReviewEvidenceKey, reviewAgainstJob, suggestReviewCriteria, type Loc
 import { useHostedReview } from "./HostedReview.tsx";
 import type { ReviewTransport } from "./hosted-review-api.ts";
 import { ReviewReadout } from "./ReviewReadout.tsx";
+import { GuestReview } from "./GuestReview.tsx";
+import { ReviewHistory } from "./ReviewHistory.tsx";
 import "./job-review.css";
 
 type Prepared = { description: string; skills: ReturnType<typeof suggestReviewCriteria> };
@@ -17,7 +20,7 @@ export default function JobReview({ draft, dirty, open, onOpenChange, returnFocu
   returnFocusRef: RefObject<HTMLElement|null>; selectBlock: (id: string) => void; owner:string|null; transport?:ReviewTransport; signIn?:()=>void;
 }) {
   const fieldId=useId(); const contentRef=useRef<HTMLElement|null>(null);
-  const [mode,setMode]=useState<"local"|"hosted">("local");
+  const [mode,setMode]=useState<"local"|"hosted"|"history"|"import">("local");
   const hosted=useHostedReview({draft,dirty,owner,transport,signIn,enabled:open&&mode==="hosted",selectBlock});
   const [started,setStarted]=useState(false);
   const [description,setDescription]=useState("");
@@ -46,10 +49,15 @@ export default function JobReview({ draft, dirty, open, onOpenChange, returnFocu
   const footer=!started?<Button type="button" onClick={()=>setStarted(true)}>Check evidence locally · free</Button>:
     editingCriteria?<Button type="button" disabled={current?!confirmed.size:!description.trim()} onClick={current?compare:prepare}>{current?"Check selected evidence":"Find criteria"}</Button>:
     <Button type="button" variant="outline" onClick={()=>setCriteriaExpanded(true)}>Edit criteria</Button>;
-  return <ResponsiveInspector open={open} onOpenChange={onOpenChange} title="Resume review" description="" returnFocusRef={returnFocusRef} className="resume-review-inspector" footer={mode==="local"?footer:hosted.footer}>
+  return <ResponsiveInspector open={open} onOpenChange={onOpenChange} title="Resume review" description="" returnFocusRef={returnFocusRef} className="resume-review-inspector" footer={mode==="local"?footer:mode==="hosted"&&owner?hosted.footer:undefined}>
     <section ref={contentRef} className="job-review" aria-label="Job review">
-      <div className="job-review-context"><span>{dirty?"Unsaved draft":`r${draft.revision} · Private`}</span><Button type="button" variant="ghost" size="sm" onClick={()=>setMode(mode==="local"?"hosted":"local")}>{mode==="local"?"Hosted review →":"← Local evidence"}</Button></div>
-      {mode==="hosted"?hosted.content:<>
+      <div className="job-review-context"><span>{dirty?"Unsaved draft":`r${draft.revision} · Private`}{draft.lockMode==="resume"?" · Locked":""}</span>
+        {mode==="local"&&<Button type="button" variant="ghost" size="sm" onClick={()=>setMode("import")}>Import local result</Button>}
+        {owner&&transport&&mode!=="history"&&<Button type="button" variant="ghost" size="sm" onClick={()=>setMode("history")}>History</Button>}
+        <Button type="button" variant="ghost" size="sm" onClick={()=>setMode(mode==="local"?"hosted":"local")}>{mode==="local"?"Hosted review →":"← Local evidence"}</Button></div>
+      {mode==="import"?<LocalReviewImport {...{draft,dirty,selectBlock}}/>:
+       mode==="history"&&owner&&transport?<ReviewHistory key={owner} {...{draft,dirty,selectBlock,owner,transport}}/>:
+       mode==="hosted"?(owner?hosted.content:<GuestReview {...{draft,dirty,selectBlock,signIn}}/>):<>
       <ReviewReadout state="unavailable" status="Not reviewed" />
       <p className="job-review-note">Local checks are free and stay on this device. Hosted scoring requires explicit consent.</p>
       {started&&<>

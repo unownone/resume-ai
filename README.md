@@ -159,3 +159,9 @@ Made with love by [ikr.one](https://ikr.one/).
 ### Candidate self-review backend (IKR-81, disabled)
 
 The approved working rubric measures general quality independently of an optional job description. It evaluates an exact visible editor revision. Export integrity remains unverified. The browser's local evidence checker remains available. Hosted scoring, automatic edits, publishing and employer ranking are outside this release. The next milestone is [independent validation and staging](docs/engineering/review-engine.md).
+
+### Private review inspector (IKR-83)
+
+Review opens the free local evidence checker. **Import local result** previews a user-selected BYOK JSON result in memory. Scores are self-reported. The preview does not save, upload or spend a credit. Navigation requires matching evidence on the saved revision. Locked resumes remain read-only.
+
+Where hosted review is enabled, guests must consent to a trial cookie and sharing the visible draft before requesting a quote. Starting is a separate action and uses at most one trial. Signed-in owners can open **History** to inspect, compare or explicitly delete private results. Only compatible contexts produce deltas. Hosted activation still requires independent validation and a verified staging run.

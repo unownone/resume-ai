@@ -23,7 +23,7 @@ function displayDimension(d:DimensionResult){return d.score===undefined?"—":ne
 function Score({label,summary,stale}:{label:string;summary:ReviewResult["quality"]|null;stale:boolean}){
   if(summary?.score==null)return <MetricReadout label={label} state="unavailable" status={summary?"Incomplete evidence – no score":"No job description selected"}/>;
   const interval=summary.ambiguityInterval;
-  return <MetricReadout label={label} value={summary.score} max={100} status={stale?"Historical revision":interval&&interval.low!==interval.high?`Supported range ${interval.low}–${interval.high}`:undefined} breakdown={{label:"Breakdown",items:summary.dimensions.map(d=>({label:dimensions[d.id]??d.id,value:displayDimension(d),explanation:`${dimensionStates[d.state]} · ${d.weight}% rubric weight. ${d.evidence.length} verified evidence span${d.evidence.length===1?"":"s"}.`}))}}/>;
+  return <MetricReadout label={label} value={summary.score} max={100} status={stale?"Historical revision":interval&&interval.low!==interval.high?`Supported range ${interval.low}–${interval.high}`:undefined} breakdown={{label:"Breakdown",items:summary.dimensions.map(d=>({label:dimensions[d.id]??d.id,value:displayDimension(d),explanation:`${dimensionStates[d.state]} · ${d.weight}% rubric weight. ${d.evidence.length} evidence span${d.evidence.length===1?"":"s"}.`}))}}/>;
 }
 export function ReviewReadout(props:ReviewReadoutState){
  const [selectedKey,setSelectedKey]=useState<string|null>(null);
@@ -39,10 +39,10 @@ export function ReviewReadout(props:ReviewReadoutState){
    <div className="review-score-grid"><Score label="Resume quality" summary={result.quality} stale={stale}/><Score label="Job match" summary={result.match} stale={stale}/></div>
    <div className="row wrap"><Badge variant={result.criticalRequirementStatus==="gap"?"destructive":"outline"}>{critical[result.criticalRequirementStatus]}</Badge><Badge variant="outline">{result.artifactIntegrity.status==="unverified"?"Export artifact unverified":"Export artifact: "+result.artifactIntegrity.status}</Badge></div>
    <small className="review-result-note">Evidence, not hiring odds · Rubric {result.rubricVersion} · {result.modelId}</small>
-   <Accordion type="single" collapsible><AccordionItem value="evidence"><AccordionTrigger>Verified evidence ({evidence.length})</AccordionTrigger><AccordionContent>
+   <Accordion type="single" collapsible><AccordionItem value="evidence"><AccordionTrigger>{props.source==="local"?"Imported evidence":"Verified evidence"} ({evidence.length})</AccordionTrigger><AccordionContent>
      <ul className="review-evidence-list">{evidence.map((e,i)=><li key={keyOf(e)}><Button type="button" variant="ghost" size="sm" className="review-evidence-choice" aria-pressed={selected&&keyOf(e)===keyOf(selected)} onClick={()=>setSelectedKey(keyOf(e))}>{i+1}. {e.quote.length>72?e.quote.slice(0,72)+"…":e.quote}{props.ignoredBlocks?.has(e.blockId)&&<Badge variant="secondary">Ignored</Badge>}</Button></li>)}</ul>
    </AccordionContent></AccordionItem></Accordion>
-   {selected&&<article className="review-evidence-selected" aria-label="Selected verified evidence">
+   {selected&&<article className="review-evidence-selected" aria-label={props.source==="local"?"Selected imported evidence":"Selected verified evidence"}>
      <small>{evidenceDimensions.slice(0,2).join(" · ")}{evidenceDimensions.length>2?" +"+(evidenceDimensions.length-2):""}</small>
      <blockquote>{selected.quote}</blockquote>
      <div className="review-evidence-actions">
@@ -51,7 +51,7 @@ export function ReviewReadout(props:ReviewReadoutState){
      </div>
      {stale&&<small className="review-result-note">Evidence belongs to the reviewed revision. Open that revision to locate it.</small>}
    </article>}
-   {!selected&&<p className="review-result-note">No verified evidence spans were returned.</p>}
+   {!selected&&<p className="review-result-note">No evidence spans were returned.</p>}
  </section>;
 }
 export function ReviewCreditReadout({kind,available,resetAt,now,onSignIn}:{kind:"account"|"guest";available:number;resetAt:number|null;now:number;onSignIn?:()=>void}){

@@ -37,3 +37,7 @@
 
 .job-review-hosted-criterion { min-width:0;display:grid;gap:6px;width:100%; }
 .job-review-hosted-criterion > label { white-space:normal; }
+.review-history-item { display:grid; min-width:0; gap:10px; border-top:1px solid var(--border); padding-block:14px; }
+.review-history-item > .row { gap:6px; }
+.review-history-item small { color:var(--quiet); }
+.review-history-item [aria-pressed=true] { color:var(--accent); background:var(--tint); }
