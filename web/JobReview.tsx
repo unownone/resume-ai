@@ -55,7 +55,7 @@ export default function JobReview({ draft, dirty, open, onOpenChange, returnFocu
         {mode==="local"&&<Button type="button" variant="ghost" size="sm" onClick={()=>setMode("import")}>Import local result</Button>}
         {owner&&transport&&mode!=="history"&&<Button type="button" variant="ghost" size="sm" onClick={()=>setMode("history")}>History</Button>}
         <Button type="button" variant="ghost" size="sm" onClick={()=>setMode(mode==="local"?"hosted":"local")}>{mode==="local"?"Hosted review →":"← Local evidence"}</Button></div>
-      {mode==="import"?<LocalReviewImport {...{draft,dirty,selectBlock}}/>:
+      {mode==="import"?<LocalReviewImport {...{draft,dirty,selectBlock,owner,transport}}/>:
        mode==="history"&&owner&&transport?<ReviewHistory key={owner} {...{draft,dirty,selectBlock,owner,transport}}/>:
        mode==="hosted"?(owner?hosted.content:<GuestReview {...{draft,dirty,selectBlock,signIn}}/>):<>
       <ReviewReadout state="unavailable" status="Not reviewed" />
