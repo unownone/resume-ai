@@ -1,7 +1,7 @@
 import { ReviewReadout, ReviewComparison } from "./ReviewReadout.tsx";
 import { useReviewBinding } from "./review-binding.ts";
 import { Badge, Button } from "@unownone/destiny";
-import { useEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import type { ReviewTransport } from "./hosted-review-api.ts";
 import {
@@ -44,33 +44,41 @@ export function ReviewHistory({
     [busy, setBusy] = useState(false),
     [confirm, setConfirm] = useState<string | null>(null),
     [compare, setCompare] = useState<string[]>([]);
-  useEffect(() => {
-    let live = true;
+  // Fence every pending response to the exact committed owner/draft/revision/
+  // transport. Clear previous rows and confirmations before the new scope
+  // paints, including when this component is reused rather than remounted.
+  const scope = useRef(0);
+  useLayoutEffect(() => {
+    const token = ++scope.current;
+    const live = () => token === scope.current;
     setBusy(true);
     setError("");
     setItems([]);
     setNext(undefined);
     setCompare([]);
+    setConfirm(null);
+    if (!owner) { setBusy(false); return; }
     fetchReviewHistory(transport, { id: draft.id, revision: draft.revision })
       .then((page) => {
-        if (live) {
+        if (live()) {
           setNext(page.next);
           setItems(page.items.map((item) => ({ item })));
         }
       })
       .catch(() => {
-        if (live) setError("Private review history could not be loaded.");
+        if (live()) setError("Private review history could not be loaded.");
       })
       .finally(() => {
-        if (live) setBusy(false);
+        if (live()) setBusy(false);
       });
     return () => {
-      live = false;
+      scope.current++;
     };
   }, [transport, owner, draft.id, draft.revision]);
   const load = async (jobId: string) => {
     const row = items.find((x) => x.item.jobId === jobId);
     if (!row || row.result || row.busy) return;
+    const token = scope.current;
     setItems((old) =>
       old.map((x) =>
         x.item.jobId === jobId ? { ...x, busy: true, error: undefined } : x,
@@ -81,12 +89,14 @@ export function ReviewHistory({
         id: draft.id,
         revision: draft.revision,
       });
+      if (token !== scope.current) return;
       setItems((old) =>
         old.map((x) =>
           x.item.jobId === jobId ? { ...x, result, busy: false } : x,
         ),
       );
     } catch {
+      if (token !== scope.current) return;
       setItems((old) =>
         old.map((x) =>
           x.item.jobId === jobId
@@ -102,12 +112,15 @@ export function ReviewHistory({
     }
   };
   const remove = async (jobId: string) => {
+    const token = scope.current;
     try {
       await deleteReviewHistory(transport, jobId);
+      if (token !== scope.current) return;
       setItems((old) => old.filter((x) => x.item.jobId !== jobId));
       setCompare((old) => old.filter((id) => id !== jobId));
       setConfirm(null);
     } catch {
+      if (token !== scope.current) return;
       setError("The review could not be deleted.");
       setConfirm(null);
     }
@@ -130,10 +143,12 @@ export function ReviewHistory({
     pair[0].result!.promptVersion === pair[1].result!.promptVersion;
   async function more() {
     if (!next || busy) return;
+    const token = scope.current;
     setBusy(true);
     setError("");
     try {
       const page = await fetchReviewHistory(transport, draft, next);
+      if (token !== scope.current) return;
       setNext(page.next);
       setItems((old) => [
         ...old,
@@ -142,9 +157,9 @@ export function ReviewHistory({
           .map((item) => ({ item })),
       ]);
     } catch {
-      setError("Could not load older reviews.");
+      if (token === scope.current) setError("Could not load older reviews.");
     } finally {
-      setBusy(false);
+      if (token === scope.current) setBusy(false);
     }
   }
   if (!owner)
