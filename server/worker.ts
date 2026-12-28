@@ -13,6 +13,7 @@ import { jobosTransferOrigins, jobosTransferReceipt } from "./jobos-transfer.ts"
 import { isRecord } from "./contracts.ts";
 import { hostedReviewRoute, hostedGuestReviewRoute, hostedReviewAvailable } from "./review-hosted.ts";
 import { reviewMcpTools, hasReviewScope, invokeReviewMcp } from "./review-mcp.ts";
+import { calibrationOperator } from "./review-calibration.ts";
 import { publicRevisionGuard, publicRevisionMatches } from "../web/routes.ts";
 import type { ResumeDatabase, WorkerEnvironment, WorkerDatabase } from "./contracts.ts";
 
@@ -177,6 +178,10 @@ export async function handle(
     path === "/api/grants"
   )
     return oauth(req, db, account?.uid, account?.label);
+  if (path === "/api/__review-calibration") {
+    if (local || !("batch" in db) || typeof db.batch !== "function") return json({error:"NOT_FOUND"},404);
+    return calibrationOperator(req,{...env,DB:db as WorkerDatabase},account?.uid??"");
+  }
   if (path.startsWith("/api/reviews/guest/")) {
     if (account) return json({error:"USE_ACCOUNT_REVIEW"},409);
     if (local || !("batch" in db) || typeof db.batch !== "function") return json({error:"HOSTED_REVIEW_DISABLED",enabled:false},503);

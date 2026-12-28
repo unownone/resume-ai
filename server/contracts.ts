@@ -24,6 +24,9 @@ export interface WorkerEnvironment<Database extends ResumeDatabase = ResumeDatab
   FIREBASE_PROJECT?: string;
   TYPESAFE_API_KEY?: string;
   HOSTED_REVIEW_ENABLED?: string;
+  REVIEW_CALIBRATION_RUN_ID?: string;
+  REVIEW_CALIBRATION_BINDING_ID?: string;
+  REVIEW_MAINTENANCE_ENABLED?: string;
   JOBOS_RESUME_TRANSFER_ORIGINS?: string;
   JOBOS_RESUME_TRANSFER_SECRET?: string;
 }

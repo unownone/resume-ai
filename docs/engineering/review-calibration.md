@@ -1,0 +1,89 @@
+# Staging-only synthetic Jev calibration
+
+**Local preparation only. No remote schema, config, secret, deployment,
+cron registration or real TypeSafe call has been made.** Normal hosted
+web/MCP/guest policy stays hard-disabled. A live synthetic test can be
+approved separately from product activation.
+
+## Free-only approval boundary
+
+Owner-authenticated TypeSafe console evidence observed by the project
+owner's assistant: $4.98 of $5 monthly promotional credit remaining,
+expires Jan 17 2027 UTC; no payment method, auto-recharge off. Official
+[pricing/help](https://help.typesafe.ai/articles/5187202169-how-much-does-jev-cost)
+and [credit terms](https://typesafe.ai/legal/credit-terms) require positive
+prepaid balance and document HTTP 402 once credit is depleted.
+Account/workspace spend limits are separate and may have delayed
+enforcement; this harness therefore uses its own immutable bounded
+allowance, not a user's daily resume credit. Reverify current balance and
+no payment method/auto-top-up immediately before any owner-approved live
+test; don't alter organization-wide billing settings from this workflow.
+
+Fixed run ID `resume-ai-jev-calibration-2026-12-28-v1`. Four synthetic
+paired/direct/mention-only/nonmatching/transferable combined reviews, no
+user-supplied input. Pinned Jev 1.16.0, existing exact review engine/anchors,
+editor-only artifact checks, no raw provider output. At most eight
+dispatches, reserve the full normal 64k possible input tokens per dispatch
+in the existing D1 global allowance table, total 512,000 max. Conservative
+undiscounted $0.042/M list price = $0.021504 upper bound, below the
+approved 1M/16-call limit. No refund of reserved provider capacity, no
+retry, alias, fallback, automatic paid call or second run with this ID.
+Any 402, 429, timeout, malformed/incomplete review stops the entire run;
+an unmetered call is not assumed zero. Report actual observed token counts
+with unknown calls separately, list-rate estimate, billed cost null.
+Directional sanity checks are author-labeled synthetic tests, **not**
+independent human calibration or proof of model quality.
+
+## Operator-only staged path (review before enabling)
+
+1. Require reviewed merge of #108 (ledger migrations 0002–0004) and
+   review of this branch. Verify the target is the isolated Cloudflare
+   **preview/staging** Worker and D1 binding, not resume-v2 production
+   data. Staging project `jobos-staging`; expected D1 preview database
+   ID is `6defa5f4-1ab4-43ff-94e6-467c2c951cf6`. The code cannot
+   introspect D1 database ID directly; check actual deployment/binding
+   configuration independently. The matching sentinel row below is a
+   second fence, not a replacement for binding inspection.
+2. Verify the existing `TYPESAFE_API_KEY` encrypted server binding in
+   the staging runtime; do not retrieve/copy production credentials, put
+   them in VITE variables, shell logs or chat, or provision new secrets.
+   If absent, stop. Only boolean presence is returned by preflight.
+3. After explicit operator approval, apply `scripts/review-calibration-staging.sql`
+   **only to the verified preview D1**, never production or regular
+   migrations. Insert a single `review_calibration_runs` row, ID and
+   binding ID as above, `operator_digest=SHA256("calibration-operator:"+uid)`
+   for the verified staging test account, `state='ready'`, `expires_at`
+   within 15 minutes and `updated_at` epoch milliseconds. Do not expose
+   the raw UID, credentials or auth token in evidence. Never reset this ID.
+4. Preview-only nonsecret variables `REVIEW_CALIBRATION_RUN_ID` =
+   fixed ID and `REVIEW_CALIBRATION_BINDING_ID` = preview D1 binding ID.
+   No such values in committed deployment config and no production change.
+   A new preview deployment/config requires explicit approval. Actual
+   route in standard production with normal Firebase project returns 404;
+   dev-token bypass also disabled. Only existing signed-in Firebase Google
+   auth and matching operator digest may reach the route. Same origin POST,
+   strict small JSON, no caller-controlled resume, model, endpoint or key.
+5. Through the existing authenticated staging session, POST only
+   `{"action":"preflight","runId":"resume-ai-jev-calibration-2026-12-28-v1"}`
+   to `/api/__review-calibration`. Verify keyPresent and appAllowanceReady are true, run ready,
+   correct model, deadline, eight calls/512k maximum, $0.021504 standard
+   upper estimate. This is read-only and does not contact TypeSafe.
+6. Only after separate root/operator approval to use the promotional
+   allowance, invoke once using the same authenticated staging session:
+   `{"action":"run","runId":"resume-ai-jev-calibration-2026-12-28-v1","confirm":"RUN_SYNTHETIC_PROMO_ONLY"}`.
+   Atomic D1 claim and first full-context reservation in the same batch fence concurrent invocation and prior/mismatched allowance. If client disconnects,
+   query preflight for report; never reset state or retry a running/failed
+   ID. No public product activation, ordinary reviewer scope or credits.
+7. Review sanitized report and existing provider console billing delta;
+   no claim of actual billed cost without verification. Revoke staging
+   operator config after evidence capture and leave product gate disabled.
+   Do not modify actual spending/billing settings or production. Owner
+   approval is still required before any future staged or public release.
+
+No shell access to the deployed provider secret is needed. A local
+synthetic mock run cannot prove that the actual staging binding exists.
+The current Dot cloud shell key presence check was false; no credentials
+were printed or copied.
+
+
+Offline test: `node --test server/review-calibration.test.mjs`, local mocked provider and actual local D1 one-shot concurrency. No live model evaluation yet.

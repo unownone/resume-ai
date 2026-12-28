@@ -153,7 +153,7 @@ test("real Miniflare D1 review route settles once and recovers concurrent duplic
   }));
   try {
     const db = await mf.getD1Database("DB");
-    for (const path of ["schema.sql","oauth.sql","../migrations/0002_review_ledger.sql","../migrations/0003_review_usage.sql"]) {
+    for (const path of ["schema.sql","oauth.sql","../migrations/0002_review_ledger.sql","../migrations/0003_review_usage.sql","../migrations/0005_review_job_progress.sql"]) {
       const statements = readFileSync(new URL(path,import.meta.url),"utf8")
         .replace(/^--.*$/gm,"").trim().split(/\n(?=CREATE )/);
       await db.batch(statements.map(sql => db.prepare(sql)));
@@ -189,6 +189,10 @@ test("in-flight cancel wins against late response; match is not dispatched", asy
   await entered;
   const pending = (await json(handler,"quote",input)).value;
   assert.equal(pending.jobStatus,"reserved");
+  const phase=(await json(handler,"status",{jobId:pending.jobId})).value;
+  assert.equal(phase.phase,"evaluating_quality");
+  assert.ok(phase.phaseUpdatedAt>0);
+  assert.equal(phase.result,undefined);
   const cancelled = (await json(handler,"cancel",{jobId:pending.jobId})).value;
   assert.equal(cancelled.status,"released");
   assert.equal(cancelled.releaseReason,"cancelled");
