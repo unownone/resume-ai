@@ -24,12 +24,11 @@ const walk = (nodes) => nodes.flatMap((n) => [n, ...walk(n.children ?? [])]);
 const node = walk(draft.children).find(
   (n) => n.type === "bullet" && n.text.trim(),
 );
-const span = {
-  blockId: node.id,
-  start: 0,
-  end: node.text.length,
-  quote: node.text,
-};
+const midpoint=Math.floor(node.text.length/2);assert(midpoint>0);
+const spans=[
+  {blockId:node.id,start:0,end:midpoint,quote:node.text.slice(0,midpoint)},
+  {blockId:node.id,start:midpoint,end:node.text.length,quote:node.text.slice(midpoint)}
+];
 const result = await reviewResume(
   {
     revision: {
@@ -45,10 +44,10 @@ const result = await reviewResume(
       return {
         providerId: "local-byok:jev",
         modelId: "synthetic-test",
-        quality: QUALITY_DIMENSIONS.map((d) => ({
+        quality: QUALITY_DIMENSIONS.map((d,i) => ({
           id: d.id,
           rating: 3,
-          evidence: [span],
+          evidence: [spans[i%2]],
         })),
       };
     },
@@ -139,14 +138,32 @@ try {
     await panel.getByRole("button",{name:"Saved local reviews",exact:true}).click();
     await panel.getByText("Local BYOK · self-reported",{exact:true}).waitFor();
     await panel.getByRole("button",{name:"Open local result",exact:true}).click();
-    await panel.getByRole("region",{name:"Saved local reviews"}).getByRole("button",{name:"Imported evidence (1)"}).waitFor();
+    const savedRegion=panel.getByRole("region",{name:"Saved local reviews"});
+    await savedRegion.getByRole("button",{name:"Imported evidence (2)"}).click();
+    const first=savedRegion.getByRole("button",{name:/^1\./}),second=savedRegion.getByRole("button",{name:/^2\./});
+    await first.click();
+    await savedRegion.getByRole("button",{name:"Ignore evidence",exact:true}).click();
+    await savedRegion.getByRole("button",{name:"Restore evidence",exact:true}).waitFor();
+    assert.equal(await first.getByText("Ignored",{exact:true}).count(),1);
+    assert.equal(await second.getByText("Ignored",{exact:true}).count(),0,"Other range in same block not dismissed");
+    await second.click();
+    assert.equal(await savedRegion.getByRole("button",{name:"Ignore evidence",exact:true}).count(),1);
+    // Reopen the saved immutable result, proving the action persisted on demand.
+    await savedRegion.getByRole("button",{name:"Refresh saved reviews"}).click();
+    await savedRegion.getByRole("button",{name:"Open local result",exact:true}).click();
+    await savedRegion.getByRole("button",{name:"Imported evidence (2)"}).click();
+    await first.getByText("Ignored",{exact:true}).waitFor();
+    assert.equal(await second.getByText("Ignored",{exact:true}).count(),0);
+    await first.click();await savedRegion.getByRole("button",{name:"Restore evidence",exact:true}).click();
+    await savedRegion.getByRole("button",{name:"Ignore evidence",exact:true}).waitFor();
+    assert.equal(await first.getByText("Ignored",{exact:true}).count(),0);
     await panel.getByRole("button",{name:"Delete local result",exact:true}).click();
     await panel.getByRole("group",{name:"Confirm local review deletion"}).getByRole("button",{name:"Delete saved result"}).click();
     await panel.getByText("No saved local reviews for this resume.",{exact:true}).waitFor();
     assert.equal(await panel.getByRole("button",{name:"Save to account",exact:true}).isEnabled(),true);
-    assert.deepEqual(writes,["/api/reviews/local/availability","/api/reviews/local/import","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/local/delete"]);
+    assert.deepEqual(writes,["/api/reviews/local/availability","/api/reviews/local/import","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/feedback/list","/api/reviews/feedback/action","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/feedback/list","/api/reviews/feedback/action","/api/reviews/local/delete"]);
     await account.close();
-    console.log("Explicit local account save/read/delete passed at "+width+"px with no hosted review calls");
+    console.log("Explicit local account save/read/exact evidence ignore/restore/delete passed at "+width+"px with no hosted review calls");
   }
 } finally {
   await browser.close();

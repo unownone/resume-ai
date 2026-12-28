@@ -13,6 +13,7 @@ import { jobosTransferOrigins, jobosTransferReceipt } from "./jobos-transfer.ts"
 import { isRecord } from "./contracts.ts";
 import { hostedReviewRoute, hostedGuestReviewRoute, hostedReviewAvailable } from "./review-hosted.ts";
 import { reviewMcpTools, hasReviewScope, invokeReviewMcp } from "./review-mcp.ts";
+import { reviewFeedbackRoute } from "./review-feedback.ts";
 import { localReviewRoute } from "./review-local-results.ts";
 import { calibrationOperator } from "./review-calibration.ts";
 import { publicRevisionGuard, publicRevisionMatches } from "../web/routes.ts";
@@ -188,6 +189,10 @@ export async function handle(
     if (local || !("batch" in db) || typeof db.batch !== "function") return json({error:"HOSTED_REVIEW_DISABLED",enabled:false},503);
     // Cloudflare supplies this header; never accept an IP in the JSON payload.
     return hostedGuestReviewRoute(req, {...env,DB:db as WorkerDatabase},req.headers.get("CF-Connecting-IP") ?? "");
+  }
+  if (path.startsWith("/api/reviews/feedback/")) {
+    if (!account) return json({error:"AUTH_REQUIRED"},401);
+    return reviewFeedbackRoute(req,db,account.uid);
   }
   if (path.startsWith("/api/reviews/local/")) {
     if (!account) return json({ error: "AUTH_REQUIRED" }, 401);
