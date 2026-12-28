@@ -59,6 +59,7 @@ import { proposePdfGroups,applyPdfGroup } from "./pdf-group-review.ts";
 import { uniformPdfPaper } from "./import-paper.ts";
 import { correctImport,importCounts,reviewFinding,importWarningKey,ImportOutcomeUnknown,pdfSourceNotice } from "./import-review.ts";
 import type { ReviewCorrection } from "./import-review.ts";
+import { applyAllPdfStructureProposals,applyAllPdfRegionGroups,applyAllPdfGroups,applyAllPdfRoleDates,applyAllPdfTrailingDetails,applyAllPdfContinuations } from "./import-review-batch.ts";
 import { autoStructurePdfImport, type AutoStructuredPdfResult } from "./pdf-auto-structure.ts";
 import Preview,{captureParagraphMetrics,captureRegionParagraphMetrics,type RegionParagraphMetric} from "./Preview.tsx";
 
@@ -84,7 +85,23 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
 }){
   const active=useRef<AbortController|null>(null);
   const committing=useRef(false);
+  const fileInputRef=useRef<HTMLInputElement>(null);
   const [file,setFile]=useState<File|null>(()=>initialFile),[candidate,setCandidate]=useState<Candidate|null>(null);
+  const [autoApplyPhase,setAutoApplyPhase]=useState<"idle"|"presentation"|"measure-pass-1"|"measure-pass-2">("idle");
+  const applyingAll=autoApplyPhase!=="idle";
+  useEffect(()=>{
+    const input=fileInputRef.current;
+    if(!input)return;
+    if(!file){input.value="";return;}
+    if(input.files?.[0]===file)return;
+    try{
+      const dt=new DataTransfer();
+      dt.items.add(file);
+      input.files=dt.files;
+    }catch{
+      // Some restricted browser contexts disallow programmatic DataTransfer assignment.
+    }
+  },[file]);
   const [name,setName]=useState(()=>initialFile?.name.replace(/\.(pdf|tex|zip|json)$/iu,"").slice(0,150)||""),[stage,setStage]=useState(0),[error,setError]=useState(""),[accept,setAccept]=useState(false);
   const [busy,setBusy]=useState(false);
   const [outcomeUnknown,setOutcomeUnknown]=useState(false);
@@ -124,9 +141,10 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   const [restaged,setRestaged]=useState(false);
   const [paperWarning,setPaperWarning]=useState<string|undefined>(undefined);
   useEffect(()=>()=>active.current?.abort(),[]);
+  useEffect(()=>{if(error&&autoApplyPhase!=="idle")setAutoApplyPhase("idle");},[error,autoApplyPhase]);
   function reset(next:File|null){
     if(outcomeUnknown)return;
-    active.current?.abort();setBusy(false);setFile(next);setCandidate(null);setError("");setAccept(false);setStage(0);setReviewEvidence(null);setReviewFont(design.font||"Inter");setOriginalEvidence(null);setOriginalWarnings([]);setLinkInputs({});setConfirmReplace(false);setReplace(false);
+    active.current?.abort();setAutoApplyPhase("idle");setBusy(false);setFile(next);setCandidate(null);setError("");setAccept(false);setStage(0);setReviewEvidence(null);setReviewFont(design.font||"Inter");setOriginalEvidence(null);setOriginalWarnings([]);setLinkInputs({});setConfirmReplace(false);setReplace(false);
     setEntries([]);setEntry("");setIssues([]);setAdditional(new Map());setAssetPath("");setPreservePaper(false);paperProposal.current=undefined;setRestaged(false);setPaperWarning(undefined);setPdfSource(null);setTexSource(null);clearTexReview();clearPdfReview();
     setName(next?.name.replace(/\.(pdf|tex|zip|json)$/iu,"").slice(0,150)||"");
   }
@@ -224,7 +242,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   function revert(){
     if(!originalEvidence||!candidate||outcomeUnknown)return;
     const result=match(originalEvidence);
-    clearTexReview();clearPdfReview();setReviewEvidence(originalEvidence);setCandidate({...candidate,evidence:originalEvidence,provenance:result.provenance,children:result.children,warnings:result.warnings});
+    setAutoApplyPhase("idle");clearTexReview();clearPdfReview();setReviewEvidence(originalEvidence);setCandidate({...candidate,evidence:originalEvidence,provenance:result.provenance,children:result.children,warnings:result.warnings});
     setAccept(false);setConfirmReplace(false);setLinkInputs({});setError("");
   }
   function reviewDatePair(pair:DatePair,restore=false){
@@ -270,6 +288,59 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     try{const next=applyPdfRegionGroup(pdfSource,reviewEvidence,proposal),result=match(next);
       setAutoPdf(null);setReviewEvidence(next);setCandidate({...candidate,evidence:next,provenance:result.provenance,children:result.children,warnings:result.warnings});setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);
     }catch(e){setError(e instanceof Error?e.message:"Source region grouping could not be reviewed.");}
+  }
+  function reviewAllRegionGroups(){
+    if(!pdfSource||!reviewEvidence||!candidate||busy||outcomeUnknown||applyingAll)return;
+    const batch=applyAllPdfRegionGroups(pdfSource,reviewEvidence);if(!batch.applied)return;
+    const result=match(batch.review);
+    setAutoPdf(null);setReviewEvidence(batch.review);setCandidate({...candidate,evidence:batch.review,provenance:result.provenance,children:result.children,warnings:result.warnings});
+    setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);setError("");
+  }
+  function reviewAllGroups(){
+    if(!pdfSource||!reviewEvidence||!candidate||busy||outcomeUnknown||applyingAll)return;
+    const batch=applyAllPdfGroups(pdfSource,reviewEvidence);if(!batch.applied)return;
+    const result=match(batch.review);
+    setAutoPdf(null);setReviewEvidence(batch.review);setCandidate({...candidate,evidence:batch.review,provenance:result.provenance,children:result.children,warnings:result.warnings});
+    setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);setError("");
+  }
+  function reviewAllDates(){
+    if(!pdfSource||!reviewEvidence||!candidate||busy||outcomeUnknown||applyingAll)return;
+    const batch=applyAllPdfRoleDates(pdfSource,reviewEvidence,datePairs);if(!batch.applied)return;
+    const result=match(batch.review);
+    setAutoPdf(null);setReviewEvidence(batch.review);setDatePairs(batch.datePairs);setCandidate({...candidate,evidence:batch.review,provenance:result.provenance,children:result.children,warnings:result.warnings});
+    setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);setError("");
+  }
+  function reviewAllDetails(){
+    if(!pdfSource||!reviewEvidence||!candidate||busy||outcomeUnknown||applyingAll)return;
+    const batch=applyAllPdfTrailingDetails(pdfSource,reviewEvidence,detailPairs);if(!batch.applied)return;
+    const result=match(batch.review);
+    setAutoPdf(null);setReviewEvidence(batch.review);setDetailPairs(batch.detailPairs);setCandidate({...candidate,evidence:batch.review,provenance:result.provenance,children:result.children,warnings:result.warnings});
+    setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);setError("");
+  }
+  function reviewAllContinuations(){
+    if(!pdfSource||!reviewEvidence||!candidate||busy||outcomeUnknown||applyingAll)return;
+    const batch=applyAllPdfContinuations(pdfSource,reviewEvidence,continuations);if(!batch.applied)return;
+    const result=match(batch.review);
+    setAutoPdf(null);setReviewEvidence(batch.review);setContinuations(batch.continuations);setCandidate({...candidate,evidence:batch.review,provenance:result.provenance,children:result.children,warnings:result.warnings});
+    setAccept(false);setConfirmReplace(false);setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);setError("");
+  }
+  function applyAllDetected(){
+    if(!candidate||busy||outcomeUnknown||applyingAll)return;
+    setError("");setAccept(false);setConfirmReplace(false);
+    if(pdfSource&&reviewEvidence){
+      const batch=applyAllPdfStructureProposals(pdfSource,reviewEvidence,{datePairs,detailPairs,continuations});
+      if(batch.counts.total>0){
+        const result=match(batch.review);
+        setAutoPdf(null);setReviewEvidence(batch.review);setDatePairs(batch.datePairs);setDetailPairs(batch.detailPairs);setContinuations(batch.continuations);
+        setCandidate({...candidate,evidence:batch.review,provenance:result.provenance,children:result.children,warnings:result.warnings});
+        setPreserveSizes(false);setPreserveFonts(false);setPreserveColors(false);setPreserveEmphasis(false);setPreserveInset(false);setAdjustInset(null);
+      }
+      setAutoApplyPhase("presentation");
+      return;
+    }
+    if(texSource&&texProposal){
+      setAutoApplyPhase("presentation");
+    }
   }
   const groupingProposals=useMemo(()=>pdfSource&&reviewEvidence?proposePdfGroups(pdfSource,reviewEvidence):[],[pdfSource,reviewEvidence]);
   const regionGrouping=useMemo(()=>pdfSource&&reviewEvidence?proposePdfRegionGroups(pdfSource,reviewEvidence):[],[pdfSource,reviewEvidence]);
@@ -881,7 +952,135 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     return [];
   }):[],[originalEvidence,reviewEvidence,datePairs,detailPairs,continuations]);
   const requiresReview=!!candidate;
-  const applyBlocked=busy||outcomeUnknown||(preserveInset&&!insetValid)||(!(replace?replacement?.name:name.trim()))||(requiresReview&&!accept)||(replace&&(!replacement||replacementUnavailable||!confirmReplace));
+  const applyBlocked=busy||applyingAll||outcomeUnknown||(preserveInset&&!insetValid)||(!(replace?replacement?.name:name.trim()))||(requiresReview&&!accept)||(replace&&(!replacement||replacementUnavailable||!confirmReplace));
+  const autoMeasureAttempted=useRef<Set<string>>(new Set());
+  useEffect(()=>{if(!candidate)autoMeasureAttempted.current.clear();},[candidate]);
+  const hasPresentationPending=Boolean(candidate&&(
+    (candidate.design.paper&&candidate.design.paper!==design.paper&&!preservePaper)||
+    (pdfSource&&(
+      (regionPlan&&regionKey&&acceptedRegion!==regionKey)||
+      (panelKey&&acceptedPanel!==panelKey)||
+      (runSizeKey&&acceptedRunSize!==runSizeKey)||
+      (measured.length>0&&!preserveSizes)||
+      (emphasisProposals.length>0&&!preserveEmphasis)||
+      (fontProposals.length>0&&!preserveFonts)||
+      (preserveFonts&&historicalProposals.length>0&&historicalKey&&acceptedHistorical!==historicalKey)||
+      (colorProposals.length>0&&!preserveColors)||
+      (runColorKey&&acceptedRunColor!==runColorKey)||
+      (linkAccentKey&&acceptedLinkAccent!==linkAccentKey)||
+      (noUnderlineKey&&acceptedNoUnderline!==noUnderlineKey)||
+      (sidesKey?acceptedSides!==sidesKey:(observedInset!==undefined&&!preserveInset))||
+      (dateFaceKey&&acceptedDateFace!==dateFaceKey)||
+      (detailStyleKey&&acceptedDetailStyle!==detailStyleKey)||
+      (underlineKey&&acceptedUnderline!==underlineKey)||
+      (markerKey&&acceptedMarker!==markerKey)||
+      (justificationKey&&acceptedJustification!==justificationKey)||
+      (pitchKey&&acceptedPitch!==pitchKey)
+    ))||
+    (texSource&&texProposal&&texKey&&(
+      (texProposal.linkStyle&&acceptedTexLinks!==texKey)||
+      ((texProposal.rows.length>0||Object.keys(texProposal.design).length>0)&&acceptedTexType!==texKey)||
+      (texProposal.margins&&acceptedTexMargins!==texKey)||
+      (texFlow&&texFlowKey&&acceptedTexFlow!==texFlowKey)||
+      (texInlineProposals.length>0&&texInlineKey&&acceptedTexInline!==texInlineKey)||
+      (texProposal.date&&acceptedTexDate!==texKey)||
+      (!!texProposal.gaps.length&&useTexType&&acceptedTexGaps!==texKey)
+    ))
+  ));
+  const hasMeasurePass1Pending=Boolean(candidate&&(
+    (trackingKey&&(!tracking?!autoMeasureAttempted.current.has("track:"+trackingKey):(tracking.proposals.length>0&&!tracking.accepted)))||
+    (wordSpaceKey&&(!wordSpaces?!autoMeasureAttempted.current.has("word:"+wordSpaceKey):((wordSpaces.proposals.length>0||wordSpaces.joined.length>0)&&!wordSpaces.accepted)))||
+    (dividerKey&&(!divider?!autoMeasureAttempted.current.has("div:"+dividerKey):(divider.proposals.length>0&&!divider.accepted)))||
+    (texGeometryKey&&(!texGeometry?!autoMeasureAttempted.current.has("tex:"+texGeometryKey):((texGeometry.pitch.length||texGeometry.gaps.length||texGeometry.dividers.length||texGeometry.itemize?.length||texGeometry.plan)&&!texGeometry.accepted)))
+  ));
+  const hasMeasurePass2Pending=Boolean(candidate&&(
+    (spacingKey&&(!spacing?!autoMeasureAttempted.current.has("sp:"+spacingKey):(((spacing.gaps.length>0||!!spacing.compact)&&!spacing.accepted)||(!!spacing.top&&!spacing.topAccepted&&(!spacing.compact||spacing.accepted)))))||
+    (regionalKey&&(!regional?!autoMeasureAttempted.current.has("reg:"+regionalKey):((regional.pitch.length||regional.gaps.length||regional.top.length||regional.panel.length||regional.display.length||regional.third.length)&&!regional.accepted)))
+  ));
+  const hasDetectedProposals=Boolean(
+    regionGrouping.length>0||groupingProposals.length>0||continuationProposals.length>0||dateProposals.length>0||detailProposals.length>0||
+    hasPresentationPending||hasMeasurePass1Pending||hasMeasurePass2Pending
+  );
+  useEffect(()=>{
+    if(autoApplyPhase==="idle"||busy||outcomeUnknown||!candidate)return;
+    if(autoApplyPhase==="presentation"){
+      let changed=false;
+      if(candidate.design.paper&&candidate.design.paper!==design.paper&&!preservePaper){setPreservePaper(true);changed=true;}
+      if(pdfSource){
+        if(regionPlan&&regionKey&&acceptedRegion!==regionKey){setAcceptedRegion(regionKey);changed=true;}
+        if(panelKey&&acceptedPanel!==panelKey){setAcceptedPanel(panelKey);changed=true;}
+        if(runSizeKey&&acceptedRunSize!==runSizeKey){setAcceptedRunSize(runSizeKey);changed=true;}
+        if(measured.length>0&&!preserveSizes){setPreserveSizes(true);changed=true;}
+        if(emphasisProposals.length>0&&!preserveEmphasis){setPreserveEmphasis(true);changed=true;}
+        if(fontProposals.length>0&&!preserveFonts){setPreserveFonts(true);changed=true;}
+        if(preserveFonts&&historicalProposals.length>0&&historicalKey&&acceptedHistorical!==historicalKey){setAcceptedHistorical(historicalKey);changed=true;}
+        if(colorProposals.length>0&&!preserveColors){setPreserveColors(true);changed=true;}
+        if(runColorKey&&acceptedRunColor!==runColorKey){setAcceptedRunColor(runColorKey);changed=true;}
+        if(linkAccentKey&&acceptedLinkAccent!==linkAccentKey){setAcceptedLinkAccent(linkAccentKey);changed=true;}
+        if(noUnderlineKey&&acceptedNoUnderline!==noUnderlineKey){setAcceptedNoUnderline(noUnderlineKey);changed=true;}
+        if(sidesKey){
+          if(acceptedSides!==sidesKey){setAcceptedSides(sidesKey);changed=true;}
+        }else if(observedInset!==undefined&&!preserveInset){
+          setPreserveInset(true);changed=true;
+        }
+        if(dateFaceKey&&acceptedDateFace!==dateFaceKey){setAcceptedDateFace(dateFaceKey);changed=true;}
+        if(detailStyleKey&&acceptedDetailStyle!==detailStyleKey){setAcceptedDetailStyle(detailStyleKey);changed=true;}
+        if(underlineKey&&acceptedUnderline!==underlineKey){setAcceptedUnderline(underlineKey);changed=true;}
+        if(markerKey&&acceptedMarker!==markerKey){setAcceptedMarker(markerKey);changed=true;}
+        if(justificationKey&&acceptedJustification!==justificationKey){setAcceptedJustification(justificationKey);changed=true;}
+        if(pitchKey&&acceptedPitch!==pitchKey){setAcceptedPitch(pitchKey);changed=true;}
+      }
+      if(texSource&&texProposal&&texKey){
+        if(texProposal.linkStyle&&acceptedTexLinks!==texKey){setAcceptedTexLinks(texKey);changed=true;}
+        if((texProposal.rows.length>0||Object.keys(texProposal.design).length>0)&&acceptedTexType!==texKey){setAcceptedTexType(texKey);changed=true;}
+        if(texProposal.margins&&acceptedTexMargins!==texKey){setAcceptedTexMargins(texKey);changed=true;}
+        if(texFlow&&texFlowKey&&acceptedTexFlow!==texFlowKey){setAcceptedTexFlow(texFlowKey);changed=true;}
+        if(texInlineProposals.length>0&&texInlineKey&&acceptedTexInline!==texInlineKey){setAcceptedTexInline(texInlineKey);changed=true;}
+        if(texProposal.date&&acceptedTexDate!==texKey){setAcceptedTexDate(texKey);changed=true;}
+        if(texProposal.gaps.length>0&&useTexType&&acceptedTexGaps!==texKey){setAcceptedTexGaps(texKey);changed=true;}
+      }
+      if(!changed)setAutoApplyPhase("measure-pass-1");
+      return;
+    }
+    if(autoApplyPhase==="measure-pass-1"){
+      if(trackingPending||wordSpacePending||dividerPending||texGeometryPending)return;
+      if(trackingKey){
+        if(!tracking&&!autoMeasureAttempted.current.has("track:"+trackingKey)){autoMeasureAttempted.current.add("track:"+trackingKey);void reviewTracking();return;}
+        if(tracking?.proposals.length&&!tracking.accepted){setTrackingReview({...tracking,accepted:true});return;}
+      }
+      if(wordSpaceKey){
+        if(!wordSpaces&&!autoMeasureAttempted.current.has("word:"+wordSpaceKey)){autoMeasureAttempted.current.add("word:"+wordSpaceKey);void reviewWordSpaces();return;}
+        if((wordSpaces?.proposals.length||wordSpaces?.joined.length)&&wordSpaces&&!wordSpaces.accepted){setWordSpaceReview({...wordSpaces,accepted:true});return;}
+      }
+      if(dividerKey){
+        if(!divider&&!autoMeasureAttempted.current.has("div:"+dividerKey)){autoMeasureAttempted.current.add("div:"+dividerKey);void reviewSourceDividers();return;}
+        if(divider?.proposals.length&&!divider.accepted){setDividerReview({...divider,accepted:true});return;}
+      }
+      if(texGeometryKey){
+        if(!texGeometry&&!autoMeasureAttempted.current.has("tex:"+texGeometryKey)){autoMeasureAttempted.current.add("tex:"+texGeometryKey);void reviewTexGeometry();return;}
+        if(texGeometry&&(texGeometry.pitch.length||texGeometry.gaps.length||texGeometry.dividers.length||texGeometry.itemize?.length||texGeometry.plan)&&!texGeometry.accepted){setTexGeometryReview({...texGeometry,accepted:true});return;}
+      }
+      setAutoApplyPhase("measure-pass-2");
+      return;
+    }
+    if(autoApplyPhase==="measure-pass-2"){
+      if(spacingPending||regionalPending)return;
+      if(spacingKey){
+        if(!spacing&&!autoMeasureAttempted.current.has("sp:"+spacingKey)){autoMeasureAttempted.current.add("sp:"+spacingKey);void reviewSourceSpacing();return;}
+        if(spacing&&(((spacing.gaps.length>0||!!spacing.compact)&&!spacing.accepted)||(!!spacing.top&&!spacing.topAccepted))){
+          setSpacingReview({...spacing,accepted:spacing.accepted||spacing.gaps.length>0||!!spacing.compact,topAccepted:spacing.topAccepted||!!spacing.top});
+          return;
+        }
+      }
+      if(regionalKey){
+        if(!regional&&!autoMeasureAttempted.current.has("reg:"+regionalKey)){autoMeasureAttempted.current.add("reg:"+regionalKey);void reviewRegionalSpacing();return;}
+        if(regional&&(regional.pitch.length||regional.gaps.length||regional.top.length||regional.panel.length||regional.display.length||regional.third.length)&&!regional.accepted){
+          setRegionalReview({...regional,accepted:true});return;
+        }
+      }
+      setAutoApplyPhase("idle");
+    }
+  });
   async function create(){
     if(!candidate||applyBlocked||committing.current)return;
     committing.current=true;setBusy(true);setError("");
@@ -891,7 +1090,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     catch(e){if(e instanceof ImportOutcomeUnknown)setOutcomeUnknown(true);setError(e instanceof Error?e.message:"Could not create resume.");setBusy(false);}
     finally{committing.current=false;}
   }
-  const state=busy?"loading":outcomeUnknown?"blocked":error?"retry":candidate?(!accept?"warning":"success"):"empty";
+  const state=busy||applyingAll?"loading":outcomeUnknown?"blocked":error?"retry":candidate?(!accept?"warning":"success"):file?"selected":"empty";
   const counts=useMemo(()=>candidate?importCounts(autoPdf?.children??candidate.children):null,[candidate,autoPdf]);
   const missingPaths=useMemo(()=>[...new Set(issues.filter(issue=>issue.kind!=="unsupported"&&issue.path&&!additional.has(issue.path)).map(issue=>issue.path!))],[issues,additional]);
   const previewDraft=useMemo(()=>autoPdf?{children:autoPdf.children,design:autoPdf.design}:spacingChildren&&spacingDesign?{children:spacingChildren,design:spacingDesign}:null,[autoPdf,spacingChildren,spacingDesign]);
@@ -899,15 +1098,15 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       appearance={{dark,scheme}} preview={candidate?<Collapsible open={previewVisible} onOpenChange={setPreviewVisible}>
         <CollapsibleTrigger asChild><Button variant="ghost" type="button">{previewVisible?"Hide candidate preview":"Show candidate preview"}</Button></CollapsibleTrigger>
         <CollapsibleContent><p className="muted">{autoPdf?"Auto-structured candidate preview · verify before saving":"Editable candidate preview · not source fidelity"}</p>{previewDraft&&<ReviewPreview readonly draft={previewDraft}/>}</CollapsibleContent>
-      </Collapsible>:<TransferPaper working={busy}>Choose a resume to review</TransferPaper>}
+      </Collapsible>:<TransferPaper working={busy}>{file?<div className="transfer-paper-selected"><strong>{file.name}</strong><p>{Math.ceil(file.size/1024)} KB</p><p>Select “Read and review” to inspect locally before creating a draft.</p></div>:"Choose a resume to review"}</TransferPaper>}
       actions={<><Button variant="ghost" type="button" disabled={committing.current} onClick={()=>{active.current?.abort();close()}}>{outcomeUnknown?"Close and inspect workspace":"Cancel"}</Button>{candidate?<Button disabled={applyBlocked} onClick={()=>void create()}>{replace?"Replace saved resume":"Create imported resume"}</Button>:<Button disabled={!file||busy} onClick={()=>void read()}>{busy?<><Spinner/>Reading…</>:stage===0?"Read and review":"Retry read"}</Button>}</>}>
     <TransferSteps labels={stages} current={stage}/>
-    <Field><FieldLabel htmlFor="import-resume-file">Resume file</FieldLabel><Input id="import-resume-file" type="file" accept=".pdf,.tex,.zip,.json,application/json" disabled={busy||outcomeUnknown} onChange={e=>reset(e.target.files?.[0]??null)}/><FieldDescription>PDF, TeX source, ZIP project or extracted evidence JSON. Files stay local; TeX is never executed. Image-only PDFs need OCR; DOCX requires extracted JSON.</FieldDescription></Field>
+    <Field><FieldLabel htmlFor="import-resume-file">Resume file</FieldLabel><Input ref={fileInputRef} id="import-resume-file" type="file" accept=".pdf,.tex,.zip,.json,application/json" disabled={busy||outcomeUnknown} onChange={e=>reset(e.target.files?.[0]??null)}/><FieldDescription>PDF, TeX source, ZIP project or extracted evidence JSON. Files stay local; TeX is never executed. Image-only PDFs need OCR; DOCX requires extracted JSON.</FieldDescription></Field>
+    {file&&<TransferFileTile name={file.name} detail={candidate?.detail??Math.ceil(file.size/1024)+" KB"}/>}
     {!candidate&&!busy&&<Collapsible><CollapsibleTrigger asChild><Button type="button" variant="ghost">How to obtain evidence JSON</Button></CollapsibleTrigger>
       <CollapsibleContent><p>Ask your AI to extract the authorized source as the input to the Resume AI MCP <code>import_stage</code> tool, and save that input as a <code>.json</code> file. Do not use the returned candidate tree. Keep the rows in verified reading order and do not invent dates or URLs.</p>
         <p>Example (fictional; source IDs are unique):</p><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify({format:"other",rows:[{sourceId:"name",kind:"header",runs:[{text:"Example Person"}]},{sourceId:"summary",kind:"paragraph",runs:[{text:"Example experience"}]}]},null,2)}</pre>
       </CollapsibleContent></Collapsible>}
-    {file&&<TransferFileTile name={file.name} detail={candidate?.detail??Math.ceil(file.size/1024)+" KB"}/>}
     {entries.length>1&&<Field><FieldLabel>Main TeX file</FieldLabel>{entries.map(item=><Button key={item} variant={entry===item?"default":"outline"} disabled={busy||outcomeUnknown} onClick={()=>{if(entry!==item){setEntry(item);invalidateReview();}}}>{item}</Button>)}</Field>}
     {issues.filter(issue=>issue.kind==="missing-content").map((issue,i)=><TransferFinding severity="blocked" title="Missing source content" key={i}>{sourceLabel(issue)}</TransferFinding>)}
     {issues.filter(issue=>issue.kind!=="missing-content").map((issue,i)=><TransferFinding severity="warning" title={issue.kind==="missing-asset"?"Missing cosmetic asset":"Source limitation"} key={i}>{sourceLabel(issue)}{issue.fontMatch&&<p>Exact library family: {issue.fontMatch}. Review font choice before using it.</p>}{issue.proposedFallback&&<p>Proposed fallback: {issue.proposedFallback}. Choose the editable font during review.</p>}</TransferFinding>)}
@@ -922,7 +1121,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       <FieldDescription>Files are read locally at the exact chosen source path. Retry to review the recovered content.</FieldDescription>
     </Field>}
     {error&&<TransferFinding severity="blocked" title="Could not continue">{error}</TransferFinding>}
-    {candidate&&counts&&<div inert={busy||outcomeUnknown}>
+    {candidate&&counts&&<div inert={busy||applyingAll||outcomeUnknown}>
       <TransferSummary items={[{label:"Destination",value:replace&&replacement?replacement.name+" · Replace revision "+replacement.revision:folderName+(guest?" · New guest draft":" · New private resume")},{label:"Sections",value:String(counts.sections)},{label:"Total blocks",value:String(counts.blocks)}]}/>
       {autoPdf&&<TransferFinding severity="warning" title="Auto-detected structure & styling">
         <TransferSummary items={[
@@ -934,6 +1133,16 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
         ]}/>
         <Button variant="outline" type="button" onClick={()=>{setAutoPdf(null);setAccept(false);setConfirmReplace(false);}}>Reset to raw rows for manual review</Button>
       </TransferFinding>}
+      {(pdfSource||texSource)&&<div className="transfer-quick-bar">
+        <div className="transfer-quick-bar-copy">
+          <strong>Quick review</strong>
+          <small>Apply every verified grouping, date, line wrap, styling, and spacing proposal at once. You still confirm before saving.</small>
+        </div>
+        <div className="transfer-quick-bar-actions">
+          <Button type="button" variant="default" disabled={busy||applyingAll||!hasDetectedProposals} onClick={applyAllDetected}>{applyingAll?<><Spinner/>Applying detected…</>:"Apply all detected"}</Button>
+          <Button type="button" variant="outline" disabled={busy||applyingAll} onClick={revert}>Reset all</Button>
+        </div>
+      </div>}
       {replacement&&<Field><FieldLabel htmlFor="import-destination">Import destination</FieldLabel><NativeSelect id="import-destination" value={replace?"replace":"new"} onChange={e=>{setReplace(e.target.value==="replace");setConfirmReplace(false);setAccept(false);}}><NativeSelectOption value="new">New resume (recommended)</NativeSelectOption><NativeSelectOption value="replace" disabled={replacementUnavailable}>Replace {replacement.name} (revision {replacement.revision})</NativeSelectOption></NativeSelect>
       {replacementUnavailable&&<FieldDescription>Replacement is unavailable because the saved revision changed, is locked, or has unsaved edits. Reopen review before replacing it.</FieldDescription>}
       </Field>}
@@ -950,11 +1159,12 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       {!!texInlineProposals.length&&<Field><div className="row"><Checkbox id="review-tex-inline" checked={useTexInline} onCheckedChange={v=>{setAcceptedTexInline(v===true?texInlineKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-tex-inline">Preserve authored inline headings ({texInlineProposals.length})</FieldLabel></div><FieldDescription>Exact literal source heading continues the preceding paragraph in the same reviewed region. The heading retains its own editable section and typography; text wraps naturally.</FieldDescription></Field>}
       {texProposal?.date&&<Field><div className="row"><Checkbox id="review-tex-date" checked={useTexDate} onCheckedChange={v=>{setAcceptedTexDate(v===true?texKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-tex-date">Use verified TeX date typography: {texProposal.date.font} · {texProposal.date.size} pt{texProposal.date.italic?" · italic":""}</FieldLabel></div><FieldDescription>Every separately staged date uses the same literal source font and size.</FieldDescription></Field>}
       {!!texProposal?.gaps.length&&<Field><div className="row"><Checkbox id="review-tex-gaps" disabled={!useTexType} checked={useTexGaps} onCheckedChange={v=>{setAcceptedTexGaps(v===true?texKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-tex-gaps">Use declared TeX list spacing ({texProposal.gaps.length} gaps)</FieldLabel></div><FieldDescription>Only literal fixed gaps between independently verified adjacent editable rows. Requires reviewed source typography.</FieldDescription></Field>}
-      {reviewEvidence&&<Collapsible><CollapsibleTrigger asChild><Button variant="ghost">Review source grouping ({reviewEvidence.rows.length} rows)</Button></CollapsibleTrigger><CollapsibleContent>{reviewEvidence.rows.map((row,i)=><Field key={row.sourceId}><FieldLabel htmlFor={"import-row-kind-"+i}>{row.runs.map(run=>run.text).join("").slice(0,90)}</FieldLabel><NativeSelect id={"import-row-kind-"+i} disabled={rowLocked(row.sourceId)} value={row.kind} onChange={e=>correct({kind:"row-kind",sourceId:row.sourceId,value:e.target.value as Evidence["rows"][number]["kind"]})}>{kinds.map(kind=><NativeSelectOption key={kind} value={kind}>{kind.replaceAll("-"," ")}</NativeSelectOption>)}</NativeSelect><div className="row"><Button variant="ghost" disabled={i===0||rowLocked(row.sourceId)} onClick={()=>correct({kind:"move-row",sourceId:row.sourceId,direction:-1})}>Move row up</Button><Button variant="ghost" disabled={i===reviewEvidence.rows.length-1||rowLocked(row.sourceId)} onClick={()=>correct({kind:"move-row",sourceId:row.sourceId,direction:1})}>Move row down</Button></div><Button variant="ghost" disabled={rowLocked(row.sourceId)} onClick={()=>correct({kind:"omit-row",sourceId:row.sourceId})}>Omit this source row</Button></Field>)}<Button variant="outline" onClick={revert}>Reset source corrections</Button></CollapsibleContent></Collapsible>}
-      {!!regionGrouping.length&&<Collapsible><CollapsibleTrigger asChild><Button variant="ghost">Review source region grouping ({regionGrouping.length})</Button></CollapsibleTrigger><CollapsibleContent>{regionGrouping.map(p=><TransferFinding severity="warning" key={p.sourceId} title="Measured source region grouping"><TransferSummary items={[{label:"Source",value:"Page "+p.page+" · "+p.sourceId},{label:"Text",value:sourceRowText(p.sourceId)},{label:"Basis",value:p.reason}]}/><Button variant="outline" onClick={()=>reviewRegionGroup(p)}>Use source region {p.kind}</Button></TransferFinding>)}</CollapsibleContent></Collapsible>}
+      {reviewEvidence&&<Collapsible><CollapsibleTrigger asChild><Button variant="ghost">Review source grouping ({reviewEvidence.rows.length} rows)</Button></CollapsibleTrigger><CollapsibleContent><div className="transfer-row-list">{reviewEvidence.rows.map((row,i)=><div className="transfer-row-card" key={row.sourceId}><Field><FieldLabel className="transfer-row-card-label" htmlFor={"import-row-kind-"+i}>{row.runs.map(run=>run.text).join("").slice(0,90)}</FieldLabel><NativeSelect id={"import-row-kind-"+i} disabled={rowLocked(row.sourceId)} value={row.kind} onChange={e=>correct({kind:"row-kind",sourceId:row.sourceId,value:e.target.value as Evidence["rows"][number]["kind"]})}>{kinds.map(kind=><NativeSelectOption key={kind} value={kind}>{kind.replaceAll("-"," ")}</NativeSelectOption>)}</NativeSelect><div className="row"><Button variant="ghost" disabled={i===0||rowLocked(row.sourceId)} onClick={()=>correct({kind:"move-row",sourceId:row.sourceId,direction:-1})}>Move row up</Button><Button variant="ghost" disabled={i===reviewEvidence.rows.length-1||rowLocked(row.sourceId)} onClick={()=>correct({kind:"move-row",sourceId:row.sourceId,direction:1})}>Move row down</Button><Button variant="ghost" disabled={rowLocked(row.sourceId)} onClick={()=>correct({kind:"omit-row",sourceId:row.sourceId})}>Omit this source row</Button></div></Field></div>)}</div><Button variant="outline" onClick={revert}>Reset source corrections</Button></CollapsibleContent></Collapsible>}
+      {!!regionGrouping.length&&<Collapsible><CollapsibleTrigger asChild><Button variant="ghost">Review source region grouping ({regionGrouping.length})</Button></CollapsibleTrigger><CollapsibleContent>{regionGrouping.length>1&&<Button type="button" variant="outline" onClick={reviewAllRegionGroups}>Apply all region groupings ({regionGrouping.length})</Button>}{regionGrouping.map(p=><TransferFinding severity="warning" key={p.sourceId} title="Measured source region grouping"><TransferSummary items={[{label:"Source",value:"Page "+p.page+" · "+p.sourceId},{label:"Text",value:sourceRowText(p.sourceId)},{label:"Basis",value:p.reason}]}/><Button variant="outline" onClick={()=>reviewRegionGroup(p)}>Use source region {p.kind}</Button></TransferFinding>)}</CollapsibleContent></Collapsible>}
       {regionPlan&&<Field><div className="row"><Checkbox id="review-source-region-flow" checked={acceptedRegion===regionKey} onCheckedChange={v=>{setAcceptedRegion(v===true?regionKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-region-flow">Use reviewed editable page regions</FieldLabel></div><FieldDescription>Original source order and complete editable root membership proved. Two-column sections use normal flow; if the candidate overflows, the editor uses ordinary pagination instead of cropping or squeezing content.</FieldDescription></Field>}
       {panelKey&&<Field><div className="row"><Checkbox id="review-source-panel" checked={acceptedPanel===panelKey} onCheckedChange={v=>{setAcceptedPanel(v===true?panelKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-source-panel">Use verified source region background ({sourcePanels.length} panels)</FieldLabel></div><FieldDescription>Exact opaque color, independently measured horizontal insets and source region membership. Content remains fully editable and naturally sized.</FieldDescription></Field>}
       {groupingProposals.length>0&&<Collapsible><CollapsibleTrigger asChild><Button variant="ghost">Review suggested PDF grouping ({groupingProposals.length})</Button></CollapsibleTrigger><CollapsibleContent>
+        {groupingProposals.length>1&&<Button type="button" variant="outline" onClick={reviewAllGroups}>Apply all suggested groupings ({groupingProposals.length})</Button>}
         {groupingProposals.map(proposal=><TransferFinding severity="warning" title="Suggested editable grouping" key={proposal.sourceId}>
           <TransferSummary items={[{label:"Source",value:"Page "+proposal.page+" · "+proposal.sourceId},{label:"Original",value:sourceRowText(proposal.sourceId)},{label:"Proposed",value:proposal.kind},{label:"Impact",value:proposal.reason}]}/>
           <Button variant="outline" onClick={()=>reviewGroup(proposal)}>Use suggested {proposal.kind}</Button>
@@ -963,6 +1173,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
       {(continuationProposals.length>0||continuations.length>0)&&<Collapsible><CollapsibleTrigger asChild>
         <Button variant="ghost">Review source line wraps ({continuationProposals.length} suggested · {continuations.length} joined)</Button>
         </CollapsibleTrigger><CollapsibleContent>
+          {continuationProposals.length>1&&<Button type="button" variant="outline" onClick={reviewAllContinuations}>Join all suggested wraps ({continuationProposals.length})</Button>}
           {continuationProposals.map(pair=><TransferFinding severity="warning" title="Possible source continuation" key={continuationSourceIds(pair).join(":")}>
             <TransferSummary items={[{label:"Source",value:"Page "+pair.page+" · "+continuationSourceIds(pair).join(" + ")},{label:"First row",value:sourceRowText(pair.firstSourceId)},...continuationSourceIds(pair).slice(1).map((id,i)=>({label:"Next row "+(i+1),value:sourceRowText(id)})),{label:"Impact",value:"Join only these consecutive lines into one editable paragraph, preserving their text and link targets. Check the candidate before saving."}]}/>
             <Button variant="outline" onClick={()=>reviewContinuation(pair)}>Join source lines</Button>
@@ -972,9 +1183,11 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
             <Button variant="outline" onClick={()=>reviewContinuation(pair,true)}>Restore source lines</Button>
           </TransferFinding>)}
         </CollapsibleContent></Collapsible>}
+      {detailProposals.length>1&&<Button type="button" variant="outline" onClick={reviewAllDetails}>Attach all right-side details ({detailProposals.length})</Button>}
       {detailProposals.map(pair=><TransferFinding severity="warning" title="Separate source right-side detail" key={pair.detailSourceId}><TransferSummary items={[{label:"Source",value:"Page "+pair.page+" · "+pair.labelSourceId+" + "+pair.detailSourceId},{label:"Label",value:sourceRowText(pair.labelSourceId)},{label:"Independent detail",value:pair.text},{label:"Impact",value:"Attach this independently measured same-line cell without treating it as a role date or changing its text."}]}/><Button variant="outline" onClick={()=>reviewDetailPair(pair)}>Attach right-aligned source detail {pair.text}</Button></TransferFinding>)}
       {detailPairs.map(pair=><TransferFinding severity="warning" title="Attached right-side detail" key={pair.detailSourceId}><TransferSummary items={[{label:"Source",value:"Page "+pair.page+" · "+pair.labelSourceId+" + "+pair.detailSourceId},{label:"Detail",value:pair.text},{label:"Impact",value:"Rendered in its original right-side position; restore before editing source grouping."}]}/><Button variant="outline" onClick={()=>reviewDetailPair(pair,true)}>Restore separate source detail {pair.text}</Button></TransferFinding>)}
       {!!detailStyleProposals.length&&<Field><div className="row"><Checkbox id="review-detail-style" checked={acceptedDetailStyle===detailStyleKey} onCheckedChange={v=>{setAcceptedDetailStyle(v===true?detailStyleKey:"");setAccept(false);setConfirmReplace(false);}}/><FieldLabel htmlFor="review-detail-style">Use verified source right-side typography ({detailStyleProposals.length} details)</FieldLabel></div><FieldDescription>Independent source face, size and color for each attached right-side detail, separate from the paragraph and role date.</FieldDescription></Field>}
+      {dateProposals.length>1&&<Button type="button" variant="outline" onClick={reviewAllDates}>Attach all dates ({dateProposals.length})</Button>}
       {dateProposals.map(pair=><TransferFinding severity="warning" title="Separate source date" key={pair.dateSourceId}>
         <TransferSummary items={[{label:"Source",value:"Page "+pair.page+" · "+pair.roleSourceId+" + "+pair.dateSourceId},{label:"Role",value:reviewEvidence?.rows.find(r=>r.sourceId===pair.roleSourceId)?.runs.map(r=>r.text).join("")||""},{label:"Independent date",value:pair.text},{label:"Impact",value:"Attach the exact adjacent right-hand date to the classified role without changing either source value."}]}/>
         <Button variant="outline" onClick={()=>reviewDatePair(pair)}>Attach date {pair.text} to role</Button>

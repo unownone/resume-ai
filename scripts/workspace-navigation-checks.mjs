@@ -189,6 +189,30 @@ try {
       ),
     });
   const ownerReview = page.getByRole("dialog", { name: "Import resume" });
+  await ownerReview.waitFor();
+  assert.equal(
+    await ownerReview.locator(".transfer-state").getAttribute("data-state"),
+    "selected",
+  );
+  assert.equal(
+    (await ownerReview.locator(".transfer-state").innerText()).trim(),
+    "File selected",
+  );
+  const syncedFile = await ownerReview
+    .locator("#import-resume-file")
+    .evaluate((el) => ({
+      count: el.files?.length ?? 0,
+      name: el.files?.[0]?.name ?? "",
+    }));
+  assert.deepEqual(syncedFile, { count: 1, name: "owner-review.json" });
+  const readButtonBox = await ownerReview
+    .getByRole("button", { name: "Read and review", exact: true })
+    .boundingBox();
+  const vpHeight = page.viewportSize()?.height ?? 0;
+  assert.ok(
+    readButtonBox && readButtonBox.y + readButtonBox.height <= vpHeight + 1,
+    `Read and review button clipped: ${JSON.stringify({ readButtonBox, vpHeight })}`,
+  );
   await ownerReview
     .getByRole("button", { name: "Read and review", exact: true })
     .click();
@@ -285,7 +309,10 @@ try {
   });
   const review = guestPage.getByRole("dialog", { name: "Import resume" });
   await review.waitFor();
-  await review.getByText("fictional-drop.json", { exact: true }).waitFor();
+  await review
+    .locator(".transfer-tile")
+    .getByText("fictional-drop.json", { exact: true })
+    .waitFor();
   assert.equal(
     await review
       .getByRole("button", { name: "Read and review", exact: true })
@@ -319,7 +346,10 @@ try {
     mimeType: "application/json",
     buffer: Buffer.from(evidence),
   });
-  await review.getByText("fictional-picker.json", { exact: true }).waitFor();
+  await review
+    .locator(".transfer-tile")
+    .getByText("fictional-picker.json", { exact: true })
+    .waitFor();
   assert.deepEqual(writes, []);
   await review.getByRole("button", { name: "Cancel", exact: true }).click();
   await guest.close();
