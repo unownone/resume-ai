@@ -1,4 +1,4 @@
-import { openImportReview } from "./workspace-import-ui.mjs";
+import { openImportDetails, openImportReview } from "./workspace-import-ui.mjs";
 import assert from "node:assert/strict";
 import {chromium} from "playwright-core";
 const origin=new URL(process.env.BASE_URL);
@@ -18,6 +18,7 @@ async function api(key,body){
 async function dialog(page){
  const d=await openImportReview(page,upload);
  await d.getByRole("button",{name:"Read and review"}).click();
+ await openImportDetails(d);
  await d.getByText("Editable candidate preview",{exact:false}).waitFor();
  return d;
 }

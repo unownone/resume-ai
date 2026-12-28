@@ -52,6 +52,8 @@ A resume should outlive the editor that created it. Resume AI keeps your experie
 | Word | Import via extracted evidence JSON (not direct .docx upload) | Editable `.docx` |
 | Evidence JSON | Structured, source-backed row and formatting evidence | Use MCP for structured draft access |
 
+The approved IKR-85 import review groups repeated source notices by cause, separates font availability from layout limitations, and exposes individual source occurrences and explicit reconstruction choices. The candidate preview and final acknowledgement remain separate from the source. Source typography and rendering fidelity improvements are a separate milestone.
+
 Import is reconstruction, not a lossless conversion guarantee. Image-only, encrypted or malformed PDF files are not accepted as successful imports; perform OCR separately where necessary. Uploaded TeX is parsed, not executed. Native Word and TeX rendering can differ depending on fonts, layout and renderer. See the [fidelity workflow](docs/engineering/pdf-fidelity.md) for how those differences are measured.
 
 ## Bring your own AI with MCP

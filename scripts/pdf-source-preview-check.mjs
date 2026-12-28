@@ -1,3 +1,4 @@
+import { openImportDetails } from "./workspace-import-ui.mjs";
 // Run against local fictional fixture manifest, independently authored source PDFs.
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
@@ -29,6 +30,7 @@ try{
    await dialog.getByLabel('Resume file').setInputFiles({name:spec.id+'.pdf',mimeType:'application/pdf',buffer:source});await dialog.getByRole('button',{name:'Read and review'}).click();
    const name=dialog.getByLabel('Resume name');const blocked=dialog.getByText('Blocked: Could not continue',{exact:true});await name.or(blocked).waitFor({timeout:90000});
    if(await blocked.isVisible()){writeFileSync(join(target,'blocked.txt'),await dialog.innerText());throw Error('Raw PDF import blocked: '+spec.id);}
+   await openImportDetails(dialog);
    const title='PDF source review '+spec.id;await name.fill(title);
    for(const label of [/Use detected source paper:/,/Use verified mixed source run sizes/,/Use measured source text sizes/,/Use exact-name bundled source faces/,/Use measured uniform source text colors/,/Use verified mixed source run colors/,/Use verified source link accent:/,/Use verified source links without underlines/,/Use observed left text inset:/]){
     const option=dialog.getByLabel(label);if(await option.count()&&await option.isEnabled())await option.check();

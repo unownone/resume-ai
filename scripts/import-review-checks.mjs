@@ -1,4 +1,4 @@
-import { openImportReview, editorImportMenuItem } from "./workspace-import-ui.mjs";
+import { openImportDetails, openImportReview, editorImportMenuItem } from "./workspace-import-ui.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 const origin=new URL(process.env.BASE_URL||"http://127.0.0.1:5271");
@@ -35,6 +35,7 @@ try{
  await dialog.waitFor({state:"hidden"});
  dialog=await openImport(upload("reviewed-import.json"));
  await dialog.getByRole("button",{name:"Read and review"}).click();
+ await openImportDetails(dialog);
  await dialog.getByText("Unverified Source Font",{exact:true}).waitFor();
  await dialog.getByText("https://example.test/ambiguous",{exact:true}).waitFor();
  const modal=await dialog.boundingBox();assert(modal&&modal.width>=850&&modal.width<=1440&&modal.height<=1024,"desktop review modal must be usable without overflow");
@@ -102,6 +103,7 @@ try{
    await page.reload();
    dialog=await openImport(upload("locked-new.json",{format:"other",rows:[row("fresh","header","Avery New")]}));
    await dialog.getByRole("button",{name:"Read and review"}).click();
+ await openImportDetails(dialog);
    const destination=dialog.getByLabel("Import destination");
    await destination.waitFor();
    assert.equal(await destination.inputValue(),"new");
@@ -117,6 +119,7 @@ try{
  const replacement={format:"other",rows:[row("new","header","Avery Changed"),row("school","heading","Education")]};
  dialog=await openImport(upload("replacement.json",replacement));
  await dialog.getByRole("button",{name:"Read and review"}).click();
+ await openImportDetails(dialog);
  await dialog.getByLabel("Import destination").waitFor();
  assert.equal(await dialog.getByLabel("Import destination").inputValue(),"new");
  await dialog.getByLabel("Import destination").selectOption("replace");
@@ -135,6 +138,7 @@ try{
  assert.equal(saved.revision,priorRevision+1);assert.equal(saved.children[0].text,"Avery Synthetic");
  dialog=await openImport(upload("replacement.json",replacement));
  await dialog.getByRole("button",{name:"Read and review"}).click();
+ await openImportDetails(dialog);
  await dialog.getByLabel("Import destination").selectOption("replace");
  await dialog.getByLabel(/I confirm replacing the saved resume/).check();
  {const consent=dialog.getByLabel("I reviewed the original values, proposed changes and remaining limitations");if(await consent.count())await consent.check();}
@@ -151,6 +155,7 @@ try{
  // A transport failure after a committed write is not safe to retry.
  dialog=await openImport(upload("uncertain-transport.json",replacement));
  await dialog.getByRole("button",{name:"Read and review"}).click();
+ await openImportDetails(dialog);
  await dialog.getByLabel("I reviewed the original values, proposed changes and remaining limitations").check();
  let committedWrites=0;
  await page.route("**/api/draft_save",async route=>{

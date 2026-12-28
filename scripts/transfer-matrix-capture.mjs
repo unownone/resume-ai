@@ -1,5 +1,5 @@
 import { exportTrigger, exportDialog, selectFormat, setDisclosure } from "./export-dialog-helpers.mjs";
-import { openImportReview } from "./workspace-import-ui.mjs";
+import { openImportDetails, openImportReview } from "./workspace-import-ui.mjs";
 // Browser-side capture of a fictional, independently authored input. Run with ci-browser.mjs.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
@@ -66,6 +66,7 @@ async function capture(){
   writeFileSync(join(dir,"manifest.json"),JSON.stringify({schemaVersion:1,dpi:96,rgb_tolerance:0,cases:[],rejections:[],blocked_cases:[{id:spec.id,source_format:spec.source_format,source_input:ref(spec.source_input),source_reference_pdf:ref("reference.pdf"),report:ref("capture-failure.json")}]},null,2));
   throw Error("Source import blocked: see capture-failure.json");
  }
+ await openImportDetails(dialog);
  await dialog.getByLabel("Resume name").fill("Matrix fixture "+spec.id);
  // Apply only independently verified, user-visible source review proposals.
  if(spec.source_format==="pdf"){

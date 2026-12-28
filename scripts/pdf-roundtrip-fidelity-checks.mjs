@@ -9,7 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { woffToTrueType } from "../packages/latex/portable-fonts.ts";
 import { readTexZip } from "../packages/latex/project-import.ts";
-import { openImportReview } from "./workspace-import-ui.mjs";
+import { openImportDetails, openImportReview } from "./workspace-import-ui.mjs";
 
 const origin = new URL(process.env.BASE_URL || "http://127.0.0.1:5253");
 assert(["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname));
@@ -309,6 +309,7 @@ try {
   const before = await api("workspace", {});
   await openImportReview(page, { name: "fictional-2page-a4.pdf", mimeType: "application/pdf", buffer: a4Bytes });
   await dialog.getByRole("button", { name: "Read and review" }).click();
+  await openImportDetails(dialog);
   await dialog.getByText(/Reset to raw rows for manual review/).waitFor({ timeout: 60000 });
   await delay(600);
   await page.evaluate(() => document.fonts.ready);
@@ -420,6 +421,7 @@ try {
   await page.goto(new URL("/resumes", origin).href);
   await openImportReview(page, { name: "fictional-1page-letter.pdf", mimeType: "application/pdf", buffer: letterBytes });
   await dialog.getByRole("button", { name: "Read and review" }).click();
+  await openImportDetails(dialog);
   await dialog.getByText(/Reset to raw rows for manual review/).waitFor({ timeout: 60000 });
   await delay(400);
   await accept.scrollIntoViewIfNeeded();
@@ -451,6 +453,7 @@ try {
   await page.goto(new URL("/resumes", origin).href);
   await openImportReview(page, { name: "plain-helvetica.pdf", mimeType: "application/pdf", buffer: plainPdf });
   await dialog.getByRole("button", { name: "Read and review" }).click();
+ await openImportDetails(dialog);
   await dialog.getByRole("button", { name: "Review source grouping (7 rows)" }).waitFor({ timeout: 60000 });
   assert.equal(await dialog.getByText(/Reset to raw rows for manual review/).count(), 0, "Minimal non-embedded PDF must stay in manual review");
   assert.equal(await dialog.getByLabel(/Use measured uniform source text colors/).count(), 0, "Unembedded PDF must not fabricate colors");

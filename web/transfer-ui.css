@@ -90,3 +90,82 @@
 @media (prefers-reduced-motion:reduce) {
   .transfer-dialog,.transfer-skeleton,.transfer-sparkle { animation:none !important; transition:none !important; }
 }
+
+/* Import review: compact, expandable cause groups; keep the preview and actions stable. */
+.transfer-import-review.destiny { width:min(66rem,calc(100% - 2rem)); }
+.transfer-import-review .transfer-body { grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr); }
+.import-review-content, .import-review-section-content { display:grid; gap:.75rem; min-width:0; }
+.import-review-content h3,.import-preview-title { font-size:1.125rem; margin:0; }
+.import-review-summary { display:grid; gap:.25rem; border:1px solid color-mix(in srgb,var(--primary) 45%,transparent); background:color-mix(in srgb,var(--primary) 7%,transparent); padding:.75rem; border-radius:.5rem; }
+.import-review-summary small { line-height:1.4; }
+.import-review-section { border:1px solid color-mix(in srgb,currentColor 18%,transparent); border-radius:.5rem; min-width:0; }
+.import-review-section-trigger { width:100%; height:auto!important; padding:.75rem!important; border:0!important; justify-content:space-between!important; text-align:left; white-space:normal!important; }
+.import-review-section-trigger span { display:grid; gap:.25rem; min-width:0; }
+.import-review-section-trigger small { font-weight:400; line-height:1.35; opacity:.78; }
+.import-review-section-trigger svg { flex:none; transition:transform .18s ease; }
+.import-review-section-trigger[aria-expanded=true] svg { transform:rotate(180deg); }
+.import-review-section-content { padding:.75rem; border-top:1px solid color-mix(in srgb,currentColor 15%,transparent); }
+.import-review-section-content[data-state=closed] { display:none; }
+.import-review-section-content :is(button,select) { white-space:normal; height:auto; }
+.transfer-finding[data-state=info] { border-color:color-mix(in srgb,var(--primary) 35%,transparent); background:color-mix(in srgb,var(--primary) 4%,transparent); }
+.transfer-import-review .transfer-preview .resume-preview { min-height:0; height:min(68dvh,48rem); }
+.transfer-import-review .transfer-preview .preview-bar { max-width:100%!important; flex-wrap:wrap; }
+.import-preview-pagination { display:flex; justify-content:center; align-items:center; gap:.25rem; }
+@media(max-width:43rem){
+ .transfer-import-review.destiny { width:100%; }
+ .transfer-import-review .transfer-body { grid-template-columns:minmax(0,1fr); }
+ .transfer-import-review .transfer-preview [data-slot=collapsible-trigger] { width:100%; }
+ .transfer-import-review .transfer-preview .resume-preview { height:min(62dvh,38rem); }
+ .transfer-import-review .transfer-actions { flex-wrap:nowrap; }
+ .transfer-import-review .transfer-actions button:last-child { flex:1; white-space:normal; height:auto; }
+}
+@media(prefers-reduced-motion:reduce){ .import-review-section-trigger svg { transition:none; } }
+.transfer-import-review .import-file-change { position:relative; }
+.transfer-import-review .import-file-change input[type=file] { position:absolute; inset:0; opacity:0; cursor:pointer; width:100%; min-height:44px; }
+.transfer-import-review .import-file-change [data-slot=field-description] { display:none; }
+.transfer-import-review .import-file-change label { display:inline-flex; align-items:center; min-height:44px; }
+.transfer-import-review .import-file-change:focus-within { outline:2px solid currentColor; outline-offset:2px; border-radius:.3rem; }
+.transfer-import-review .transfer-state:is([data-state=warning],[data-state=success]) { display:none; }
+.transfer-dialog.transfer-import-review.destiny { width:min(66rem,calc(100% - 2rem)); }
+.transfer-import-review .import-file-row { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
+.transfer-import-review .import-file-row .transfer-tile { flex:1 1 10rem; order:-1; min-width:0; }
+.transfer-import-review .import-file-change label { text-decoration:underline; text-underline-offset:.2em; }
+@media(max-width:43rem){
+ .transfer-dialog.transfer-import-review.destiny { width:100%; }
+ .transfer-import-review .import-file-row .transfer-tile { flex-basis:100%; }
+ .transfer-import-review .transfer-controls { gap:.5rem; }
+}
+
+/* Compact review rows; explanatory content appears only on demand. */
+.transfer-import-review .transfer-controls { gap:.5rem; }
+.import-review-overview { display:flex; align-items:center; justify-content:space-between; gap:.5rem; }
+.import-review-overview h3 { font-size:1rem; }
+.import-count { font-size:.8rem; border-radius:1rem; border:1px solid color-mix(in srgb,var(--primary) 35%,transparent); background:color-mix(in srgb,var(--primary) 7%,transparent); padding:.2rem .55rem; white-space:nowrap; }
+.import-review-content { gap:.5rem; }
+.import-review-step { opacity:.72; font-variant-numeric:tabular-nums; }
+.import-review-section-trigger { min-height:48px!important; padding:.5rem .65rem!important; gap:.5rem!important; }
+.import-review-section-trigger strong { text-align:left; font-size:.875rem; font-weight:600; }
+.import-review-section-trigger .import-review-section-meta { display:flex; align-items:center; gap:.4rem; flex:none; }
+.import-review-section-meta small { font-size:.8rem; }
+.import-review-section-content .transfer-finding p { margin:.35rem 0; }
+.import-draft-options-trigger { width:100%; justify-content:flex-start; color:inherit; }
+.import-preview-note { font-size:.75rem; margin:.15rem 0 .5rem; opacity:.74; }
+.transfer-import-review .import-file-row { flex-wrap:nowrap; }
+.transfer-import-review .import-file-row .transfer-tile { padding:.5rem .65rem; flex:1 1 0; }
+.transfer-import-review .import-file-row .transfer-tile small { margin-top:0; font-size:.75rem; }
+@media(max-width:43rem){
+ .transfer-import-review .import-file-row .transfer-tile { flex-basis:0; }
+}
+
+/* Destiny's Radix checkbox is a button: keep its native 16px indicator rather
+   than applying the dialog's generic 44px action-button minimum. The linked
+   label provides a comfortably sized click/tap target, without drawing a card. */
+.transfer-dialog.transfer-import-review.destiny button[data-slot="checkbox"] {
+  width:1rem; height:1rem; min-width:1rem; min-height:1rem; flex:0 0 1rem;
+}
+.transfer-import-review :is([data-slot="field"][data-orientation="horizontal"],.row):has(>button[data-slot="checkbox"]) {
+  gap:.5rem; align-items:center;
+}
+.transfer-import-review :is([data-slot="field"][data-orientation="horizontal"],.row):has(>button[data-slot="checkbox"]) > label {
+  display:flex; align-items:center; min-height:44px; cursor:pointer;
+}
