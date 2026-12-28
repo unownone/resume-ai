@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 import {
   advanceWorkspace,
   afterWorkspaceSave,
+  clearWorkspaceCache,
   makeWorkspaceRevalidator,
+  readWorkspaceCache,
   readWorkspaceSession,
   restoreWorkspaceSession,
+  writeWorkspaceCache,
   writeWorkspaceSession,
 } from "../web/workspace-state.ts";
 
@@ -18,6 +21,7 @@ function memoryStore() {
   return {
     getItem: (key) => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key),
   };
 }
 
@@ -102,4 +106,28 @@ test("refresh coalesces requests, skips hidden tabs and backs off focus bursts",
   assert.equal(count, 2);
   finish();
   await following;
+});
+
+test("SWR workspace cache is owner-isolated, validated, clearable, and safe on storage failure", () => {
+  const storage = memoryStore();
+  const payload = { version: 4, drafts: [saved], folders, facts: [], templates: [], requests: [] };
+  const validate = (raw) => {
+    if (!raw || typeof raw !== "object" || typeof raw.version !== "number") throw new Error("invalid");
+    return raw;
+  };
+  assert.equal(writeWorkspaceCache("u1", payload, storage), true);
+  assert.deepEqual(readWorkspaceCache("u1", validate, storage), payload);
+  assert.equal(readWorkspaceCache("u2", validate, storage), null);
+  assert.equal(readWorkspaceCache(null, validate, storage), null);
+  assert.equal(readWorkspaceCache("u1", () => { throw new Error("bad shape"); }, storage), null);
+  clearWorkspaceCache("u1", storage);
+  assert.equal(readWorkspaceCache("u1", validate, storage), null);
+  const broken = {
+    getItem() { throw new Error("SecurityError"); },
+    setItem() { throw new Error("QuotaError"); },
+    removeItem() { throw new Error("SecurityError"); },
+  };
+  assert.equal(writeWorkspaceCache("u1", payload, broken), false);
+  assert.equal(readWorkspaceCache("u1", validate, broken), null);
+  clearWorkspaceCache("u1", broken);
 });

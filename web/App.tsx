@@ -56,6 +56,7 @@ type WorkspaceProps = {
 };
 import { blockReference } from "../packages/domain/reference.ts";
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import {
   AnimatePresence,
   motion,
@@ -135,6 +136,45 @@ function ResumeLockIcon({ mode }: { mode?: ResumeDraft["lockMode"] }) {
   </span>;
 }
 
+let workspaceTransitionSeq = 0;
+let activeWorkspaceTransition: ViewTransition | null = null;
+
+function cancelPendingWorkspaceView() {
+  workspaceTransitionSeq++;
+  const current = activeWorkspaceTransition;
+  activeWorkspaceTransition = null;
+  try { current?.skipTransition?.(); } catch {}
+}
+
+function transitionWorkspaceView(update: () => void, focusAfter?: () => void) {
+  cancelPendingWorkspaceView();
+  const seq = workspaceTransitionSeq;
+  const canTransition =
+    typeof document !== "undefined" &&
+    typeof document.startViewTransition === "function" &&
+    typeof matchMedia === "function" &&
+    !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!canTransition) {
+    update();
+    if (focusAfter) requestAnimationFrame(() => { if (seq === workspaceTransitionSeq) focusAfter(); });
+    return;
+  }
+  try {
+    const vt = document.startViewTransition(() => {
+      if (seq !== workspaceTransitionSeq) return;
+      flushSync(update);
+    });
+    activeWorkspaceTransition = vt;
+    vt.finished.catch(() => {}).finally(() => {
+      if (activeWorkspaceTransition === vt) activeWorkspaceTransition = null;
+      if (focusAfter && seq === workspaceTransitionSeq) focusAfter();
+    });
+  } catch {
+    update();
+    if (focusAfter) requestAnimationFrame(() => { if (seq === workspaceTransitionSeq) focusAfter(); });
+  }
+}
+
 export default function App(props: WorkspaceProps) {
   return (
     <MotionConfig reducedMotion="user" transition={spring}>
@@ -144,6 +184,8 @@ export default function App(props: WorkspaceProps) {
 }
 function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWarning }: WorkspaceProps) {
   const [shell, setShell] = useState<HTMLDivElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
+  useEffect(() => () => cancelPendingWorkspaceView(), []);
   const { folders, drafts, facts, templates, requests } = state;
   const [entry] = useState(() => siteRoute(location));
   const [restored] = useState(() =>
@@ -327,21 +369,30 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       setError("");
     }
   }
+  const focusMain = () => mainRef.current?.focus({ preventScroll: true });
   function go(next: WorkspacePage, id?: string) {
     if (dirty) {
       toast("Save or discard your edits before leaving.");
       return false;
     }
-    if (next !== "Editor") setReviewPanel(null);
     if (next === "Resumes") {
-      setAllFolders(id === undefined);
       writePreference("resume-library-view", id === undefined ? "all" : "folder");
     }
-    setHistorySnapshot(null);
-    editorStore.patch({ page: next, folderId: id ?? folder?.id, filter: "", mobilePreview: false });
     if (next !== "Editor") {
       const url = workspacePath(next);
       if (location.pathname !== url || location.search) window.history.pushState(null, "", url);
+    }
+    const update = () => {
+      if (next !== "Editor") setReviewPanel(null);
+      if (next === "Resumes") setAllFolders(id === undefined);
+      setHistorySnapshot(null);
+      editorStore.patch({ page: next, folderId: id ?? folder?.id, filter: "", mobilePreview: false });
+    };
+    const switching = next !== page || (next === "Resumes" && (id === undefined) !== allFolders) || (id !== undefined && id !== folder?.id);
+    if (switching && next !== "Editor") transitionWorkspaceView(update, focusMain);
+    else {
+      cancelPendingWorkspaceView();
+      update();
     }
     return true;
   }
@@ -385,15 +436,34 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     setRedo([]);
     previousEdit.current = { time: 0 };
   }
-  function open(d: ResumeDraft | undefined) {
+  function open(d: ResumeDraft | undefined, options?: { undo?: ResumeDraft[]; replaceUrl?: boolean }) {
     if (!d) return;
-    if (!go("Editor", d.folderId)) return;
-    if(d.id!==draftId) setReviewPanel(null);
-    editorStore.patch({ draftId: d.id, tab: "Content", collapsed: [], zoom: null,
-      selected: d.children.find((item) => item.text === "Experience")?.id || d.children[0]?.id });
-    resetEditHistory();
+    if (dirty) {
+      toast("Save or discard your edits before leaving.");
+      return;
+    }
     const url = workspacePath("Editor", d.id);
-    if (location.pathname !== url || location.search) window.history.pushState(null, "", url);
+    if (location.pathname !== url || location.search) {
+      window.history[options?.replaceUrl ? "replaceState" : "pushState"](null, "", url);
+    }
+    transitionWorkspaceView(() => {
+      if (d.id !== draftId) setReviewPanel(null);
+      setHistorySnapshot(null);
+      editorStore.patch({
+        page: "Editor",
+        folderId: d.folderId,
+        draftId: d.id,
+        tab: "Content",
+        collapsed: [],
+        zoom: null,
+        filter: "",
+        mobilePreview: false,
+        selected: d.children.find((item) => item.text === "Experience")?.id || d.children[0]?.id,
+      });
+      setUndo(options?.undo ?? []);
+      setRedo([]);
+      previousEdit.current = { time: 0 };
+    }, focusMain);
   }
   useEffect(() => {
     const restoreRoute = () => {
@@ -405,18 +475,25 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         return;
       }
       const target = drafts.find((item) => item.id === route.draft);
-      if(route.page!=="Editor"||target?.id!==draftId)setReviewPanel(null);
-      setPage(route.page === "Editor" && !target ? "Resumes" : route.page);
+      const nextPage = route.page === "Editor" && !target ? "Resumes" : route.page;
+      const changed = nextPage !== page || Boolean(target && target.id !== draftId);
+      const apply = () => {
+        if (route.page !== "Editor" || target?.id !== draftId) setReviewPanel(null);
+        setPage(nextPage);
         setFilter("");
-      setMobilePreview(false);
-      if (target) {
-        if (target.id !== draftId) {
+        setMobilePreview(false);
+        if (target && target.id !== draftId) {
           editorStore.patch({ folderId: target.folderId, draftId: target.id, selected: target.children[0]?.id,
             tab: "Content", collapsed: [], zoom: null });
           resetEditHistory();
         }
+        setModal(route.create ? { kind: "New draft" } : null);
+      };
+      if (changed) transitionWorkspaceView(apply, focusMain);
+      else {
+        cancelPendingWorkspaceView();
+        apply();
       }
-      setModal(route.create ? { kind: "New draft" } : null);
     };
     window.addEventListener("popstate", restoreRoute);
     return () => window.removeEventListener("popstate", restoreRoute);
@@ -461,8 +538,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       (s) => {
         captureAnalyticsEvent("resume_created", { source: "sample", sample_slug: sample.slug });
         const created = s.drafts.at(-1);
-        open(created);
-        if (created) window.history.replaceState(null, "", workspacePath("Editor", created.id));
+        open(created, { replaceUrl: true });
       },
       "Loaded sample as a fresh guest draft."
     );
@@ -772,8 +848,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           (s) => {
             captureAnalyticsEvent("resume_created", { source: "sample", sample_slug: sample.slug });
             const created = s.drafts.at(-1);
-            open(created);
-            if (created) window.history.replaceState(null, "", workspacePath("Editor", created.id));
+            open(created, { replaceUrl: true });
           },
           "Sample copied into a new private draft.",
         );
@@ -1385,6 +1460,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     const body = (
       <motion.main
         key={page + folder?.id}
+        ref={mainRef}
+        tabIndex={-1}
         className="manage"
         initial={false}
       >
@@ -1475,7 +1552,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 key={d.id}
                 layout="position"
                 className="doc-grid"
-                initial={{ opacity: 0, y: 8 }}
+                initial={false}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.24, delay: Math.min(i, 5) * 0.038 }}
               >
@@ -1682,8 +1759,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           }catch{/* Saving succeeded; preserve it, but never claim verification. */}
           setImportOpen(false);setImportFile(null);
           if(!replace)captureAnalyticsEvent("resume_created",{source:"import"});
-          open(saved);
-          if(replace)setUndo([replace]);
+          open(saved, replace ? { undo: [replace] } : undefined);
           if(verified){
             toast("Imported revision "+saved.revision+" · content and preview verified.");
           } else toast("Import saved, but this revision could not be verified. Inspect the saved resume before retrying.");
@@ -1747,6 +1823,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         {sidebar}
         {editor ? (
           <main
+            ref={mainRef}
+            tabIndex={-1}
             className={"editor " + (mobilePreview ? "viewing" : "editing")}
             key={draft.id}
           >
