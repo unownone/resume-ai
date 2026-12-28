@@ -55,7 +55,7 @@ type WorkspaceProps = {
   syncWarning?: string;
 };
 import { blockReference } from "../packages/domain/reference.ts";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from "react";
 import {
   AnimatePresence,
   motion,
@@ -71,6 +71,7 @@ import {
   FileDown,
   Upload,
   FileText,
+  ClipboardCheck,
   Folder,
   GitFork,
   History,
@@ -121,7 +122,7 @@ import { contentFromFacts, copyFactContent, factContent, factSearchText } from "
 import { base, defaults, Design, Sample, TemplateBrowser, Thumb } from "./WorkspaceDesign.tsx";
 import { Dialog, Icon, spring } from "./WorkspaceUI.tsx";
 import { ShellAttribution } from "./Attribution.tsx";
-const JobReview = lazy(() => import("./JobReview.tsx"));
+import JobReview from "./JobReview.tsx";
 const nodes = (d: Pick<ResumeDraft, "children"> | null | undefined) => walkNodes(d?.children);
 const find = (d: ResumeDraft | null | undefined, id: string | undefined) => id ? nodePath(d?.children, id).at(-1) : undefined;
 const sectionOf = (d: ResumeDraft | null | undefined, id: string | undefined) => id ? nodePath(d?.children, id)[0] : undefined;
@@ -195,6 +196,12 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   const [publishedSnapshot,setPublishedSnapshot] = useState<ResumeDraft|null>(null);
   const [toolbarHost,setToolbarHost]=useState<HTMLDivElement|null>(null);
   const [styleHost,setStyleHost]=useState<HTMLDivElement|null>(null);
+  const [reviewPanel,setReviewPanel]=useState<{draftId:string;open:boolean;closing?:boolean}|null>(null);
+  const reviewTrigger=useRef<HTMLButtonElement|null>(null);
+  const reviewPreviousPreview=useRef(false);
+  const [reviewPhone,setReviewPhone]=useState(()=>matchMedia("(max-width: 767px)").matches);
+  useEffect(()=>{const media=matchMedia("(max-width: 767px)");const update=()=>setReviewPhone(media.matches);media.addEventListener("change",update);return()=>media.removeEventListener("change",update)},[]);
+  useEffect(()=>{if(!reviewPanel?.closing)return;const timer=setTimeout(()=>setReviewPanel(previous=>previous&&!previous.open?{...previous,closing:false}:previous),190);return()=>clearTimeout(timer)},[reviewPanel?.closing]);
   const [importOpen,setImportOpen]=useState(false);
   const [importFile,setImportFile]=useState<File|null>(null);
   const [importTarget,setImportTarget]=useState<ResumeDraft|null>(null);
@@ -246,6 +253,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   const fullyLocked = lockMode === "resume";
   const folder = folders.find((f) => f.id === folderId) || folders[0];
   const editor = page === "Editor" && draft;
+  const panelOpen=Boolean(editor && reviewPanel?.draftId===draftId && reviewPanel?.open);
+  const panelPresented=panelOpen||Boolean(editor&&reviewPanel?.draftId===draftId&&reviewPanel?.closing&&!reviewPhone);
   const section = sectionOf(draft, selected),
     node = find(draft, selected);
   const library = templates.length ? templates : defaults;
@@ -263,6 +272,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   function stopHistoryReview() { setHistorySnapshot(null); setMobilePreview(false); }
   function pickHistory(snapshot: ResumeDraft) {
     if (!current || snapshot.id !== current.id) return;
+    setReviewPanel(null);
     setHistorySnapshot(snapshot);
     if (matchMedia("(max-width: 767px)").matches) setMobilePreview(true);
   }
@@ -322,6 +332,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       toast("Save or discard your edits before leaving.");
       return false;
     }
+    if (next !== "Editor") setReviewPanel(null);
     if (next === "Resumes") {
       setAllFolders(id === undefined);
       writePreference("resume-library-view", id === undefined ? "all" : "folder");
@@ -334,6 +345,41 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     }
     return true;
   }
+  function openReview(target: ResumeDraft) {
+    if(reviewing) return;
+    if(page!=="Editor"||draftId!==target.id){
+      if(dirty){toast("Save or discard your edits before leaving.");return;}
+      open(target);
+    }
+    close();
+    reviewPreviousPreview.current=page==="Editor"&&draftId===target.id?mobilePreview:false;
+    if(matchMedia("(max-width: 767px)").matches)setMobilePreview(true);
+    setReviewPanel({draftId:target.id,open:true});
+  }
+  function closeReview() {
+    const desktop=!matchMedia("(max-width: 767px)").matches;
+    if(desktop)reviewTrigger.current?.focus({preventScroll:true});
+    const animate=desktop&&!matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setReviewPanel(previous=>previous?{...previous,open:false,closing:animate}:null);setMobilePreview(reviewPreviousPreview.current);
+  }
+  function viewReviewEvidence(id:string) {
+    if(!draft||!nodePath(draft.children,id).length)return;
+    closeReview();
+    select(id);
+    if(fullyLocked)setMobilePreview(true);
+    // Destiny's mobile sheet owns focus until its close transition completes.
+    // Reacquire the current editor field only after that transition; locked
+    // resumes point to the read-only rendered block, never an edit action.
+    const targetDraft=draft.id;
+    setTimeout(()=>{
+      if(editorStore.getState().draftId!==targetDraft||editorStore.getState().page!=="Editor")return;
+      const field=document.getElementById("field-"+id);
+      const target=fullyLocked?Array.from(document.querySelectorAll<HTMLElement>(".resume-sheet [data-block-id]")).find(el=>el.dataset.blockId===id):
+        field?.matches("input,textarea,button,[tabindex]")?field:field?.querySelector<HTMLElement>("input,textarea,button,[tabindex]");
+      target?.scrollIntoView({block:"nearest",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
+      target?.focus({preventScroll:true});
+    },350);
+  }
   function resetEditHistory() {
     setUndo([]);
     setRedo([]);
@@ -342,6 +388,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   function open(d: ResumeDraft | undefined) {
     if (!d) return;
     if (!go("Editor", d.folderId)) return;
+    if(d.id!==draftId) setReviewPanel(null);
     editorStore.patch({ draftId: d.id, tab: "Content", collapsed: [], zoom: null,
       selected: d.children.find((item) => item.text === "Experience")?.id || d.children[0]?.id });
     resetEditHistory();
@@ -358,6 +405,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         return;
       }
       const target = drafts.find((item) => item.id === route.draft);
+      if(route.page!=="Editor"||target?.id!==draftId)setReviewPanel(null);
       setPage(route.page === "Editor" && !target ? "Resumes" : route.page);
         setFilter("");
       setMobilePreview(false);
@@ -929,17 +977,6 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               {save("Rename section")}
             </>
           );
-        case "Job review": {
-          const currentDraft = draft?.id === d?.id ? draft : d;
-          if (!currentDraft) return;
-          return <Suspense fallback={<p role="status">Opening job review…</p>}>
-            <JobReview draft={currentDraft} selectBlock={(id) => {
-              close();
-              select(id);
-              setTimeout(() => document.getElementById("field-" + id)?.focus({ preventScroll: true }), 270);
-            }} />
-          </Suspense>;
-        }
         case "Resume settings": {
           if (!d) return;
           const saved = drafts.find(item => item.id === d.id) ?? d;
@@ -971,7 +1008,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               </Label>
               {save()}</>}
               <Button variant="ghost" type="button" className="link"
-                onClick={() => show("Job review", { draft: d })}>
+                onClick={() => openReview(d)}>
                 Review against a job…
               </Button>
               <Button
@@ -1210,7 +1247,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     return (
       <Dialog
         key={kind}
-        title={kind === "Job review" ? "Review against a job" : kind}
+        title={kind}
         busy={busy}
         onSubmit={submit}
         close={close}
@@ -1246,7 +1283,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     return (
       <DestinyPortalProvider value={shell??undefined}><WorkspaceContent
         draft={draft} section={section} selected={selected} dirty={dirty}
-        toolbarHost={toolbarHost} styleHost={styleHost} mobilePreview={mobilePreview}
+        toolbarHost={toolbarHost} styleHost={styleHost} mobilePreview={mobilePreview} reviewOpen={panelOpen}
         collapsedGroups={collapsedGroups} setCollapsedGroups={setCollapsedGroups}
         setSelected={(id) => setSelected(id ?? undefined)} setDragging={setDragging} show={show}
         edit={edit} move={move} addNode={addNode} copyBlock={copyBlock} toast={toast}
@@ -1667,6 +1704,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           ...(draft.slug&&!guest?[{label:"Copy public link",icon:Link2,onSelect:()=>copy(location.origin+"/r/"+draft.slug)}]:[]),
           ...(!guest?[{label:"Published versions",icon:History,onSelect:()=>{setTab("History");setMobilePreview(false);}}]:[]),
         ]:[]}
+        reviewAction={editor&&!reviewing?<Button ref={reviewTrigger} type="button" size="sm" variant="ghost" className="resume-review-trigger" aria-label="Review" aria-expanded={panelOpen} title="Review" onClick={()=>panelOpen?closeReview():openReview(draft)}><ClipboardCheck size={17} aria-hidden="true"/><span className="workspace-action-label">Review</span></Button>:undefined}
         secondaryAction={editor&&dirty&&!reviewing?<EditorSaveButton status={saving?"saving":"dirty"} label="Save draft" disabled={fullyLocked||dragging||busy} onSave={()=>void saveDraft()}/>:undefined}
         primaryAction={editor?<DestinyPortalProvider value={shell??undefined}><ResumeExportOptions key={draft.id+":"+(reviewing?.revision??"working")} draft={reviewing??draft} dirty={!reviewing&&dirty} variant={!reviewing&&dirty?"outline":"default"} onSaveBeforeExport={!reviewing&&!guest&&!fullyLocked?saveDraft:undefined} saving={!reviewing&&saving}/></DestinyPortalProvider>:undefined}/>
       {guest?.signInError && <Alert variant="destructive" className="row wrap snippet">
@@ -1716,7 +1754,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               {(["Content","Design","History"] as const).map(k=><Toggle key={k} pressed={!mobilePreview&&tab===k} className={!mobilePreview&&tab===k?"active":""} onPressedChange={()=>{setTab(k);stopHistoryReview();}}>{k}</Toggle>)}
               <Toggle pressed={mobilePreview} className={mobilePreview?"active":""} onPressedChange={()=>{setHistorySnapshot(null);setMobilePreview(true);}}>Preview</Toggle>
             </div>
-            <div className="inspector">
+            <div className="inspector" inert={panelOpen&&!reviewPhone?true:undefined} aria-hidden={panelOpen&&!reviewPhone?true:undefined}>
               <div className="tabs row">
                 {(["Content", "Design", "History"] as const).map((k) => (
                   <Toggle
@@ -1767,6 +1805,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               />
             </motion.div>
             {tab==="Content"&&lockMode==="unlocked"&&<div className="context-style-host" ref={setStyleHost}/>}
+            {!reviewing&&<div className="review-dock-host" data-open={panelOpen||undefined} inert={!panelOpen&&!reviewPhone?true:undefined} aria-hidden={!panelOpen&&!reviewPhone?true:undefined}>{reviewPanel?.draftId===draft.id&&<DestinyPortalProvider value={shell??undefined}>
+              <JobReview key={draft.id} draft={draft} dirty={dirty} open={panelPresented} onOpenChange={open=>open?openReview(draft):closeReview()} returnFocusRef={reviewTrigger} selectBlock={viewReviewEvidence}/>
+            </DestinyPortalProvider>}</div>}
           </main>
         ) : (
           manager()
