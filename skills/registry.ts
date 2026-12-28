@@ -1,5 +1,5 @@
 import { marketplace, setupPrompt } from "./setup.ts";
-type Scope = "read" | "write" | "publish" | "selection";
+type Scope = "read" | "write" | "publish" | "selection" | "review";
 
 interface SkillEntry {
   name: string;
@@ -9,12 +9,18 @@ interface SkillEntry {
   scopes: Scope[];
   optionalScopes?: Scope[];
   tools: string[];
+  installUrl?: string;
+  conditionalHostedReview?: {
+    scopes: Scope[];
+    tools: string[];
+    availability: "gated-check-tools-list";
+  };
 }
 
 const entries: SkillEntry[] = [
   {
     name: "resume-ai",
-    version: "1.3.0",
+    version: "1.5.0",
     path: "skills/resume-ai/SKILL.md",
     title: "Review, tailor and share Resume AI drafts",
     scopes: ["read"],
@@ -23,11 +29,28 @@ const entries: SkillEntry[] = [
   },
   {
     name: "resume-ai-import",
-    version: "1.5.0",
+    version: "1.6.0",
     path: "skills/resume-ai-import/SKILL.md",
     title: "Import a resume while preserving hierarchy and formatting",
     scopes: ["read", "write"],
     tools: ["workspace", "font_catalog", "import_stage", "draft_save", "draft_verify", "resume_preview"],
+  },
+  {
+    name: "resume-ai-review",
+    version: "1.0.0",
+    path: "skills/resume-ai-review/SKILL.md",
+    title: "Evidence-backed quality and job-match review",
+    scopes: ["read"],
+    tools: ["skill_registry", "account_identity", "workspace", "history_metadata", "block_get", "resume_preview"],
+    optionalScopes: ["review"],
+    installUrl: "https://github.com/unownone/resume-ai/tree/main/skills/resume-ai-review",
+    // Describes the conditional workflow contract, not the currently advertised
+    // tools. The worker's policy and exact OAuth grant govern tools/list.
+    conditionalHostedReview: {
+      scopes: ["read", "review"],
+      tools: ["review_quote", "review_start", "review_status", "review_cancel", "review_history", "review_usage"],
+      availability: "gated-check-tools-list",
+    },
   },
 ];
 export function skillRegistry(origin: string | URL) {

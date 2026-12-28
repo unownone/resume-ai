@@ -1919,7 +1919,7 @@ function AiStart({copy}: {copy: (text: string) => Promise<void>}) {
     <div className="row wrap between">
       <div>
         <h2>Get your AI to start</h2>
-        <p className="muted">Paste the prompt into your AI to set up both Resume AI skills.</p>
+        <p className="muted">Paste the prompt into your AI to set up the Resume AI skills.</p>
       </div>
       <Button type="button" onClick={() => copy(setupPrompt)}>
         <Clipboard size={16} /> Copy setup prompt
