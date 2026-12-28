@@ -14,7 +14,7 @@ export type ReviewQuote={quoteDigest:string;expiresAt:number;cost:0|1;available:
 export type VerifiedReview=ReviewResult&{verified:true;providerMode:"hosted";promptVersion:string;providerUsage:{inputTokens:number;outputTokens:number;requests:number;estimatedUsdMicros:number;billedUsdMicros:null;rateDigest:string}};
 export type ReviewJob={jobId:string;status:"reserved"|"committed"|"released";result?:VerifiedReview;releaseReason?:string;balance:ReviewBalance;resetAt:number};
 export type ReviewUsage={balance:ReviewBalance;resetAt:number;dailyLimit:5};
-export type ReviewTransport=(path:"quote"|"start"|"status"|"cancel"|"usage"|"history"|"delete",body:Record<string,unknown>)=>Promise<unknown>;
+export type ReviewTransport=(path:"quote"|"start"|"status"|"cancel"|"usage"|"history"|"delete"|"local/availability"|"local/import"|"local/list"|"local/get"|"local/delete",body:Record<string,unknown>)=>Promise<unknown>;
 
 const obj=jsonObject, integer=(n:unknown):n is number=>Number.isSafeInteger(n)&&Number(n)>=0;
 const text=(s:unknown):s is string=>typeof s==="string"&&s.length>0;
