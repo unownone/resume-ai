@@ -160,3 +160,16 @@ test("single-resource source rows bind local scalar metadata only across exact i
  const altered=structuredClone(after);altered.pages[0].rows[0].bbox[0]++;
  assert.equal(mergeVerifiedVisualEvidence(before,altered).visualEvidence,undefined);
 });
+
+test("exact-match single segment preserves wordAdvances before substring fallback",()=>{
+ const seg={text:"Alpha beta. Gamma",fontId:"f",size:10,x:40,y:100,endX:130,color:"#192b3b",paintIndex:7,wordAdvances:[{offset:5,em:.28},{offset:11,em:.42}]};
+ const exactItem={str:"Alpha beta. Gamma",fontName:"f",transform:[10,0,0,10,40,100],width:90};
+ assert.deepEqual(exactPdfItemColorSpans(exactItem,[seg]),[{
+  start:0,end:17,color:"#192b3b",x:40,endX:130,paintIndex:7,wordAdvances:[{offset:5,em:.28},{offset:11,em:.42}],
+ }]);
+ const splitLeft={str:"Alpha beta.",fontName:"f",transform:[10,0,0,10,40,100],width:55};
+ assert.deepEqual(exactPdfItemColorSpans(splitLeft,[seg]),[{
+  start:0,end:11,color:"#192b3b",x:40,endX:95,paintIndex:7,
+ }]);
+});
+

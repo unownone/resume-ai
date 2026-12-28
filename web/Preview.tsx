@@ -190,7 +190,6 @@ function rowsFor(nodes: readonly ResumeNode[], defaults: ResumeDesign, pageBreak
         }:undefined,
         dateStyle: dates && {
           fontSize: dates.size * pt,
-          ...(bounded(typography.lineHeight, 1, 3) !== undefined ? { lineHeight: bounded(typography.lineHeight, 1, 3) } : {}),
           fontStyle: dates.italic ? "italic" : "normal",
           ...(dates.color?{color:dates.color}:{}),
           ...(dates.font ? { fontFamily: resumeCssFont(dates.font), fontSynthesis: "none" } : {}),
