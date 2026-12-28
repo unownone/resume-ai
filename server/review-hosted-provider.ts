@@ -6,7 +6,7 @@ import type { SystemOneRequest } from "./review-system-one.ts";
 export const HOSTED_REVIEW_MODEL = "jev-1.16.0";
 export const HOSTED_REVIEW_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
 const usage = z.object({
-  input_tokens: z.number().int().nonnegative().max(1000000000),
+  input_tokens: z.number().int().nonnegative().max(64000),
   output_tokens: z.number().int().nonnegative().max(1000000000),
 });
 export function createJevTransport(key: string, fetcher: typeof fetch = (...args) => globalThis.fetch(...args)) {
