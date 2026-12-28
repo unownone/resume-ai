@@ -27,8 +27,13 @@ try {
   const groups=dialog.locator(".import-review-section-trigger");
   assert.equal(await groups.count(),3);
   for(const button of await groups.all())assert.equal(await button.getAttribute("aria-expanded"),"false");
+  // Bounding widths alone do not catch a centered transform translated
+  // off the mobile viewport. Verify all four edges on actual rendered output.
+  const viewportBounds=await dialog.boundingBox();
+  assert(viewportBounds&&viewportBounds.x>=-1&&viewportBounds.y>=-1&&viewportBounds.x+viewportBounds.width<=width+1&&viewportBounds.y+viewportBounds.height<=901,JSON.stringify(viewportBounds));
+  if(width<=390)assert(Math.abs(viewportBounds.x)<1&&Math.abs(viewportBounds.y)<1&&Math.abs(viewportBounds.width-width)<1&&Math.abs(viewportBounds.height-900)<1,JSON.stringify(viewportBounds));
   const footer=await dialog.getByRole("button",{name:"Create imported resume"}).boundingBox();
-  assert(footer&&footer.y+footer.height<=900&&footer.x+footer.width<=width+1);
+  assert(footer&&footer.x>=-1&&footer.y>=-1&&footer.y+footer.height<=901&&footer.x+footer.width<=width+1,JSON.stringify(footer));
   assert(await dialog.getByRole("button",{name:"Create imported resume"}).isDisabled());
   if(process.env.ISSUE21_SCREENSHOT_DIR)await dialog.screenshot({path:process.env.ISSUE21_SCREENSHOT_DIR+"/grouped-"+width+".png"});
   await groups.nth(0).click();

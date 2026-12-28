@@ -12,13 +12,20 @@ const checks = process.argv.slice(2);
 const suites = checks.length ? checks : [
   "ui-checks", "workspace-navigation-checks", "workspace-boot-checks", "workspace-history-checks", "design-workspace-checks", "scheme-checks", "redux-workspace-checks", "editor-tree-checks", "contextual-editor-checks", "workspace-state-checks", "fidelity-checks", "import-stage-checks", "import-review-checks", "import-grouped-review-checks", "import-review-phone-checks", "import-recovery-checks", "pdf-import-review-checks", "import-review-verification-guest-checks", "rich-text-check", "public-reader-checks", "real-pdf-check", "latex-assets-checks", "word-export-checks", "guest-route-checks", "job-review-inspector-checks", "review-local-preview-checks", "review-history-scope-checks", "hosted-review-checks", "guest-signin-checks", "explicit-save-checks", "published-pdf-ui-checks", "trailing-detail-checks", "resume-lock-checks", "google-font-check", "page-design-checks", "date-typography-checks", "first-display-checks", "block-spacing-checks", "pinned-font-check", "page-break-checks", "preview-frame-raster-check",
 ];
-const built=process.env.RESUME_BUILT_UI==="1";
-if(built){
+const builtRequested=process.env.RESUME_BUILT_UI==="1";
+// The mandatory verification job builds dist before running the default
+// browser suite; exercise that minified CSS as well as the dev server.
+// Local dev-only runs without dist retain their original behavior.
+const builtImportSuite="import-grouped-review-built-checks";
+if(!checks.length&&!builtRequested&&existsSync("dist/index.html"))suites.push(builtImportSuite);
+if(builtRequested||suites.includes(builtImportSuite)){
   if(!existsSync("dist/index.html"))throw Error("RESUME_BUILT_UI=1 requires npm run build first (from the same checkout).");
-  if(suites.some(check=>["guest-signin-checks","redux-workspace-checks","workspace-boot-checks","word-export-checks"].includes(check)))
+  if(builtRequested&&suites.some(check=>["guest-signin-checks","redux-workspace-checks","workspace-boot-checks","word-export-checks"].includes(check)))
     throw Error("Built UI mode cannot inject suite-specific VITE_FIREBASE_CONFIG at runtime; run auth-dependent owner suites in development mode.");
 }
-for (const check of suites) {
+for (const suite of suites) {
+  const built=builtRequested||suite===builtImportSuite;
+  const check=suite===builtImportSuite?"import-grouped-review-checks":suite;
   if (!/^[a-z-]+$/.test(check)) throw new Error("Invalid check name");
   const dir = mkdtempSync(join(tmpdir(), "resume-ai-ui-"));
   const base = "http://127.0.0.1:" + port;
@@ -56,9 +63,9 @@ for (const check of suites) {
     if (status !== 0) {
       // Keep the actual cold server evidence in the runner log before the
       // isolated temporary cache/database is removed. Do not retry.
-      console.error("Vite browser runner diagnostics:",JSON.stringify({check,built,optimizerReadyAtStart,optimizerReadyAtFailure:existsSync(join(dir,"vite-cache","deps","_metadata.json"))}));
+      console.error("Vite browser runner diagnostics:",JSON.stringify({check,suite,built,optimizerReadyAtStart,optimizerReadyAtFailure:existsSync(join(dir,"vite-cache","deps","_metadata.json"))}));
       if(log.trim()) console.error(log);
-      throw new Error(check + " failed (" + (signal || status) + ")");
+      throw new Error(suite + " failed (" + (signal || status) + ")");
     }
   } finally {
     if (vite.exitCode === null && vite.signalCode === null) {
