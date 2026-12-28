@@ -259,3 +259,45 @@ Body \href{https://example.test}{Portfolio}.\par`;
  const shadow=parse(style,entry,{'xcolor.sty':'\\ProvidesPackage{xcolor}'});assert.equal(shadow.sourceDesign?.linkStyle,undefined);
  const extra=parse(style,entry,{'unused.sty':'\\ProvidesPackage{unused}'});assert.equal(extra.sourceDesign?.linkStyle,undefined);
 });
+
+test("exported literal fonts and physical row sizes survive reimport independently of native metrics",async()=>{
+ const {latex}=await import("./index.ts");
+ const source=latex({design:{font:"Inter",size:10,gap:7,margin:6,color:"#982020",align:"left",paper:"A4"},
+   children:[{id:"h",type:"header",text:"Sample Person"},{id:"p",type:"paragraph",text:"Source body"},
+     {id:"other",type:"paragraph",text:"Styled body",style:{font:"Raleway",size:11}}]});
+ const parsed=parseTexProject(map(source)),rows=flat(parsed.nodes);
+ assert.equal(parsed.declaredPaper,"A4");
+ assert.deepEqual(parsed.sourceDesign,{font:"Inter",size:undefined,marginTop:6,marginRight:6,marginBottom:6,marginLeft:6});
+ assert.equal(parsed.sourceTypography![rows[0].id].font,"Inter");
+ assert.equal(parsed.sourceTypography![rows[1].id].size,10);
+ assert.equal(parsed.sourceTypography![rows[2].id].font,"Raleway");
+ assert.equal(parsed.sourceTypography![rows[2].id].size,11);
+ assert.equal(parsed.sourceTypography![rows[1].id].lineHeight,undefined);
+ assert.equal(parsed.sourceFlow,undefined);
+});
+
+test("independent explicit class size and geometry survive bounded scoped typography; ambiguous geometry and dynamic definitions do not",()=>{
+ const source=String.raw`\documentclass[a4paper,10pt]{article}
+\usepackage[a4paper,margin=6mm]{geometry}
+\usepackage{fontspec}
+\setmainfont{Inter}
+\begin{document}
+{\fontspec{Raleway}\fontsize{11bp}{14bp}\selectfont Scoped body.\par}
+{\fontspec{Inter}\fontsize{10bp}{13bp}\selectfont Ordinary body.\par}
+\end{document}`;
+ const parsed=parseTexProject(map(source)),rows=flat(parsed.nodes);
+ assert.deepEqual(parsed.sourceDesign,{font:"Inter",size:9.9626,marginTop:6,marginRight:6,marginBottom:6,marginLeft:6});
+ assert.equal(parsed.sourceTypography![rows[0].id].font,"Raleway");
+ assert.equal(parsed.sourceTypography![rows[0].id].size,11);
+ assert.equal(parsed.sourceTypography![rows[1].id].size,10);
+ assert.equal(parsed.sourceTypography![rows[1].id].lineHeight,undefined);
+ const duplicate=parseTexProject(map(source.replace("\\setmainfont{Inter}","\\geometry{top=10mm,right=10mm,bottom=10mm,left=10mm}\n\\setmainfont{Inter}")));
+ assert.equal(duplicate.sourceDesign?.marginTop,undefined);
+ const dynamic=parseTexProject(map(source.replace("\\begin{document}","\\def\\fontsize#1#2{}\n\\begin{document}")));
+ assert.equal(dynamic.sourceDesign?.font,undefined);
+ assert.equal(dynamic.sourceDesign?.size,undefined);
+ assert.equal(dynamic.sourceDesign?.marginTop,undefined);
+ const unsupported=parseTexProject(map(source.replace("11bp}{14bp}","\\unknown}{14bp}")));
+ assert.equal(unsupported.sourceTypography![flat(unsupported.nodes)[0].id]?.size,undefined);
+ assert(unsupported.issues.some(i=>i.message.includes("Explicit TeX typography")));
+});

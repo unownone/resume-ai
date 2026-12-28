@@ -3,6 +3,11 @@ import type { ResumeDesign, Typography, DateTypography } from "../domain/types.t
 
 export type StaticTexTypography={
  baseSize?:number;
+ /** Authored declarations, not a proof of effective native line metrics. */
+ declaredSize?:number;
+ declaredMargins?:Pick<ResumeDesign,"marginTop"|"marginRight"|"marginBottom"|"marginLeft">;
+ declaredFont?:string;
+ literalInline?:true;
  normalBaselinePt?:number;
  topSkipPt?:number;
  untracked?:true;
@@ -24,9 +29,10 @@ const physicalPt=(raw:string)=>{
  const value=n*scale;return Number.isFinite(value)&&value>=0&&value<=180?Math.round(value*10000)/10000:undefined;
 };
 const signedPhysicalPt=(raw:string)=>{const negative=raw.startsWith("-");const n=physicalPt(negative?raw.slice(1):raw);return n===undefined?undefined:negative?-n:n;};
+export function literalSourceSize(raw:string){const n=physicalPt(raw);return n!==undefined&&n>=6&&n<=60?n:undefined;}
 const found=(text:string,regex:RegExp)=>[...text.matchAll(regex)];
 const count=(text:string,command:string)=>found(text,new RegExp("\\\\"+command+"\\b","g")).length;
-const fontName=(name:string)=>/^[A-Za-z0-9 -]{1,100}$/.test(name)&&pdfSupportedFamily(name)?name:undefined;
+export const literalSourceFont=(name:string)=>/^[A-Za-z0-9 -]{1,100}$/.test(name)&&pdfSupportedFamily(name)?name:undefined;
 
 // This is a bounded recognition of standard article size commands, not
 // macro execution. Values are the authored LaTeX size*.clo font and baseline
@@ -54,6 +60,16 @@ export function staticTexTypography(root:string,declarations:readonly string[],a
  const opts=classes.length===1?classes[0][1].split(",").map(v=>v.trim()):[];
  const base=opts.find(v=>/^(10|11|12)pt$/.test(v)),num=base?Number(base.slice(0,-2)):0;
  const article=!hasLocalArticle&&count(all,"documentclass")===1&&opts.length>=1&&opts.every(v=>/^(?:10|11|12)pt$|^(?:letterpaper|a4paper)$/.test(v))&&opts.filter(v=>/pt$/.test(v)).length===1;
+ // Literal declarations must remain independent from native metric proofs.
+ // Recognize only a standard article and known package names; an unknown
+ // local package or a redefined selector may change the meaning of tokens.
+ const simpleArticle=!hasLocalArticle&&count(all,"documentclass")===1&&/\\documentclass\s*(?:\[[^\]{}]*\])?\s*\{article\}/.test(root);
+ const declarationPackages=found(pre,/\\(?:usepackage|RequirePackage)\s*(?:\[(?:[^\]{}]|\{[^{}]*\})*\])?\s*\{([A-Za-z0-9,-]+)\}/g);
+ const declarationSafe=simpleArticle&&!localFiles.some(f=>/\.(?:sty|cls|clo|ltx)$/i.test(f))&&
+  declarationPackages.length===count(all,"usepackage")+count(all,"RequirePackage")&&
+  declarationPackages.every(m=>m[1].split(",").every(n=>["fontspec","geometry","enumitem","xcolor","hyperref","graphicx","ulem","parskip","array","tabularx","multicol"].includes(n)))&&
+  !/\\(?:newcommand|providecommand|newfontfamily)\s*\{?\s*\\(?:fontspec|fontsize|selectfont|setmainfont|geometry|normalsize)\b/.test(all);
+ const literalInline=declarationSafe&&!/\\(?:newcommand|providecommand|newenvironment)\b/.test(all)&&!/\\(?:defaultfontfeatures|addfontfeatures|fontdimen|fontencoding|fontfamily|DeclareFontShape|DeclareMathSizes|@setfontsize|scalebox|resizebox|magnification|mag)\b/.test(all);
  const safeSize=article&&!/\\(?:fontsize|DeclareMathSizes|@setfontsize)\b/.test(all);
  const safeLeading=safeSize&&!/\\(?:linespread|baselineskip|baselinestretch|selectfont)\b/.test(all);
  const size=(name:string)=>{
@@ -64,9 +80,11 @@ export function staticTexTypography(root:string,declarations:readonly string[],a
   return {size:bp(font),lineHeight:safeLeading&&name==="normalsize"?Math.round(leading/font*10000)/10000:undefined};
  };
  const main=found(pre,/^\s*\\setmainfont\s*\{([^{}]+)\}\s*$/gm);
- const mainFont=main.length===1&&count(all,"setmainfont")===1&&!/\\(?:defaultfontfeatures|addfontfeatures|fontspec)\s*[\[{]/.test(all)?fontName(main[0][1].trim()):undefined;
+ const declaredFont=declarationSafe&&main.length===1&&count(all,"setmainfont")===1&&!/\\(?:defaultfontfeatures|addfontfeatures)\b/.test(all)?literalSourceFont(main[0][1].trim()):undefined;
+ const declaredSize=declarationSafe&&article?bp(sizes[num].normalsize[0]):undefined;
+ const mainFont=main.length===1&&count(all,"setmainfont")===1&&!/\\(?:defaultfontfeatures|addfontfeatures|fontspec)\s*[\[{]/.test(all)?literalSourceFont(main[0][1].trim()):undefined;
  for(const match of found(pre,/^\s*\\newfontfamily\s*\\([A-Za-z]+)\s*\{([^{}]+)\}\s*$/gm)){
-  const [,name,raw]=match,family=fontName(raw.trim());
+  const [,name,raw]=match,family=literalSourceFont(raw.trim());
   const occurrences=found(all,new RegExp("\\\\(?:newfontfamily|newcommand|providecommand)\\s*\\{?\\s*\\\\("+name+")\\b","g"));
   if(family&&occurrences.length===1)switches.set(name,family);
  }
@@ -145,13 +163,32 @@ export function staticTexTypography(root:string,declarations:readonly string[],a
  }
  let margins:StaticTexTypography["margins"];
  const geometry=found(pre,/^\s*\\geometry\s*\{([^{}]+)\}\s*$/gm);
- if(geometry.length===1&&count(all,"geometry")===1&&!/\\(?:newgeometry|restoregeometry|loadgeometry|paperwidth|paperheight|textwidth|textheight|oddsidemargin|evensidemargin|topmargin|hoffset|voffset)\b/.test(all)){
+ const geometryPackageOptions=found(pre,/\\(?:usepackage|RequirePackage)\s*\[([^\]{}]+)\]\s*\{geometry\}/g);
+ if(geometry.length===1&&!geometryPackageOptions.length&&count(all,"geometry")===1&&!/\\(?:newgeometry|restoregeometry|loadgeometry|paperwidth|paperheight|textwidth|textheight|oddsidemargin|evensidemargin|topmargin|hoffset|voffset)\b/.test(all)){
   const kv=literalMap(geometry[0][1].split(",").filter(v=>!/^\s*(?:a4paper|letterpaper)\s*$/.test(v)).join(","));
   const vals=kv&&["top","right","bottom","left"].map(k=>physicalPt(kv.get(k)??""));
   if(kv?.size===4&&vals?.every(v=>v!==undefined&&v*25.4/72<=60)){
    const values=vals.map(v=>Math.round(v!*25.4/72*10000)/10000);
    [margins]=[{marginTop:values[0],marginRight:values[1],marginBottom:values[2],marginLeft:values[3]}];
   }
+ }
+ // Geometry package options are the same authored declarations as a
+ // standalone geometry command. Accept one unambiguous literal option set,
+ // never interpret relative expressions, competing declarations or lengths.
+ let declaredMargins:StaticTexTypography["margins"];
+ if(!margins&&declarationSafe&&declarationPackages.filter(m=>m[1].split(",").includes("geometry")).length===1&&count(all,"geometry")===geometry.length&&
+    !/\\(?:newgeometry|restoregeometry|loadgeometry|paperwidth|paperheight|textwidth|textheight|oddsidemargin|evensidemargin|topmargin|hoffset|voffset)\b/.test(all)){
+   const loads=geometryPackageOptions;
+   const options=loads.length===1&&geometry.length===0?loads[0][1]:loads.length===0&&geometry.length===1?geometry[0][1]:undefined;
+   const kv=options&&literalMap(options.split(",").filter(v=>!/^\s*(?:a4paper|letterpaper)\s*$/.test(v)).join(","));
+   if(kv){
+     const raw=kv.size===1&&kv.has("margin")?Array(4).fill(kv.get("margin")):kv.size===4?["top","right","bottom","left"].map(k=>kv.get(k)):undefined;
+     const vals=raw?.map(v=>physicalPt(v??""));
+     if(vals?.every(v=>v!==undefined&&v*25.4/72<=60)){
+       const values=vals.map(v=>Math.round(v!*25.4/72*10000)/10000);
+       declaredMargins={marginTop:values[0],marginRight:values[1],marginBottom:values[2],marginLeft:values[3]};
+     }
+   }
  }
  const par=found(pre,/^\s*\\setlength\s*\{\\parskip\}\s*\{([^{}]+)\}\s*$/gm);
  const paragraphGap=par.length===1&&count(all,"parskip")===1?physicalPt(par[0][1]):undefined;
@@ -191,10 +228,10 @@ export function staticTexTypography(root:string,declarations:readonly string[],a
    packageMatches.length===count(pre,"usepackage")+count(pre,"RequirePackage")&&packages.every(p=>allowedListPackages.has(p))&&
    !/\\(?:textls|lsstyle|letterspace|letterspacing|tracking|sodef|microtypesetup|SetTracking|addfontfeatures|defaultfontfeatures|fontspec|fontdimen|kern|mkern|hskip|hspace|scalebox|resizebox|fontseries|fontshape|fontfamily|selectfont)\b/iu.test(all)&&
    !/(?:LetterSpace|Tracking|Scale)\s*=/iu.test(all)?true:undefined;
- const topSkipPt=article&&num===10&&safeSize&&safeLeading&&margins&&mainFont&&safeTopPreamble&&
+ const topSkipPt=article&&num===10&&safeSize&&safeLeading&&geometry.length===1&&margins&&mainFont&&safeTopPreamble&&
    (!localFiles.some(f=>/\.(?:sty|cls|clo|ltx)$/iu.test(f))||literalLocal)&&packageMatches.length===count(pre,"usepackage")+count(pre,"RequirePackage")&&
    packages.includes("geometry")&&packages.includes("fontspec")&&packages.every(p=>topPackages.has(p)||exactLocalPackages.includes(p))&&
    !/\\(?:topskip|topmargin|headheight|headsep|footskip|voffset|enlargethispage|newgeometry|restoregeometry|loadgeometry|shipout|output|AtBeginShipout|AddToHook|fontdimen|fontspec|defaultfontfeatures|addfontfeatures|DeclareFontShape|vfil|vfill|vskip|kern|raisebox|smash|nointerlineskip|offinterlineskip|maketitle|titlepage|thispagestyle|clearpage|pagebreak)\b/u.test(all)&&
    !/\\(?:newcommand|providecommand|newfontfamily)\s*\{?\s*\\(?:topskip|Huge|huge|LARGE|Large|large|normalsize|par|raggedright|bfseries|newpage|vspace)\b/u.test(all)?bp(10):undefined;
- return {baseSize:size("normalsize")?.size,normalBaselinePt:safeLeading?bp(sizes[num].normalsize[1]):undefined,mainFont,switches,size,margins,paragraphGap,list,wrappers,ink,...(untracked?{untracked}:{}),...(topSkipPt!==undefined?{topSkipPt}:{})};
+ return {declaredFont,declaredSize,declaredMargins,...(literalInline?{literalInline:true as const}:{}),baseSize:size("normalsize")?.size,normalBaselinePt:safeLeading?bp(sizes[num].normalsize[1]):undefined,mainFont,switches,size,margins,paragraphGap,list,wrappers,ink,...(untracked?{untracked}:{}),...(topSkipPt!==undefined?{topSkipPt}:{})};
 }
