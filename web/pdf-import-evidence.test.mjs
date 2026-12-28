@@ -115,3 +115,20 @@ test("source physical font size preserves four decimal precision and distinguish
  assert.equal(result.evidence.rows[0].runs[0].link.href,"https://example.com/exact");
  assert.equal(result.evidence.rows[2].runs.map(r=>r.text).join(""),"Mixed sizes");
 });
+
+test("split single-color showText row sharing a paintIndex recovers unified wordAdvances",()=>{
+ const result=emptyPdfEvidence();
+ const segments=[{text:"Alpha beta. Gamma delta",fontId:"real",size:10,x:40,y:740,endX:160,color:"#112233",paintIndex:3,wordAdvances:[{offset:5,em:.28},{offset:11,em:.42},{offset:17,em:.28}]}];
+ appendPdfPage(result,page({
+  items:[item("Alpha beta.",40,740,56,false),item("Gamma delta",101,740,59,true)],
+  segments,visualPage:{page:1,elements:[],complete:true},
+ }));
+ assert.equal(result.evidence.rows.length,1);
+ assert.equal(result.evidence.rows[0].runs.map(r=>r.text).join(""),"Alpha beta. Gamma delta");
+ const observations=result.visualEvidence.rows["pdf-row-1"];
+ assert.equal(observations.length,1);
+ assert.equal(observations[0].color,"#112233");
+ assert.equal(observations[0].paintIndex,3);
+ assert.deepEqual(observations[0].wordAdvances,[{offset:5,em:.28},{offset:11,em:.42},{offset:17,em:.28}]);
+});
+

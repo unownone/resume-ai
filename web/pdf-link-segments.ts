@@ -237,6 +237,23 @@ export function exactPdfItemColorSpans(item:RawItem,segments:readonly PdfTextSeg
  const x=t[4],right=x+item.width,base=t[5];
  const touching=segments.filter(s=>Math.abs(s.y-base)<=.025&&s.x<right-.025&&s.endX>x+.025);
  if(!touching.length||touching.length>64)return;
+ if(!touching.some(s=>s.fontId!==item.fontName||!approx(s.size,t[0],.01)||s.x<x-.5||s.endX>right+.5)){
+   const ordered=[...touching].sort((a,b)=>a.x-b.x);
+   if(approx(ordered[0].x,x,.025)&&approx(ordered.at(-1)!.endX,right,.5)){
+     const spans:{start:number;end:number;color?:string;x:number;endX:number;wordAdvances?:PdfWordAdvance[];paintIndex?:number}[]=[];let cursor=0,previous=x,valid=true;
+     for(const s of ordered){
+       if(!s.text||s.endX<=s.x||s.x<previous-.025){valid=false;break;}
+       const start=item.str.indexOf(s.text,cursor),end=start+s.text.length;
+       if(start<cursor||item.str.slice(cursor,start).trim()||start>cursor&&s.x-previous<=.025){valid=false;break;}
+       const advances=s.wordAdvances?.filter(a=>Number.isInteger(a.offset)&&a.offset>0&&a.offset<s.text.length-1&&s.text[a.offset]===" "&&
+          !/\s/u.test(s.text[a.offset-1])&&!/\s/u.test(s.text[a.offset+1])&&finite(a.em)&&a.em>=.15&&a.em<=.65);
+       spans.push({start,end,...(s.color?{color:s.color}:{}),x:s.x,endX:s.endX,
+         ...(Number.isInteger(s.paintIndex)&&s.paintIndex!>=0&&s.paintIndex!<20000?{paintIndex:s.paintIndex}:{}),
+         ...(advances?.length?{wordAdvances:advances.map(a=>({...a,offset:start+a.offset}))}:{})});cursor=end;previous=s.endX;
+     }
+     if(valid&&cursor===item.str.length)return spans;
+   }
+ }
  // PDF.js may also split one single-color showText command at a wide TeX
  // inter-sentence space while another font appears later on the same row.
  if(touching.length===1&&touching[0].fontId===item.fontName&&approx(touching[0].size,t[0],.01)&&touching[0].color&&
@@ -247,22 +264,6 @@ export function exactPdfItemColorSpans(item:RawItem,segments:readonly PdfTextSeg
    if(beforeOk&&afterOk&&s.text.lastIndexOf(item.str)===idx)
      return [{start:0,end:item.str.length,color:s.color,x,endX:right,...(Number.isInteger(s.paintIndex)&&s.paintIndex!>=0&&s.paintIndex!<20000?{paintIndex:s.paintIndex}:{})}];
  }
- if(touching.some(s=>s.fontId!==item.fontName||!approx(s.size,t[0],.01)||s.x<x-.5||s.endX>right+.5))return;
- const ordered=[...touching].sort((a,b)=>a.x-b.x);
- if(!approx(ordered[0].x,x,.025)||!approx(ordered.at(-1)!.endX,right,.5))return;
- const spans:{start:number;end:number;color?:string;x:number;endX:number;wordAdvances?:PdfWordAdvance[];paintIndex?:number}[]=[];let cursor=0,previous=x;
- for(const s of ordered){
-   if(!s.text||s.endX<=s.x||s.x<previous-.025)return;
-   const start=item.str.indexOf(s.text,cursor),end=start+s.text.length;
-   if(start<cursor||item.str.slice(cursor,start).trim()||start>cursor&&s.x-previous<=.025)return;
-   const advances=s.wordAdvances?.filter(a=>Number.isInteger(a.offset)&&a.offset>0&&a.offset<s.text.length-1&&s.text[a.offset]===" "&&
-      !/\s/u.test(s.text[a.offset-1])&&!/\s/u.test(s.text[a.offset+1])&&finite(a.em)&&a.em>=.15&&a.em<=.65);
-   spans.push({start,end,...(s.color?{color:s.color}:{}),x:s.x,endX:s.endX,
-     ...(Number.isInteger(s.paintIndex)&&s.paintIndex!>=0&&s.paintIndex!<20000?{paintIndex:s.paintIndex}:{}),
-     ...(advances?.length?{wordAdvances:advances.map(a=>({...a,offset:start+a.offset}))}:{})});cursor=end;previous=s.endX;
- }
- if(cursor!==item.str.length)return;
- return spans;
 }
 export function exactPdfItemColor(item:RawItem,segments:readonly PdfTextSegment[]):string|undefined{
  const spans=exactPdfItemColorSpans(item,segments);
