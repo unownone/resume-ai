@@ -77,9 +77,12 @@
 @media (max-width:43rem) {
   .transfer-dialog.destiny, .shell .transfer-dialog.destiny {
     /* Anchor bottom actions to the viewport rather than the base dialog's centered transform. */
-    position:fixed; inset:0; translate:none; transform:none;
+    position:fixed; inset:0; transform:none;
     width:100%; height:100dvh; max-height:100dvh; border-radius:0; padding-top:var(--transfer-safe-top); padding-left:var(--transfer-safe-left); padding-right:var(--transfer-safe-right);
   }
+  /* Keep the individual translate reset through CSS minification. Destiny's
+     centered Dialog supplies -50% -50%; it must not survive full-screen inset. */
+  .transfer-dialog.destiny, .shell .transfer-dialog.destiny { translate:0 0 !important; }
   .transfer-body { grid-template-columns:minmax(0,1fr); grid-auto-rows:max-content; gap:1rem; padding:1rem; overflow:auto; }
   .transfer-preview,.transfer-controls { min-height:auto; overflow:visible; padding:0; border-inline-end:none; }
   .transfer-paper { max-width:15rem; }
