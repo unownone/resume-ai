@@ -1,3 +1,4 @@
+import { useReviewBinding } from "./review-binding.ts";
 import { Badge, Button, Checkbox, Label, NativeSelect, NativeSelectOption, Textarea, Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@unownone/destiny";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ResumeDraft } from "../packages/domain/types.ts";
@@ -75,8 +76,9 @@ export function useHostedReview({draft,dirty,owner,transport,enabled,signIn,sele
  },[enabled,tracking,run?.jobId,run?.request.idempotencyKey,terminal,transport]);
  async function fetchUsage(){if(!transport||busy)return;setBusy(true);setError("");try{const next=parseReviewUsage(await transport("usage",{}));if(alive.current){setUsage(next);setDisabled(false)}}catch(e){fail(e)}finally{if(alive.current)setBusy(false)}}
  function clear(){if(busy||job?.status==="reserved"||run?.started&&!terminal)return;updateRun(null,true);setQuote(null);setJob(null);setTracking(false);setConsent(false);setSavedAccepted(false);setError("");setIgnored(new Set())}
- const exact=!!run&&run.request.target.revision===draft.revision&&!dirty;
- const readout=job?.status==="committed"&&job.result?<ReviewReadout state="complete" result={job.result} currentRevision={{id:exact?draft.id+":"+draft.revision:"current-unsaved",hash:exact?job.result.resumeRevisionHash:""}} source="hosted" receipt={run?.quote?.cost===0?"cached":"hosted-credit"} ignoredBlocks={ignored} onIgnore={(id,ignore)=>setIgnored(prev=>{const next=new Set(prev);if(ignore)next.add(id);else next.delete(id);return next})} onEvidence={id=>selectBlock(id.split(":")[0])}/>:<ReviewReadout state={tracking?"pending":"unavailable"} status={tracking?"Evaluating saved revision":disabled?"Unavailable":"Not reviewed"}/>;
+ const {isBound,currentHash}=useReviewBinding(draft,dirty||!job?.result);
+ const exact=!!job?.result&&isBound(job.result);
+ const readout=job?.status==="committed"&&job.result?<ReviewReadout state="complete" result={job.result} currentRevision={{id:exact?draft.id+":"+draft.revision:"current-unsaved",hash:exact?currentHash??"":""}} source="hosted" receipt={run?.quote?.cost===0?"cached":"hosted-credit"} ignoredBlocks={ignored} onIgnore={(id,ignore)=>setIgnored(prev=>{const next=new Set(prev);if(ignore)next.add(id);else next.delete(id);return next})} onEvidence={id=>selectBlock(id.split(":")[0])}/>:<ReviewReadout state={tracking?"pending":"unavailable"} status={tracking?"Evaluating saved revision":disabled?"Unavailable":"Not reviewed"}/>;
  const ready=consent&&(!dirty||savedAccepted)&&(!jobMode||selected.size>0&&selected.size<=32);
  const footer=!owner?<Button type="button" onClick={signIn} disabled={!signIn}>Sign in for hosted reviews</Button>:run&&!terminal?<>
  {run.jobId&&job?.status==="reserved"?<Button type="button" variant="outline" onClick={()=>void cancel()}>Cancel review</Button>:null}
