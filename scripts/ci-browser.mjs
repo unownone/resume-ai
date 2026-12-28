@@ -17,15 +17,16 @@ const builtRequested=process.env.RESUME_BUILT_UI==="1";
 // browser suite; exercise that minified CSS as well as the dev server.
 // Local dev-only runs without dist retain their original behavior.
 const builtImportSuite="import-grouped-review-built-checks";
-if(!checks.length&&!builtRequested&&existsSync("dist/index.html"))suites.push(builtImportSuite);
-if(builtRequested||suites.includes(builtImportSuite)){
+const builtLensSuite="review-local-preview-built-checks";
+if(!checks.length&&!builtRequested&&existsSync("dist/index.html"))suites.push(builtImportSuite,builtLensSuite);
+if(builtRequested||suites.includes(builtImportSuite)||suites.includes(builtLensSuite)){
   if(!existsSync("dist/index.html"))throw Error("RESUME_BUILT_UI=1 requires npm run build first (from the same checkout).");
   if(builtRequested&&suites.some(check=>["guest-signin-checks","redux-workspace-checks","workspace-boot-checks","word-export-checks"].includes(check)))
     throw Error("Built UI mode cannot inject suite-specific VITE_FIREBASE_CONFIG at runtime; run auth-dependent owner suites in development mode.");
 }
 for (const suite of suites) {
-  const built=builtRequested||suite===builtImportSuite;
-  const check=suite===builtImportSuite?"import-grouped-review-checks":suite;
+  const built=builtRequested||suite===builtImportSuite||suite===builtLensSuite;
+  const check=suite===builtImportSuite?"import-grouped-review-checks":suite===builtLensSuite?"review-local-preview-checks":suite;
   if (!/^[a-z-]+$/.test(check)) throw new Error("Invalid check name");
   const dir = mkdtempSync(join(tmpdir(), "resume-ai-ui-"));
   const base = "http://127.0.0.1:" + port;
@@ -33,7 +34,7 @@ for (const suite of suites) {
     "node_modules/vite/bin/vite.js", ...(built?["preview"]:[]), "--host", "127.0.0.1",
     "--port", String(port), "--strictPort",
   ], { stdio: ["ignore", "pipe", "pipe"], env: {
-    ...process.env, RESUME_DB: join(dir, "resume.sqlite"), RESUME_VITE_CACHE: join(dir, "vite-cache"),
+    ...process.env, ...(built?{RESUME_BUILT_UI:"1"}:{}), RESUME_DB: join(dir, "resume.sqlite"), RESUME_VITE_CACHE: join(dir, "vite-cache"),
     ...(["guest-signin-checks", "redux-workspace-checks", "workspace-boot-checks"].includes(check) && {
       VITE_FIREBASE_CONFIG: JSON.stringify({
         apiKey: "synthetic-browser-only", appId: "synthetic-browser-only",
@@ -57,7 +58,7 @@ for (const suite of suites) {
     if (!ready) throw new Error(log || "Local demo did not start");
     optimizerReadyAtStart=existsSync(join(dir,"vite-cache","deps","_metadata.json"));
     const test = spawn(process.execPath, ["scripts/" + check + ".mjs"], {
-      stdio: "inherit", env: { ...process.env, BASE_URL: base },
+      stdio: "inherit", env: { ...process.env, ...(built?{RESUME_BUILT_UI:"1"}:{}), BASE_URL: base },
     });
     const [status, signal] = await once(test, "exit");
     if (status !== 0) {

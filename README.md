@@ -164,6 +164,8 @@ The approved working rubric measures general quality independently of an optiona
 
 ### Private review inspector (IKR-83)
 
-Review opens the free local evidence checker. **Import local result** previews a user-selected BYOK JSON result in memory. Scores are self-reported. The preview does not save, upload or spend a credit. Navigation requires matching evidence on the saved revision. Locked resumes remain read-only.
+Review opens the free local evidence checker. **Import local result** previews a user-selected BYOK JSON result in memory. Scores are self-reported. The preview does not save, upload or spend a credit. Navigation requires matching evidence on the saved revision. For job matches, independently confirm the original job description and criteria before navigating or saving privately. Only an explicit private save sends them for validation. Locked resumes remain read-only.
+
+The owner approved the compact matched-import, evidence suggestion and separate proposed/declared tag designs. This change covers matched imports. Deterministic suggestions are next, followed by owner-approved tags.
 
 Where hosted review is enabled, guests must consent to a trial cookie and sharing the visible draft before requesting a quote. Starting is a separate action and uses at most one trial. Signed-in owners can open **History** to inspect, compare or explicitly delete private results. Only compatible contexts produce deltas. Hosted activation still requires independent validation and a verified staging run.

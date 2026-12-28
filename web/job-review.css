@@ -41,3 +41,16 @@
 .review-history-item > .row { gap:6px; }
 .review-history-item small { color:var(--quiet); }
 .review-history-item [aria-pressed=true] { color:var(--accent); background:var(--tint); }
+
+.local-lens,.local-lens .lens-step,.lens-rows,.local-lens-save { display:grid; min-width:0; grid-template-columns:minmax(0,1fr); gap:12px; }
+.local-lens .lens-step,.local-lens-save { border-top:1px solid var(--border);padding-top:14px; }
+.local-lens h3 {font-size:1rem;}
+.lens-file,.lens-buttons,.local-lens .lens-choice {display:flex;align-items:center;gap:9px;min-width:0;white-space:normal;line-height:1.4;}
+.lens-file svg,.local-lens .lens-choice [role=checkbox] {flex-shrink:0;}
+.lens-file > div,.local-lens .lens-choice span {min-width:0;overflow-wrap:anywhere;text-transform:none;}
+.lens-buttons button:last-child {flex:1;}
+.local-lens textarea {min-width:0;width:100%;resize:vertical;max-height:28dvh;font-size:16px;}
+.lens-rows {max-height:32dvh;overflow:auto;padding:3px;overscroll-behavior:contain;}
+.local-lens .lens-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,138px);align-items:center;gap:8px;}
+.local-lens .lens-row > *,.local-lens select {min-width:0;max-width:100%;font-size:13px;}
+@media(max-width:360px){.local-lens .lens-row{grid-template-columns:minmax(0,1fr)}}
