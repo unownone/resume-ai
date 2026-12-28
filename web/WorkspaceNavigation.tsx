@@ -487,6 +487,7 @@ export function WorkspaceToolbar({
   document,
   primaryAction,
   secondaryAction,
+  reviewAction,
   shareActions = [],
 }: {
   portal?: HTMLElement | null;
@@ -504,6 +505,7 @@ export function WorkspaceToolbar({
   };
   primaryAction?: ReactNode;
   secondaryAction?: ReactNode;
+  reviewAction?: ReactNode;
   shareActions?: readonly WorkspaceMenuAction[];
 }) {
   const compactScreen = useMedia("(max-width: 1050px)");
@@ -582,6 +584,7 @@ export function WorkspaceToolbar({
           {secondaryAction && (
             <div className="workspace-secondary-action">{secondaryAction}</div>
           )}
+          {reviewAction}
           {shareActions.length > 0 && (
             <ActionMenu
               actions={shareActions}

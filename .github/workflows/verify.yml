@@ -36,6 +36,14 @@ jobs:
       - run: npm run test:browser
         env:
           CHROME: /usr/bin/google-chrome
+          REVIEW_SCREENSHOT_DIR: ${{ runner.temp }}/review-ui
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-ui-screenshots
+          path: ${{ runner.temp }}/review-ui/
+          if-no-files-found: ignore
+          retention-days: 7
   fidelity:
     name: Resume fidelity (synthetic)
     runs-on: ubuntu-24.04

@@ -37,6 +37,7 @@ interface ContentProps {
   toolbarHost: HTMLElement | null;
   styleHost: HTMLElement | null;
   mobilePreview: boolean;
+  reviewOpen?: boolean;
   collapsedGroups: ReadonlySet<string>;
   setCollapsedGroups: Dispatch<SetStateAction<Set<string>>>;
   setSelected: (id: string | null) => void;
@@ -50,7 +51,7 @@ interface ContentProps {
 }
 
 export function WorkspaceContent({
-  draft, section, selected, dirty, toolbarHost, styleHost, mobilePreview, collapsedGroups, setCollapsedGroups, setSelected,
+  draft, section, selected, dirty, toolbarHost, styleHost, mobilePreview, reviewOpen, collapsedGroups, setCollapsedGroups, setSelected,
   setDragging, show, edit, move, addNode, copyBlock, toast,
 }: ContentProps) {
   const [selection,setSelection]=useState<InlineSelection|null>(null);
@@ -66,7 +67,8 @@ export function WorkspaceContent({
   const activePath=selected?nodePath(draft.children,selected):[];
   const activeNode=activePath.length&&section?.id===activePath[0].id&&!activePath.slice(0,-1).some(n=>collapsedGroups.has(n.id))?activePath.at(-1):undefined;
   const selectedRange=selection&&activeNode?.id===selection.nodeId&&selection.from!==selection.to&&selection.element.isConnected&&selection.value.slice(selection.from,selection.to).trim()?selection:null;
-  const styleOpen=!!activeNode&&styleNode===activeNode.id&&!mobilePreview;
+  const styleOpen=!!activeNode&&styleNode===activeNode.id&&!mobilePreview&&!reviewOpen;
+  useEffect(()=>{if(reviewOpen)setStyleNode(null)},[reviewOpen]);
   function capture(next:InlineSelection) {
     setSelection(old=>old&&old.nodeId===next.nodeId&&old.element===next.element&&old.value===next.value&&old.from===next.from&&old.to===next.to&&old.fingerprint===next.fingerprint?old:next);
   }
@@ -101,7 +103,7 @@ export function WorkspaceContent({
   const toolbar=<><SelectionToolbar context={selectedRange?"Selected text":activeNode?itemLabel(activeNode.type):"Choose a block"}
     hint={selectedRange?String(selectedRange.to-selectedRange.from)+" characters":"Select text to format"} actions={formatting} blockActions={actionMenu}
     onStyle={()=>{if(!activeNode)return;const field=document.getElementById("field-"+activeNode.id);returnFocus.current=field?.isConnected?field:document.querySelector<HTMLElement>("[data-slot=editor-style-action]");setStyleNode(styleOpen?null:activeNode.id)}}
-    styleOpen={styleOpen} styleDisabled={!activeNode}/>
+    styleOpen={styleOpen} styleDisabled={!activeNode||reviewOpen}/>
     {prompt&&<div className="context-mark-prompt"><CompactField label={prompt.mark==="link"?"Link selected text":prompt.mark==="color"?"Color selected text":"Size selected text (pt)"} htmlFor={markInputId}>
       <Input id={markInputId} value={prompt.value} autoFocus type={prompt.mark==="size"?"number":"text"} min={prompt.mark==="size"?6:undefined} max={prompt.mark==="size"?60:undefined} step={prompt.mark==="size"?"any":undefined}
         onChange={e=>setMarkPrompt({...prompt,value:e.target.value})} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();applyPrompt()}if(e.key==="Escape")setMarkPrompt(null)}}/>
