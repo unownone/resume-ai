@@ -24,7 +24,7 @@ cp "$here"/{Dockerfile,entrypoint.sh,docx-native.sh} "$scratch/context/"
 platform="${DOCKER_PLATFORM:-linux/amd64}"
 docker build --platform "$platform" \
   --build-arg "NODE_IMAGE=${NODE_IMAGE:-node:24-bookworm-slim}" \
-  --build-arg "OS_IMAGE=${OS_IMAGE:-ubuntu:24.04}" \
+  --build-arg "OS_IMAGE=${OS_IMAGE:-debian:trixie}" \
   --tag "resume-ai-local:${actual:0:16}" "$scratch/context"
 if [[ $# == 0 ]]; then set -- focused; fi
 printf '%s\n' "$actual" > "$output/source-tree.txt"

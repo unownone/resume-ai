@@ -53,3 +53,43 @@ test("dense hypothetical role proposals equal full-review proof across edits, re
   assert.deepEqual(actual.filter(p=>p.kind==="role").map(p=>p.sourceId),expected);
  }
 });
+
+test("page-1 regular subtitle below header and above contact line is not proposed as a heading", async () => {
+  const { proposeRichPdfGroups } = await import("./pdf-group-review.ts");
+  const subRows = [
+    { sourceId: "s0", page: 1, kind: "paragraph" as const, observedFont: "Inter-Bold", runs: [{ text: "MIRA EXAMPLE" }] },
+    { sourceId: "s1", page: 1, kind: "paragraph" as const, observedFont: "Inter-Regular", runs: [{ text: "Platform Engineer" }] },
+    { sourceId: "s2", page: 1, kind: "paragraph" as const, observedFont: "Inter-Regular", runs: [{ text: "mira@example.test", link: { href: "mailto:mira@example.test", evidence: "exact-annotation-span" as const } }] },
+    { sourceId: "s3", page: 1, kind: "paragraph" as const, observedFont: "Inter-Bold", runs: [{ text: "Summary" }] },
+    { sourceId: "s4", page: 1, kind: "paragraph" as const, observedFont: "Inter-Regular", runs: [{ text: "Backend-focused engineer delivering dependable services." }] },
+    { sourceId: "s5", page: 1, kind: "paragraph" as const, observedFont: "Inter-Bold", runs: [{ text: "Experience" }] },
+    { sourceId: "s6", page: 1, kind: "paragraph" as const, observedFont: "Inter-Regular", runs: [{ text: "• Built dependable multitenant ingestion pipelines." }] },
+    { sourceId: "s7", page: 1, kind: "paragraph" as const, observedFont: "Inter-Regular", runs: [{ text: "• Reduced duplicate downstream writes by 35% in load tests." }] },
+    { sourceId: "s8", page: 1, kind: "paragraph" as const, observedFont: "Inter-Regular", runs: [{ text: "• Documented failure modes and rollback paths." }] },
+  ];
+  const subSource: PdfEvidence = {
+    evidence: { format: "pdf", rows: subRows },
+    pages: [{
+      page: 1, widthPt: 612, heightPt: 792, rotation: 0,
+      rows: [
+        { sourceId: "s0", bbox: [45, 36, 220, 60], measuredSizePt: 24.8 },
+        { sourceId: "s1", bbox: [45, 64, 160, 76], measuredSizePt: 12 },
+        { sourceId: "s2", bbox: [45, 80, 180, 90], measuredSizePt: 10 },
+        { sourceId: "s3", bbox: [45, 102, 110, 114], measuredSizePt: 12 },
+        { sourceId: "s4", bbox: [45, 124, 420, 134], measuredSizePt: 10 },
+        { sourceId: "s5", bbox: [45, 148, 125, 160], measuredSizePt: 12 },
+        { sourceId: "s6", bbox: [45, 170, 380, 180], measuredSizePt: 10 },
+        { sourceId: "s7", bbox: [45, 190, 380, 200], measuredSizePt: 10 },
+        { sourceId: "s8", bbox: [45, 210, 380, 220], measuredSizePt: 10 },
+      ],
+    }],
+    warnings: [],
+  };
+  for (const proposals of [proposePdfGroups(subSource, subSource.evidence), proposeRichPdfGroups(subSource, subSource.evidence)]) {
+    assert.equal(proposals.some(p => p.sourceId === "s1" && p.kind === "heading"), false);
+    assert.equal(proposals.find(p => p.sourceId === "s0")?.kind, "header");
+    assert.equal(proposals.find(p => p.sourceId === "s3")?.kind, "heading");
+    assert.equal(proposals.find(p => p.sourceId === "s5")?.kind, "experience-heading");
+  }
+});
+

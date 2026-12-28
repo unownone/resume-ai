@@ -5,6 +5,47 @@ type Kind=ImportEvidence["rows"][number]["kind"];
 type Proposal={sourceId:string;page:number;kind:Kind;reason:string;marker?:string};
 const text=(row:ImportEvidence["rows"][number])=>row.runs.map(r=>r.text).join("");
 const exact=(a:ImportEvidence["rows"][number],b:ImportEvidence["rows"][number])=>a.kind===b.kind&&a.page===b.page&&a.date===undefined&&JSON.stringify(a.runs)===JSON.stringify(b.runs);
+const experienceHeadingRe = /^(?:work |professional |relevant )?experience$/iu;
+const contactCueRe = /(?:@|mailto:|tel:|\+\d{1,3}[\s.-]?\d|\bgithub\b|\blinkedin\b|\bportfolio\b|\s[·|•]\s)/iu;
+const dateCellRe = /^(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+)?(?:19|20)\d{2}(?:\s*(?:[-–—]|\bto\b)\s*(?:(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+)?(?:19|20)\d{2}|Present|Current|Now))?$/iu;
+const boldFaceRe = /(?:bold|semibold|demibold|extrabold|black|heavy)/iu;
+const bulletStartRe = /^\s*([•◦▪‣⁃–*])\s+/u;
+
+function hasRuleUnder(source: PdfEvidence, pageNum: number, bbox: readonly number[], widthPt: number): boolean {
+  const pageVisual = source.visualEvidence?.pages.find(p => p.page === pageNum);
+  if (!pageVisual) return false;
+  return pageVisual.elements.some(e =>
+    e.kind === "rule" &&
+    Math.abs(e.bbox[1] - e.bbox[3]) <= 0.5 &&
+    e.bbox[2] - e.bbox[0] >= widthPt * 0.5 &&
+    e.bbox[1] >= bbox[3] - 1 &&
+    e.bbox[1] <= bbox[3] + 14,
+  );
+}
+
+function rowIsBold(source: PdfEvidence, row: ImportEvidence["rows"][number]): boolean {
+  const obs = row.observedFont ?? "";
+  if (boldFaceRe.test(obs)) return true;
+  const spans = source.visualEvidence?.rows[row.sourceId];
+  return !!spans?.length && spans.every(s => !s.text.trim() || boldFaceRe.test(s.faceName ?? ""));
+}
+
+function isHeaderSubtitle(
+  source: PdfEvidence,
+  page: PdfEvidence["pages"][number],
+  geometry: PdfEvidence["pages"][number]["rows"][number],
+  current: ImportEvidence["rows"][number],
+  nextRow: ImportEvidence["rows"][number] | undefined,
+  value: string,
+): boolean {
+  if (experienceHeadingRe.test(value)) return false;
+  if (hasRuleUnder(source, page.page, geometry.bbox, page.widthPt)) return false;
+  const hasFontEvidence = Boolean(current.observedFont || source.visualEvidence?.rows[current.sourceId]?.length);
+  const nonBold = hasFontEvidence && !rowIsBold(source, current);
+  const nextIsContact = Boolean(nextRow && (nextRow.runs.some(r => r.link) || contactCueRe.test(text(nextRow).trim())));
+  return nonBold || nextIsContact;
+}
+
 /** Simple visible clues only; preserve original reading order until a user reviews proposed roles. */
 export function proposePdfGroups(source:PdfEvidence,review:ImportEvidence):Proposal[]{
  if(review.format!=="pdf")return [];
@@ -18,6 +59,9 @@ export function proposePdfGroups(source:PdfEvidence,review:ImportEvidence):Propo
    const crowded=source.warnings.some(w=>w.page===page.page&&w.code==="multi_column_reading_order_requires_review");
    const sizes=page.rows.map(r=>r.measuredSizePt).filter((s):s is number=>s!==undefined&&s>=6&&s<=60).sort((a,b)=>a-b);
    const median=sizes[Math.floor(sizes.length/2)];
+   const firstRow=page.rows[0];
+   const hasPage1Header=page.page===1&&!crowded&&sizes.length>=3&&!!median&&
+     firstRow?.measuredSizePt!==undefined&&firstRow.bbox[1]<page.heightPt*.20&&firstRow.measuredSizePt>=median*1.5;
    for(const geometry of page.rows){
      const original=originals.get(geometry.sourceId);
      const current=currentRows.get(geometry.sourceId);
@@ -33,7 +77,11 @@ export function proposePdfGroups(source:PdfEvidence,review:ImportEvidence):Propo
        out.push({sourceId:current.sourceId,page:page.page,kind:"header",reason:"First top-area row with substantially larger measured type."});continue;
      }
      if(geometry.measuredSizePt>=median*1.15&&value.length<=60&&!/[.!?;:]$/u.test(value)&&geometry.bbox[0]<page.widthPt*.35){
-       const kind=/^(?:work |professional |relevant )?experience$/iu.test(value)?"experience-heading":"heading";
+       if(page.page===1&&geometry===page.rows[1]&&hasPage1Header){
+         const thirdRow=page.rows[2]?currentRows.get(page.rows[2].sourceId):undefined;
+         if(isHeaderSubtitle(source,page,geometry,current,thirdRow,value))continue;
+       }
+       const kind=experienceHeadingRe.test(value)?"experience-heading":"heading";
        out.push({sourceId:current.sourceId,page:page.page,kind,reason:"Short left-aligned label with larger measured type."});
      }
    }
@@ -56,24 +104,6 @@ export function applyPdfGroup(source:PdfEvidence,review:ImportEvidence,proposal:
  const selected=proposePdfGroups(source,review).find(p=>p.sourceId===proposal.sourceId&&p.kind===proposal.kind&&p.page===proposal.page&&p.marker===proposal.marker);
  if(!selected)throw Error("Source grouping proposal changed; review the new evidence.");
  return {...review,rows:review.rows.map(row=>row.sourceId!==selected.sourceId?row:({...row,kind:selected.kind,...(selected.marker?{runs:[{...row.runs[0],text:row.runs[0].text.slice(selected.marker.length)},...row.runs.slice(1)]}:{})}))};
-}
-
-const experienceHeadingRe = /^(?:work |professional |relevant )?experience$/iu;
-const contactCueRe = /(?:@|mailto:|tel:|\+\d{1,3}[\s.-]?\d|\bgithub\b|\blinkedin\b|\bportfolio\b|\s[·|•]\s)/iu;
-const dateCellRe = /^(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+)?(?:19|20)\d{2}(?:\s*(?:[-–—]|\bto\b)\s*(?:(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+)?(?:19|20)\d{2}|Present|Current|Now))?$/iu;
-const boldFaceRe = /(?:bold|semibold|demibold|extrabold|black|heavy)/iu;
-const bulletStartRe = /^\s*([•◦▪‣⁃–*])\s+/u;
-
-function hasRuleUnder(source: PdfEvidence, pageNum: number, bbox: readonly number[], widthPt: number): boolean {
-  const pageVisual = source.visualEvidence?.pages.find(p => p.page === pageNum);
-  if (!pageVisual) return false;
-  return pageVisual.elements.some(e =>
-    e.kind === "rule" &&
-    Math.abs(e.bbox[1] - e.bbox[3]) <= 0.5 &&
-    e.bbox[2] - e.bbox[0] >= widthPt * 0.5 &&
-    e.bbox[1] >= bbox[3] - 1 &&
-    e.bbox[1] <= bbox[3] + 14,
-  );
 }
 
 /**
@@ -125,12 +155,7 @@ export function proposeRichPdfGroups(
   for (let i = 0; i < allRows.length - 1; i++) {
     if (hasRightDate(i)) dateRowIds.add(allRows[i + 1].sourceId);
   }
-  const isBoldRow = (row: ImportEvidence["rows"][number]) => {
-    const obs = row.observedFont ?? "";
-    if (boldFaceRe.test(obs)) return true;
-    const spans = source.visualEvidence?.rows[row.sourceId];
-    return !!spans?.length && spans.every(s => !s.text.trim() || boldFaceRe.test(s.faceName ?? ""));
-  };
+  const isBoldRow = (row: ImportEvidence["rows"][number]) => rowIsBold(source, row);
   const bulletPrefixOf = (row: ImportEvidence["rows"][number]): string | undefined => {
     const first = row.runs[0];
     if (!first || first.link) return undefined;
@@ -176,6 +201,10 @@ export function proposeRichPdfGroups(
     const ruled = isBoldRow(row) && hasRuleUnder(source, page.page, g.bbox, page.widthPt);
     const allCaps = value.length >= 3 && value === value.toUpperCase() && /[A-Z]{3}/.test(value) && isBoldRow(row);
     if (value.length <= 60 && !/[.!?;:]$/u.test(value) && !hasRightDate(i) && g.bbox[0] < page.widthPt * 0.35 && (larger || ruled || allCaps)) {
+      if (page.page === 1 && i === 1 && assigned.get(allRows[0].sourceId) === "header" &&
+          isHeaderSubtitle(source, page, g, row, allRows[2], value)) {
+        continue;
+      }
       const kind: Kind = experienceHeadingRe.test(value) ? "experience-heading" : "heading";
       push(row, kind, larger ? "Short heading with larger measured type." : ruled ? "Bold heading with full-width rule underneath." : "Uppercase bold heading.");
     }
