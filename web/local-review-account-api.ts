@@ -13,6 +13,9 @@ const record=z.strictObject({
   createdAt:z.number().int().positive(),qualityScore:score,matchScore:score.nullable(),
 }).refine(x=>(x.lensHash===null)===(x.matchScore===null));
 export type LocalReviewRecord=z.infer<typeof record>;
+export async function localReviewAccountAvailable(transport:ReviewTransport) {
+  return z.strictObject({available:z.boolean()}).parse(await transport("local/availability",{})).available;
+}
 export async function saveLocalReview(transport:ReviewTransport,target:ReviewTarget,result:ReviewResult) {
   // Job-specific previews stay local until an independent confirmed lens UI exists.
   if(result.match!==null)throw Error("UNBOUND_JOB_LENS");

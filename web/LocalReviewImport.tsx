@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import { ReviewReadout } from "./ReviewReadout.tsx";
 import { LocalReviewHistory } from "./LocalReviewHistory.tsx";
-import { saveLocalReview, type LocalReviewRecord } from "./local-review-account-api.ts";
+import { localReviewAccountAvailable, saveLocalReview, type LocalReviewRecord } from "./local-review-account-api.ts";
 import type { ReviewTransport } from "./hosted-review-api.ts";
 import { useReviewBinding } from "./review-binding.ts";
 import {
@@ -34,18 +34,22 @@ export function LocalReviewImport({ draft, dirty, selectBlock, owner, transport 
   const [reading, setReading] = useState(false);
   const [saving,setSaving]=useState(false);
   const [saved,setSaved]=useState<LocalReviewRecord>();
+  const [availability,setAvailability]=useState<"unknown"|"checking"|"ready"|"unavailable">("unknown");
   const generation = useRef(0);
+  const availabilityGeneration=useRef(0);
   const input = useRef<HTMLInputElement>(null);
 
   useLayoutEffect(() => {
     generation.current++;
+    availabilityGeneration.current++;
     setReading(false);
     setSaving(false);
     setSaved(undefined);
+    setAvailability("unknown");
     setPreview(undefined);
     setError("");
     if (input.current) input.current.value = "";
-    return()=>{generation.current++};
+    return()=>{generation.current++;availabilityGeneration.current++};
   }, [owner,transport,draft.id, draft.revision, dirty, binding.currentHash]);
 
   async function choose(file?: File) {
@@ -107,7 +111,16 @@ export function LocalReviewImport({ draft, dirty, selectBlock, owner, transport 
   const verifiedCurrent = preview && binding.isBound(preview.imported.result);
   const canJump = !!verifiedCurrent && preview.jobBound && !dirty;
   const writable=(draft.lockMode??"unlocked")==="unlocked";
-  const canSave=Boolean(owner&&transport&&preview&&verifiedCurrent&&preview.jobBound&&writable&&!dirty&&!saved);
+  const canSave=Boolean(availability==="ready"&&owner&&transport&&preview&&verifiedCurrent&&preview.jobBound&&writable&&!dirty&&!saved);
+  async function checkAvailability(){
+    if(!owner||!transport||availability==="checking")return;
+    const token=availabilityGeneration.current;
+    setAvailability("checking");
+    try{
+      const ready=await localReviewAccountAvailable(transport);
+      if(token===availabilityGeneration.current)setAvailability(ready?"ready":"unavailable");
+    }catch{if(token===availabilityGeneration.current)setAvailability("unavailable")}
+  }
   async function save(){
     if(!canSave||saving||!preview||!transport)return;
     const token=++generation.current;
@@ -115,7 +128,8 @@ export function LocalReviewImport({ draft, dirty, selectBlock, owner, transport 
     try{
       const record=await saveLocalReview(transport,{id:draft.id,revision:draft.revision},preview.imported.result);
       if(token===generation.current)setSaved(record);
-    }catch{
+    }catch(reason){
+      if(token===generation.current&&reason instanceof Error&&reason.message==="LOCAL_REVIEW_STORAGE_DISABLED")setAvailability("unavailable");
       if(token===generation.current)setError("Could not save this local result. Check the current revision, lock and account, then try again.");
     }finally{if(token===generation.current)setSaving(false)}
   }
@@ -180,7 +194,7 @@ export function LocalReviewImport({ draft, dirty, selectBlock, owner, transport 
             Imported scores and claims are untrusted. They are shown as supplied
             and are not recalculated or authenticated. Only an explicit Save to account stores a private copy.
           </small>
-          {owner&&transport&&preview.jobBound&&<div className="row wrap">
+          {availability==="ready"&&owner&&transport&&preview.jobBound&&<div className="row wrap">
             <Button type="button" size="sm" disabled={!canSave||saving} onClick={()=>void save()}>{saving?"Saving…":saved?"Saved":"Save to account"}</Button>
             <small>No hosted credit used. Private copy only.</small>
           </div>}
@@ -204,7 +218,13 @@ export function LocalReviewImport({ draft, dirty, selectBlock, owner, transport 
           </Button>
         </>
       )}
-      {owner&&transport&&<LocalReviewHistory {...{draft,dirty,owner,transport,selectBlock}} onDeleted={id=>setSaved(old=>old?.id===id?undefined:old)}/>}
+      {owner&&transport&&availability!=="ready"&&<div className="stack">
+        <Button size="sm" variant="outline" type="button" disabled={availability==="checking"||reading||saving} onClick={()=>void checkAvailability()}>
+          {availability==="checking"?"Checking account storage…":availability==="unavailable"?"Check again":"Check account saving"}
+        </Button>
+        {availability==="unavailable"&&<small role="status">Account saving is unavailable. Local preview still works.</small>}
+      </div>}
+      {availability==="ready"&&owner&&transport&&<LocalReviewHistory {...{draft,dirty,owner,transport,selectBlock}} onDeleted={id=>setSaved(old=>old?.id===id?undefined:old)} onUnavailable={()=>setAvailability("unavailable")}/>}
     </section>
   );
 }

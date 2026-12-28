@@ -8,8 +8,8 @@ import { useReviewBinding } from "./review-binding.ts";
 import { ReviewReadout } from "./ReviewReadout.tsx";
 
 /** Explicitly opened private sidecar list; offline preview never calls it. */
-export function LocalReviewHistory({draft,dirty,owner,transport,selectBlock,onDeleted}:{
-  draft:ResumeDraft;dirty:boolean;owner:string;transport:ReviewTransport;selectBlock:(id:string)=>void;onDeleted:(id:string)=>void;
+export function LocalReviewHistory({draft,dirty,owner,transport,selectBlock,onDeleted,onUnavailable}:{
+  draft:ResumeDraft;dirty:boolean;owner:string;transport:ReviewTransport;selectBlock:(id:string)=>void;onDeleted:(id:string)=>void;onUnavailable:()=>void;
 }) {
   const [items,setItems]=useState<LocalReviewRecord[]|null>(null),[selected,setSelected]=useState<{id:string;result:ReviewResult}|null>(null);
   const [confirm,setConfirm]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
@@ -24,7 +24,7 @@ export function LocalReviewHistory({draft,dirty,owner,transport,selectBlock,onDe
     const token=scope.current;
     const live=()=>scope.current===token;
     setBusy(true);setError("");
-    try{await task(live)}catch{if(live())setError("Could not verify the saved local review. Refresh or try again.")}
+    try{await task(live)}catch(reason){if(live()){if(reason instanceof Error&&reason.message==="LOCAL_REVIEW_STORAGE_DISABLED")onUnavailable();else setError("Could not verify the saved local review. Refresh or try again.")}}
     finally{if(live())setBusy(false)}
   }
   const open=()=>action(async live=>{const data=await listLocalReviews(transport,draft.id);if(live()){setItems(data);setSelected(null);setConfirm(null)}});

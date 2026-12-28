@@ -89,6 +89,24 @@ test("stale and locked writes fail closed; historical reads remain available; dr
   await f.ops("remove",{collection:"drafts",id:u.id});
   assert.equal(await count(db,"local_review_results"),0);
 });
+test("unapplied or incomplete migration makes account storage unavailable without accepting writes",async()=>{
+  const db=database(),f=await fixture(db,"owner-a");
+  let checked=await call(db,"owner-a","availability",{});
+  assert.deepEqual(await checked.json(),{available:true});
+  // Simulate partially applied D1 migration in a disposable SQLite only.
+  db.exec("DROP TRIGGER delete_revision_local_reviews");
+  checked=await call(db,"owner-a","availability",{});
+  assert.deepEqual(await checked.json(),{available:false});
+  for(const [action,body] of [["import",f.body],["list",{draftId:f.target.id}],["get",{draftId:f.target.id,id:"lr_00000000-0000-4000-8000-000000000001"}],["delete",{target:f.target,id:"lr_00000000-0000-4000-8000-000000000001",confirm:true}]]) {
+    const response=await call(db,"owner-a",action,body);
+    assert.equal(response.status,503);
+    assert.deepEqual(await response.json(),{error:"LOCAL_REVIEW_STORAGE_DISABLED"});
+  }
+  assert.equal(await count(db,"local_review_results"),0);
+  db.exec("DROP TABLE local_review_results");
+  assert.deepEqual(await (await call(db,"owner-a","availability",{})).json(),{available:false});
+  assert.equal((await call(db,"","availability",{})).status,401);
+});
 test("HTTP worker route is owner-auth only and remains independent of dark hosted gate",async()=>{
   const db=database(),f=await fixture(db,"demo");
   assert.equal((await handle(request("import",f.body),{DB:db},true)).status,401);

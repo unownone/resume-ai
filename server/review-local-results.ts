@@ -87,6 +87,22 @@ function metadata(row: Row, result: ReviewResult) {
     rubricVersion:result.rubricVersion, parserVersion:result.parserVersion, createdAt:row.created_at, qualityScore:result.quality.score, matchScore:result.match?.score??null };
 }
 
+/** Read-only deployment readiness probe. Neither a Worker deployment nor its
+ * automatic base schema initialization applies numbered D1 migrations. Require
+ * the whole sidecar migration (including cleanup trigger) before offering a
+ * write or read control; an incomplete migration fails closed. */
+export async function localReviewStorageReady(db: ResumeDatabase): Promise<boolean> {
+  try {
+    const objects=await db.prepare(`SELECT count(*) n FROM sqlite_master WHERE
+      (type='table' AND name='local_review_results') OR
+      (type='index' AND name='local_review_results_owner') OR
+      (type='trigger' AND name='delete_revision_local_reviews')`).first<{n:number}>();
+    if(objects?.n!==3)return false;
+    await db.prepare("SELECT id,uid,draft_id,revision,result_digest,revision_hash,lens_hash,result_json,created_at FROM local_review_results LIMIT 0").all();
+    return true;
+  } catch { return false; }
+}
+
 /** Independent, Firebase-owner-only review sidecar. No hosted evaluator or
  * usage ledger dependency: a local save remains free even when hosted is off. */
 export async function localReviewRoute(req: Request, db: ResumeDatabase, uid: string): Promise<Response> {
@@ -96,6 +112,12 @@ export async function localReviewRoute(req: Request, db: ResumeDatabase, uid: st
   try {
     const body=await readBody(req);
     const action=new URL(req.url).pathname.slice("/api/reviews/local/".length);
+    const ready=await localReviewStorageReady(db);
+    if(action==="availability") {
+      z.strictObject({}).parse(body);
+      return respond({available:ready});
+    }
+    if(!ready)return failure("LOCAL_REVIEW_STORAGE_DISABLED",503);
     if(action==="import") {
       const args=saveInput.parse(body);
       await requireWritable(db,uid,args.target);

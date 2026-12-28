@@ -101,6 +101,20 @@ try {
   assert.equal(await jump.count(), 0);
   assert.deepEqual(calls, []);
   console.log("Offline BYOK preview, stale digest rejection, evidence and clear passed without review requests.");
+  await page.unroute("**/api/reviews/**");
+  const unavailableCalls=[];
+  await page.route("**/api/reviews/**",route=>{
+    unavailableCalls.push(new URL(route.request().url()).pathname);
+    assert.equal(unavailableCalls.at(-1),"/api/reviews/local/availability");
+    return route.fulfill({json:{available:false}});
+  });
+  await upload(result);
+  await page.getByText("Local BYOK · untrusted import",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Check account saving"}).click();
+  await page.getByText("Account saving is unavailable. Local preview still works.",{exact:true}).waitFor();
+  assert.equal(await page.getByRole("button",{name:"Save to account",exact:true}).count(),0);
+  assert.equal(await page.getByRole("button",{name:"Saved local reviews",exact:true}).count(),0);
+  assert.deepEqual(unavailableCalls,["/api/reviews/local/availability"]);
   await page.close();
   for(const width of [1280,390,320]){
     const account=await browser.newPage({viewport:{width,height:900},reducedMotion:"reduce"});
@@ -116,9 +130,12 @@ try {
     assert.deepEqual(writes,[],"Preview must not send anything");
     const panel=account.getByRole(width<768?"dialog":"complementary",{name:"Resume review"});
     assert.equal(await panel.locator('[data-slot="inspector-body"]').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+    assert.equal(await panel.getByRole("button",{name:"Save to account",exact:true}).count(),0);
+    assert.equal(await panel.getByRole("button",{name:"Saved local reviews",exact:true}).count(),0);
+    await panel.getByRole("button",{name:"Check account saving",exact:true}).click();
     await panel.getByRole("button",{name:"Save to account",exact:true}).click();
     await panel.getByText("Saved to account",{exact:true}).waitFor();
-    assert.deepEqual(writes,["/api/reviews/local/import"]);
+    assert.deepEqual(writes,["/api/reviews/local/availability","/api/reviews/local/import"]);
     await panel.getByRole("button",{name:"Saved local reviews",exact:true}).click();
     await panel.getByText("Local BYOK · self-reported",{exact:true}).waitFor();
     await panel.getByRole("button",{name:"Open local result",exact:true}).click();
@@ -127,7 +144,7 @@ try {
     await panel.getByRole("group",{name:"Confirm local review deletion"}).getByRole("button",{name:"Delete saved result"}).click();
     await panel.getByText("No saved local reviews for this resume.",{exact:true}).waitFor();
     assert.equal(await panel.getByRole("button",{name:"Save to account",exact:true}).isEnabled(),true);
-    assert.deepEqual(writes,["/api/reviews/local/import","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/local/delete"]);
+    assert.deepEqual(writes,["/api/reviews/local/availability","/api/reviews/local/import","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/local/delete"]);
     await account.close();
     console.log("Explicit local account save/read/delete passed at "+width+"px with no hosted review calls");
   }
