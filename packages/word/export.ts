@@ -844,6 +844,7 @@ function planResumeDocx(draft: DocxDraft,historicalAssets?:HistoricalWordAssets,
   }else{
     tab=bodyWidth;hasVisibleParagraph=Boolean(picture&&firstHeader<0);
     reviewedLeading=nativeAnchorLeading;
+    reviewedBodyFlow=Boolean(anchor)&&!picture&&!design.flowPlan&&!design.layout;
     beginInlineRegion(draft.children,!picture&&!design.flowPlan&&!design.layout);
     body=(!picture ? renderNodes(draft.children,design,undefined,{}) : firstHeader<0
       ? picture+renderNodes(draft.children,design,undefined,{})
