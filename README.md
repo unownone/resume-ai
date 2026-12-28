@@ -102,7 +102,7 @@ npm run dev
 
 Open the loopback URL printed by Vite. The local development server uses a shared fictional account and `local.sqlite`; keep it on localhost and never use real candidate data in this mode. Set `RESUME_DB` to an isolated SQLite file for a fresh demo.
 
-The lockfile verifies the vendored Destiny package archive; no GitHub Packages credentials are needed. UI theme styles are scoped separately from document typography and printed pages.
+The lockfile pins and verifies the public npm Destiny package; no registry credentials are needed. UI theme styles are scoped separately from document typography and printed pages.
 
 <details>
 <summary>Deploy your own instance</summary>
@@ -152,7 +152,7 @@ Resume AI is part of a set of independent tools from [ikr.one](https://ikr.one/)
 
 ## License
 
-Original Resume AI code and the original bundled Destiny code are licensed under [Apache-2.0](LICENSE). Third-party assets retain their respective licenses; see [NOTICE](NOTICE).
+Original Resume AI code is licensed under [Apache-2.0](LICENSE). Third-party assets retain their respective licenses; see [NOTICE](NOTICE).
 
 Made with love by [ikr.one](https://ikr.one/).
 

@@ -4,13 +4,13 @@ Status: Proposal for approval (IKR-76 Phase 3, branch `learn-hub`). Review along
 
 ## Design principles
 
-- Reuse the approved **Destiny Paper** scheme from `@unownone/destiny` (`vendor/unownone-destiny-1.5.0.tgz`) so moving from Learn into the Resume AI editor feels like one product, while giving articles a calm reading rhythm borrowed from `ikr.one/blogs/`.
+- Reuse the approved **Destiny Paper** scheme from `@unownone/destiny` (version 1.5.0 at the time of this study) so moving from Learn into the Resume AI editor feels like one product, while giving articles a calm reading rhythm borrowed from `ikr.one/blogs/`.
 - No card wall, no newsletter popups, no cookie banners, no signup gates for reading or guest editing.
 - Keep synthetic resume paper strictly isolated from application UI chrome (matching `vite.config.ts`'s `@scope (.destiny) to (.resume-sheet)` rule and `docs/design/system.md`).
 
 ## Exact Destiny Paper tokens
 
-Extracted verbatim from `vendor/unownone-destiny-1.5.0.tgz` (`package/dist/style.css`):
+Extracted verbatim from the historical Destiny 1.5.0 archive (`package/dist/style.css`):
 
 | Token | Light (`:scope`) | Dark (`:scope.dark`) | Role |
 | --- | --- | --- | --- |

@@ -1,6 +1,6 @@
 # Resume AI local Docker verification
 
-This is a standalone test harness for **unownone/resume-ai only**. It does not modify, push or deploy a worktree. It uses committed source snapshots, checks their exact SHA-256 tree, and stages only package manifests/vendor archive/Python lock plus harness into a Docker build context. Runtime mounts only the source tar (read-only) and results directory; no host home, Docker socket, Git credentials, npm credentials, real resumes, or production endpoints. No privileged mode. Container tests are network-isolated, with the app's fixture-only loopback server. Failures remain failures instead of loosening thresholds.
+This is a standalone test harness for **unownone/resume-ai only**. It does not modify, push or deploy a worktree. It uses committed source snapshots, checks their exact SHA-256 tree, and stages only package manifests/Python lock plus harness into a Docker build context. Runtime mounts only the source tar (read-only) and results directory; no host home, Docker socket, Git credentials, npm credentials, real resumes, or production endpoints. No privileged mode. Container tests are network-isolated, with the app's fixture-only loopback server. Failures remain failures instead of loosening thresholds.
 
 ## Requirements
 

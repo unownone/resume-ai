@@ -13,7 +13,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && python3 -m venv /opt/venv
 WORKDIR /opt/deps
 COPY package.json package-lock.json ./
-COPY vendor/ vendor/
 COPY fidelity-requirements.txt ./
 RUN npm ci --no-audit --no-fund && python -m pip install --no-cache-dir -r fidelity-requirements.txt \
     && node node_modules/playwright-core/cli.js install --with-deps chromium \
