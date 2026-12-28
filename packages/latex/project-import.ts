@@ -16,7 +16,7 @@ import {portableFlowCommands,validPortableFlowDimensions,portablePanelCommands,v
 
 import { defaultFontName, pdfSupportedFamily } from "../fonts/catalog.ts";
 import { safeHref, hasLinkedInlineSpaceContext } from "../domain/rich-text.ts";
-import { staticTexTypography, type StaticTexTypography, type TexSourceRowTypography } from "./static-typography.ts";
+import { literalSourceFont, literalSourceSize, staticTexTypography, type StaticTexTypography, type TexSourceRowTypography } from "./static-typography.ts";
 
 export interface TexProjectIssue {
   kind: "missing-content" | "missing-asset" | "unsupported";
@@ -494,7 +494,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
     function layoutNotice(index:number){
       previousBoundary=undefined;
       if(layoutReported)return;layoutReported=true;
-      report(index,"unsupported","Explicit TeX typography and positioning not applied · review hierarchy and layout");
+      report(index,"unsupported","Explicit TeX typography and positioning not applied where unverified · review hierarchy and layout");
     }
     const environmentStack: {name:string;index:number;listProof?:boolean;items?:number;beginOffset?:number;entranceRole?:string;entranceParagraph?:string;firstBoundary?:boolean;markerColor?:string;minipageZero?:boolean}[]=[];
     const minipageScope=():boolean|undefined=>{const scopes=environmentStack.filter(s=>s.name==="minipage");return scopes.length?inheritedMinipage!==false&&scopes.every(s=>s.minipageZero===true):inheritedMinipage;};
@@ -1097,7 +1097,9 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           continue;
         }
         if(cmd==="fontspec"||cmd==="setmainfont"||cmd==="setsansfont"||cmd==="setmonofont"){
-          const g=requireArg();font(index,value(g).trim(),option?value(option):undefined);marks.sourceFont=undefined;layoutNotice(index);continue;
+          const g=requireArg();font(index,value(g).trim(),option?value(option):undefined);
+          marks.sourceFont=cmd==="fontspec"&&!option&&staticSource?.literalInline?literalSourceFont(value(g).trim()):undefined;
+          if(!marks.sourceFont)layoutNotice(index);else previousBoundary=undefined;continue;
         }
         if(cmd==="hfill"||cmd==="quad"||cmd==="qquad"){
           // Literal standard article quad is one/two current font em.
@@ -1155,6 +1157,15 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
           }
           layoutNotice(index);continue;
         }
+        if(cmd==="fontsize"){
+          const a=requireArg(),b=requireArg();
+          const selection=/^\s*\\selectfont(?![A-Za-z])/.exec(source.slice(i,end));
+          const size=!option&&selection&&staticSource?.literalInline&&/^[0-9]{1,3}(?:\.[0-9]{1,5})?\s*(?:pt|bp|mm|cm|in)$/.test(value(b).trim())?literalSourceSize(value(a)):undefined;
+          marks.sourceSize=size;marks.sourceLeading=undefined;previousBoundary=undefined;
+          if(size!==undefined&&selection)i+=selection[0].length;
+          else layoutNotice(index);
+          continue;
+        }
         if(Object.hasOwn(layoutArguments,cmd)){
           layoutNotice(index);
           for(let n=0;n<layoutArguments[cmd];n++)requireArg();
@@ -1163,7 +1174,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
         }
         if(layoutWords.has(cmd)){
           const observed=staticSource?.size(cmd);
-          if(observed){marks.sourceSize=observed.size;marks.sourceLeading=observed.lineHeight;}else previousBoundary=undefined;
+          if(observed){marks.sourceSize=observed.size;marks.sourceLeading=observed.lineHeight;}else {previousBoundary=undefined;if(/^(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)$/.test(cmd)){marks.sourceSize=undefined;marks.sourceLeading=undefined;}}
           while(i<end&&/[ \t]/.test(source[i]))i++;continue;}
         if(cmd==="rule"&&option){
           // Bounded zero-width font-metric edge of the portable writer. Its
@@ -1210,7 +1221,7 @@ export function parseTexProject(files: ReadonlyMap<string, Uint8Array>, requeste
   const paperWarning=(!declaredPaper&&(paperHints.size>0||paperAmbiguous))
     ?"TeX paper declaration is unsupported or conflicting; keep the current paper until reviewed.":undefined;
   const sourceFlow=issues.some(issue=>issue.kind==="missing-content")?undefined:proveTexSourceFlow(flowEvents,sources,[...reachableDeclarations.values()],expandedNodes,declaredPaper,staticSource?.margins,standardMinipageZero?staticSource:undefined,literalInputSites,file=>files.has(file)?decoder.decode(files.get(file)!):undefined);
-  return { entries, entry, nodes, issues, declaredPaper, paperWarning, sourceTypography, sourceFlow, sourceDesign:staticSource?{font:staticSource.mainFont,size:staticSource.baseSize,...(declaredPaper?staticSource.margins:{}),...(staticSource.ink?.linkColor&&staticSource.ink.underlineLinks===false?{linkStyle:{color:staticSource.ink.linkColor,underlineLinks:false as const}}:{})}:undefined };
+  return { entries, entry, nodes, issues, declaredPaper, paperWarning, sourceTypography, sourceFlow, sourceDesign:staticSource?{font:staticSource.declaredFont??staticSource.mainFont,size:staticSource.declaredSize??staticSource.baseSize,...(declaredPaper?(staticSource.declaredMargins??staticSource.margins):{}),...(staticSource.ink?.linkColor&&staticSource.ink.underlineLinks===false?{linkStyle:{color:staticSource.ink.linkColor,underlineLinks:false as const}}:{})}:undefined };
 }
 
 /** Read a bounded UTF-8 ZIP in memory. Only stored/deflated regular files. */

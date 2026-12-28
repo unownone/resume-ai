@@ -99,3 +99,32 @@ test('verified authored minipage justification is explicitly reviewed on ordinar
  const changed=structuredClone(review);changed.rows[1].runs[0].text='Changed prose';
  assert.equal(proposeTexTypography(source,changed,s.provenance,s.children,'A4').rows.length,0);
 });
+
+test("literal writer source passes browser import and reviewed editable draft projection without default font or margins",async()=>{
+ const {latex}=await import("../packages/latex/index.ts");
+ const original=latex({design:{font:"Inter",size:10,gap:7,margin:6,color:"#982020",align:"left",paper:"A4"},children:[
+   {id:"h",type:"header",text:"Sample Person"},{id:"p",type:"paragraph",text:"Ordinary evidence"},
+   {id:"s",type:"paragraph",text:"Styled evidence",style:{font:"Raleway",size:11}}]});
+ // The reviewed proof comes from the actual TeX declarations, not the writer
+ // profile comment (which can be modified independently of the document).
+ const text=original.replace(/^% resume-ai\/design-v1.*$/m,'% resume-ai/design-v1 {"font":"False family","size":19,"margin":35}');
+ const b=new TextEncoder().encode(text);
+ const parsed=await prepareTexImport({name:"source.tex",size:b.length,arrayBuffer:async()=>b.buffer});
+ assert(parsed.evidence&&parsed.sourceTypography);
+ const source={...parsed,evidence:parsed.evidence,sourceTypography:parsed.sourceTypography};
+ const stage=stageImport(source.evidence);
+ const proposal=proposeTexTypography(source,source.evidence,stage.provenance,stage.children,"A4");
+ const design={font:"Noto Sans",size:12,margin:20,...proposal.design,...proposal.margins,paper:"A4"};
+ const children=applyTexTypography(stage.children,proposal);
+ const flat=(nodes:typeof children):typeof children=>nodes.flatMap(n=>[n,...flat(n.children??[])]);
+ assert.equal(design.font,"Inter");
+ assert.equal(design.marginTop,6);assert.equal(design.marginRight,6);assert.equal(design.marginBottom,6);assert.equal(design.marginLeft,6);
+ assert.equal(proposal.design.size,undefined,"no explicit global class size");
+ const body=flat(children).find(n=>n.text==="Ordinary evidence")!;
+ assert.equal(body.typography?.font,"Inter");assert.equal(body.typography?.size,10);
+ const styled=flat(children).find(n=>n.text==="Styled evidence")!;
+ assert.equal(styled.typography?.font,"Raleway");assert.equal(styled.typography?.size,11);
+ assert.equal(body.typography?.lineHeight,undefined,"no native leading inferred");
+ assert(parsed.issues.some(i=>i.message.includes("Explicit TeX typography and positioning")));
+ assert.equal(proposal.pitches.length,0);
+});
