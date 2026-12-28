@@ -59,6 +59,7 @@ export function OwnerReviewReadout({owner,transport,draft,dirty,review,active=tr
     }finally{if(token===generation.current){inFlight.current=false;setBusy(false)}}
   }
   return <ReviewReadout {...props} ignoredEvidence={new Set([...items].filter(([,i])=>i.ignored).map(([key])=>key))}
+    tagAccount={active&&owner&&transport&&targetMatches&&!dirty?{owner,transport,target:{id:draft.id,revision},review,writable:(draft.lockMode??"unlocked")==="unlocked"&&draft.revision===revision}:undefined}
     dismissedSuggestions={new Set([...suggestions.keys()].filter(id=>items.get(id)?.ignored))}
     onDismiss={writable?(s,ignored)=>void change(s.span,ignored,s.id):undefined}
     onIgnore={writable?(span,ignored)=>void change(span,ignored):undefined} feedbackBusy={busy} feedbackNote={note}/>;

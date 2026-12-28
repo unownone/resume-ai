@@ -22,14 +22,17 @@ assert(workspace.ok);
 const {
   drafts: [draft],
 } = await workspace.json();
+const seededBullet = "Built a shared library of accessible forms and navigation patterns.";
 const walk = (nodes) => nodes.flatMap((n) => [n, ...walk(n.children ?? [])]);
 const node = walk(draft.children).find(
-  (n) => n.type === "bullet" && n.text.trim(),
+  (n) => n.type === "bullet" && n.text === seededBullet,
 );
-const midpoint=Math.floor(node.text.length/2);assert(midpoint>0);
+assert(node, "Expected the seeded fictional evidence bullet");
+const midpoint = seededBullet.indexOf("forms") + "forms".length;
+assert(midpoint > 0);
 const spans=[
-  {blockId:node.id,start:0,end:midpoint,quote:node.text.slice(0,midpoint)},
-  {blockId:node.id,start:midpoint,end:node.text.length,quote:node.text.slice(midpoint)}
+  {blockId:node.id,start:0,end:midpoint,quote:seededBullet.slice(0,midpoint)},
+  {blockId:node.id,start:midpoint,end:seededBullet.length,quote:seededBullet.slice(midpoint)}
 ];
 const result = await reviewResume(
   {
@@ -175,7 +178,8 @@ try {
   for(const width of [1280,390,320]){
     const account=await browser.newPage({viewport:{width,height:900},reducedMotion:"reduce"});
     const writes=[];
-    account.on("request",r=>{if(new URL(r.url()).pathname.startsWith("/api/reviews/"))writes.push(new URL(r.url()).pathname)});
+    const tagCalls=[];
+    account.on("request",r=>{const url=new URL(r.url());if(url.pathname==="/api/reviews/feedback/tags")tagCalls.push({method:r.method(),path:url.pathname});else if(url.pathname.startsWith("/api/reviews/"))writes.push(url.pathname)});
     await account.goto(new URL("/resumes/"+draft.id,base).href);
     await account.getByRole("button",{name:"Review",exact:true}).click();
     await account.getByRole("button",{name:"Import local result"}).click();
@@ -196,6 +200,37 @@ try {
     await panel.getByText("Local BYOK · self-reported",{exact:true}).waitFor();
     await panel.getByRole("button",{name:"Open local result",exact:true}).click();
     const savedRegion=panel.getByRole("region",{name:"Saved local reviews"});
+    const skillsTargets=savedRegion.getByRole("button",{name:"Skills and targets",exact:true});
+    await skillsTargets.waitFor();
+    assert.deepEqual(tagCalls,[],"Tags load only when their accordion is opened");
+    await skillsTargets.click();
+    const tagCard=savedRegion.locator(".review-tags");
+    await tagCard.getByText("Suggested skill",{exact:true}).waitFor();
+    await tagCard.getByText(spans[0].quote,{exact:true}).waitFor();
+    await tagCard.getByText("Accessibility",{exact:true}).waitFor();
+    assert.deepEqual(tagCalls,[{method:"POST",path:"/api/reviews/feedback/tags"}],"Opening the accordion loads tags once");
+    await savedRegion.getByRole("button",{name:"Approve",exact:true}).click();
+    await savedRegion.getByText("Approved skill",{exact:true}).waitFor();
+    await savedRegion.getByRole("button",{name:"Undo approval",exact:true}).click();
+    await savedRegion.getByRole("button",{name:"Dismiss",exact:true}).click();
+    await savedRegion.getByRole("button",{name:"Restore skill",exact:true}).waitFor();
+    await savedRegion.getByRole("button",{name:"Restore skill",exact:true}).click();
+    await savedRegion.getByRole("button",{name:"Dismiss",exact:true}).waitFor();
+    await savedRegion.getByRole("button",{name:"Edit targets",exact:true}).click();
+    const targetsInput=savedRegion.getByRole("textbox",{name:"My targets"});
+    await targetsInput.fill("Product design, Senior");
+    await savedRegion.getByRole("button",{name:"Save targets",exact:true}).click();
+    await savedRegion.getByRole("button",{name:"Edit targets",exact:true}).waitFor();
+    await savedRegion.getByRole("button",{name:"Refresh saved reviews"}).click();
+    await savedRegion.getByRole("button",{name:"Open local result",exact:true}).click();
+    await savedRegion.getByRole("button",{name:"Skills and targets",exact:true}).click();
+    await savedRegion.getByText("Product design",{exact:true}).waitFor();
+    await savedRegion.getByText("Senior",{exact:true}).waitFor();
+    await tagCard.scrollIntoViewIfNeeded();
+    assert.equal(await panel.locator('[data-slot="inspector-body"]').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+    if(process.env.REVIEW_SCREENSHOT_DIR)await account.screenshot({path:join(process.env.REVIEW_SCREENSHOT_DIR,`owner-skills-targets-${width}.png`),animations:"disabled"});
+    assert.equal(tagCalls.length,7,"List, approve, undo, dismiss, restore, target save, and reopen each load current state");
+    assert.ok(tagCalls.every(call=>call.method==="POST"&&call.path==="/api/reviews/feedback/tags"));
     const suggestions=savedRegion.getByRole("button",{name:"Suggestions (2)"});
     await suggestions.click();
     const viewEvidence=savedRegion.getByRole("button",{name:"View evidence",exact:true});
@@ -238,7 +273,12 @@ try {
     await panel.getByRole("group",{name:"Confirm local review deletion"}).getByRole("button",{name:"Delete saved result"}).click();
     await panel.getByText("No saved local reviews for this resume.",{exact:true}).waitFor();
     assert.equal(await panel.getByRole("button",{name:"Save to account",exact:true}).isEnabled(),true);
-    assert.deepEqual(writes,["/api/reviews/local/availability","/api/reviews/local/import","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/feedback/list","/api/reviews/feedback/action","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/feedback/list","/api/reviews/feedback/action","/api/reviews/feedback/action","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/feedback/list","/api/reviews/feedback/action","/api/reviews/local/delete"]);
+    await savedRegion.getByRole("button",{name:"My targets",exact:true}).click();
+    await savedRegion.getByText("Product design",{exact:true}).waitFor();
+    await savedRegion.getByText("Senior",{exact:true}).waitFor();
+    assert.equal(await savedRegion.getByText("Approved skill",{exact:true}).count(),0);
+    assert.equal(tagCalls.length,8);
+    assert.deepEqual(writes,["/api/reviews/local/availability","/api/reviews/local/import","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/feedback/list","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/feedback/list","/api/reviews/feedback/action","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/feedback/list","/api/reviews/feedback/action","/api/reviews/feedback/action","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/feedback/list","/api/reviews/feedback/action","/api/reviews/local/delete"]);
     await account.close();
     console.log("Explicit local account save/read/exact evidence ignore/restore/delete passed at "+width+"px with no hosted review calls");
   }
@@ -329,6 +369,16 @@ try {
     assert.deepEqual(requests, ["/api/reviews/local/availability", "/api/reviews/local/import"]);
     }
     await matched.getByRole("button", { name: "Review scores and evidence" }).click();
+    await matched.getByRole("button",{name:"Skills and targets",exact:true}).click();
+    const guestTags=matched.locator(".review-tags");
+    await guestTags.getByText("Accessibility",{exact:true}).waitFor();
+    await guestTags.getByText("Suggested skill",{exact:true}).waitFor();
+    await guestTags.getByText(spans[0].quote,{exact:true}).waitFor();
+    if(process.env.REVIEW_SCREENSHOT_DIR)await matched.screenshot({path:join(process.env.REVIEW_SCREENSHOT_DIR,`guest-skills-targets-${width}.png`),animations:"disabled"});
+    assert.equal(await matched.getByRole("button",{name:"Edit targets",exact:true}).count(),0,"Guest view has no private target editor");
+    assert.equal(await matched.getByText("My targets",{exact:true}).count(),0,"Guest view does not expose saved owner targets");
+    assert.equal(await matched.getByRole("button",{name:"Approve",exact:true}).count(),0,"Guest view has no tag write controls");
+    assert.equal(await matched.getByRole("button",{name:"Dismiss",exact:true}).count(),0,"Guest view has no tag write controls");
     await matched.getByRole("button",{name:"Suggestions (2)"}).click();
     assert.equal(await matched.getByRole("button",{name:"View evidence",exact:true}).count(),2);
     const views=matched.getByRole("button",{name:"View evidence",exact:true});

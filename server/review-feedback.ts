@@ -22,7 +22,7 @@ const actionInput=base.extend({span:location,suggestionId:suggestionId.optional(
 const MAX_EVENTS_REVIEW=512,MAX_EVENTS_OWNER=10_000;
 const respond=(body:unknown,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
 const fail=(error:string,status:number)=>respond({error},status);
-async function digest(s:string){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))),n=>n.toString(16).padStart(2,"0")).join("")}
+export async function digest(s:string){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))),n=>n.toString(16).padStart(2,"0")).join("")}
 async function bodyOf(req:Request){
   const reader=req.body?.getReader();if(!reader)throw Error("INVALID_INPUT");
   const decoder=new TextDecoder("utf-8",{fatal:true});let text="",size=0;
@@ -47,13 +47,13 @@ type Event={event_id:string;span_key:string;action:"ignore"|"restore";request_id
 const headSql=`SELECT json_extract(d.value,'$.revision') revision, coalesce(json_extract(d.value,'$.lockMode'),'unlocked') lock_mode
   FROM workspaces w JOIN json_each(w.data,'$.drafts') d WHERE w.uid=? AND json_extract(d.value,'$.id')=?`;
 const writableSql=`EXISTS (SELECT 1 FROM workspaces w JOIN json_each(w.data,'$.drafts') d WHERE w.uid=? AND json_extract(d.value,'$.id')=? AND json_extract(d.value,'$.revision')=? AND coalesce(json_extract(d.value,'$.lockMode'),'unlocked')='unlocked')`;
-async function assertWritable(db:ResumeDatabase,uid:string,t:Target){
+export async function assertWritable(db:ResumeDatabase,uid:string,t:Target){
   const row=await db.prepare(headSql).bind(uid,t.id).first<{revision:number;lock_mode:string}>();
   if(!row)throw Error("NOT_FOUND");
   if(row.lock_mode!=="unlocked")throw Error("RESUME_LOCKED");
   if(row.revision!==t.revision)throw Error("STALE_REVISION");
 }
-async function loadReview(db:ResumeDatabase,uid:string,review:Ref,t:Target){
+export async function loadReview(db:ResumeDatabase,uid:string,review:Ref,t:Target){
   const principal=await digest("account:"+uid);
   const row=review.source==="hosted"?await readReviewResult(db,{principalId:principal,principalKind:"account"},review.id):
     await db.prepare("SELECT result_json,result_digest FROM local_review_results WHERE uid=? AND draft_id=? AND revision=? AND id=?").bind(uid,t.id,t.revision,review.id).first<RecordRow>();
@@ -75,7 +75,7 @@ async function loadReview(db:ResumeDatabase,uid:string,review:Ref,t:Target){
   }
   return {principal,row,spans,result:raw as ReviewResult};
 }
-const spanDigest=async(resultDigest:string,span:EvidenceLocation)=>digest(JSON.stringify([resultDigest,evidenceKey(span)]));
+export const spanDigest=async(resultDigest:string,span:EvidenceLocation)=>digest(JSON.stringify([resultDigest,evidenceKey(span)]));
 const suggestionDigest=async(resultDigest:string,id:string,span:EvidenceLocation)=>digest(JSON.stringify(["review-suggestion-feedback/v1",resultDigest,id,evidenceKey(span)]));
 const eventState=(span:EvidenceLocation,event:Event|null)=>({span:{blockId:span.blockId,start:span.start,end:span.end},ignored:event?.action==="ignore",eventId:event?.event_id??null});
 async function latest(db:ResumeDatabase,uid:string,review:Ref,resultDigest:string,key:string){
@@ -90,6 +90,10 @@ export async function reviewFeedbackRoute(req:Request,db:ResumeDatabase,uid:stri
   if(req.headers.get("Origin")!==new URL(req.url).origin)return fail("INVALID_ORIGIN",403);
   try{
     const path=new URL(req.url).pathname,body=await bodyOf(req),read=path==="/api/reviews/feedback/list";
+    if(path==="/api/reviews/feedback/tags"){
+      const {reviewTagsRoute}=await import("./review-tags.ts");
+      return await reviewTagsRoute(db,uid,body);
+    }
     if(!read&&path!=="/api/reviews/feedback/action")return fail("NOT_FOUND",404);
     const actionArgs=read?null:actionInput.parse(body);
     const args=actionArgs??base.extend({suggestions:z.boolean().optional()}).parse(body);

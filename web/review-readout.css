@@ -27,3 +27,8 @@
 .review-suggestions li {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;font-size:.82rem}
 .review-suggestions small {color:var(--quiet)}
 .review-suggestions button {max-width:100%;white-space:normal;height:auto}
+.review-tags,.review-tags section {display:grid;min-width:0;gap:6px;font-size:.83rem;overflow-wrap:anywhere}
+.review-tags section+section {border-top:1px solid var(--border);padding-top:8px}
+.review-tags blockquote {margin:0;color:var(--quiet);max-height:7rem;overflow:auto;white-space:pre-wrap}
+.review-tags [data-slot=badge] {max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.review-tags input {width:100%;min-width:0}
