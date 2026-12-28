@@ -2,6 +2,8 @@ import { Badge, Button, Checkbox, Label, Input, Textarea, ResponsiveInspector, A
 import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import { jobReviewEvidenceKey, reviewAgainstJob, suggestReviewCriteria, type LocalJobReview } from "../packages/job-review/index.ts";
+import { useHostedReview } from "./HostedReview.tsx";
+import type { ReviewTransport } from "./hosted-review-api.ts";
 import { ReviewReadout } from "./ReviewReadout.tsx";
 import "./job-review.css";
 
@@ -9,14 +11,14 @@ type Prepared = { description: string; skills: ReturnType<typeof suggestReviewCr
 type ReviewSnapshot = { result: LocalJobReview; signature: string };
 const labels = { shown:"Shown in experience or projects", mentioned:"Mentioned elsewhere", "not-visible":"Not visible in this draft" } as const;
 
-/** Local matcher remains free and deterministic. Released Destiny review cards
- * are visible as unavailable until authenticated IKR-83 orchestration exists.
- * No scores, balances, reviews or edits are fabricated or sent from this UI. */
-export default function JobReview({ draft, dirty, open, onOpenChange, returnFocusRef, selectBlock }: {
+/** Local matcher remains free and deterministic. Hosted evaluation uses the authenticated IKR-83 lifecycle, not generated local scores. */
+export default function JobReview({ draft, dirty, open, onOpenChange, returnFocusRef, selectBlock, owner, transport, signIn }: {
   draft: ResumeDraft; dirty: boolean; open: boolean; onOpenChange: (open:boolean)=>void;
-  returnFocusRef: RefObject<HTMLElement|null>; selectBlock: (id: string) => void;
+  returnFocusRef: RefObject<HTMLElement|null>; selectBlock: (id: string) => void; owner:string|null; transport?:ReviewTransport; signIn?:()=>void;
 }) {
   const fieldId=useId(); const contentRef=useRef<HTMLElement|null>(null);
+  const [mode,setMode]=useState<"local"|"hosted">("local");
+  const hosted=useHostedReview({draft,dirty,owner,transport,signIn,enabled:open&&mode==="hosted",selectBlock});
   const [started,setStarted]=useState(false);
   const [description,setDescription]=useState("");
   const [prepared,setPrepared]=useState<Prepared|null>(null);
@@ -44,11 +46,12 @@ export default function JobReview({ draft, dirty, open, onOpenChange, returnFocu
   const footer=!started?<Button type="button" onClick={()=>setStarted(true)}>Check evidence locally · free</Button>:
     editingCriteria?<Button type="button" disabled={current?!confirmed.size:!description.trim()} onClick={current?compare:prepare}>{current?"Check selected evidence":"Find criteria"}</Button>:
     <Button type="button" variant="outline" onClick={()=>setCriteriaExpanded(true)}>Edit criteria</Button>;
-  return <ResponsiveInspector open={open} onOpenChange={onOpenChange} title="Resume review" description="" returnFocusRef={returnFocusRef} className="resume-review-inspector" footer={footer}>
+  return <ResponsiveInspector open={open} onOpenChange={onOpenChange} title="Resume review" description="" returnFocusRef={returnFocusRef} className="resume-review-inspector" footer={mode==="local"?footer:hosted.footer}>
     <section ref={contentRef} className="job-review" aria-label="Job review">
-      <div className="job-review-context"><span>{dirty?"Unsaved draft · Local":`r${draft.revision} · Private`}</span><Button type="button" variant="ghost" size="sm" disabled title="No saved scored reviews yet">Full review →</Button></div>
+      <div className="job-review-context"><span>{dirty?"Unsaved draft":`r${draft.revision} · Private`}</span><Button type="button" variant="ghost" size="sm" onClick={()=>setMode(mode==="local"?"hosted":"local")}>{mode==="local"?"Hosted review →":"← Local evidence"}</Button></div>
+      {mode==="hosted"?hosted.content:<>
       <ReviewReadout state="unavailable" status="Not reviewed" />
-      <p className="job-review-note">Hosted scoring is not available yet. Local checks are free and stay on this device.</p>
+      <p className="job-review-note">Local checks are free and stay on this device. Hosted scoring requires explicit consent.</p>
       {started&&<>
         <div className="job-review-section-heading"><strong>Local evidence</strong><Badge variant="outline">On this device · Free</Badge></div>
         {review&&!results&&<p role="status" className="job-review-note">The draft, job description, or criteria changed. Run the review again.</p>}
@@ -69,6 +72,7 @@ export default function JobReview({ draft, dirty, open, onOpenChange, returnFocu
           </article>}
           <small className="job-review-note">Evidence only. Not an ATS score or hiring prediction.</small>
         </section>}
+      </>}
       </>}
     </section>
   </ResponsiveInspector>;

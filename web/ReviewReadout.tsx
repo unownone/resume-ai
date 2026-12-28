@@ -1,6 +1,6 @@
 // Presentation boundary for IKR-83. This module has no provider, auth, ledger,
-// network or persistence code, and is NOT imported by the production editor.
-// Only verified, authorized server results may eventually reach it.
+// network or persistence code. Only verified, authorized server results or
+// explicitly labeled development fixtures may reach it.
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Badge, Button, MetricReadout, UsageDial } from "@unownone/destiny";
 import "./review-readout.css";
 import type { ReviewResult, DimensionResult } from "../server/review-engine.ts";
