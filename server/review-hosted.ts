@@ -2,23 +2,31 @@ import { z } from "zod";
 import { id } from "./resume-contract.ts";
 import type { WorkerDatabase } from "./contracts.ts";
 import { reviewResume, RUBRIC_VERSION, PARSER_VERSION, type ReviewInput } from "./review-engine.ts";
-import { prepareReviewRevision, freezeReviewLens } from "./review-source.ts";
+import { prepareReviewRevision, prepareGuestReviewSnapshot, freezeReviewLens, reviewLensSchema } from "./review-source.ts";
 import { systemOneJudge, SYSTEM_ONE_PROMPT } from "./review-system-one.ts";
 import { createJevTransport, HOSTED_REVIEW_MODEL } from "./review-hosted-provider.ts";
-import { hostedReviewPolicy, recordReviewAttempt } from "./review-usage.ts";
+import { hostedReviewPolicy, recordReviewAttempt, reserveFreeProviderDispatch, MAX_SYSTEM_ONE_INPUT_TOKENS, type FreeAllowance } from "./review-usage.ts";
 import { quoteReview, reserveReview, commitReview, releaseReview, reapExpiredReservations,
-  ensureAccountReviewBalance, readReviewResult, type ReviewIdentity } from "./review-ledger.ts";
-const request = z.strictObject({
+  ensureAccountReviewBalance, ensureGuestReviewBalance, readReviewResult, deleteReviewResult, type ReviewIdentity } from "./review-ledger.ts";
+import { issueGuestTrial, readGuestTrial, reapGuestPrivacy, type GuestTrial } from "./review-guest.ts";
+export const reviewAccountRequest = z.strictObject({
   target: z.strictObject({ id, revision: z.number().int().positive() }),
   consent: z.literal(true),
   idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,100}$/),
-  job: z.unknown().optional(),
+  job: reviewLensSchema.optional(),
 });
-const start = request.extend({
+export const reviewAccountStart = reviewAccountRequest.extend({
   quoteDigest: z.string().regex(/^[a-f0-9]{64}$/),
   expiresAt: z.number().int().positive(),
 });
-const jobRef = z.strictObject({ jobId: z.string().regex(/^rj_[a-f0-9-]{36}$/) });
+const guestRequest = reviewAccountRequest.omit({target:true}).extend({snapshot:z.unknown()});
+const guestStart = guestRequest.extend({quoteDigest:z.string().regex(/^[a-f0-9]{64}$/),expiresAt:z.number().int().positive()});
+export const reviewHistoryRequest = z.strictObject({
+  target: z.strictObject({id,revision:z.number().int().positive().optional()}).optional(),
+  limit:z.number().int().min(1).max(50).default(20),
+  before:z.strictObject({createdAt:z.number().int().positive(),jobId:z.string().regex(/^rj_[a-f0-9-]{36}$/)}).optional(),
+});
+export const reviewJobRef = z.strictObject({ jobId: z.string().regex(/^rj_[a-f0-9-]{36}$/) });
 const response = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 const disabled = () => response({ enabled: false, error: "HOSTED_REVIEW_DISABLED" }, 503);
 async function digest(text: string) {
@@ -44,13 +52,16 @@ async function jsonBody(req: Request) {
     return JSON.parse(text + decoder.decode());
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
-type Owner = Pick<ReviewIdentity, "principalId" | "principalKind">;
+type Owner = Pick<ReviewIdentity, "principalId" | "principalKind" | "guestTrialKey">;
+type Caller = string | GuestTrial;
 async function ownerOf(uid: string): Promise<Owner> {
   // Account identity is derived exclusively from verified Firebase subject.
   return { principalId: await digest("account:" + uid), principalKind: "account" };
 }
-async function prepare(db: WorkerDatabase, uid: string, args: z.infer<typeof request>) {
-  const revision = await prepareReviewRevision(db, uid, args.target);
+async function prepare(db: WorkerDatabase, caller: Caller, owner: Owner, args: z.infer<typeof reviewAccountRequest> | z.infer<typeof guestRequest>) {
+  const revision = typeof caller === "string" && "target" in args ? await prepareReviewRevision(db, caller, args.target)
+    : typeof caller !== "string" && "snapshot" in args ? await prepareGuestReviewSnapshot(args.snapshot)
+    : (() => { throw Error("INVALID_INPUT"); })();
   const job = args.job === undefined ? undefined : await freezeReviewLens(args.job);
   // Avoid spending on obviously oversized or malformed requests.
   if (revision.blocks.length > 128 || (job && job.criteria.length > 32) ||
@@ -61,7 +72,7 @@ async function prepare(db: WorkerDatabase, uid: string, args: z.infer<typeof req
     revisionId: revision.id, revisionHash: revision.hash, lensHash: job?.hash ?? null,
     rubric: RUBRIC_VERSION, parser: PARSER_VERSION, prompt: SYSTEM_ONE_PROMPT, model: HOSTED_REVIEW_MODEL,
   }));
-  const identity: ReviewIdentity = { ...await ownerOf(uid), idempotencyKey: args.idempotencyKey,
+  const identity: ReviewIdentity = { ...owner, idempotencyKey: args.idempotencyKey,
     canonicalKey, requestDigest: canonicalKey, needsMatch: Boolean(job) };
   return { input, identity };
 }
@@ -75,56 +86,109 @@ async function readJob(db: WorkerDatabase, owner: Owner, jobId: string): Promise
   if (!row) throw Error("JOB_NOT_FOUND");
   return row;
 }
+async function balanceFor(db: WorkerDatabase, owner: Owner, now = Date.now()) {
+  return owner.principalKind === "guest" ? ensureGuestReviewBalance(db, owner.principalId, owner.guestTrialKey!, now) : ensureAccountReviewBalance(db, owner.principalId, now);
+}
+const resetFor = (owner: Owner, now: number) => owner.principalKind === "guest" ? null : resetAt(now);
 async function projectJob(db: WorkerDatabase, owner: Owner, jobId: string) {
   const job = await readJob(db, owner, jobId);
   const result = job.status === "committed" ? await readReviewResult(db, owner, jobId) : null;
   return {
     jobId, status: job.status,
     ...(result && { result: JSON.parse(result.result_json) }),
+    ...(owner.principalKind === "guest" && job.status === "committed" && !result && {resultUnavailable:true}),
     ...(job.release_reason && { releaseReason: job.release_reason }),
-    balance: await ensureAccountReviewBalance(db, owner.principalId), resetAt: resetAt(Date.now()),
+    balance: await balanceFor(db, owner), resetAt: resetFor(owner,Date.now()),
   };
 }
 // Wire the same service to an authenticated HTTP entry point. No guest or
 // MCP activation until consent/rate-limit/scope gates have been verified.
-export function hostedReviewRoute(env: { DB: WorkerDatabase; TYPESAFE_API_KEY?: string; HOSTED_REVIEW_ENABLED?: string }) {
-  // Hard free-only cap; setting the key or flag alone cannot enable spending.
-  if (!hostedReviewPolicy.enabled || !hostedReviewPolicy.providerFreeOnlyVerified || hostedReviewPolicy.maxProviderCalls < 2 ||
-      !(hostedReviewPolicy.allowedModels as readonly string[]).includes(HOSTED_REVIEW_MODEL) ||
-      hostedReviewPolicy.maxPaidUsdMicros !== 0 ||
-      !env.TYPESAFE_API_KEY || env.HOSTED_REVIEW_ENABLED !== "true") return async (req: Request, uid: string) => {
-    if (!uid) return response({error: "AUTH_REQUIRED"}, 401);
-    if (req.method !== "POST") return response({error: "METHOD_NOT_ALLOWED"}, 405);
-    if (req.headers.get("Origin") !== new URL(req.url).origin) return response({error: "INVALID_ORIGIN"}, 403);
-    return disabled();
+type HostedEnv = { DB: WorkerDatabase; TYPESAFE_API_KEY?: string; HOSTED_REVIEW_ENABLED?: string };
+export function hostedReviewAvailable(env: HostedEnv): boolean {
+  // Hard free-only cap; key or flag alone cannot enable spending.
+  return Boolean(hostedReviewPolicy.enabled && hostedReviewPolicy.providerFreeOnlyVerified &&
+    hostedReviewPolicy.maxProviderCalls >= 2 && hostedReviewPolicy.freeAllowanceId &&
+    hostedReviewPolicy.maxFreeInputTokens >= 2 * MAX_SYSTEM_ONE_INPUT_TOKENS &&
+    (hostedReviewPolicy.allowedModels as readonly string[]).includes(HOSTED_REVIEW_MODEL) &&
+    hostedReviewPolicy.maxPaidUsdMicros === 0 &&
+    env.TYPESAFE_API_KEY && env.HOSTED_REVIEW_ENABLED === "true");
+}
+function configuredAllowance(): FreeAllowance {
+  return {id: hostedReviewPolicy.freeAllowanceId!, maxCalls: hostedReviewPolicy.maxProviderCalls, maxInputTokens: hostedReviewPolicy.maxFreeInputTokens};
+}
+function requestGuard(req: Request): Response | undefined {
+  if (req.method !== "POST") return response({error: "METHOD_NOT_ALLOWED"},405);
+  if (req.headers.get("Origin") !== new URL(req.url).origin) return response({error: "INVALID_ORIGIN"},403);
+}
+export function hostedReviewRoute(env: HostedEnv, channel: "web" | "mcp" = "web") {
+  if (!hostedReviewAvailable(env)) return async (req: Request, uid: string) => {
+    if (!uid) return response({error: "AUTH_REQUIRED"},401);
+    return requestGuard(req) ?? disabled();
   };
-  return createReviewHandler(env.DB, createJevTransport(env.TYPESAFE_API_KEY));
+  const handler = createReviewHandler(env.DB, createJevTransport(env.TYPESAFE_API_KEY!), configuredAllowance());
+  return (req: Request, uid: string) => handler(req, uid, channel);
+}
+export async function hostedGuestReviewRoute(req: Request, env: HostedEnv, trustedIp: string) {
+  const guard = requestGuard(req);
+  if (guard) return guard;
+  if (!hostedReviewAvailable(env) || !hostedReviewPolicy.guestEnabled) return disabled();
+  return createGuestReviewHandler(env.DB, createJevTransport(env.TYPESAFE_API_KEY!), configuredAllowance())(req,trustedIp);
+}
+// Internal test seam, actual route above uses the same hard policy as account.
+export function createGuestReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typeof createJevTransport>, allowance?: FreeAllowance) {
+  const handler = createReviewHandler(db, evaluate, allowance);
+  return async (req: Request, trustedIp: string): Promise<Response> => {
+    const guard = requestGuard(req);
+    if (guard) return guard;
+    try {
+      await reapGuestPrivacy(db);
+      if (new URL(req.url).pathname === "/api/reviews/guest/session") {
+        z.strictObject({consent:z.literal(true)}).parse(await jsonBody(req));
+        const issued = await issueGuestTrial(db, req, trustedIp);
+        const result = response({expiresAt:issued.trial.expiresAt, balance:await balanceFor(db,issued.trial), trialLimit:1,resetAt:null});
+        if (issued.cookie) result.headers.set("Set-Cookie",issued.cookie);
+        return result;
+      }
+      const trial = await readGuestTrial(db,req);
+      if (!trial) return response({error:"GUEST_TRIAL_REQUIRED"},401);
+      const url = new URL(req.url);
+      if (!/^\/api\/reviews\/guest\/(quote|start|usage|status|cancel)$/.test(url.pathname)) return response({error:"NOT_FOUND"},404);
+      url.pathname = url.pathname.replace("/guest/","/");
+      return handler(new Request(url, req), trial);
+    } catch (error) {
+      if (error instanceof Error && error.message === "GUEST_TRIAL_RATE_LIMIT") return response({error:"GUEST_TRIAL_RATE_LIMIT"},429);
+      if (error instanceof z.ZodError || error instanceof SyntaxError) return response({error:"INVALID_INPUT"},400);
+      return response({error:"GUEST_UNAVAILABLE"},503);
+    }
+  };
 }
 // Internal dependency injection for offline tests only; never exposed through HTTP.
 // Called only after authorization and spend policy gate above.
-export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typeof createJevTransport>) {
-  return async (req: Request, uid: string): Promise<Response> => {
-    if (!uid) return response({ error: "AUTH_REQUIRED" }, 401);
+export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typeof createJevTransport>, allowance?: FreeAllowance) {
+  return async (req: Request, caller: Caller, channel: "web" | "mcp" = "web"): Promise<Response> => {
+    if (!caller) return response({ error: "AUTH_REQUIRED" }, 401);
     if (req.method !== "POST") return response({ error: "METHOD_NOT_ALLOWED" }, 405);
     if (req.headers.get("Origin") !== new URL(req.url).origin) return response({ error: "INVALID_ORIGIN" }, 403);
     const path = new URL(req.url).pathname;
     try {
       const body = await jsonBody(req);
-      const owner = await ownerOf(uid);
+      const owner = typeof caller === "string" ? await ownerOf(caller) : caller;
       // Expired leases are durably released (including interrupted requests
       // and Worker restarts). Poll or quote recovers; no automatic rebilled retry.
       await reapExpiredReservations(db);
       if (path === "/api/reviews/quote" || path === "/api/reviews/start") {
-        const args = path.endsWith("/start") ? start.parse(body) : request.parse(body);
-        const { input, identity } = await prepare(db, uid, args);
+        const quoteSchema = typeof caller === "string" ? reviewAccountRequest : guestRequest;
+        const startSchema = typeof caller === "string" ? reviewAccountStart : guestStart;
+        const args = path.endsWith("/start") ? startSchema.parse(body) : quoteSchema.parse(body);
+        const { input, identity } = await prepare(db, caller, owner, args);
         const now = Date.now();
         const quoted = await quoteReview(db, identity, now);
         if (path.endsWith("/quote")) {
           const expiresAt = quoteExpiry(now);
           return response({ ...quoted, quoteDigest: await quoteHash(identity, quoted.cost, expiresAt), expiresAt,
-            resetAt: resetAt(now), provider: "jev", model: HOSTED_REVIEW_MODEL, rubric: RUBRIC_VERSION });
+            resetAt: resetFor(owner,now), provider: "jev", model: HOSTED_REVIEW_MODEL, rubric: RUBRIC_VERSION });
         }
-        const submitted = start.parse(body);
+        const submitted = startSchema.parse(body);
         const maxCost = submitted.quoteDigest === await quoteHash(identity, 0, submitted.expiresAt) ? 0 :
           submitted.quoteDigest === await quoteHash(identity, 1, submitted.expiresAt) ? 1 : null;
         if (maxCost === null || quoted.cost > maxCost || submitted.expiresAt !== quoteExpiry(now))
@@ -133,6 +197,7 @@ export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typ
         if (!reserved.leaseToken) return response(await projectJob(db, owner, reserved.jobId));
         const lease = { principalId: identity.principalId, jobId: reserved.jobId, leaseToken: reserved.leaseToken };
         let attempt = 0;
+        let budgetExhausted = false;
         let inputTokens = 0, outputTokens = 0;
         try {
           const modelDigest = await digest(HOSTED_REVIEW_MODEL);
@@ -147,6 +212,14 @@ export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typ
               if (row.status !== "reserved" || row.lease_token !== lease.leaseToken) throw Error("LEASE_INVALID");
               const n = ++attempt;
               if (n > 2) throw Error("PROVIDER_UNAVAILABLE");
+              // Production wrappers always supply configured finite allowance.
+              // Test seams may omit it only with mocked fetch, no live traffic.
+              if (allowance) {
+                try { await reserveFreeProviderDispatch(db,allowance); }
+                catch { budgetExhausted = true; throw Error("PROVIDER_BUDGET_EXHAUSTED"); }
+                const afterReserve = await readJob(db,owner,lease.jobId);
+                if (afterReserve.status !== "reserved" || afterReserve.lease_token !== lease.leaseToken) throw Error("LEASE_INVALID");
+              }
               const began = Date.now();
               let usage: Awaited<ReturnType<typeof evaluate>>["usage"] | undefined;
               let status: "success" | "failed" | "cancelled" = "failed";
@@ -161,7 +234,7 @@ export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typ
                 if (signal.aborted) status = "cancelled";
                 throw Error("PROVIDER_UNAVAILABLE");
               } finally {
-                await recordReviewAttempt(db, lease.jobId, { attempt: n, channel: "web", phase: n === 1 ? "quality" : "match",
+                await recordReviewAttempt(db, lease.jobId, { attempt: n, channel: owner.principalKind === "guest" ? "guest" : channel, phase: n === 1 ? "quality" : "match",
                   provider: "jev", modelDigest, rubric: RUBRIC_VERSION, status,
                   elapsedMs: Date.now() - began, inputTokens: usage?.input_tokens ?? null,
                   outputTokens: usage?.output_tokens ?? null, cacheTokens: null,
@@ -179,7 +252,7 @@ export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typ
               billedUsdMicros: null, rateDigest } });
           await commitReview(db, { ...lease, resultJson, resultDigest: "sha256:" + await digest(resultJson) });
         } catch (error) {
-          const reason = req.signal.aborted ? "cancelled" : error instanceof Error && error.message === "INVALID_RESULT" ? "invalid-result" : "provider-failure";
+          const reason = req.signal.aborted ? "cancelled" : budgetExhausted ? "provider-budget-exhausted" : error instanceof Error && error.message === "INVALID_RESULT" ? "invalid-result" : "provider-failure";
           // Concurrent cancellation/commit may already be terminal. Projection
           // below reads the authoritative durable outcome, never a fake score.
           try { await releaseReview(db, { ...lease, reason }); } catch {}
@@ -189,10 +262,43 @@ export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typ
       if (path === "/api/reviews/usage") {
         z.strictObject({}).parse(body);
         const now = Date.now();
-        return response({ balance: await ensureAccountReviewBalance(db, owner.principalId, now), resetAt: resetAt(now), dailyLimit: 5 });
+        return response({ balance: await balanceFor(db,owner,now), resetAt: resetFor(owner,now), ...(owner.principalKind === "guest" ? {trialLimit:1} : {dailyLimit:5}) });
+      }
+      if (path === "/api/reviews/history" && owner.principalKind === "account") {
+        const filter = reviewHistoryRequest.parse(body);
+        const rows = await db.prepare(`SELECT r.job_id,r.created_at,
+          json_extract(r.result_json,'$.revisionId') revision_id,
+          json_extract(r.result_json,'$.resumeRevisionHash') revision_hash,
+          json_extract(r.result_json,'$.jdLensHash') lens_hash,
+          json_extract(r.result_json,'$.rubricVersion') rubric,
+          json_extract(r.result_json,'$.parserVersion') parser,
+          json_extract(r.result_json,'$.promptVersion') prompt,
+          json_extract(r.result_json,'$.modelId') model,
+          json_extract(r.result_json,'$.quality.score') quality_score,
+          json_extract(r.result_json,'$.match.score') match_score
+          FROM review_results r JOIN review_jobs j ON r.job_id=j.id
+          WHERE j.principal_id=? AND j.principal_kind='account' AND j.status='committed'
+          AND (? IS NULL OR substr(json_extract(r.result_json,'$.revisionId'),1,length(?)+1)=?||':')
+          AND (? IS NULL OR json_extract(r.result_json,'$.revisionId')=?)
+          AND (? IS NULL OR r.created_at<? OR (r.created_at=? AND r.job_id<?))
+          ORDER BY r.created_at DESC,r.job_id DESC LIMIT ?`)
+          .bind(owner.principalId,filter.target?.id??null,filter.target?.id??null,filter.target?.id??null,
+            filter.target?.revision??null,filter.target?.revision ? filter.target.id+":"+filter.target.revision:null,
+            filter.before?.createdAt??null,filter.before?.createdAt??null,filter.before?.createdAt??null,filter.before?.jobId??null,filter.limit+1).all<{
+              job_id:string;created_at:number;revision_id:string;revision_hash:string;lens_hash:string|null;rubric:string;parser:string;prompt:string;model:string;quality_score:number;match_score:number|null
+            }>();
+        const page=rows.results.slice(0,filter.limit),last=page.at(-1);
+        return response({items:page.map(r=>({jobId:r.job_id,createdAt:r.created_at,revisionId:r.revision_id,revisionHash:r.revision_hash,
+          lensHash:r.lens_hash,rubric:r.rubric,parser:r.parser,prompt:r.prompt,model:r.model,qualityScore:r.quality_score,matchScore:r.match_score})),
+          ...(rows.results.length>filter.limit&&last&&{next:{createdAt:last.created_at,jobId:last.job_id}})});
+      }
+      if (path === "/api/reviews/delete" && owner.principalKind === "account" && channel === "web") {
+        const {jobId} = reviewJobRef.extend({confirm:z.literal(true)}).parse(body);
+        if (!await deleteReviewResult(db,owner,jobId)) return response({error:"NOT_FOUND"},404);
+        return response({deleted:true,jobId});
       }
       if (path === "/api/reviews/status" || path === "/api/reviews/cancel") {
-        const { jobId } = jobRef.parse(body);
+        const { jobId } = reviewJobRef.parse(body);
         const row = await readJob(db, owner, jobId);
         if (path.endsWith("/cancel") && row.status === "reserved" && row.lease_token) {
           try { await releaseReview(db, { principalId: owner.principalId, jobId, leaseToken: row.lease_token, reason: "cancelled" }); } catch {}

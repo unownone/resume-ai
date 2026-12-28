@@ -603,7 +603,7 @@ export async function releaseReview(
   validOpaque(input.jobId, "jobId");
   validOpaque(input.leaseToken, "leaseToken");
   if (
-    !/^(provider-failure|invalid-result|cancelled|timeout|operator-recovery)$/u.test(
+    !/^(provider-failure|provider-budget-exhausted|invalid-result|cancelled|timeout|operator-recovery)$/u.test(
       input.reason,
     )
   )
@@ -728,9 +728,9 @@ export async function readReviewResult(
   return db
     .prepare(
       `SELECT r.result_json,r.result_digest FROM review_results r JOIN review_jobs j ON j.id=r.job_id
-    WHERE j.id=? AND j.principal_id=? AND j.principal_kind=? AND j.status='committed'`,
+    WHERE j.id=? AND j.principal_id=? AND j.principal_kind=? AND j.status='committed' AND (j.principal_kind='account' OR r.created_at>?)`,
     )
-    .bind(jobId, owner.principalId, owner.principalKind)
+    .bind(jobId, owner.principalId, owner.principalKind, Date.now()-86400000)
     .first<{ result_json: string; result_digest: string }>();
 }
 
@@ -754,4 +754,12 @@ export async function ensureAccountReviewBalance(db: LedgerDb, principalId: stri
   validOpaque(principalId, "principalId");
   await ensureGrant(db, { principalId, principalKind: "account" }, now);
   return getReviewBalance(db, principalId, "account", now);
+}
+
+/** Guest caller must have an independently verified, unexpired server trial. */
+export async function ensureGuestReviewBalance(db: LedgerDb, principalId: string, guestTrialKey: string, now = Date.now()) {
+  validOpaque(principalId, "principalId");
+  validOpaque(guestTrialKey, "guestTrialKey");
+  await ensureGrant(db, { principalId, principalKind: "guest", guestTrialKey }, now);
+  return getReviewBalance(db, principalId, "guest", now);
 }

@@ -49,10 +49,8 @@ function redact(text: string) {
     match => "█".repeat(match.length));
 }
 
-export async function prepareReviewRevision(
-  db: ResumeDatabase, uid: string, input: unknown,
-): Promise<ReviewInput["revision"]> {
-  const ref = await readReviewRevision(db, uid, input);
+type VisibleTree = Awaited<ReturnType<typeof readReviewRevision>>["children"];
+async function prepareVisibleRevision(ref: {id: string; revision: number; children: VisibleTree}, guest = false): Promise<ReviewInput["revision"]> {
   const blocks: VisibleBlock[] = [];
   function visit(nodes: typeof ref.children, parent: string) {
     for (const node of nodes) {
@@ -73,10 +71,33 @@ export async function prepareReviewRevision(
   }
   visit(ref.children, "");
   if (!blocks.length) throw Error("Empty review source");
-  return { id: ref.id + ":" + ref.revision, hash: await digest(ref), blocks };
+  const hash = await digest(ref);
+  return { id: guest ? "guest:" + hash : ref.id + ":" + ref.revision, hash, blocks };
+}
+export async function prepareReviewRevision(
+  db: ResumeDatabase, uid: string, input: unknown,
+): Promise<ReviewInput["revision"]> {
+  return prepareVisibleRevision(await readReviewRevision(db, uid, input));
+}
+// Explicitly consented guest snapshot, never saved as a draft. Apply the exact
+// same visible-tree validation and contact redaction as the account path.
+export async function prepareGuestReviewSnapshot(input: unknown): Promise<ReviewInput["revision"]> {
+  const shape = z.strictObject({ children: catalog.draft_save.inputSchema.shape.children }).safeParse(input);
+  if (!shape.success) throw Error("Invalid review source");
+  const children = projectVisibleNodes(shape.data.children);
+  const seen = new Set<string>();
+  function visit(nodes: typeof children) {
+    for (const node of nodes) {
+      if (seen.has(node.id)) throw Error("Ambiguous review source");
+      seen.add(node.id);
+      visit(node.children);
+    }
+  }
+  visit(children);
+  return prepareVisibleRevision({id:"guest",revision:1,children}, true);
 }
 
-const lensSchema = z.strictObject({
+export const reviewLensSchema = z.strictObject({
   confirmed: z.literal(true),
   text: z.string().min(1).max(50000),
   criteria: z.array(z.strictObject({
@@ -90,7 +111,7 @@ const lensSchema = z.strictObject({
 // A selected span is the sole source of criterion text. No model-proposed
 // weights, cutoffs, fabricated evidence or caller-provided digests.
 export async function freezeReviewLens(input: unknown) {
-  const parsed = lensSchema.safeParse(input);
+  const parsed = reviewLensSchema.safeParse(input);
   if (!parsed.success) throw Error("Invalid job lens");
   const { text, criteria } = parsed.data;
   const ids = new Set<string>(), phrases = new Set<string>();

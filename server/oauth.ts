@@ -1,4 +1,5 @@
 import { isRecord } from "./contracts.ts";
+import { hostedReviewPolicy } from "./review-usage.ts";
 import type { ResumeDatabase } from "./contracts.ts";
 
 type FormFields = Partial<Record<string, string>>;
@@ -22,7 +23,11 @@ interface ListedGrantsRow {
 
 // OAuth public clients use an authorization code with S256 PKCE. Only the
 // first-party consent and grant routes receive a verified Firebase UID.
-const SCOPES = ["read", "write", "publish", "selection"];
+// New scope remains undiscoverable while hosted review is gated off. Existing
+// tokens and permissions are not widened. Consent UI must explicitly describe
+// hosted review transmission/credits before enabling the policy.
+const SCOPES = ["read", "write", "publish", "selection",
+  ...(hostedReviewPolicy.enabled && hostedReviewPolicy.providerFreeOnlyVerified ? ["review"] : [])];
 const ACCESS_SECONDS = 3600;
 const REFRESH_SECONDS = 30 * 86400;
 const now = () => Math.floor(Date.now() / 1000);
