@@ -36,6 +36,7 @@ Queries and event rows are principal-scoped. `review_results` contains private o
 ```sh
 node --test server/review-ledger.test.mjs server/review-concurrency.test.mjs
 npm run typecheck
+node scripts/review-d1.mjs
 ```
 
 The SQLite tests exercise multiple connections to a temporary file and use synthetic opaque identifiers/results only. These checks establish local transaction behavior, not Cloudflare staging/production behavior, provider spend, human score validity, or permission to enable hosted reviews.
