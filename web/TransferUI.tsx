@@ -3,9 +3,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import "./transfer-ui.css";
 
-export type TransferState = "loading" | "empty" | "warning" | "blocked" | "retry" | "success";
+export type TransferState = "loading" | "empty" | "selected" | "warning" | "blocked" | "retry" | "success";
 const stateLabel: Record<TransferState,string> = {
-  loading: "Working", empty: "No file selected", warning: "Needs review",
+  loading: "Working", empty: "No file selected", selected: "File selected", warning: "Needs review",
   blocked: "Cannot continue", retry: "Try again", success: "Ready",
 };
 

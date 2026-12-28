@@ -182,5 +182,26 @@ try{
    console.log("Independent embedded mixed face opt-in: text and link exact; bold and italic "+(built?"verified in-memory":"saved at verified revision")+".");
  }
 
- console.log("Independent PDF source: "+(embedded?"verified embedded color, exact font, local decorations":"nonembedded font/color fallback without guessed marks")+", measured text sizes, paper, explicit grouped date, safe linked label, "+(built?"exact verified in-memory guest preview, no writes":"exact owner save/reload")+". Malformed, encrypted and image-only blocked.");
+ // Verify one-click Apply all detected applies verified proposals, keeps footer
+ // inside viewport, and still requires explicit user confirmation before save.
+ await page.goto(new URL("/resumes",origin).href);
+ await openImportReview(page,upload(embedded?"embedded-apply-all.pdf":"apply-all.pdf",embedded?readFileSync(embeddedFile):source));
+ await dialog.getByRole("button",{name:"Read and review"}).click();
+ const applyAll=dialog.getByRole("button",{name:"Apply all detected",exact:true});
+ await applyAll.waitFor({timeout:60000});
+ await applyAll.click();
+ await page.waitForFunction(()=>{
+  const btn=[...document.querySelectorAll('[role="dialog"] button')].find(b=>b.textContent?.trim()==="Apply all detected");
+  return btn&&btn.hasAttribute("disabled");
+ },{timeout:60000});
+ assert.equal(await dialog.getByLabel("I reviewed the original values, proposed changes and remaining limitations").isChecked(),false);
+ const quickSheet=dialog.locator(".resume-sheet").first();
+ assert.equal(await quickSheet.locator(".sheet-dates").innerText(),"2021-2024");
+ const createBtnBox=await dialog.getByRole("button",{name:"Create imported resume"}).boundingBox();
+ const vp=page.viewportSize();
+ assert.ok(createBtnBox&&vp&&createBtnBox.y+createBtnBox.height<=vp.height+1,"Create imported resume button must stay visible inside viewport");
+ await dialog.getByRole("button",{name:"Cancel",exact:true}).click();
+ await dialog.waitFor({state:"hidden"});
+
+ console.log("Independent PDF source: "+(embedded?"verified embedded color, exact font, local decorations":"nonembedded font/color fallback without guessed marks")+", measured text sizes, paper, explicit grouped date, safe linked label, Apply all detected, "+(built?"exact verified in-memory guest preview, no writes":"exact owner save/reload")+". Malformed, encrypted and image-only blocked.");
 }finally{await browser.close();}
