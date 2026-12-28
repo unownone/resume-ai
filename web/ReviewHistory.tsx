@@ -1,4 +1,5 @@
-import { ReviewReadout, ReviewComparison } from "./ReviewReadout.tsx";
+import { OwnerReviewReadout } from "./OwnerReviewReadout.tsx";
+import { ReviewComparison } from "./ReviewReadout.tsx";
 import { useReviewBinding } from "./review-binding.ts";
 import { Badge, Button } from "@unownone/destiny";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -275,7 +276,8 @@ export function ReviewHistory({
             </div>
           )}
           {result && (
-            <ReviewReadout
+            <OwnerReviewReadout
+              owner={owner} transport={transport} draft={draft} dirty={dirty} review={{source:"hosted",id:item.jobId}}
               state="complete"
               result={result}
               currentRevision={{

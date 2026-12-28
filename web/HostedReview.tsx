@@ -2,6 +2,7 @@ import { useReviewBinding } from "./review-binding.ts";
 import { Badge, Button, Checkbox, Label, NativeSelect, NativeSelectOption, Textarea, Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@unownone/destiny";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ResumeDraft } from "../packages/domain/types.ts";
+import { OwnerReviewReadout } from "./OwnerReviewReadout.tsx";
 import { ReviewCreditReadout, ReviewReadout } from "./ReviewReadout.tsx";
 import { failureField } from "./api-contract.ts";
 import { validateReviewJob, parseReviewQuote, parseReviewUsage, proposeReviewCriteria, reviewDimensions, type ReviewCriterion, type ReviewDimension, type ReviewJob, type ReviewQuote, type ReviewRequest, type ReviewTransport, type ReviewUsage } from "./hosted-review-api.ts";
@@ -24,7 +25,7 @@ const errorMessage=(e:unknown)=>{
 export function useHostedReview({draft,dirty,owner,transport,enabled,signIn,selectBlock}:{draft:ResumeDraft;dirty:boolean;owner:string|null;transport?:ReviewTransport;enabled:boolean;signIn?:()=>void;selectBlock:(id:string)=>void}){
  const input=useId(),[jobMode,setJobMode]=useState(false),[jd,setJd]=useState(""),[criteria,setCriteria]=useState<ReviewCriterion[]>([]),[selected,setSelected]=useState<Set<string>>(new Set()),[savedAccepted,setSavedAccepted]=useState(false),[consent,setConsent]=useState(false);
  const [run,setRun]=useState<Run|null>(()=>restore(owner,draft.id)),[quote,setQuote]=useState<ReviewQuote|null>(null),[job,setJob]=useState<ReviewJob|null>(null),[usage,setUsage]=useState<ReviewUsage|null>(null);
- const [busy,setBusy]=useState(false),[tracking,setTracking]=useState(false),[error,setError]=useState(""),[disabled,setDisabled]=useState(false),[ignored,setIgnored]=useState<Set<string>>(new Set());
+ const [busy,setBusy]=useState(false),[tracking,setTracking]=useState(false),[error,setError]=useState(""),[disabled,setDisabled]=useState(false);
  const lock=useRef(false),cancelLock=useRef(false),alive=useRef(true),terminalIds=useRef(new Set<string>()),activeKey=useRef(run?.request.idempotencyKey);const [now,setNow]=useState(Date.now());
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  useEffect(()=>{if(!enabled||!usage&&!job&&!quote)return;const id=setInterval(()=>setNow(Date.now()),30_000);return()=>clearInterval(id)},[enabled,usage,job,quote]);
@@ -75,10 +76,10 @@ export function useHostedReview({draft,dirty,owner,transport,enabled,signIn,sele
  timer=setTimeout(poll,2500);return()=>{stopped=true;clearTimeout(timer)}
  },[enabled,tracking,run?.jobId,run?.request.idempotencyKey,terminal,transport]);
  async function fetchUsage(){if(!transport||busy)return;setBusy(true);setError("");try{const next=parseReviewUsage(await transport("usage",{}));if(alive.current){setUsage(next);setDisabled(false)}}catch(e){fail(e)}finally{if(alive.current)setBusy(false)}}
- function clear(){if(busy||job?.status==="reserved"||run?.started&&!terminal)return;updateRun(null,true);setQuote(null);setJob(null);setTracking(false);setConsent(false);setSavedAccepted(false);setError("");setIgnored(new Set())}
+ function clear(){if(busy||job?.status==="reserved"||run?.started&&!terminal)return;updateRun(null,true);setQuote(null);setJob(null);setTracking(false);setConsent(false);setSavedAccepted(false);setError("")}
  const {isBound,currentHash}=useReviewBinding(draft,dirty||!job?.result);
  const exact=!!job?.result&&isBound(job.result);
- const readout=job?.status==="committed"&&job.result?<ReviewReadout state="complete" result={job.result} currentRevision={{id:exact?draft.id+":"+draft.revision:"current-unsaved",hash:exact?currentHash??"":""}} source="hosted" receipt={run?.quote?.cost===0?"cached":"hosted-credit"} ignoredBlocks={ignored} onIgnore={(id,ignore)=>setIgnored(prev=>{const next=new Set(prev);if(ignore)next.add(id);else next.delete(id);return next})} onEvidence={id=>selectBlock(id.split(":")[0])}/>:<ReviewReadout state={tracking?"pending":"unavailable"} status={tracking?"Evaluating saved revision":disabled?"Unavailable":"Not reviewed"}/>;
+ const readout=job?.status==="committed"&&job.result?<OwnerReviewReadout owner={owner} transport={transport} draft={draft} dirty={dirty} review={{source:"hosted",id:job.jobId}} active={enabled} state="complete" result={job.result} currentRevision={{id:exact?draft.id+":"+draft.revision:"current-unsaved",hash:exact?currentHash??"":""}} source="hosted" receipt={run?.quote?.cost===0?"cached":"hosted-credit"} onEvidence={id=>selectBlock(id.split(":")[0])}/>:<ReviewReadout state={tracking?"pending":"unavailable"} status={tracking?"Evaluating saved revision":disabled?"Unavailable":"Not reviewed"}/>;
  const ready=consent&&(!dirty||savedAccepted)&&(!jobMode||selected.size>0&&selected.size<=32);
  const footer=!owner?<Button type="button" onClick={signIn} disabled={!signIn}>Sign in for hosted reviews</Button>:run&&!terminal?<>
  {run.jobId&&job?.status==="reserved"?<Button type="button" variant="outline" onClick={()=>void cancel()}>Cancel review</Button>:null}

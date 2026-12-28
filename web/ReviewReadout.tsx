@@ -3,6 +3,7 @@
 // explicitly labeled development fixtures may reach it.
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Badge, Button, MetricReadout, UsageDial } from "@unownone/destiny";
 import { useState } from "react";
+import { evidenceKey,type EvidenceLocation } from "../packages/review/evidence-identity.ts";
 import "./review-readout.css";
 import type { ReviewResult, DimensionResult } from "../server/review-engine.ts";
 
@@ -18,7 +19,7 @@ const dimensionStates: Record<DimensionResult["state"],string> = {
   contradictory:"Conflicting evidence", input_incomplete:"Incomplete input", provider_failed:"Evaluation failed",
 };
 const critical: Record<ReviewResult["criticalRequirementStatus"],string>={clear:"No confirmed critical gap",gap:"Confirmed critical gap",unresolved:"Mandatory evidence unresolved",not_evaluable:"Critical requirements not evaluated",none_declared:"No mandatory criteria declared"};
-export type ReviewReadoutState = {state:"pending"|"unavailable";status:string} | {state:"complete";result:ReviewResult;currentRevision:{id:string;hash:string};source:"hosted"|"local"|"fixture";receipt:"hosted-credit"|"guest-trial"|"cached"|"local";ignoredBlocks?:ReadonlySet<string>;onEvidence?:(blockId:string)=>void;onIgnore?:(blockId:string,ignored:boolean)=>void};
+export type ReviewReadoutState = {state:"pending"|"unavailable";status:string} | {state:"complete";result:ReviewResult;currentRevision:{id:string;hash:string};source:"hosted"|"local"|"fixture";receipt:"hosted-credit"|"guest-trial"|"cached"|"local";ignoredEvidence?:ReadonlySet<string>;onEvidence?:(blockId:string)=>void;onIgnore?:(span:EvidenceLocation,ignored:boolean)=>void;feedbackBusy?:boolean;feedbackNote?:string};
 function displayDimension(d:DimensionResult){return d.score===undefined?"—":new Intl.NumberFormat("en",{maximumFractionDigits:1}).format(d.score)}
 function Score({label,summary,stale}:{label:string;summary:ReviewResult["quality"]|null;stale:boolean}){
   if(summary?.score==null)return <MetricReadout label={label} state="unavailable" status={summary?"Incomplete evidence – no score":"No job description selected"}/>;
@@ -30,8 +31,8 @@ export function ReviewReadout(props:ReviewReadoutState){
  if(props.state!=="complete")return <section aria-label="Review metrics" className="review-score-grid"><MetricReadout label="Resume quality" state={props.state} status={props.status}/><MetricReadout label="Job match" state={props.state} status={props.status}/></section>;
  const {result}=props,stale=result.revisionId!==props.currentRevision.id||result.resumeRevisionHash!==props.currentRevision.hash;
  const receipt={"hosted-credit":"1 credit used","guest-trial":"Free guest trial used",cached:"Cached review · no additional charge",local:"Local review · free"}[props.receipt];
- const evidence=Array.from(new Map([...result.quality.dimensions,...(result.match?.dimensions??[])].flatMap(d=>d.evidence.map(span=>[`${span.blockId}:${span.start}:${span.end}`,span] as const))).values());
- const keyOf=(e:typeof evidence[number])=>`${e.blockId}:${e.start}:${e.end}`;
+ const evidence=Array.from(new Map([...result.quality.dimensions,...(result.match?.dimensions??[])].flatMap(d=>d.evidence.map(span=>[evidenceKey(span),span] as const))).values());
+ const keyOf=evidenceKey;
  const selected=evidence.find(e=>keyOf(e)===selectedKey)??evidence[0];
  const evidenceDimensions=selected?[...result.quality.dimensions,...(result.match?.dimensions??[])].filter(d=>d.evidence.some(e=>keyOf(e)===keyOf(selected))).map(d=>dimensions[d.id]??d.id):[];
  return <section className="review-hosted-result" aria-label="Review metrics">
@@ -40,15 +41,16 @@ export function ReviewReadout(props:ReviewReadoutState){
    <div className="row wrap"><Badge variant={result.criticalRequirementStatus==="gap"?"destructive":"outline"}>{critical[result.criticalRequirementStatus]}</Badge><Badge variant="outline">{result.artifactIntegrity.status==="unverified"?"Export artifact unverified":"Export artifact: "+result.artifactIntegrity.status}</Badge></div>
    <small className="review-result-note">Evidence, not hiring odds · Rubric {result.rubricVersion} · {result.modelId}</small>
    <Accordion type="single" collapsible><AccordionItem value="evidence"><AccordionTrigger>{props.source==="local"?"Imported evidence":"Verified evidence"} ({evidence.length})</AccordionTrigger><AccordionContent>
-     <ul className="review-evidence-list">{evidence.map((e,i)=><li key={keyOf(e)}><Button type="button" variant="ghost" size="sm" className="review-evidence-choice" aria-pressed={selected&&keyOf(e)===keyOf(selected)} onClick={()=>setSelectedKey(keyOf(e))}>{i+1}. {e.quote.length>72?e.quote.slice(0,72)+"…":e.quote}{props.ignoredBlocks?.has(e.blockId)&&<Badge variant="secondary">Ignored</Badge>}</Button></li>)}</ul>
+     <ul className="review-evidence-list">{evidence.map((e,i)=><li key={keyOf(e)}><Button type="button" variant="ghost" size="sm" className="review-evidence-choice" aria-pressed={selected&&keyOf(e)===keyOf(selected)} onClick={()=>setSelectedKey(keyOf(e))}>{i+1}. {e.quote.length>72?e.quote.slice(0,72)+"…":e.quote}{props.ignoredEvidence?.has(keyOf(e))&&<Badge variant="secondary">Ignored</Badge>}</Button></li>)}</ul>
    </AccordionContent></AccordionItem></Accordion>
    {selected&&<article className="review-evidence-selected" aria-label={props.source==="local"?"Selected imported evidence":"Selected verified evidence"}>
      <small>{evidenceDimensions.slice(0,2).join(" · ")}{evidenceDimensions.length>2?" +"+(evidenceDimensions.length-2):""}</small>
      <blockquote>{selected.quote}</blockquote>
      <div className="review-evidence-actions">
        {!stale&&props.onEvidence&&<Button size="sm" variant="outline" onClick={()=>props.onEvidence?.(selected.blockId)}>Go to block</Button>}
-       {props.onIgnore&&<Button size="sm" variant="ghost" onClick={()=>props.onIgnore?.(selected.blockId,!props.ignoredBlocks?.has(selected.blockId))}>{props.ignoredBlocks?.has(selected.blockId)?"Restore feedback":"Ignore feedback"}</Button>}
+       {!stale&&props.onIgnore&&<Button size="sm" variant="ghost" disabled={props.feedbackBusy} onClick={()=>props.onIgnore?.(selected,!props.ignoredEvidence?.has(keyOf(selected)))}>{props.ignoredEvidence?.has(keyOf(selected))?"Restore evidence":"Ignore evidence"}</Button>}
      </div>
+     {props.feedbackNote&&<small role="status" className="review-result-note">{props.feedbackNote}</small>}
      {stale&&<small className="review-result-note">Evidence belongs to the reviewed revision. Open that revision to locate it.</small>}
    </article>}
    {!selected&&<p className="review-result-note">No evidence spans were returned.</p>}

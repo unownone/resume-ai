@@ -142,8 +142,10 @@ try {
  await page.getByText("Stale · previous revision",{exact:true}).waitFor();
  await page.getByRole("button",{name:/Verified evidence/}).click();
  assert.equal(await page.getByRole("button",{name:"Go to block"}).count(),0);
- await page.getByRole("button",{name:"Ignore feedback"}).click();
- await page.getByRole("button",{name:"Restore feedback"}).waitFor();
+ assert.equal(await page.getByRole("button",{name:"Ignore evidence"}).count(),0);
+ await page.getByRole("button",{name:"Toggle stale"}).click();
+ await page.getByRole("button",{name:"Ignore evidence"}).click();
+ await page.getByRole("button",{name:"Restore evidence"}).waitFor();
  await page.getByText("0/5 credits left",{exact:true}).waitFor();
  if(output)await page.screenshot({path:join(output,"fictional-account-credits.png"),animations:"disabled",fullPage:true});
  await page.getByRole("button",{name:"Toggle guest"}).click();

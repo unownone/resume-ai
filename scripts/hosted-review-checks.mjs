@@ -21,13 +21,14 @@ try{
   const action=new URL(route.request().url()).pathname.split("/").at(-1),body=route.request().postDataJSON();calls.push({action,body});
   const reply=(x,status=200)=>route.fulfill({status,json:x});
   if(phase==="disabled")return reply({enabled:false,error:"HOSTED_REVIEW_DISABLED"},503);
+  if(new URL(route.request().url()).pathname.endsWith("/feedback/list"))return reply({available:true,items:[]});
   if(action==="usage")return reply({balance:{available:5,reserved:0,committed:0},resetAt:rst(),dailyLimit:5});
   if(action==="quote"){
    assert.equal(body.consent,true);assert.deepEqual(body.target,{id:draft.id,revision:draft.revision});assert(body.idempotencyKey.length>=16);
    if(phase==="reconnect"&&request){assert.equal(body.idempotencyKey,request.idempotencyKey);return reply({quoteDigest:hash,expiresAt:now()+120000,cost:0,available:4,status:"replay",jobId:activeId,jobStatus:"committed",resetAt:rst(),provider:"jev",model:"jev-1.16.0",rubric:"2.0.0-draft"})}
    request=body;return reply({quoteDigest:hash,expiresAt:now()+120000,cost:1,available:5,status:"new",resetAt:rst(),provider:"jev",model:"jev-1.16.0",rubric:"2.0.0-draft"});
   }
-  if(action==="start"){starts++;assert.equal(body.idempotencyKey,request.idempotencyKey);assert.equal(body.quoteDigest,hash);assert(body.expiresAt>now());activeId="fixture-job-"+starts;
+  if(action==="start"){starts++;assert.equal(body.idempotencyKey,request.idempotencyKey);assert.equal(body.quoteDigest,hash);assert(body.expiresAt>now());activeId="rj_00000000-0000-4000-8000-"+String(starts).padStart(12,"0");
    if(phase==="disconnect")return route.abort("failed");
    return reply({jobId:activeId,status:"reserved",balance:{available:4,reserved:1,committed:0},resetAt:rst()})}
   assert.equal(body.jobId,activeId);

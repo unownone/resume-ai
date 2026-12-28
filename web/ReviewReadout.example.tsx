@@ -1,5 +1,6 @@
 // Development-only fictional fixture; not included in the Vite production entrypoint.
 import "@unownone/destiny/style.css";
+import { evidenceKey } from "../packages/review/evidence-identity.ts";
 import { Button } from "@unownone/destiny";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -13,7 +14,7 @@ function Fixture(){
  const [state,setState]=useState<"complete"|"pending"|"unavailable">("complete"),[stale,setStale]=useState(false),[guest,setGuest]=useState(false),[ignored,setIgnored]=useState<ReadonlySet<string>>(new Set());
  const dark=matchMedia("(prefers-color-scheme: dark)").matches;
  return <main className={`destiny${dark?" dark":""}`} style={{maxWidth:380,margin:"auto",padding:12,display:"grid",gap:12}}><h1>Fictional review UI fixture</h1><p>Offline synthetic engine result. Not an actual review or credit balance.</p><div className="row wrap">{(["complete","pending","unavailable"] as const).map(mode=><Button key={mode} size="sm" variant="outline" onClick={()=>setState(mode)}>{mode}</Button>)}<Button size="sm" variant="ghost" onClick={()=>setStale(!stale)}>Toggle stale</Button><Button size="sm" variant="ghost" onClick={()=>setGuest(!guest)}>Toggle guest</Button></div>
- {state==="complete"?<ReviewReadout state="complete" source="fixture" result={result} currentRevision={{id:result.revisionId,hash:stale?"synthetic:old":result.resumeRevisionHash}} receipt="local" ignoredBlocks={ignored} onEvidence={()=>{}} onIgnore={(id,flag)=>setIgnored(old=>{let next=new Set(old);if(flag)next.add(id);else next.delete(id);return next;})}/>:<ReviewReadout state={state} status={state==="pending"?"Calculating":"Review unavailable"}/>}
+ {state==="complete"?<ReviewReadout state="complete" source="fixture" result={result} currentRevision={{id:result.revisionId,hash:stale?"synthetic:old":result.resumeRevisionHash}} receipt="local" ignoredEvidence={ignored} onEvidence={()=>{}} onIgnore={(span,flag)=>setIgnored(old=>{let next=new Set(old);if(flag)next.add(evidenceKey(span));else next.delete(evidenceKey(span));return next;})}/>:<ReviewReadout state={state} status={state==="pending"?"Calculating":"Review unavailable"}/>}
  <ReviewCreditReadout kind={guest?"guest":"account"} available={0} resetAt={guest?null:Date.UTC(2026,11,29)} now={Date.UTC(2026,11,28,20)}/><ReviewComparison first={result} second={{...result,jdLensHash:"synthetic:other-jd"}}/></main>
 }
 createRoot(document.getElementById("review-example")!).render(<Fixture/>);
