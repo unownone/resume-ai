@@ -34,7 +34,7 @@ for (const suite of suites) {
     "node_modules/vite/bin/vite.js", ...(built?["preview"]:[]), "--host", "127.0.0.1",
     "--port", String(port), "--strictPort",
   ], { stdio: ["ignore", "pipe", "pipe"], env: {
-    ...process.env, RESUME_DB: join(dir, "resume.sqlite"), RESUME_VITE_CACHE: join(dir, "vite-cache"),
+    ...process.env, ...(built?{RESUME_BUILT_UI:"1"}:{}), RESUME_DB: join(dir, "resume.sqlite"), RESUME_VITE_CACHE: join(dir, "vite-cache"),
     ...(["guest-signin-checks", "redux-workspace-checks", "workspace-boot-checks"].includes(check) && {
       VITE_FIREBASE_CONFIG: JSON.stringify({
         apiKey: "synthetic-browser-only", appId: "synthetic-browser-only",
