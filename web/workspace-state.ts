@@ -61,8 +61,9 @@ function isBufferedDraft(value: unknown): value is ResumeDraft {
     typeof draft.revision === "number" && Number.isSafeInteger(draft.revision) &&
     Array.isArray(draft.children) && !!recordOf(draft.design);
 }
-// Client-only workspace recovery; never persist auth tokens or whole server snapshots.
+// Client-only workspace recovery and owner-scoped same-tab SWR cache; never persist auth tokens.
 const prefix = "resume-workspace:v1:";
+const cachePrefix = "resume-workspace-cache:v1:";
 const sectionKeys = new Set(["Content", "Design", "History"]);
 const pageKeys = new Set(["Editor", "Resumes", "Knowledge base", "Templates", "Agent access"]);
 
@@ -112,6 +113,51 @@ export function writeWorkspaceSession(
     return true;
   } catch {
     return false;
+  }
+}
+
+/** Auth-gated same-tab SWR cache. Call only after Firebase verifies owner uid;
+ * clear on sign-out, account switch, or 401. Never stores auth tokens. */
+export function readWorkspaceCache<T>(
+  owner: string | null | undefined,
+  validate: (raw: unknown) => T,
+  backend: Pick<Storage, "getItem"> | undefined = storage("sessionStorage"),
+): T | null {
+  if (!owner || !backend) return null;
+  try {
+    const text = backend.getItem(cachePrefix + owner);
+    if (!text) return null;
+    const record = recordOf(JSON.parse(text));
+    if (record?.version !== 1) return null;
+    return validate(record.snapshot);
+  } catch {
+    return null;
+  }
+}
+
+export function writeWorkspaceCache(
+  owner: string | null | undefined,
+  snapshot: unknown,
+  backend: Pick<Storage, "setItem"> | undefined = storage("sessionStorage"),
+): boolean {
+  if (!owner || !backend) return false;
+  try {
+    backend.setItem(cachePrefix + owner, JSON.stringify({ version: 1, snapshot }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearWorkspaceCache(
+  owner: string | null | undefined,
+  backend: Pick<Storage, "removeItem"> | undefined = storage("sessionStorage"),
+): void {
+  if (!owner || !backend) return;
+  try {
+    backend.removeItem(cachePrefix + owner);
+  } catch {
+    // Storage can be disabled.
   }
 }
 

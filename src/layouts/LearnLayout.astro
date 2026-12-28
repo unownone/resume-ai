@@ -53,12 +53,17 @@ const metadata = learnMetadataTags({
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <Fragment set:html={metadata} />
-  <script is:inline>
+  <script is:inline blocking="render">
     try {
       const mode = localStorage.getItem("resume-theme");
       const dark = mode === "dark" || (mode !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
       document.documentElement.classList.toggle("dark", dark);
+      document.documentElement.style.colorScheme = dark ? "dark" : "light";
     } catch {}
+  </script>
+  <link rel="expect" href="#main-content" blocking="render" />
+  <script type="speculationrules" is:inline>
+    {"prefetch":[{"where":{"and":[{"href_matches":["/learn/*","/"]},{"not":{"href_matches":["/api/*","/oauth/*","/mcp","/r/*"]}}]},"eagerness":"moderate"}]}
   </script>
 </head>
 <body class="learn-root-body" data-learn-slug={articleSlug || ""} data-learn-category={articleCategory || ""}>

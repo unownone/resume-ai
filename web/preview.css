@@ -65,12 +65,16 @@
     5px 5px 0 #172c2910;
   background: white;
   overflow: clip;
+}
+.resume-preview[data-zoom-animated="true"] .preview-frame {
   transition:
     width 0.17s ease,
     height 0.17s ease;
 }
 .preview-frame .resume-sheet {
   transform-origin: top left;
+}
+.resume-preview[data-zoom-animated="true"] .preview-frame .resume-sheet {
   transition: transform 0.17s ease;
 }
 .resume-sheet {

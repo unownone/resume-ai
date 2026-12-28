@@ -29,7 +29,7 @@ import {
   sliceInlineRuns,
 } from "../packages/domain/rich-text.ts";
 import { seed } from "../server/seed.ts";
-import React, { createRef, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { createRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, ReactNode, Ref } from "react";
 import type { ListStyle, ParagraphDivider, ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun, Typography } from "../packages/domain/types.ts";
 import { createPortal, flushSync } from "react-dom";
@@ -1148,6 +1148,7 @@ export default function Preview({
     height: 0,
   });
   const [localZoom, setLocalZoom] = useState<number | null>(null);
+  const [zoomAnimated, setZoomAnimated] = useState(false);
   const zoom = zoomOverride === undefined ? localZoom : zoomOverride;
   const setZoom = onZoomChange ?? setLocalZoom;
 
@@ -1163,6 +1164,12 @@ export default function Preview({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (viewWidth <= 0) return;
+    const frame = requestAnimationFrame(() => setZoomAnimated(true));
+    return () => cancelAnimationFrame(frame);
+  }, [viewWidth > 0]);
 
   useLayoutEffect(() => {
     const container = probe.current;
@@ -1219,7 +1226,7 @@ export default function Preview({
     />
   );
   return (
-    <div className={publicPages ? "resume-preview public-pages" : "resume-preview"} data-marked-preview-pending={markedPending||undefined} data-source-lexical-preview-pending={lexicalPending||undefined}>
+    <div className={publicPages ? "resume-preview public-pages" : "resume-preview"} data-zoom-animated={zoomAnimated || undefined} data-marked-preview-pending={markedPending||undefined} data-source-lexical-preview-pending={lexicalPending||undefined}>
       {!publicPages && <div
         className="preview-bar"
         style={{ maxWidth: Math.max(width * fit, 340) }}

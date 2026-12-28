@@ -1283,4 +1283,26 @@ textarea {
 }
 @media (prefers-reduced-motion: reduce) {
   .shell .workspace-mobile-tabs > button, .shell .tabs > button { transition: none; }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
 }
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(workspace-header),
+  ::view-transition-new(workspace-header),
+  ::view-transition-old(workspace-rail),
+  ::view-transition-new(workspace-rail) {
+    animation: none;
+  }
+  ::view-transition-old(workspace-main) {
+    animation: 140ms ease-out both workspace-fade-out;
+  }
+  ::view-transition-new(workspace-main) {
+    animation: 140ms ease-out both workspace-fade-in;
+  }
+}
+@keyframes workspace-fade-out { to { opacity: 0; } }
+@keyframes workspace-fade-in { from { opacity: 0; } }
+.shell main:focus:not(:focus-visible) { outline: none; }
