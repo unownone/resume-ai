@@ -4,3 +4,22 @@
 .review-score-grid .destiny-metric { padding:12px; }
 .review-score-grid .destiny-metric-details { min-width:0; }
 .review-score-grid .destiny-metric-hint { max-width:100%;white-space:normal; }
+
+.review-hosted-result {display:grid;gap:9px;min-width:0}
+.review-result-note {color:var(--quiet);font-size:.78rem;overflow-wrap:anywhere}
+.review-evidence-list {list-style:none;padding:0;display:grid;gap:3px;max-height:12rem;overflow:auto}
+.review-evidence-choice {width:100%;min-width:0;height:auto;min-height:36px;white-space:normal;text-align:start;justify-content:flex-start;overflow-wrap:anywhere;flex-wrap:wrap;gap:5px}
+.review-evidence-choice[aria-pressed=true] {background:var(--tint);color:var(--accent)}
+.review-evidence-selected {display:grid;min-width:0;gap:6px;border-top:1px solid var(--border);padding-block-start:9px}
+.review-evidence-selected > small {color:var(--quiet);font-size:.78rem}
+.review-evidence-selected > blockquote {margin:0;padding:8px 10px;border-inline-start:2px solid var(--accent);background:var(--stage);max-height:7rem;overflow:auto;overflow-wrap:anywhere}
+.review-evidence-actions {display:flex;gap:6px;flex-wrap:wrap}
+.review-credit-summary {display:grid;gap:6px;min-width:0}
+.review-credit-inline {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
+.review-credit-inline > div:last-child {display:grid;gap:2px;min-width:0}
+@media (max-width:767px) {.review-evidence-actions > button,.review-evidence-choice {min-height:44px}}
+/* Keep both Destiny breakdown actions readable in the narrow two-card layout.
+   Do not reduce text size or the 44px touch target. */
+@media (max-width:360px) {
+ .review-score-grid .destiny-metric [data-slot="accordion-trigger"] {padding-inline:4px;gap:4px;white-space:nowrap;align-items:center}
+}

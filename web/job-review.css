@@ -34,3 +34,6 @@
 @media (max-width:767px) {
   .shell .resume-review-inspector :is(.job-review-criterion,.job-review-finding,.job-review-actions > button,[data-slot="inspector-footer"] > button) { min-height:44px; }
 }
+
+.job-review-hosted-criterion { min-width:0;display:grid;gap:6px;width:100%; }
+.job-review-hosted-criterion > label { white-space:normal; }

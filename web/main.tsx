@@ -78,6 +78,7 @@ async function api(path: string, body?: Record<string, unknown> | null, method =
   }
   return value;
 }
+const reviewTransport: import("./hosted-review-api.ts").ReviewTransport = (action,body) => api("/api/reviews/"+action,body);
 function Card({ children }: { children: ReactNode }) {
   return (
     <Surface className="gate">
@@ -481,7 +482,7 @@ function Root() {
     );
   }
   return <Suspense fallback={<WorkspaceLoading />}>
-    <App key={owner} owner={owner} state={state.value} call={call} user={user} logout={auth?.logout} legacyHome={dev} syncWarning={error || undefined} />
+    <App key={owner} owner={owner} state={state.value} call={call} user={user} logout={auth?.logout} legacyHome={dev} reviewTransport={reviewTransport} syncWarning={error || undefined} />
   </Suspense>;
 }
 const rootElement = document.querySelector("#root");
