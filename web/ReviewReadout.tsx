@@ -23,7 +23,7 @@ function displayDimension(d:DimensionResult){return d.score===undefined?"—":ne
 function Score({label,summary,stale}:{label:string;summary:ReviewResult["quality"]|null;stale:boolean}){
   if(summary?.score==null)return <MetricReadout label={label} state="unavailable" status={summary?"Incomplete evidence – no score":"No job description selected"}/>;
   const interval=summary.ambiguityInterval;
-  return <MetricReadout label={label} value={summary.score} max={100} status={stale?"Historical revision":interval&&interval.low!==interval.high?`Supported range ${interval.low}–${interval.high}`:undefined} breakdown={{label:"Breakdown",items:summary.dimensions.map(d=>({label:dimensions[d.id]??d.id,value:displayDimension(d),explanation:`${dimensionStates[d.state]} · ${d.weight}% rubric weight. ${d.evidence.length} verified evidence span${d.evidence.length===1?"":"s"}.`}))}}/>;
+  return <MetricReadout label={label} value={summary.score} max={100} status={stale?"Historical revision":interval&&interval.low!==interval.high?`Supported range ${interval.low}–${interval.high}`:undefined} breakdown={{label:"Breakdown",items:summary.dimensions.map(d=>({label:dimensions[d.id]??d.id,value:displayDimension(d),explanation:`${dimensionStates[d.state]} · ${d.weight}% rubric weight. ${d.evidence.length} evidence span${d.evidence.length===1?"":"s"}.`}))}}/>;
 }
 export function ReviewReadout(props:ReviewReadoutState){
  const [selectedKey,setSelectedKey]=useState<string|null>(null);
