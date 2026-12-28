@@ -1,5 +1,9 @@
 # Hosted Jev review: dark server-side slice (IKR-83)
 
+The separate [guest/MCP follow-up](./review-guest-mcp.md) extends this initial
+account-only slice with dark guest trial, scoped MCP, history and global
+free-token reservation; consult it for those paths.
+
 This implements an authenticated account path through the real TypeSafe
 System One HTTP contract and the existing IKR-81 evidence engine and IKR-82
 transactional ledger. **Not a launch-ready or enabled review feature.**

@@ -6,6 +6,8 @@ import type { ResumeDatabase } from "./contracts.ts";
 export const hostedReviewPolicy = Object.freeze({
   enabled: false,
   providerFreeOnlyVerified: false,
+  freeAllowanceId: null as string | null,
+  maxFreeInputTokens: 0,
   guestEnabled: false,
   allowedModels: Object.freeze([]),
   maxProviderCalls: 0,
@@ -89,4 +91,29 @@ export async function reviewUsageByDay(db: ResumeDatabase, since: number) {
       .bind(since)
       .all()
   ).results;
+}
+
+export interface FreeAllowance {
+  id: string;
+  maxCalls: number;
+  maxInputTokens: number;
+}
+// Official normal context limit; never enable the Danger-Zone long context
+// header. Reserve the entire potential call, not a guessed token estimate.
+export const MAX_SYSTEM_ONE_INPUT_TOKENS = 64_000;
+export async function reserveFreeProviderDispatch(db: ResumeDatabase & Pick<import("./contracts.ts").WorkerDatabase, "batch">, allowance: FreeAllowance) {
+  const {id,maxCalls,maxInputTokens} = allowance;
+  if (!/^[a-zA-Z0-9_-]{16,100}$/.test(id) || !Number.isSafeInteger(maxCalls) || maxCalls < 1 ||
+      !Number.isSafeInteger(maxInputTokens) || maxInputTokens < MAX_SYSTEM_ONE_INPUT_TOKENS)
+    throw Error("PROVIDER_BUDGET_EXHAUSTED");
+  // Deliberately no daily reset: external free allowances are finite and
+  // differ from the user's daily entitlement. Never extend an existing ID.
+  const result = await db.batch([
+    db.prepare("INSERT INTO review_provider_allowances(id,max_calls,max_tokens) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING")
+      .bind(id,maxCalls,maxInputTokens),
+    db.prepare(`UPDATE review_provider_allowances SET reserved_calls=reserved_calls+1,reserved_tokens=reserved_tokens+?
+      WHERE id=? AND max_calls=? AND max_tokens=? AND reserved_calls<max_calls AND reserved_tokens+?<=max_tokens`)
+      .bind(MAX_SYSTEM_ONE_INPUT_TOKENS,id,maxCalls,maxInputTokens,MAX_SYSTEM_ONE_INPUT_TOKENS),
+  ]);
+  if (!Array.isArray(result) || Number(result[1]?.meta?.changes)!==1) throw Error("PROVIDER_BUDGET_EXHAUSTED");
 }

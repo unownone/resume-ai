@@ -11,7 +11,8 @@ import { operations, catalog, projectPublic, parseStoredDraft } from "./service.
 import { serveGoogleFont } from "./google-fonts.ts";
 import { jobosTransferOrigins, jobosTransferReceipt } from "./jobos-transfer.ts";
 import { isRecord } from "./contracts.ts";
-import { hostedReviewRoute } from "./review-hosted.ts";
+import { hostedReviewRoute, hostedGuestReviewRoute, hostedReviewAvailable } from "./review-hosted.ts";
+import { reviewMcpTools, hasReviewScope, invokeReviewMcp } from "./review-mcp.ts";
 import { publicRevisionGuard, publicRevisionMatches } from "../web/routes.ts";
 import type { ResumeDatabase, WorkerEnvironment, WorkerDatabase } from "./contracts.ts";
 
@@ -48,7 +49,7 @@ function queuePdfWarm(edge: PdfEdge | undefined, db: ResumeDatabase, origin: str
   edge.waitUntil(warmPublishedPdf(db, origin, input.slug, edge).catch(() => {}));
 }
 
-async function mcp(req: Request, db: ResumeDatabase, origin: string, local: boolean, edge?: PdfEdge,fontAssets?:PortableFontFetcher): Promise<Response> {
+async function mcp(req: Request, db: ResumeDatabase, origin: string, local: boolean, edge?: PdfEdge,fontAssets?:PortableFontFetcher, reviewEnv?: WorkerEnvironment<WorkerDatabase>): Promise<Response> {
   if (req.headers.has("origin") && req.headers.get("origin") !== origin)
     return json({ error: "Invalid origin" }, 403);
   const auth = await authenticate(req, db);
@@ -82,6 +83,18 @@ async function mcp(req: Request, db: ResumeDatabase, origin: string, local: bool
         return { content: [{ type: "text", text: JSON.stringify(output) }] };
       },
     );
+  }
+  if (reviewEnv && hostedReviewAvailable(reviewEnv) && hasReviewScope(auth.scopes)) {
+    const handler = hostedReviewRoute(reviewEnv, "mcp");
+    for (const [name, config] of Object.entries(reviewMcpTools)) {
+      server.registerTool(name, {
+        description: config.description, inputSchema: config.schema.shape,
+        annotations: { readOnlyHint: name === "review_status" || name === "review_history", openWorldHint: name === "review_start" },
+      }, async (args: unknown) => {
+        const result = await invokeReviewMcp(auth, name as keyof typeof reviewMcpTools, args, origin, handler);
+        return { content:[{type:"text" as const,text: JSON.stringify(await result.json())}], isError:!result.ok };
+      });
+    }
   }
   const transport = new Transport({
     sessionIdGenerator: undefined,
@@ -132,7 +145,7 @@ export async function handle(
     if(!isPortableFontAsset(path)&&!isHistoricalFontAsset(path))throw Error("Unknown licensed font asset");
     return env.ASSETS!.fetch(new Request(new URL(path,origin),{method:"GET",signal:init?.signal}));
   }:undefined;
-  if (path === "/mcp") return mcp(req, db, origin, local, edge,fontAssets);
+  if (path === "/mcp") return mcp(req, db, origin, local, edge,fontAssets, "batch" in db && typeof db.batch === "function" ? { ...env, DB: db as WorkerDatabase } : undefined);
   if (path.startsWith("/api/__resume-pdf-edge/")) return json({ error: "Not found" }, 404);
   if (path.startsWith("/api/public/")) {
     if (req.method !== "GET" && req.method !== "HEAD")
@@ -164,6 +177,12 @@ export async function handle(
     path === "/api/grants"
   )
     return oauth(req, db, account?.uid, account?.label);
+  if (path.startsWith("/api/reviews/guest/")) {
+    if (account) return json({error:"USE_ACCOUNT_REVIEW"},409);
+    if (local || !("batch" in db) || typeof db.batch !== "function") return json({error:"HOSTED_REVIEW_DISABLED",enabled:false},503);
+    // Cloudflare supplies this header; never accept an IP in the JSON payload.
+    return hostedGuestReviewRoute(req, {...env,DB:db as WorkerDatabase},req.headers.get("CF-Connecting-IP") ?? "");
+  }
   if (path.startsWith("/api/reviews/")) {
     if (!account) return json({ error: "AUTH_REQUIRED" }, 401);
     if (!("batch" in db) || typeof db.batch !== "function") return json({ error: "HOSTED_REVIEW_DISABLED", enabled: false }, 503);
