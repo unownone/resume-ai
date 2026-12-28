@@ -665,7 +665,7 @@ export async function reapExpiredReservations(
     .all<{ id: string; principal_id: string; lease_token: string }>();
   let reaped = 0;
   for (const job of jobs.results) {
-    const [transition] = await db.batch([
+    const transitions = await db.batch([
       db
         .prepare(
           `UPDATE review_jobs SET status='released',release_reason='operator-recovery',updated_at=?,lease_token=NULL,lease_expires_at=NULL WHERE id=? AND principal_id=? AND status='reserved' AND lease_token=? AND lease_expires_at<=?`,
@@ -683,7 +683,7 @@ export async function reapExpiredReservations(
         .bind(`release-event_${job.id}`, now, job.id),
     ]);
     if (
-      Number((transition as { meta: { changes: number } }).meta.changes) === 1
+      Array.isArray(transitions) && Number(transitions[0]?.meta?.changes) === 1
     )
       reaped += 1;
   }
