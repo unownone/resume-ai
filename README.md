@@ -66,7 +66,7 @@ https://resumes.ikr.one/mcp
 
 1. Add the server in your MCP client, then complete the browser consent flow (OAuth authorization code with S256 PKCE).
 2. Start with read access. Grant write access for private draft changes only when needed; publication is a separate scope.
-3. Install the [Resume AI agent skills](https://ikr.one/skills/resume-ai/) for workflows such as faithful importing and tailoring. The read-scoped `skill_registry` tool also provides the setup guide and versioned skill paths.
+3. Install the [Resume AI agent skills](https://ikr.one/skills/resume-ai/) for faithful importing, tailoring and evidence-backed review. The read-scoped `skill_registry` tool also provides the setup guide and versioned skill paths.
 
 A typical request to your connected assistant:
 
@@ -76,6 +76,7 @@ The MCP and browser editor share the same structured draft operations. Agents ca
 
 - [General agent skill](skills/resume-ai/SKILL.md)
 - [Faithful import skill](skills/resume-ai-import/SKILL.md)
+- [Resume review skill](skills/resume-ai-review/SKILL.md): exact-revision quality and job-match evidence, offline BYOK confirmation and conditional hosted credits. The skill is available from this repository; the existing hosted evaluator remains disabled.
 - [MCP contract and authentication](docs/mcp.md)
 
 No resume data needs to pass through a separate skills registry. Once you authorize an external assistant, its own data-handling rules apply to the data you choose to give it.
