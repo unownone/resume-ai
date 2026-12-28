@@ -1,7 +1,7 @@
-# Ubuntu 24.04 and Python 3.12 match CI; Node 24 matches setup-node.
+# Debian trixie matches the TeX Live 2025, LibreOffice, Poppler, and fontconfig toolchain verified for the strict transfer matrix; Node 24 matches setup-node.
 # For immutable environment reproduction pass pinned image digests as build args.
 ARG NODE_IMAGE=node:24-bookworm-slim
-ARG OS_IMAGE=ubuntu:24.04
+ARG OS_IMAGE=debian:trixie
 FROM ${NODE_IMAGE} AS node
 FROM ${OS_IMAGE}
 ENV DEBIAN_FRONTEND=noninteractive PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers PATH=/opt/venv/bin:$PATH

@@ -132,7 +132,10 @@ export function appendPdfPage(out: PdfEvidence, input: Page): void {
         // word gaps. Recover only a complete same-resource horizontal row,
         // with unchanged canonical text and independently measured raw ends.
         // Keep original text/link/row geometry untouched.
-        if(input.segments&&line.rawCount>1&&line.rowSpanEligible&&line.font&&line.measuredSizePt!==undefined&&line.observations.some(o=>o.text.trim()&&!o.color)){
+        const obs = line.observations;
+        const needsRowSpanRecovery = obs.some(o=>o.text.trim()&&!o.color) ||
+          obs.some((o,i)=>i>0&&o.paintIndex!==undefined&&o.paintIndex===obs[i-1].paintIndex);
+        if(input.segments&&line.rawCount>1&&line.rowSpanEligible&&line.font&&line.measuredSizePt!==undefined&&needsRowSpanRecovery){
           const first=line.firstItem,last=line.lastItem,t=first.transform,x=t[4],y=t[5];
           const rowWidth=last.transform[4]+last.width-x;
           const spans=exactPdfItemColorSpans({str:rowText,transform:t,width:rowWidth,fontName:first.fontName},input.segments);

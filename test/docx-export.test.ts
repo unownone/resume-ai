@@ -669,3 +669,41 @@ test("Word exports custom tabWidth stop, emphasisFont, borderless links, contact
   assert.ok(!warnings.some(w => /tab width/i.test(w)));
 });
 
+test("single-column reviewed imports with nativeDisplayBaselines enable proportional heading/body leading and border compensation", () => {
+  const draft: ResumeDraft = {
+    id: "single-reviewed", folderId: "folder", name: "Fictional", revision: 1,
+    design: { font: "Inter", paper: "Letter", margin: 16, marginTop: 12.16, size: 11, gap: 14, color: "#175b83", align: "left", typography: { underlineLinks: false } },
+    children: [
+      { id: "a", type: "paragraph", text: "MIRA EXAMPLE", typography: { font: "Inter", weight: 700, size: 24.7871, lineHeight: 1.0198, italic: false } },
+      { id: "b", type: "paragraph", text: "Platform Engineer", typography: { font: "Inter", weight: 400, size: 11.9552, lineHeight: 1.0198, spaceBefore: 0, italic: false } },
+      {
+        id: "s", type: "section", text: "Summary",
+        typography: { font: "Inter", size: 11.9552, weight: 700, letterSpacing: 0, spaceBefore: 4.64, italic: false },
+        dividerAfter: { color: "#175b83", widthPt: 0.548, gapPt: 7.809 },
+        children: [
+          { id: "p", type: "paragraph", text: "Backend engineer building reliable APIs.", typography: { font: "Inter", size: 9.9626, weight: 400, lineHeight: 1.15, spaceBefore: 6.7, italic: false } },
+        ],
+      },
+    ],
+  };
+  const [a, b] = draft.children;
+  const witness: NativeDisplayBaselines = {
+    firstId: a.id, nextId: b.id,
+    firstSha256: firstDisplayNodeSha256(a), nextSha256: firstDisplayNodeSha256(b),
+    documentSha256: nativeDisplayDocumentSha256(draft.design, draft.children),
+    paper: "Letter", baseTopInsetMm: 12.16,
+    sourceFirstBaselinePt: 55.474, sourceNextBaselinePt: 69.422,
+  };
+  const reviewed = { ...draft, design: { ...draft.design, nativeDisplayBaselines: witness } };
+  const plainPs = [...storedEntries(encodeResumeDocx(draft).bytes).get("word/document.xml")!.matchAll(/<w:p>.*?<\/w:p>/g)].map(m => m[0]);
+  const revPs = [...storedEntries(encodeResumeDocx(reviewed).bytes).get("word/document.xml")!.matchAll(/<w:p>.*?<\/w:p>/g)].map(m => m[0]);
+  assert.match(plainPs[2], /w:lineRule="atLeast"/);
+  assert.match(plainPs[3], /w:lineRule="atLeast"/);
+  assert.match(revPs[2], /w:lineRule="auto"/);
+  assert.match(revPs[3], /w:lineRule="auto"/);
+  const plainBefore = Number(/w:before="(\d+)"/.exec(plainPs[3])![1]);
+  const revBefore = Number(/w:before="(\d+)"/.exec(revPs[3])![1]);
+  assert.notEqual(revBefore, plainBefore);
+});
+
+

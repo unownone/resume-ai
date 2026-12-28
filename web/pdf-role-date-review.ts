@@ -29,7 +29,7 @@ export function proposePdfRoleDates(source:PdfEvidence,review:ImportEvidence):Da
    if(![lx,ly,rx,baseline,dx,dy,dr,db].every(Number.isFinite)||
       Math.abs(baseline-db)>1.25||dx-rx<18||lx<0||lx>page.widthPt*.45||dx<page.widthPt*.55||
       dr>page.widthPt+.5||dr-dx>page.widthPt*.4||rx<=lx||dr<=dx||
-      page.rows.some(r=>r!==a&&r!==b&&Math.abs(r.bbox[3]-baseline)<=1.25))return [];
+      page.rows.some(r=>r!==a&&r!==b&&Math.abs(r.bbox[3]-baseline)<=.75))return [];
    return [{roleSourceId:role.sourceId,dateSourceId:date.sourceId,page:page.page,text}];
  });
 }

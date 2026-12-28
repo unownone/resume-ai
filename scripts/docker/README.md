@@ -4,9 +4,9 @@ This is a standalone test harness for **unownone/resume-ai only**. It does not m
 
 ## Requirements
 
-Docker Desktop/Engine running; build-time access to Docker Hub, npm registry, Ubuntu apt/PyPI, and Playwright Chromium CDN. The cloud currently lacks Docker CLI/daemon, so the actual image build and runtime have not yet been verified. This setup does not evade unavailable networking or install a remote daemon. It requires a Docker-capable dev host. The default linux/amd64 matches CI; on Apple Silicon, emulation may be slower. Set `DOCKER_PLATFORM=linux/arm64` for faster native iteration if all pinned packages support it, then rerun on amd64 for fidelity comparability.
+Docker Desktop/Engine running; build-time access to Docker Hub, npm registry, Debian apt/PyPI, and Playwright Chromium CDN. The default linux/amd64 matches CI; on Apple Silicon, emulation may be slower. Set `DOCKER_PLATFORM=linux/arm64` for faster native iteration if all pinned packages support it, then rerun on amd64 for fidelity comparability.
 
-Ubuntu 24.04 and Python 3.12 match the workflow. Node 24 and `npm ci` use exact package-lock integrity; Python package requirements are checked against the worktree before running. Playwright's pinned package downloads its matching Chromium (CI uses Google Chrome; results may differ slightly). LuaLaTeX/XeLaTeX, LibreOffice Writer and Poppler are included. OS image tags and APT package revisions can drift; set `NODE_IMAGE` and `OS_IMAGE` to approved digests for frozen base image inputs; the image ID and actual runtime versions are recorded.
+Debian trixie matches the TeX Live 2025, LibreOffice, Poppler, and fontconfig toolchain verified for the strict transfer matrix. Node 24 and `npm ci` use exact package-lock integrity; Python package requirements are checked against the worktree before running. Playwright's pinned package downloads its matching Chromium (CI uses Google Chrome; results may differ slightly). LuaLaTeX/XeLaTeX, LibreOffice Writer and Poppler are included. OS image tags and APT package revisions can drift; set `NODE_IMAGE` and `OS_IMAGE` to approved digests for frozen base image inputs; the image ID and actual runtime versions are recorded.
 
 ## Use
 
