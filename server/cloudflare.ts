@@ -2,6 +2,7 @@ import { sitePage } from "./pages.ts";
 import { learnAssetResponse } from "./learn-route.ts";
 import { siteRoute } from "../web/routes.ts";
 import { handle } from "./worker.ts";
+import { runReviewMaintenance } from "./review-maintenance.ts";
 import { firebaseAuthHelper } from "./firebase-auth-helper.ts";
 import workspace from "./schema.sql";
 import oauth from "./oauth.sql";
@@ -30,6 +31,12 @@ async function initialize(db: WorkerDatabase): Promise<void> {
 }
 
 export default {
+  async scheduled(controller: {scheduledTime:number},env:WorkerEnvironment<WorkerDatabase>) {
+    // No cron is registered by this code. Explicit staging/production
+    // configuration approval is required before the flag and schedule.
+    if(env.REVIEW_MAINTENANCE_ENABLED !== "true")return;
+    await runReviewMaintenance(env.DB,Date.now());
+  },
   async fetch(req: Request, env: WorkerEnvironment<WorkerDatabase> & { ASSETS: { fetch(request: Request): Promise<Response> } }, ctx?: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
     const auth = await firebaseAuthHelper(req, env.FIREBASE_PROJECT);
     if (auth) return auth;

@@ -147,7 +147,7 @@ test("real D1 finite global dispatch allowance and guest network issuance are at
   const mf=new Miniflare(await convertV4MiniflareOptions({compatibilityDate:"2026-05-01",modules:true,script:'export default {fetch(){return new Response("offline")}}',d1Databases:["DB"]}));
   try {
     const db=await mf.getD1Database("DB");
-    for(const path of ["../migrations/0002_review_ledger.sql","../migrations/0003_review_usage.sql","../migrations/0004_review_guest_trials.sql"]) {
+    for(const path of ["../migrations/0002_review_ledger.sql","../migrations/0003_review_usage.sql","../migrations/0004_review_guest_trials.sql","../migrations/0005_review_job_progress.sql"]) {
       const statements=readFileSync(new URL(path,import.meta.url),"utf8").replace(/^--.*$/gm,"").trim().split(/\n(?=CREATE )/);
       await db.batch(statements.map(sql=>db.prepare(sql)));
     }
