@@ -1,4 +1,4 @@
-import { Badge, Button, Checkbox, Label, Textarea, ResponsiveInspector, Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@unownone/destiny";
+import { Badge, Button, Checkbox, Label, Input, Textarea, ResponsiveInspector, Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@unownone/destiny";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import { jobReviewEvidenceKey, reviewAgainstJob, suggestReviewCriteria, type LocalJobReview } from "../packages/job-review/index.ts";
@@ -21,6 +21,9 @@ export default function JobReview({ draft, dirty, open, onOpenChange, returnFocu
   const [description,setDescription]=useState("");
   const [prepared,setPrepared]=useState<Prepared|null>(null);
   const [confirmed,setConfirmed]=useState<ReadonlySet<string>>(()=>new Set());
+  const [criterionQuery,setCriterionQuery]=useState("");
+  const [criterionGroups,setCriterionGroups]=useState<string[]>(["expected"]);
+  const criterionSearchId=useId();
   const [review,setReview]=useState<ReviewSnapshot|null>(null);
   const [error,setError]=useState("");
   const [criteriaExpanded,setCriteriaExpanded]=useState(true);
@@ -32,10 +35,11 @@ export default function JobReview({ draft, dirty, open, onOpenChange, returnFocu
   const results=review?.signature===signature?review.result:null;
   const selected=results?.findings.find(f=>f.skill===selectedSkill)??results?.findings[0];
   const editingCriteria=started&&(!results||criteriaExpanded);
+  const visibleCriteria=current?.skills.filter(skill=>skill.name.toLocaleLowerCase().includes(criterionQuery.trim().toLocaleLowerCase()))??[];
   // Footer actions can leave the body near the old criteria bottom. Show
   // cards and selected evidence from the top after a result or reopen.
   useLayoutEffect(()=>{if(open&&results&&!criteriaExpanded)contentRef.current?.closest<HTMLElement>('[data-slot="inspector-body"]')?.scrollTo({top:0});},[open,results,criteriaExpanded]);
-  function prepare(){setError("");try{setPrepared({description:description.trim(),skills:suggestReviewCriteria(description)});setConfirmed(new Set());setReview(null);setIgnored(new Set());}catch(reason){setError(reason instanceof Error?reason.message:"Could not read the job description.");}}
+  function prepare(){setError("");try{setPrepared({description:description.trim(),skills:suggestReviewCriteria(description)});setConfirmed(new Set());setCriterionQuery("");setCriterionGroups(["expected"]);setReview(null);setIgnored(new Set());}catch(reason){setError(reason instanceof Error?reason.message:"Could not read the job description.");}}
   function compare(){if(!current||!confirmed.size)return;setError("");try{const result=reviewAgainstJob(draft,current.description,[...confirmed]);setReview({result,signature});setSelectedSkill(result.findings.find(f=>f.blockId)?.skill??result.findings[0]?.skill??null);setIgnored(new Set());setCriteriaExpanded(false);}catch(reason){setError(reason instanceof Error?reason.message:"Could not compare the draft.");}}
   const footer=!started?<Button type="button" onClick={()=>setStarted(true)}>Check evidence locally · free</Button>:
     editingCriteria?<Button type="button" disabled={current?!confirmed.size:!description.trim()} onClick={current?compare:prepare}>{current?"Check selected evidence":"Find criteria"}</Button>:
@@ -51,8 +55,8 @@ export default function JobReview({ draft, dirty, open, onOpenChange, returnFocu
         {editingCriteria&&<div className="job-review-fields">
           <Label htmlFor={fieldId}>Job description</Label><Textarea id={fieldId} rows={4} maxLength={24_000} value={description} placeholder="Paste the job description" onChange={event=>{setDescription(event.currentTarget.value);setError("");}}/>
           {error&&<p role="alert">{error}</p>}
-          {current&&(current.skills.length?<div className="job-review-fields" aria-label="Suggested criteria"><h3>Confirm the criteria to check</h3><p className="job-review-note">Select only what the job asks for.</p><Accordion type="multiple" defaultValue={["expected"]}>
-            {(["expected","good_to_have"] as const).map(category=>{const skills=current.skills.filter(s=>s.expectation===category),title=category==="expected"?"Requirements":"Nice to have";return skills.length>0&&<AccordionItem value={category} key={category}><AccordionTrigger>{title} · {skills.length}</AccordionTrigger><AccordionContent><div role="group" aria-label={title} className="job-review-criteria">{skills.map(({id,name})=><Label key={id} className="job-review-criterion"><Checkbox type="button" aria-label={name} checked={confirmed.has(name)} onCheckedChange={checked=>setConfirmed(previous=>{const next=new Set(previous);if(checked===true)next.add(name);else next.delete(name);return next;})}/><span>{name}</span></Label>)}</div></AccordionContent></AccordionItem>})}
+          {current&&(current.skills.length?<div className="job-review-fields" aria-label="Suggested criteria"><h3>Confirm the criteria to check</h3><p className="job-review-note">Select only what the job asks for. {confirmed.size} selected.</p><Label htmlFor={criterionSearchId}>Find a criterion</Label><Input id={criterionSearchId} type="search" placeholder="Search all criteria" value={criterionQuery} onChange={event=>{setCriterionQuery(event.currentTarget.value);if(event.currentTarget.value.trim())setCriterionGroups(["expected","good_to_have"]);}}/><small className="job-review-note" role="status">{visibleCriteria.length} of {current.skills.length} criteria</small><Accordion type="multiple" value={criterionGroups} onValueChange={setCriterionGroups}>
+            {(["expected","good_to_have"] as const).map(category=>{const skills=visibleCriteria.filter(s=>s.expectation===category),title=category==="expected"?"Requirements":"Nice to have";return skills.length>0&&<AccordionItem value={category} key={category}><AccordionTrigger>{title} · {skills.length}</AccordionTrigger><AccordionContent><div role="group" aria-label={title} className="job-review-criteria">{skills.map(({id,name})=><Label key={id} className="job-review-criterion"><Checkbox type="button" aria-label={name} checked={confirmed.has(name)} onCheckedChange={checked=>setConfirmed(previous=>{const next=new Set(previous);if(checked===true)next.add(name);else next.delete(name);return next;})}/><span>{name}</span></Label>)}</div></AccordionContent></AccordionItem>})}
           </Accordion></div>:<p role="status">No clear skill terms found. Try pasting the requirements section.</p>)}
         </div>}
         {results&&!criteriaExpanded&&<section className="job-review-result" aria-label="Review results">

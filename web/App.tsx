@@ -196,9 +196,12 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   const [publishedSnapshot,setPublishedSnapshot] = useState<ResumeDraft|null>(null);
   const [toolbarHost,setToolbarHost]=useState<HTMLDivElement|null>(null);
   const [styleHost,setStyleHost]=useState<HTMLDivElement|null>(null);
-  const [reviewPanel,setReviewPanel]=useState<{draftId:string;open:boolean}|null>(null);
+  const [reviewPanel,setReviewPanel]=useState<{draftId:string;open:boolean;closing?:boolean}|null>(null);
   const reviewTrigger=useRef<HTMLButtonElement|null>(null);
   const reviewPreviousPreview=useRef(false);
+  const [reviewPhone,setReviewPhone]=useState(()=>matchMedia("(max-width: 767px)").matches);
+  useEffect(()=>{const media=matchMedia("(max-width: 767px)");const update=()=>setReviewPhone(media.matches);media.addEventListener("change",update);return()=>media.removeEventListener("change",update)},[]);
+  useEffect(()=>{if(!reviewPanel?.closing)return;const timer=setTimeout(()=>setReviewPanel(previous=>previous&&!previous.open?{...previous,closing:false}:previous),190);return()=>clearTimeout(timer)},[reviewPanel?.closing]);
   const [importOpen,setImportOpen]=useState(false);
   const [importFile,setImportFile]=useState<File|null>(null);
   const [importTarget,setImportTarget]=useState<ResumeDraft|null>(null);
@@ -251,6 +254,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   const folder = folders.find((f) => f.id === folderId) || folders[0];
   const editor = page === "Editor" && draft;
   const panelOpen=Boolean(editor && reviewPanel?.draftId===draftId && reviewPanel?.open);
+  const panelPresented=panelOpen||Boolean(editor&&reviewPanel?.draftId===draftId&&reviewPanel?.closing&&!reviewPhone);
   const section = sectionOf(draft, selected),
     node = find(draft, selected);
   const library = templates.length ? templates : defaults;
@@ -352,7 +356,12 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     if(matchMedia("(max-width: 767px)").matches)setMobilePreview(true);
     setReviewPanel({draftId:target.id,open:true});
   }
-  function closeReview() {setReviewPanel(previous=>previous?{...previous,open:false}:null);setMobilePreview(reviewPreviousPreview.current);}
+  function closeReview() {
+    const desktop=!matchMedia("(max-width: 767px)").matches;
+    if(desktop)reviewTrigger.current?.focus({preventScroll:true});
+    const animate=desktop&&!matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setReviewPanel(previous=>previous?{...previous,open:false,closing:animate}:null);setMobilePreview(reviewPreviousPreview.current);
+  }
   function viewReviewEvidence(id:string) {
     if(!draft||!nodePath(draft.children,id).length)return;
     closeReview();
@@ -1745,7 +1754,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               {(["Content","Design","History"] as const).map(k=><Toggle key={k} pressed={!mobilePreview&&tab===k} className={!mobilePreview&&tab===k?"active":""} onPressedChange={()=>{setTab(k);stopHistoryReview();}}>{k}</Toggle>)}
               <Toggle pressed={mobilePreview} className={mobilePreview?"active":""} onPressedChange={()=>{setHistorySnapshot(null);setMobilePreview(true);}}>Preview</Toggle>
             </div>
-            <div className="inspector">
+            <div className="inspector" inert={panelOpen&&!reviewPhone?true:undefined} aria-hidden={panelOpen&&!reviewPhone?true:undefined}>
               <div className="tabs row">
                 {(["Content", "Design", "History"] as const).map((k) => (
                   <Toggle
@@ -1796,9 +1805,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               />
             </motion.div>
             {tab==="Content"&&lockMode==="unlocked"&&<div className="context-style-host" ref={setStyleHost}/>}
-            {reviewPanel?.draftId===draft.id&&!reviewing&&<DestinyPortalProvider value={shell??undefined}>
-              <JobReview key={draft.id} draft={draft} dirty={dirty} open={panelOpen} onOpenChange={open=>open?openReview(draft):closeReview()} returnFocusRef={reviewTrigger} selectBlock={viewReviewEvidence}/>
-            </DestinyPortalProvider>}
+            {!reviewing&&<div className="review-dock-host" data-open={panelOpen||undefined} inert={!panelOpen&&!reviewPhone?true:undefined} aria-hidden={!panelOpen&&!reviewPhone?true:undefined}>{reviewPanel?.draftId===draft.id&&<DestinyPortalProvider value={shell??undefined}>
+              <JobReview key={draft.id} draft={draft} dirty={dirty} open={panelPresented} onOpenChange={open=>open?openReview(draft):closeReview()} returnFocusRef={reviewTrigger} selectBlock={viewReviewEvidence}/>
+            </DestinyPortalProvider>}</div>}
           </main>
         ) : (
           manager()

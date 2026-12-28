@@ -13,9 +13,10 @@ async function capture(page,name){if(output)await page.screenshot({path:join(out
 try {
  const context=await browser.newContext({viewport:{width:1280,height:900},reducedMotion:"reduce",colorScheme:"light"});
  const page=await context.newPage();
+ page.setDefaultTimeout(90000);
  const writes=[];
  page.on("request",r=>{if(new URL(r.url()).pathname.startsWith("/api/")&&r.method()!=="GET")writes.push(r.url())});
- await page.goto(new URL("/resumes/new?guest-test",origin).href);
+ await page.goto(new URL("/resumes/new?guest-test",origin).href,{waitUntil:"domcontentloaded",timeout:90000});
  const create=page.getByRole("dialog",{name:"New draft"});
  await create.getByRole("textbox",{name:"Name"}).fill("Fictional platform engineer");
  await create.getByRole("button",{name:"Create draft"}).click();
@@ -88,6 +89,22 @@ try {
    await sheet.waitFor({state:"hidden"});
    await page.waitForFunction(()=>document.activeElement?.value?.includes("Built TypeScript"));
  }
+ await page.setViewportSize({width:1280,height:900});await page.emulateMedia({reducedMotion:"no-preference"});
+ const dock=page.locator('.review-dock-host');
+ const closedWidth=await dock.evaluate(el=>el.getBoundingClientRect().width);assert(closedWidth<=1);
+ await page.waitForFunction(()=>!matchMedia("(prefers-reduced-motion: reduce)").matches);
+ // Start collecting before the trusted click to avoid sampling only after the
+ // short transition has completed on slower test runners.
+ const sample=()=>dock.evaluate(el=>new Promise(resolve=>{const frames=[],events=[];const event=e=>{if(e.propertyName==="width")events.push(e.type)};el.addEventListener("transitionrun",event);el.addEventListener("transitionend",event);const started=performance.now();function frame(){frames.push(Math.round(el.getBoundingClientRect().width));if(performance.now()-started<900)requestAnimationFrame(frame);else{el.removeEventListener("transitionrun",event);el.removeEventListener("transitionend",event);resolve({widths:[...new Set(frames)],events,duration:getComputedStyle(el).transitionDuration})}}frame()}));
+ const [animated]=await Promise.all([sample(),button.click()]);
+ console.log("Review dock open animation:",JSON.stringify(animated));
+ assert(animated.widths.length>2,"Desktop dock opens through intermediate widths");assert(animated.events.includes("transitionrun"));assert(!animated.duration.split(',').every(v=>v.trim()==='0s'));
+ await page.getByRole("complementary",{name:"Resume review"}).getByRole("button",{name:"Close inspector"}).click();
+ await page.waitForFunction(()=>document.querySelector('.review-dock-host').getBoundingClientRect().width<=1);
+ assert.equal(await dock.getAttribute("inert"),"");
+ await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Review');
+ await page.emulateMedia({reducedMotion:"reduce"});
+ assert(await dock.evaluate(el=>getComputedStyle(el).transitionDuration.split(',').every(v=>v.trim()==='0s')),"Reduced motion disables desktop fold");
  const longJD=process.env.REVIEW_LONG_JD_FILE?readFileSync(process.env.REVIEW_LONG_JD_FILE,"utf8"):`Backend engineer. Our fictional startup designs high-throughput backend services. ${"System design and development: implement scalable backend services using Java, Spring Boot, microservices, MySQL, ClickHouse, MongoDB, Redis, Docker, Kubernetes, AWS, Kafka, TypeScript, REST APIs, JWT, observability, CI/CD and comprehensive tests. ".repeat(10)}\nRequirements\n- Experience with TypeScript\n- Kafka\n- Kubernetes\n- Redis\n- Java\n- Spring Boot\n- MySQL\n- ClickHouse\n- Docker\n- AWS\n- MongoDB\n- REST API\n- CI/CD`;
  for(const width of [1440,1280,1024,390,320]){
    await page.setViewportSize({width,height:900});await button.click();
@@ -99,8 +116,9 @@ try {
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    const bounds=await panel.boundingBox();assert(bounds&&bounds.x>=-1&&bounds.x+bounds.width<=width+1);
    if(width<768)assert(bounds.height<=900*.8+2);
-   if(width>=768){assert.equal(await page.locator('.editor > .inspector').isVisible(),false);assert.equal(await page.locator('.editor > .canvas').isVisible(),true);}
+   if(width>=768){await page.waitForFunction(()=>document.querySelector('.editor > .inspector')?.getBoundingClientRect().width<=1);assert.equal(await page.locator('.editor > .inspector').getAttribute('inert'),'');assert.equal(await page.locator('.editor > .canvas').isVisible(),true);}
    await panel.getByRole("button",{name:"Find criteria"}).click();await panel.getByText("Confirm the criteria to check",{exact:true}).waitFor();
+   const search=panel.getByRole("searchbox",{name:"Find a criterion"});await search.fill("Redis");await panel.getByRole("checkbox",{name:"Redis",exact:true}).check();await search.fill("TypeScript");await panel.getByRole("checkbox",{name:"TypeScript",exact:true}).check();await search.fill("Redis");assert.equal(await panel.getByRole("checkbox",{name:"Redis",exact:true}).isChecked(),true);await search.fill("");
    assert(await body.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    if(width===1440||width===390)await capture(page,`long-jd-${width}`);
    await panel.getByRole("button",{name:"Close inspector"}).click();await panel.waitFor({state:"hidden"});

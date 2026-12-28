@@ -17,10 +17,20 @@
 .job-review-selected h3 { font-size:1rem; }
 .shell .resume-review-trigger { flex:none;white-space:nowrap; }
 .shell .resume-review-trigger[aria-expanded=true] { color:var(--accent);background:var(--tint); }
-.shell .editor > .resume-review-inspector { width:clamp(320px,31vw,410px);flex:0 0 clamp(320px,31vw,410px);min-height:0;max-height:100%;border-inline-start:1px solid var(--border); }
+/* The dock host stays mounted so the real Destiny desktop panel can finish
+   its exit; mobile uses Destiny Sheet directly (including its animations). */
+.shell .review-dock-host { display:contents; }
+@media (min-width:768px) {
+  .shell .editor > .review-dock-host { display:block;flex:none;width:0;min-width:0;min-height:0;overflow:hidden;opacity:0;transition:width 180ms cubic-bezier(.2,.75,.25,1),opacity 150ms ease; }
+  .shell .editor > .review-dock-host[data-open] { width:clamp(320px,31vw,410px);opacity:1; }
+  .shell .review-dock-host > .resume-review-inspector { width:clamp(320px,31vw,410px);height:100%;min-height:0;max-height:100%;border-inline-start:1px solid var(--border); }
+  .shell .editor:has(> .review-dock-host) > .inspector { overflow:hidden;transition:width 180ms cubic-bezier(.2,.75,.25,1),opacity 150ms ease; }
+  .shell .editor:has(> .review-dock-host[data-open]) > .inspector { width:0!important;opacity:0;pointer-events:none; }
+  .shell .review-dock-host:not([data-open]) { pointer-events:none; }
+}
+@media (prefers-reduced-motion:reduce) { .shell .editor > .review-dock-host,.shell .editor:has(> .review-dock-host) > .inspector { transition:none; } }
 .shell .resume-review-inspector [data-slot="inspector-body"] { min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain; }
 .shell .resume-review-inspector [data-slot="inspector-footer"] > button { width:100%; }
-@media (min-width:768px) { .shell .editor:has(> .resume-review-inspector) > .inspector { display:none; } }
 @media (max-width:767px) {
   .shell .resume-review-inspector :is(.job-review-criterion,.job-review-finding,.job-review-actions > button,[data-slot="inspector-footer"] > button) { min-height:44px; }
 }

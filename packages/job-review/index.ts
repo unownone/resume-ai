@@ -1,6 +1,7 @@
 import type { ResumeDraft, ResumeNode } from "../domain/types.ts";
 import { plainInlineText, richTextForNode } from "../domain/rich-text.ts";
-import { compareResumeToJob, parseJobDescriptionSections, type ComparedSkill } from "./job-sections.ts";
+import type { JobSkillExpectation } from "./job-sections.ts";
+import { parseLocalReviewCriteria, mentionsLocalCriterion } from "./local-criteria.ts";
 
 type Kind = "experience" | "projects" | "skills" | "summary" | "education" | "other";
 type Evidence = { blockId: string; text: string; kind: Kind };
@@ -8,7 +9,7 @@ export type LocalJobReview = {
   revision: number;
   findings: Array<{
     skill: string;
-    expectation: ComparedSkill["expectation"];
+    expectation: JobSkillExpectation;
     evidenceLevel: "shown" | "mentioned" | "not-visible";
     blockId?: string;
     excerpt?: string;
@@ -41,9 +42,9 @@ function evidenceFrom(nodes: readonly ResumeNode[]): Evidence[] {
 function parsedDescription(pasted: string) {
   const description = pasted.trim();
   if (!description || description.length > 24_000) throw Error("Paste a job description up to 24,000 characters.");
-  return parseJobDescriptionSections(description);
+  return parseLocalReviewCriteria(description);
 }
-export const suggestReviewCriteria = (pasted: string) => parsedDescription(pasted).skills.slice(0, 40);
+export const suggestReviewCriteria = (pasted: string) => parsedDescription(pasted).skills;
 export function reviewAgainstJob(
   draft: Pick<ResumeDraft, "revision" | "children">,
   pastedDescription: string,
@@ -51,29 +52,13 @@ export function reviewAgainstJob(
 ): LocalJobReview {
   const parsed = parsedDescription(pastedDescription);
   const confirmed = new Set(confirmedSkills.map((name) => name.trim().toLowerCase()));
-  const filtered = { ...parsed, skills: parsed.skills.filter(({ name }) => confirmed.has(name.toLowerCase())).slice(0, 40) };
+  const filtered = parsed.skills.filter(({ name }) => confirmed.has(name.toLowerCase()));
   const evidence = evidenceFrom(draft.children);
-  const comparison = compareResumeToJob({
-    text: evidence.map((item) => item.text).join("\n"),
-    sections: evidence.map((item) => ({
-      kind: item.kind,
-      text: item.text,
-      fragments: [{ kind: "paragraph", text: item.text }],
-    })),
-  }, filtered);
-  return {
-    revision: draft.revision,
-    findings: comparison.skillProficiency.map(({ name, expectation, source, resumeLine }) => {
-      const block = resumeLine && evidence.find(({ text, kind }) => text === resumeLine &&
-        (source === "resume_line" ? kind === "experience" || kind === "projects" :
-          source === "listed_only" ? kind === "skills" : true));
-      return {
-        skill: name, expectation,
-        evidenceLevel: source === "absent" ? "not-visible" : source === "resume_line" ? "shown" : "mentioned",
-        ...(block ? { blockId: block.blockId, excerpt: block.text } : {}),
-      };
-    }),
-  };
+  return {revision:draft.revision,findings:filtered.map(({name,expectation})=>{
+    const shown=evidence.find(item=>(item.kind==="experience"||item.kind==="projects")&&mentionsLocalCriterion(item.text,name));
+    const block=shown??evidence.find(item=>item.kind==="skills"&&mentionsLocalCriterion(item.text,name))??evidence.find(item=>mentionsLocalCriterion(item.text,name));
+    return {skill:name,expectation,evidenceLevel:shown?"shown":block?"mentioned":"not-visible",...(block?{blockId:block.blockId,excerpt:block.text}:{})};
+  })};
 }
 
 export function jobReviewEvidenceKey(draft: Pick<ResumeDraft, "id" | "revision" | "children">): string {
