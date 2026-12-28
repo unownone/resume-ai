@@ -3,7 +3,7 @@ import contract from "./review-engine/contract.json" with { type: "json" };
 import type { CriterionAssessment, CriterionJudge, VisibleBlock } from "./review-engine.ts";
 
 type Choice = { type: "choice"; instructions: string; criteria: Record<string, string> };
-interface SystemOneRequest {
+export interface SystemOneRequest {
   model: string;
   state: { blocks: string[]; items: string[] };
   questions: Record<string, Choice>;
@@ -19,13 +19,13 @@ export const SYSTEM_ONE_PROMPT = "editor-choice-v1";
 // be exercised offline. A hosted transport needs separate spend authorization.
 export function systemOneJudge(config: {
   model: string;
-  mode: "fixture" | "local-byok";
+  mode: "fixture" | "local-byok" | "hosted";
   evaluate: (input: SystemOneRequest, signal: AbortSignal) => Promise<unknown>;
   signal?: AbortSignal;
 }): CriterionJudge {
   const { model, mode, evaluate } = config;
   if (!/^[\w.-]{1,80}$/.test(model) || /latest/i.test(model)) throw Error("Pinned model required");
-  const provenance = { modelId: model, providerId: mode === "fixture" ? "fixture" : "local-byok:jev" };
+  const provenance = { modelId: model, providerId: mode === "fixture" ? "fixture" : mode === "hosted" ? "jev" : "local-byok:jev" };
   const controller = new AbortController();
   const signals = [controller.signal, ...(config.signal ? [config.signal] : [])];
   const signal = AbortSignal.any(signals);

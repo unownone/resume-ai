@@ -1,0 +1,114 @@
+# Hosted Jev review: dark server-side slice (IKR-83)
+
+This implements an authenticated account path through the real TypeSafe
+System One HTTP contract and the existing IKR-81 evidence engine and IKR-82
+transactional ledger. **Not a launch-ready or enabled review feature.**
+No provider call was made and no production or preview settings were changed.
+
+## Provider and spend gates
+
+The original Jevsume [HTTP provider](https://github.com/unownone/jevsume/blob/main/packages/jev/http.ts)
+and [official System One reference](https://docs.typesafe.ai/api/system-one)
+both specify `POST https://api.typesafe.ai/v1/systemone`, Bearer authentication,
+JSON `{model,state,questions}` and response `{model,answers,usage}`.
+Use the server-only Cloudflare secret `TYPESAFE_API_KEY` on resume-v2 (not
+jobOS, not a VITE variable). No base URL, alias, key or model is set by a user
+request. Pin candidate `jev-1.16.0`, documented as long-term supported in the
+[model list](https://docs.typesafe.ai/models). Use at most two bounded calls,
+no automatic retries or fallback. Refuse ambiguous, incomplete, invalid,
+wrong-model and cross-revision evidence. No raw provider responses or secrets
+in logs and no render/publish/export action.
+
+The model is **pay-as-you-go** ([pricing](https://typesafe.ai/pricing)). The
+standard public list rate is $0.042 per million input tokens; the model's
+current introductory rate is half through 2026-12-31 UTC. The ledger records
+actual input/output token counts reported by the provider when available,
+a clearly labeled undiscounted list-rate estimate (rounded up in USD
+microunits) and hashed rate provenance. It does **not** infer the billed
+amount (null until independently reconciled). Unknown cost is not zero.
+The model docs and public API index provide no verified free-only cap
+or balance-check endpoint. A configured key does not prove spend safety.
+The operator must independently verify a provider-enforced prepaid-only
+allowance, no postpaid charge/auto top-up, and hard free-only global
+limit, then obtain owner approval for any synthetic live run. No real
+resume is sent for calibration. Review entitlement (5/day) is not a
+provider spend guard.
+
+`hostedReviewPolicy` is hard disabled (`enabled=false`,
+`providerFreeOnlyVerified=false`, empty allowlist, zero calls, no paid
+spend). Even if someone sets `HOSTED_REVIEW_ENABLED=true` and a valid key in
+Cloudflare, calls cannot run. A later reviewed change must add the durable
+global provider budget/circuit breaker, prove the actual account gate and
+complete human calibration. Flag alone cannot activate it. Do not change
+the policy or secrets based on this PR. Both ledger migrations 0002 and
+0003 must exist on the isolated D1 preview before enabling the service.
+
+## Authenticated web HTTP contract (dark)
+
+Same-origin POST JSON, Firebase bearer authorization as existing editor
+routes. Authentication derives owner from signed account UID, never from a
+body field. All responses private, no-store. Route rejects missing/wrong
+Origin. For the current policy, valid authenticated requests return 503
+`{enabled:false,error:"HOSTED_REVIEW_DISABLED"}` with no ledger or provider
+side effects. Guest requests require sign-in; the guest trial and MCP
+exposure are not active yet. Never substitute fixtures in live requests.
+
+- `/api/reviews/usage` body `{}`: `{balance:{available,reserved,committed},
+  resetAt,dailyLimit:5}`. Daily free grant is idempotent, resetAt is UTC ms.
+- `/api/reviews/quote` body `{target:{id,revision},consent:true,
+  idempotencyKey,job?}`; job is a confirmed lens:
+  `{confirmed:true,text,criteria:[{id,start,end,dimension,
+  categoricalCredential?}]}`. Criteria are exact selected UTF-16 JD spans,
+  never hidden AI-generated terms; valid dimensions correspond to the
+  existing review engine. Response `{quoteDigest,expiresAt,cost,available,
+  status,jobId?,jobStatus?,resetAt,provider,model,rubric}`. Cost 0/replay or
+  1/new; quotes make no model call. Quote is valid until the stated
+  epoch-millisecond boundary (max 5 minutes). No price increase without new
+  quote. The digest is a consistency check, not an auth token.
+- `/api/reviews/start`: original quote request plus `quoteDigest` and
+  `expiresAt`; exact revision and lens revalidated. The start handler
+  reserves in D1 and evaluates synchronously in the bounded request;
+  if a duplicate request coalesces, it returns durable pending state.
+  Complete state atomically stores the verified result and debits one credit.
+  Timeout/failure/cancellation releases reservation. Status and result from
+  the durable row are authoritative. No automatic second bill.
+- `/api/reviews/status` and `/api/reviews/cancel`: body `{jobId}`.
+  Start/status/cancel return `{jobId,status,balance,resetAt,result?,
+  releaseReason?}`. Status is reserved/committed/released; result exists
+  only for a successful, evidence-verified hosted run, with model and
+  rubric provenance, revision/lens digests, two independent score summaries
+  if job mode, and separate artifact unverified state. No simulated phase
+  percentages, unsupported hiring/ATS conclusions or fake error scores.
+  Result includes providerUsage token counts and list-rate estimate;
+  actual billed cost remains null.
+
+429 insufficient credits, 409 stale quote or idempotency conflict, 404
+unknown/foreign revision or review, 400 invalid JSON/shape, 403 invalid
+Origin, 503 unavailable. No provider exception text or lease tokens are
+returned. Retry same request key and re-quote at reconnect for status;
+a released prior key does not restart provider execution. A new intentional
+review uses a new key and quote.
+
+## Recovery and limitations
+
+D1 reserved jobs and leases persist independently of the request; on
+status/quote/start/usage/cancel the bounded existing reaper atomically
+releases stale leases. A lost request does not cause a fresh automatic
+bill; a late worker cannot commit after release. Cancellation is
+authoritative for settlement; an in-flight provider may have received
+the request before cancellation. Do not promise remote provider cancellation.
+Current route does not yet have durable autonomous scheduler, per-phase
+persisted progress, per-account concurrency/rate and global free-spend
+enforcement, guest one-time consented trial, scoped MCP tools, list/compare
+history, compatible general-quality reuse across JDs, findings state,
+BYOK local import, or retention/deletion UI. Those remain explicit IKR-83
+and IKR-84 release blockers. Reconcile the existing Codex contract branch
+and approved UI before enabling. No new queue/paid resource provisioned.
+
+Tests use a fabricated account and resume, no real resume or key.
+`node --test server/review-*.test.mjs`
+exercises the synthetic route, actual implementation of transport with
+mock fetch, ordinary Worker dark gate, real local Miniflare D1 migration,
+duplicate starts, release/recovery, evidence validation, redaction, result
+and owner isolation. Existing strict transfer and browser tests remain
+unchanged and must pass separately.

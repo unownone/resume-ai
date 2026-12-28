@@ -11,8 +11,9 @@ import { operations, catalog, projectPublic, parseStoredDraft } from "./service.
 import { serveGoogleFont } from "./google-fonts.ts";
 import { jobosTransferOrigins, jobosTransferReceipt } from "./jobos-transfer.ts";
 import { isRecord } from "./contracts.ts";
+import { hostedReviewRoute } from "./review-hosted.ts";
 import { publicRevisionGuard, publicRevisionMatches } from "../web/routes.ts";
-import type { ResumeDatabase, WorkerEnvironment } from "./contracts.ts";
+import type { ResumeDatabase, WorkerEnvironment, WorkerDatabase } from "./contracts.ts";
 
 const keys = createRemoteJWKSet(
   new URL(
@@ -163,6 +164,11 @@ export async function handle(
     path === "/api/grants"
   )
     return oauth(req, db, account?.uid, account?.label);
+  if (path.startsWith("/api/reviews/")) {
+    if (!account) return json({ error: "AUTH_REQUIRED" }, 401);
+    if (!("batch" in db) || typeof db.batch !== "function") return json({ error: "HOSTED_REVIEW_DISABLED", enabled: false }, 503);
+    return hostedReviewRoute({ ...env, DB: db as WorkerDatabase })(req, account.uid);
+  }
   if (!account) return json({ error: "Sign in required" }, 401);
   const { uid } = account;
   if (path === "/api/jobos-transfer-config") {

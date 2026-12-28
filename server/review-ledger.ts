@@ -61,7 +61,7 @@ const ownerCheck = (identity: ReviewIdentity): void => {
 
 async function ensureGrant(
   db: LedgerDb,
-  identity: ReviewIdentity,
+  identity: Pick<ReviewIdentity, "principalId" | "principalKind" | "guestTrialKey">,
   now: number,
 ): Promise<void> {
   const day = new Date(now).toISOString().slice(0, 10);
@@ -223,7 +223,7 @@ export async function quoteReview(
 export async function reserveReview(
   db: LedgerDb,
   identity: ReviewIdentity,
-  options: { now?: number; leaseMs?: number } = {},
+  options: { now?: number; leaseMs?: number; maxCost?: 0 | 1 } = {},
 ): Promise<ReviewReservation> {
   ownerCheck(identity);
   const now = options.now ?? Date.now();
@@ -278,6 +278,7 @@ export async function reserveReview(
       jobStatus: "committed",
     };
 
+  if (options.maxCost === 0) throw Error("QUOTE_EXPIRED_OR_CHANGED");
   const jobId = `rj_${crypto.randomUUID()}`;
   const leaseToken = `lease_${crypto.randomUUID()}`;
   try {
@@ -746,4 +747,11 @@ export async function deleteReviewResult(
     .bind(jobId, owner.principalId, owner.principalKind)
     .run();
   return Number(result.meta.changes) === 1;
+}
+
+/** Authenticated usage reads create the same idempotent daily free grant. */
+export async function ensureAccountReviewBalance(db: LedgerDb, principalId: string, now = Date.now()) {
+  validOpaque(principalId, "principalId");
+  await ensureGrant(db, { principalId, principalKind: "account" }, now);
+  return getReviewBalance(db, principalId, "account", now);
 }
