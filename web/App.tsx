@@ -56,6 +56,7 @@ type WorkspaceProps = {
 };
 import { blockReference } from "../packages/domain/reference.ts";
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import {
   AnimatePresence,
   motion,
@@ -135,6 +136,28 @@ function ResumeLockIcon({ mode }: { mode?: ResumeDraft["lockMode"] }) {
   </span>;
 }
 
+function transitionWorkspaceView(update: () => void, focusAfter?: () => void) {
+  const canTransition =
+    typeof document !== "undefined" &&
+    typeof document.startViewTransition === "function" &&
+    typeof matchMedia === "function" &&
+    !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!canTransition) {
+    update();
+    if (focusAfter) requestAnimationFrame(focusAfter);
+    return;
+  }
+  try {
+    const vt = document.startViewTransition(() => {
+      flushSync(update);
+    });
+    if (focusAfter) vt.finished.catch(() => {}).finally(focusAfter);
+  } catch {
+    update();
+    if (focusAfter) requestAnimationFrame(focusAfter);
+  }
+}
+
 export default function App(props: WorkspaceProps) {
   return (
     <MotionConfig reducedMotion="user" transition={spring}>
@@ -144,6 +167,7 @@ export default function App(props: WorkspaceProps) {
 }
 function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWarning }: WorkspaceProps) {
   const [shell, setShell] = useState<HTMLDivElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
   const { folders, drafts, facts, templates, requests } = state;
   const [entry] = useState(() => siteRoute(location));
   const [restored] = useState(() =>
@@ -327,22 +351,28 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       setError("");
     }
   }
+  const focusMain = () => mainRef.current?.focus({ preventScroll: true });
   function go(next: WorkspacePage, id?: string) {
     if (dirty) {
       toast("Save or discard your edits before leaving.");
       return false;
     }
-    if (next !== "Editor") setReviewPanel(null);
-    if (next === "Resumes") {
-      setAllFolders(id === undefined);
-      writePreference("resume-library-view", id === undefined ? "all" : "folder");
-    }
-    setHistorySnapshot(null);
-    editorStore.patch({ page: next, folderId: id ?? folder?.id, filter: "", mobilePreview: false });
-    if (next !== "Editor") {
-      const url = workspacePath(next);
-      if (location.pathname !== url || location.search) window.history.pushState(null, "", url);
-    }
+    const update = () => {
+      if (next !== "Editor") setReviewPanel(null);
+      if (next === "Resumes") {
+        setAllFolders(id === undefined);
+        writePreference("resume-library-view", id === undefined ? "all" : "folder");
+      }
+      setHistorySnapshot(null);
+      editorStore.patch({ page: next, folderId: id ?? folder?.id, filter: "", mobilePreview: false });
+      if (next !== "Editor") {
+        const url = workspacePath(next);
+        if (location.pathname !== url || location.search) window.history.pushState(null, "", url);
+      }
+    };
+    const switching = next !== page || (next === "Resumes" && (id === undefined) !== allFolders) || (id !== undefined && id !== folder?.id);
+    if (switching && next !== "Editor") transitionWorkspaceView(update, focusMain);
+    else update();
     return true;
   }
   function openReview(target: ResumeDraft) {
@@ -387,13 +417,28 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   }
   function open(d: ResumeDraft | undefined) {
     if (!d) return;
-    if (!go("Editor", d.folderId)) return;
-    if(d.id!==draftId) setReviewPanel(null);
-    editorStore.patch({ draftId: d.id, tab: "Content", collapsed: [], zoom: null,
-      selected: d.children.find((item) => item.text === "Experience")?.id || d.children[0]?.id });
-    resetEditHistory();
-    const url = workspacePath("Editor", d.id);
-    if (location.pathname !== url || location.search) window.history.pushState(null, "", url);
+    if (dirty) {
+      toast("Save or discard your edits before leaving.");
+      return;
+    }
+    transitionWorkspaceView(() => {
+      if (d.id !== draftId) setReviewPanel(null);
+      setHistorySnapshot(null);
+      editorStore.patch({
+        page: "Editor",
+        folderId: d.folderId,
+        draftId: d.id,
+        tab: "Content",
+        collapsed: [],
+        zoom: null,
+        filter: "",
+        mobilePreview: false,
+        selected: d.children.find((item) => item.text === "Experience")?.id || d.children[0]?.id,
+      });
+      resetEditHistory();
+      const url = workspacePath("Editor", d.id);
+      if (location.pathname !== url || location.search) window.history.pushState(null, "", url);
+    }, focusMain);
   }
   useEffect(() => {
     const restoreRoute = () => {
@@ -405,18 +450,22 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         return;
       }
       const target = drafts.find((item) => item.id === route.draft);
-      if(route.page!=="Editor"||target?.id!==draftId)setReviewPanel(null);
-      setPage(route.page === "Editor" && !target ? "Resumes" : route.page);
+      const nextPage = route.page === "Editor" && !target ? "Resumes" : route.page;
+      const changed = nextPage !== page || Boolean(target && target.id !== draftId);
+      const apply = () => {
+        if (route.page !== "Editor" || target?.id !== draftId) setReviewPanel(null);
+        setPage(nextPage);
         setFilter("");
-      setMobilePreview(false);
-      if (target) {
-        if (target.id !== draftId) {
+        setMobilePreview(false);
+        if (target && target.id !== draftId) {
           editorStore.patch({ folderId: target.folderId, draftId: target.id, selected: target.children[0]?.id,
             tab: "Content", collapsed: [], zoom: null });
           resetEditHistory();
         }
-      }
-      setModal(route.create ? { kind: "New draft" } : null);
+        setModal(route.create ? { kind: "New draft" } : null);
+      };
+      if (changed) transitionWorkspaceView(apply, focusMain);
+      else apply();
     };
     window.addEventListener("popstate", restoreRoute);
     return () => window.removeEventListener("popstate", restoreRoute);
@@ -1385,6 +1434,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     const body = (
       <motion.main
         key={page + folder?.id}
+        ref={mainRef}
+        tabIndex={-1}
         className="manage"
         initial={false}
       >
@@ -1475,7 +1526,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 key={d.id}
                 layout="position"
                 className="doc-grid"
-                initial={{ opacity: 0, y: 8 }}
+                initial={false}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.24, delay: Math.min(i, 5) * 0.038 }}
               >
@@ -1747,6 +1798,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         {sidebar}
         {editor ? (
           <main
+            ref={mainRef}
+            tabIndex={-1}
             className={"editor " + (mobilePreview ? "viewing" : "editing")}
             key={draft.id}
           >

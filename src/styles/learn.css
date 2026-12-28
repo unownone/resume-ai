@@ -1,4 +1,25 @@
 /* Resume AI Learn styles — exact Destiny Paper scheme tokens, isolated reading typography. */
+@view-transition {
+  navigation: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  @view-transition {
+    navigation: none;
+  }
+}
+html.learn-root {
+  scrollbar-gutter: stable;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .learn-header { view-transition-name: learn-header; }
+  .learn-main { view-transition-name: learn-main; }
+  ::view-transition-old(learn-header),
+  ::view-transition-new(learn-header) { animation: none; }
+  ::view-transition-old(learn-main) { animation: 150ms ease-out both learn-fade-out; }
+  ::view-transition-new(learn-main) { animation: 150ms ease-out both learn-fade-in; }
+}
+@keyframes learn-fade-out { to { opacity: 0; } }
+@keyframes learn-fade-in { from { opacity: 0; } }
 .learn-root {
   --background: #faf8f1;
   --foreground: #191a1d;

@@ -1,4 +1,10 @@
 /* Workspace chrome. This stylesheet never targets .resume-sheet, Preview or PDF. */
+@media (prefers-reduced-motion: no-preference) {
+  .shell .workspace-header { view-transition-name: workspace-header; }
+  .shell .workspace-nav-rail { view-transition-name: workspace-rail; }
+  .shell .workspace > main,
+  .shell .workspace > .workspace-dashboard-drop-region { view-transition-name: workspace-main; }
+}
 .shell .workspace-header {
   flex: none;
   min-width: 0;
