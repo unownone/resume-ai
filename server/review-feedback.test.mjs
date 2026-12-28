@@ -13,6 +13,7 @@ import { createReviewHandler } from "./review-hosted.ts";
 import { createJevTransport, HOSTED_REVIEW_MODEL } from "./review-hosted-provider.ts";
 import { fetchReviewFeedback,writeReviewFeedback } from "../web/review-feedback-api.ts";
 import { evidenceKey } from "../packages/review/evidence-identity.ts";
+import { reviewSuggestions } from "../packages/review/suggestions.ts";
 const origin="https://resume.test";
 const request=(path,body,headers={})=>new Request(origin+"/api/reviews/"+path,{method:"POST",headers:{Origin:origin,"Content-Type":"application/json",...headers},body:JSON.stringify(body)});
 const route=(db,uid,action,body)=>reviewFeedbackRoute(request("feedback/"+action,body),db,uid);
@@ -107,6 +108,35 @@ test("hosted saved result owner feedback does not call provider/debit and deleti
   assert.equal((await handler(hosted,"owner-a")).status,200);
   assert.equal(await count(db,"review_feedback_events"),0);
 });
+test("suggestion feedback is independently hashed, replayable and scoped to the exact suggestion in both review domains",async()=>{
+  for(const source of ["local","hosted"]){
+    const db=database(),f=await fixture(db,"suggestion-owner",source),suggestions=reviewSuggestions(f.result);
+    assert.ok(suggestions.length>=1);
+    const first=suggestions[0],legacy=action(f,first.span),suggestionAction={...legacy,suggestionId:first.id};
+    const initially=await json200(await route(db,"suggestion-owner","list",{review:f.review,target:f.target,suggestions:true}));
+    assert.deepEqual(initially.items,[]);
+    assert.deepEqual(initially.suggestions.map(s=>({suggestionId:s.suggestionId,span:s.span,ignored:s.ignored,eventId:s.eventId})),suggestions.map(s=>({suggestionId:s.id,span:loc(s.span),ignored:false,eventId:null})));
+    const before=await snapshot(db);
+    assert.equal((await route(db,"foreign-owner","action",suggestionAction)).status,404);
+    const ignored=await json200(await route(db,"suggestion-owner","action",suggestionAction));
+    assert.equal(ignored.state.suggestionId,first.id);assert.equal(ignored.state.ignored,true);
+    const replay=await json200(await route(db,"suggestion-owner","action",suggestionAction));
+    assert.equal(replay.replayed,true);assert.equal(replay.state.eventId,ignored.state.eventId);
+    const legacyState=await json200(await route(db,"suggestion-owner","action",{...legacy,requestId:crypto.randomUUID()}));
+    assert.equal(legacyState.state.ignored,true);assert.notEqual(legacyState.state.eventId,ignored.state.eventId);
+    const listed=await json200(await route(db,"suggestion-owner","list",{review:f.review,target:f.target,suggestions:true}));
+    assert.equal(listed.suggestions[0].ignored,true);assert.equal(listed.suggestions[0].eventId,ignored.state.eventId);
+    assert.equal((await route(db,"suggestion-owner","action",{...suggestionAction,suggestionId:"v1-unknown"})).status,400);
+    const wrongSpan={...suggestionAction,span:{...loc(first.span),start:first.span.start+1}};
+    assert.equal((await route(db,"suggestion-owner","action",wrongSpan)).status,400);
+    const restored=await json200(await route(db,"suggestion-owner","action",{...suggestionAction,action:"restore",expectedEventId:ignored.state.eventId,requestId:crypto.randomUUID()}));
+    assert.equal(restored.state.ignored,false);assert.equal(restored.state.suggestionId,first.id);
+    const legacyList=await json200(await route(db,"suggestion-owner","list",{review:f.review,target:f.target}));
+    assert.equal(Object.hasOwn(legacyList,"suggestions"),false);
+    assert.equal(await count(db,"review_feedback_events"),3);
+    assert.deepEqual(await snapshot(db),before);
+  }
+});
 test("result deletion racing an evidence action wins without orphaned events",async()=>{
   const db=database(),f=await fixture(db),body=action(f,spanA);
   let raced=false;
@@ -140,10 +170,16 @@ test("real D1 duplicate writes, competing versions, lock race and cleanup",async
     const restore=action(f,spanA,"restore",saved[0].state.eventId);
     const competing=await Promise.all([route(db,"d1-owner","action",restore),route(db,"d1-owner","action",{...restore,requestId:crypto.randomUUID()})]);
     assert.deepEqual(competing.map(r=>r.status).sort(),[200,409]);assert.equal(await count(db,"review_feedback_events"),2);
+    const [prompt]=reviewSuggestions(f.result);
+    const dismiss={...action(f,prompt.span),suggestionId:prompt.id};
+    const receipt=await json200(await route(db,"d1-owner","action",dismiss));
+    assert.equal(receipt.state.ignored,true);
+    assert.equal((await route(db,"d1-owner","action",{...dismiss,action:"restore",requestId:crypto.randomUUID()})).status,409);
     let raced=false;
     const wrapper={prepare(sql){const stmt=db.prepare(sql);if(!sql.startsWith("INSERT INTO review_feedback_events"))return stmt;
       return {bind(...args){const bound=stmt.bind(...args);return {async run(){if(!raced){raced=true;await f.ops("draft_lock",{...f.target,mode:"resume"})}return bound.run()}}}}}};
-    const race=await route(wrapper,"d1-owner","action",action(f,spanB));assert.equal(race.status,409);assert.equal(await count(db,"review_feedback_events"),2);
+    const race=await route(wrapper,"d1-owner","action",action(f,spanB));assert.equal(race.status,409);assert.equal(await count(db,"review_feedback_events"),3);
+    assert.equal((await route(db,"d1-owner","action",{...dismiss,action:"restore",requestId:crypto.randomUUID(),expectedEventId:receipt.state.eventId})).status,409);
     const locked=(await f.ops("workspace",{})).drafts.find(x=>x.id===f.target.id);
     await f.ops("draft_lock",{id:locked.id,revision:locked.revision,mode:"unlocked"});
     await f.ops("remove",{collection:"drafts",id:locked.id});

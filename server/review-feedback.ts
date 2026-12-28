@@ -6,6 +6,7 @@ import { prepareReviewRevision } from "./review-source.ts";
 import { readReviewResult } from "./review-ledger.ts";
 import { validateLocalReviewImport } from "./review-local-contract.ts";
 import type { EvidenceSpan, ReviewResult } from "./review-engine.ts";
+import { reviewSuggestions } from "../packages/review/suggestions.ts";
 
 const opaque=z.string().uuid();
 const source=z.enum(["hosted","local"]);
@@ -16,7 +17,8 @@ const evidence=z.object({blockId:z.string().min(1).max(120),start:z.number().int
 const summary=z.object({dimensions:z.array(z.object({evidence:z.array(evidence).max(256)})).length(4)});
 const storedEnvelope=z.object({revisionId:z.string(),resumeRevisionHash:z.string().regex(/^[a-f0-9]{64}$/),status:z.literal("complete"),quality:summary,match:summary.nullable()});
 const base=z.strictObject({review:ref,target});
-const actionInput=base.extend({span:location,action:z.enum(["ignore","restore"]),requestId:opaque,expectedEventId:opaque.nullable()});
+const suggestionId=z.string().regex(/^v1-[a-z-]+$/u);
+const actionInput=base.extend({span:location,suggestionId:suggestionId.optional(),action:z.enum(["ignore","restore"]),requestId:opaque,expectedEventId:opaque.nullable()});
 const MAX_EVENTS_REVIEW=512,MAX_EVENTS_OWNER=10_000;
 const respond=(body:unknown,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
 const fail=(error:string,status:number)=>respond({error},status);
@@ -71,9 +73,10 @@ async function loadReview(db:ResumeDatabase,uid:string,review:Ref,t:Target){
     if(text===undefined||span.end>text.length||text.slice(span.start,span.end)!==span.quote)throw Error("INVALID_RESULT");
     spans.set(evidenceKey(span),span);
   }
-  return {principal,row,spans};
+  return {principal,row,spans,result:raw as ReviewResult};
 }
 const spanDigest=async(resultDigest:string,span:EvidenceLocation)=>digest(JSON.stringify([resultDigest,evidenceKey(span)]));
+const suggestionDigest=async(resultDigest:string,id:string,span:EvidenceLocation)=>digest(JSON.stringify(["review-suggestion-feedback/v1",resultDigest,id,evidenceKey(span)]));
 const eventState=(span:EvidenceLocation,event:Event|null)=>({span:{blockId:span.blockId,start:span.start,end:span.end},ignored:event?.action==="ignore",eventId:event?.event_id??null});
 async function latest(db:ResumeDatabase,uid:string,review:Ref,resultDigest:string,key:string){
   return db.prepare("SELECT event_id,span_key,action,request_id,previous_event_id,created_at FROM review_feedback_events WHERE uid=? AND review_source=? AND review_id=? AND result_digest=? AND span_key=? ORDER BY event_order DESC LIMIT 1")
@@ -89,11 +92,18 @@ export async function reviewFeedbackRoute(req:Request,db:ResumeDatabase,uid:stri
     const path=new URL(req.url).pathname,body=await bodyOf(req),read=path==="/api/reviews/feedback/list";
     if(!read&&path!=="/api/reviews/feedback/action")return fail("NOT_FOUND",404);
     const actionArgs=read?null:actionInput.parse(body);
-    const args=actionArgs??base.parse(body);
+    const args=actionArgs??base.extend({suggestions:z.boolean().optional()}).parse(body);
     if(!await feedbackStorageReady(db))return read?respond({available:false}):fail("FEEDBACK_STORAGE_DISABLED",503);
     const {review,target:t}=args;
     const stored=await loadReview(db,uid,review,t);
     const resultDigest=stored.row.result_digest;
+    const includeSuggestions="suggestions" in args&&args.suggestions===true;
+    const suggestions=includeSuggestions||actionArgs?.suggestionId?reviewSuggestions(stored.result):[];
+    const ids=new Set<string>();
+    for(const suggestion of suggestions){
+      if(!suggestionId.safeParse(suggestion.id).success||ids.has(suggestion.id)||!stored.spans.has(evidenceKey(suggestion.span)))throw Error("INVALID_RESULT");
+      ids.add(suggestion.id);
+    }
     if(read){
       const rows=await db.prepare(`SELECT event_id,span_key,action,request_id,previous_event_id,created_at FROM review_feedback_events WHERE event_order IN (
         SELECT max(event_order) FROM review_feedback_events WHERE uid=? AND review_source=? AND review_id=? AND result_digest=? GROUP BY span_key)`)
@@ -104,18 +114,28 @@ export async function reviewFeedbackRoute(req:Request,db:ResumeDatabase,uid:stri
         const row=byKey.get(await spanDigest(resultDigest,span));
         if(row)items.push(eventState(span,row));
       }
-      return respond({available:true,items});
+      const response:{available:true;items:ReturnType<typeof eventState>[];suggestions?:Array<ReturnType<typeof eventState>&{suggestionId:string}>}={available:true,items};
+      if(includeSuggestions){
+        response.suggestions=[];
+        for(const suggestion of suggestions){
+          const key=await suggestionDigest(resultDigest,suggestion.id,suggestion.span);
+          response.suggestions.push({...eventState(suggestion.span,byKey.get(key)??null),suggestionId:suggestion.id});
+        }
+      }
+      return respond(response);
     }
     if(!actionArgs)throw Error("INVALID_INPUT");
     await assertWritable(db,uid,t);
     const span=stored.spans.get(evidenceKey(actionArgs.span));
     if(!span)throw Error("INVALID_EVIDENCE");
-    const key=await spanDigest(resultDigest,span);
+    const selectedSuggestion=actionArgs.suggestionId===undefined?undefined:suggestions.find(s=>s.id===actionArgs.suggestionId);
+    if(actionArgs.suggestionId!==undefined&&(!selectedSuggestion||evidenceKey(selectedSuggestion.span)!==evidenceKey(span)))throw Error("INVALID_EVIDENCE");
+    const key=selectedSuggestion?await suggestionDigest(resultDigest,selectedSuggestion.id,selectedSuggestion.span):await spanDigest(resultDigest,span);
     const findRequest=()=>db.prepare("SELECT event_id,span_key,action,request_id,previous_event_id,created_at FROM review_feedback_events WHERE uid=? AND review_source=? AND review_id=? AND request_id=?").bind(uid,review.source,review.id,actionArgs.requestId).first<Event>();
     const priorRequest=await findRequest();
     const replay=async(event:Event)=>{
       if(event.span_key!==key||event.action!==actionArgs.action||event.previous_event_id!==actionArgs.expectedEventId)throw Error("FEEDBACK_CONFLICT");
-      return respond({state:eventState(span,await latest(db,uid,review,resultDigest,key)),replayed:true});
+      return respond({state:{...eventState(span,await latest(db,uid,review,resultDigest,key)),...(selectedSuggestion?{suggestionId:selectedSuggestion.id}:{})},replayed:true});
     };
     if(priorRequest)return await replay(priorRequest);
     const current=await latest(db,uid,review,resultDigest,key);
@@ -126,7 +146,7 @@ export async function reviewFeedbackRoute(req:Request,db:ResumeDatabase,uid:stri
       if(duplicate)return await replay(duplicate);
       throw Error("FEEDBACK_CONFLICT");
     }
-    if((current?.action==="ignore")===(actionArgs.action==="ignore"))return respond({state:eventState(span,current),replayed:false});
+    if((current?.action==="ignore")===(actionArgs.action==="ignore"))return respond({state:{...eventState(span,current),...(selectedSuggestion?{suggestionId:selectedSuggestion.id}:{})},replayed:false});
     // Recheck current revision, lock, immutable result existence and prior
     // event in one SQL write. A delete or lock racing this insert wins safely.
     const exists=review.source==="hosted"?
@@ -154,7 +174,7 @@ export async function reviewFeedbackRoute(req:Request,db:ResumeDatabase,uid:stri
     }
     const state=await latest(db,uid,review,resultDigest,key);
     if(!state)throw Error("NOT_FOUND");
-    return respond({state:eventState(span,state),replayed:false});
+    return respond({state:{...eventState(span,state),...(selectedSuggestion?{suggestionId:selectedSuggestion.id}:{})},replayed:false});
   }catch(error){
     const code=error instanceof Error?error.message:"";
     if(code==="NOT_FOUND"||code==="Revision unavailable")return fail("NOT_FOUND",404);

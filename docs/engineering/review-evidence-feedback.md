@@ -8,6 +8,14 @@ Migration 0007 requires the base workspace schema and migrations 0002–0006. Wh
 
 The append-only sidecar contains the opaque result digest and span key, owner/draft/revision, action, prior event ID, idempotency request ID, server timestamp and monotonic event order. It contains no raw evidence quote, JD, model key, score or provider usage. Atomic insertion checks the head revision, lock, result ownership/existence and expected event version; duplicate identical requests return authoritative current state and conflicting versions are rejected. A result or revision deletion cascades related events. Limits are 512 events per review and 10,000 per account. No score, resume revision, publication, hosted result, grant, allocation or usage row is mutated.
 
-The Destiny evidence action changes only after a verified server receipt; on an ambiguous response it reads existing state, never auto-resubmits a write. Scope changes discard stale requests. Future evidence-based suggestions, tags and explicitly confirmed edits are separate design and implementation decisions.
+The Destiny evidence action changes only after a verified server receipt; on an ambiguous response it reads existing state, never auto-resubmits a write. Scope changes discard stale requests. Tags and edits remain separate decisions.
 
 Test with synthetic SQLite and Miniflare D1 tests; real browser local saved-result actions cover separate spans in the same block, reopening the persisted state, restoration, and deletion at desktop and mobile widths. No remote migration or provider activation is part of this change.
+
+## Suggestions
+
+For a bound current review, the inspector shows up to two quality prompts. Only complete sub-maximal ratings with a cited range qualify. Lower ratings come first, with rubric order breaking ties. The same UTF-16 range appears once. The versioned copy asks for an owner check and supplies no new claims. **View evidence** selects the original article. Stale and unbound reviews retain their original readout without current recommendations.
+
+Offline and guest suggestions are read-only. For saved reviews the existing feedback list accepts `suggestions: true`. An action adds a versioned `suggestionId` alongside the exact range. The server recomputes the rules from the authorized immutable result. A domain-separated digest binds the rule ID, result digest and range. Changing recommendation semantics requires a new ID. Evidence and suggestion events have independent prior-event checks and share request uniqueness, caps, readiness and cleanup triggers. No text is added to feedback storage. No new migration, MCP action, provider request or credit is needed.
+
+Run `node scripts/ci-browser.mjs review-local-preview-checks review-local-preview-built-checks` after a build. Set `REVIEW_SCREENSHOT_DIR` to capture the fictional inspector at 1440, 390 and 320 pixels.

@@ -138,6 +138,11 @@ try {
   await upload(result);
   await page.getByText("Local BYOK · untrusted import").waitFor();
   await jump.waitFor();
+  const offlineSuggestions=page.getByRole("button",{name:"Suggestions (2)"});
+  await offlineSuggestions.click();
+  await page.getByRole("button",{name:"View evidence",exact:true}).first().click();
+  await page.getByRole("article",{name:"Selected imported evidence"}).waitFor();
+  assert.equal(await page.getByRole("button",{name:"Dismiss suggestion",exact:true}).count(),0,"Offline suggestions are view-only");
   if (process.env.REVIEW_SCREENSHOT_DIR) {
     mkdirSync(process.env.REVIEW_SCREENSHOT_DIR, { recursive: true });
     await page.screenshot({
@@ -191,6 +196,26 @@ try {
     await panel.getByText("Local BYOK · self-reported",{exact:true}).waitFor();
     await panel.getByRole("button",{name:"Open local result",exact:true}).click();
     const savedRegion=panel.getByRole("region",{name:"Saved local reviews"});
+    const suggestions=savedRegion.getByRole("button",{name:"Suggestions (2)"});
+    await suggestions.click();
+    const viewEvidence=savedRegion.getByRole("button",{name:"View evidence",exact:true});
+    assert.equal(await viewEvidence.count(),2);
+    await viewEvidence.first().click();
+    await savedRegion.getByRole("article",{name:"Selected imported evidence"}).waitFor();
+    const dismiss=savedRegion.getByRole("button",{name:"Dismiss suggestion",exact:true});
+    await dismiss.first().waitFor();
+    assert.equal(await dismiss.count(),2);
+    await dismiss.first().click();
+    await savedRegion.getByRole("button",{name:"Restore suggestion",exact:true}).first().waitFor();
+    assert.equal(await savedRegion.getByRole("button",{name:"Ignore evidence",exact:true}).count(),1,"Suggestion dismissal must not dismiss its evidence");
+    await savedRegion.getByRole("button",{name:"Refresh saved reviews"}).click();
+    await savedRegion.getByRole("button",{name:"Open local result",exact:true}).click();
+    await savedRegion.getByRole("button",{name:"Suggestions (2)"}).click();
+    await savedRegion.getByRole("button",{name:"Restore suggestion",exact:true}).waitFor();
+    assert.equal(await savedRegion.getByRole("button",{name:"Restore suggestion",exact:true}).count(),1,"Suggestion dismissal persists independently");
+    assert.equal(await savedRegion.getByRole("button",{name:"Dismiss suggestion",exact:true}).count(),1);
+    await savedRegion.getByRole("button",{name:"Restore suggestion",exact:true}).click();
+    await dismiss.nth(1).waitFor();
     await savedRegion.getByRole("button",{name:"Imported evidence (2)"}).click();
     const first=savedRegion.getByRole("button",{name:/^1\./}),second=savedRegion.getByRole("button",{name:/^2\./});
     await first.click();
@@ -213,7 +238,7 @@ try {
     await panel.getByRole("group",{name:"Confirm local review deletion"}).getByRole("button",{name:"Delete saved result"}).click();
     await panel.getByText("No saved local reviews for this resume.",{exact:true}).waitFor();
     assert.equal(await panel.getByRole("button",{name:"Save to account",exact:true}).isEnabled(),true);
-    assert.deepEqual(writes,["/api/reviews/local/availability","/api/reviews/local/import","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/feedback/list","/api/reviews/feedback/action","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/feedback/list","/api/reviews/feedback/action","/api/reviews/local/delete"]);
+    assert.deepEqual(writes,["/api/reviews/local/availability","/api/reviews/local/import","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/feedback/list","/api/reviews/feedback/action","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/feedback/list","/api/reviews/feedback/action","/api/reviews/feedback/action","/api/reviews/local/list","/api/reviews/local/get","/api/reviews/feedback/list","/api/reviews/feedback/action","/api/reviews/local/delete"]);
     await account.close();
     console.log("Explicit local account save/read/exact evidence ignore/restore/delete passed at "+width+"px with no hosted review calls");
   }
@@ -304,6 +329,15 @@ try {
     assert.deepEqual(requests, ["/api/reviews/local/availability", "/api/reviews/local/import"]);
     }
     await matched.getByRole("button", { name: "Review scores and evidence" }).click();
+    await matched.getByRole("button",{name:"Suggestions (2)"}).click();
+    assert.equal(await matched.getByRole("button",{name:"View evidence",exact:true}).count(),2);
+    const views=matched.getByRole("button",{name:"View evidence",exact:true});
+    await views.last().scrollIntoViewIfNeeded();
+    if(process.env.REVIEW_SCREENSHOT_DIR)await matched.screenshot({path:join(process.env.REVIEW_SCREENSHOT_DIR,`suggestions-${width}.png`),animations:"disabled"});
+    await views.last().click();
+    await matched.getByRole("article",{name:"Selected imported evidence"}).getByText(spans[1].quote,{exact:true}).waitFor();
+    await matched.getByRole("article",{name:"Selected imported evidence"}).waitFor();
+    assert.equal(await matched.getByRole("button",{name:"Dismiss suggestion",exact:true}).count(),0,"Bound guest preview remains view-only");
     await matched.getByRole("button", { name: "Go to block" }).waitFor();
     const body = matched.locator('[data-slot="inspector-body"]');
     assert.equal(await body.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);

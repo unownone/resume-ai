@@ -1,3 +1,4 @@
+import { reviewSuggestions } from "../packages/review/suggestions.ts";
 import { useLayoutEffect,useMemo,useRef,useState } from "react";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import { evidenceKey,type EvidenceLocation } from "../packages/review/evidence-identity.ts";
@@ -16,16 +17,19 @@ export function OwnerReviewReadout({owner,transport,draft,dirty,review,active=tr
   const revision=Number(result.revisionId.slice(draft.id.length+1));
   const targetMatches=Number.isSafeInteger(revision)&&revision>0&&result.revisionId===draft.id+":"+revision;
   const spans=useMemo(()=>new Set([...result.quality.dimensions,...(result.match?.dimensions??[])].flatMap(d=>d.evidence.map(evidenceKey))),[result]);
+  const suggestions=useMemo(()=>new Map(reviewSuggestions(result).map(s=>[s.id,evidenceKey(s.span)])),[result]);
   const [items,setItems]=useState<Map<string,FeedbackItem>>(new Map());
   const [ready,setReady]=useState(false),[busy,setBusy]=useState(false),[note,setNote]=useState("");
   const generation=useRef(0),inFlight=useRef(false);
   const refresh=async(token:number)=>{
     if(!owner||!transport||!targetMatches||!active)return;
     try{
-      const next=await fetchReviewFeedback(transport,review,{id:draft.id,revision},spans);
+      const next=await fetchReviewFeedback(transport,review,{id:draft.id,revision},spans,suggestions.size?suggestions:undefined);
       if(token!==generation.current)return;
       if(!next.available){setReady(false);setItems(new Map());setNote("Saved evidence feedback is unavailable.");return}
-      setItems(new Map(next.items.map(i=>[evidenceKey(i.span),i])));setReady(true);setNote("");
+      const loaded=new Map<string,FeedbackItem>(next.items.map(i=>[evidenceKey(i.span),i]));
+      for(const i of next.suggestions??[])loaded.set(i.suggestionId,i);
+      setItems(loaded);setReady(true);setNote("");
     }catch{if(token===generation.current){setReady(false);setNote("Could not load saved evidence feedback.")}}
   };
   useLayoutEffect(()=>{
@@ -36,13 +40,13 @@ export function OwnerReviewReadout({owner,transport,draft,dirty,review,active=tr
   },[owner,transport,review.source,review.id,draft.id,draft.revision,revision,result.resumeRevisionHash,spans,active]);
   const writable=ready&&active&&!!owner&&!!transport&&!dirty&&(draft.lockMode??"unlocked")==="unlocked"&&targetMatches&&
     props.currentRevision.id===result.revisionId&&props.currentRevision.hash===result.resumeRevisionHash;
-  async function change(span:EvidenceLocation,ignored:boolean){
-    const key=evidenceKey(span);
-    if(!writable||!transport||inFlight.current||!spans.has(key))return;
+  async function change(span:EvidenceLocation,ignored:boolean,suggestionId?:string){
+    const key=suggestionId??evidenceKey(span);
+    if(!writable||!transport||inFlight.current||!spans.has(evidenceKey(span))||(suggestionId&&suggestions.get(suggestionId)!==evidenceKey(span)))return;
     const token=generation.current;
     inFlight.current=true;setBusy(true);setNote("");
     try{
-      const state=await writeReviewFeedback(transport,review,{id:draft.id,revision},span,ignored,items.get(key)?.eventId??null);
+      const state=await writeReviewFeedback(transport,review,{id:draft.id,revision},span,ignored,items.get(key)?.eventId??null,crypto.randomUUID(),suggestionId);
       if(token===generation.current)setItems(old=>new Map(old).set(key,state));
     }catch(reason){
       if(token===generation.current){
@@ -55,5 +59,7 @@ export function OwnerReviewReadout({owner,transport,draft,dirty,review,active=tr
     }finally{if(token===generation.current){inFlight.current=false;setBusy(false)}}
   }
   return <ReviewReadout {...props} ignoredEvidence={new Set([...items].filter(([,i])=>i.ignored).map(([key])=>key))}
+    dismissedSuggestions={new Set([...suggestions.keys()].filter(id=>items.get(id)?.ignored))}
+    onDismiss={writable?(s,ignored)=>void change(s.span,ignored,s.id):undefined}
     onIgnore={writable?(span,ignored)=>void change(span,ignored):undefined} feedbackBusy={busy} feedbackNote={note}/>;
 }

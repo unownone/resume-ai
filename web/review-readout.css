@@ -23,3 +23,7 @@
 @media (max-width:360px) {
  .review-score-grid .destiny-metric [data-slot="accordion-trigger"] {padding-inline:4px;gap:4px;white-space:nowrap;align-items:center}
 }
+.review-suggestions {list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.review-suggestions li {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;font-size:.82rem}
+.review-suggestions small {color:var(--quiet)}
+.review-suggestions button {max-width:100%;white-space:normal;height:auto}
