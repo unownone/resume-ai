@@ -2,6 +2,7 @@
 // network or persistence code. Only verified, authorized server results or
 // explicitly labeled development fixtures may reach it.
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Badge, Button, MetricReadout, UsageDial } from "@unownone/destiny";
+import { useState } from "react";
 import "./review-readout.css";
 import type { ReviewResult, DimensionResult } from "../server/review-engine.ts";
 
@@ -25,20 +26,32 @@ function Score({label,summary,stale}:{label:string;summary:ReviewResult["quality
   return <MetricReadout label={label} value={summary.score} max={100} status={stale?"Historical revision":interval&&interval.low!==interval.high?`Supported range ${interval.low}–${interval.high}`:undefined} breakdown={{label:"Breakdown",items:summary.dimensions.map(d=>({label:dimensions[d.id]??d.id,value:displayDimension(d),explanation:`${dimensionStates[d.state]} · ${d.weight}% rubric weight. ${d.evidence.length} verified evidence span${d.evidence.length===1?"":"s"}.`}))}}/>;
 }
 export function ReviewReadout(props:ReviewReadoutState){
+ const [selectedKey,setSelectedKey]=useState<string|null>(null);
  if(props.state!=="complete")return <section aria-label="Review metrics" className="review-score-grid"><MetricReadout label="Resume quality" state={props.state} status={props.status}/><MetricReadout label="Job match" state={props.state} status={props.status}/></section>;
  const {result}=props,stale=result.revisionId!==props.currentRevision.id||result.resumeRevisionHash!==props.currentRevision.hash;
  const receipt={"hosted-credit":"1 credit used","guest-trial":"Free guest trial used",cached:"Cached review · no additional charge",local:"Local review · free"}[props.receipt];
  const evidence=Array.from(new Map([...result.quality.dimensions,...(result.match?.dimensions??[])].flatMap(d=>d.evidence.map(span=>[`${span.blockId}:${span.start}:${span.end}`,span] as const))).values());
- return <section className="stack" aria-label="Review metrics">
+ const keyOf=(e:typeof evidence[number])=>`${e.blockId}:${e.start}:${e.end}`;
+ const selected=evidence.find(e=>keyOf(e)===selectedKey)??evidence[0];
+ const evidenceDimensions=selected?[...result.quality.dimensions,...(result.match?.dimensions??[])].filter(d=>d.evidence.some(e=>keyOf(e)===keyOf(selected))).map(d=>dimensions[d.id]??d.id):[];
+ return <section className="review-hosted-result" aria-label="Review metrics">
    <div className="row wrap"><Badge variant="outline">{props.source==="fixture"?"Synthetic fixture · not an actual review":props.source==="local"?"Local result":"Hosted result"}</Badge><Badge variant="secondary">{receipt}</Badge>{stale&&<Badge variant="outline">Stale · previous revision</Badge>}</div>
    <div className="review-score-grid"><Score label="Resume quality" summary={result.quality} stale={stale}/><Score label="Job match" summary={result.match} stale={stale}/></div>
    <div className="row wrap"><Badge variant={result.criticalRequirementStatus==="gap"?"destructive":"outline"}>{critical[result.criticalRequirementStatus]}</Badge><Badge variant="outline">{result.artifactIntegrity.status==="unverified"?"Export artifact unverified":"Export artifact: "+result.artifactIntegrity.status}</Badge></div>
-   <small>Document evidence, not an ATS pass rate or probability of hire. Rubric {result.rubricVersion} · {result.providerId} / {result.modelId}</small>
+   <small className="review-result-note">Evidence, not hiring odds · Rubric {result.rubricVersion} · {result.modelId}</small>
    <Accordion type="single" collapsible><AccordionItem value="evidence"><AccordionTrigger>Verified evidence ({evidence.length})</AccordionTrigger><AccordionContent>
-    {evidence.map(e=><div key={`${e.blockId}:${e.start}:${e.end}`} className="stack"><blockquote>{e.quote}</blockquote>{!stale&&props.onEvidence&&<Button size="sm" variant="link" onClick={()=>props.onEvidence?.(e.blockId)}>Go to block</Button>}
-    {props.onIgnore&&<Button size="sm" variant="ghost" onClick={()=>props.onIgnore?.(e.blockId,!props.ignoredBlocks?.has(e.blockId))}>{props.ignoredBlocks?.has(e.blockId)?"Restore feedback":"Ignore feedback"}</Button>}</div>)}
-    {stale&&<small>Evidence belongs to the reviewed revision. Open that revision to locate it.</small>}
+     <ul className="review-evidence-list">{evidence.map((e,i)=><li key={keyOf(e)}><Button type="button" variant="ghost" size="sm" className="review-evidence-choice" aria-pressed={selected&&keyOf(e)===keyOf(selected)} onClick={()=>setSelectedKey(keyOf(e))}>{i+1}. {e.quote.length>72?e.quote.slice(0,72)+"…":e.quote}{props.ignoredBlocks?.has(e.blockId)&&<Badge variant="secondary">Ignored</Badge>}</Button></li>)}</ul>
    </AccordionContent></AccordionItem></Accordion>
+   {selected&&<article className="review-evidence-selected" aria-label="Selected verified evidence">
+     <small>{evidenceDimensions.slice(0,2).join(" · ")}{evidenceDimensions.length>2?" +"+(evidenceDimensions.length-2):""}</small>
+     <blockquote>{selected.quote}</blockquote>
+     <div className="review-evidence-actions">
+       {!stale&&props.onEvidence&&<Button size="sm" variant="outline" onClick={()=>props.onEvidence?.(selected.blockId)}>Go to block</Button>}
+       {props.onIgnore&&<Button size="sm" variant="ghost" onClick={()=>props.onIgnore?.(selected.blockId,!props.ignoredBlocks?.has(selected.blockId))}>{props.ignoredBlocks?.has(selected.blockId)?"Restore feedback":"Ignore feedback"}</Button>}
+     </div>
+     {stale&&<small className="review-result-note">Evidence belongs to the reviewed revision. Open that revision to locate it.</small>}
+   </article>}
+   {!selected&&<p className="review-result-note">No verified evidence spans were returned.</p>}
  </section>;
 }
 export function ReviewCreditReadout({kind,available,resetAt,now,onSignIn}:{kind:"account"|"guest";available:number;resetAt:number|null;now:number;onSignIn?:()=>void}){
@@ -46,10 +59,10 @@ export function ReviewCreditReadout({kind,available,resetAt,now,onSignIn}:{kind:
  const valid=Number.isSafeInteger(available)&&available>=0&&available<=max;
  if(!valid)return <p role="status">Credit balance unavailable.</p>;
  const seconds=resetAt===null?null:Math.max(0,Math.ceil((resetAt-now)/1000));
- return <section className="stack" aria-label="Review credits"><UsageDial label={kind==="guest"?"Guest trial":"Credits remaining"} value={available} max={max}/><p>{available}/{max} {kind==="guest"?"trial reviews left":"credits left"}</p>
- {kind==="guest"&&available===0&&<><p>Free trial used. Sign in for five free reviews each day.</p>{onSignIn&&<Button onClick={onSignIn}>Sign in and keep draft</Button>}</>}
- {kind==="account"&&seconds!==null&&<p>{seconds===0?"Refreshing balance…":`Refreshes at ${new Date(resetAt!).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})} local time · ${Math.floor(seconds/3600)}h ${Math.floor(seconds%3600/60)}m`}</p>}
- <small>Cached and free local checks do not use credits.</small></section>;
+ return <section className="review-credit-summary" aria-label="Review credits"><div className="review-credit-inline"><UsageDial label={kind==="guest"?"Guest trial":"Credits remaining"} value={available} max={max}/><div><strong>{available}/{max} {kind==="guest"?"trial reviews left":"credits left"}</strong>
+ {kind==="account"&&seconds!==null&&<small className="review-result-note">{seconds===0?"Refresh due · check credits":`Resets in ${Math.floor(seconds/3600)}h ${Math.floor(seconds%3600/60)}m`}</small>}</div></div>
+ {kind==="guest"&&available===0&&<><small>Free trial used. Sign in for five free reviews each day.</small>{onSignIn&&<Button onClick={onSignIn}>Sign in and keep draft</Button>}</>}
+ </section>;
 }
 export function ReviewComparison({first,second}:{first:ReviewResult;second:ReviewResult}){
  const sameRubric=first.rubricVersion===second.rubricVersion&&first.providerId===second.providerId&&first.modelId===second.modelId;

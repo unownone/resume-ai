@@ -11,7 +11,7 @@ function restore(owner:string|null,id:string):Run|null{if(!owner)return null;try
 function keep(owner:string|null,id:string,run:Run|null){if(!owner)return;try{if(run)sessionStorage.setItem(key(owner,id),JSON.stringify(run));else sessionStorage.removeItem(key(owner,id));}catch{/* local session unavailable: active request still tracked in memory */}}
 const errorMessage=(e:unknown)=>{
  const msg=e instanceof Error?e.message:"";const status=failureField(e,"status");
- if(msg==="HOSTED_REVIEW_DISABLED")return "Hosted Jev reviews are not available yet. No evaluation or credit charge was started.";
+ if(msg==="HOSTED_REVIEW_DISABLED")return "Hosted Jev reviews are not available yet. No new evaluation was started by this request.";
  if(status===401)return "Sign in again to continue this review.";
  if(msg==="QUOTE_EXPIRED_OR_CHANGED")return "The quote changed or expired. Refresh the quote before continuing.";
  if(msg==="IDEMPOTENCY_CONFLICT")return "This request conflicts with an existing review. Resume the original request instead of starting again.";
@@ -40,7 +40,7 @@ export function useHostedReview({draft,dirty,owner,transport,enabled,signIn,sele
  updateRun({...source,jobId:next.jobId},true);
  if(next.status!=="reserved"){setTracking(false);keep(owner,draft.id,null)}
  }
- function fail(e:unknown){if(!alive.current)return;setError(errorMessage(e));if(e instanceof Error&&e.message==="HOSTED_REVIEW_DISABLED"){setDisabled(true);setTracking(false)}}
+ function fail(e:unknown){if(!alive.current)return;setError(errorMessage(e));if(e instanceof Error&&e.message==="HOSTED_REVIEW_DISABLED"){setDisabled(true);setTracking(false);setUsage(null)}}
  async function doQuote(source:Run,persist=false){
  if(!transport||lock.current)return;lock.current=true;setBusy(true);setError("");try{
  const q=parseReviewQuote(await transport("quote",source.request));if(!alive.current||activeKey.current!==source.request.idempotencyKey)return;
@@ -58,7 +58,7 @@ export function useHostedReview({draft,dirty,owner,transport,enabled,signIn,sele
  if(!transport||!run||!quote||lock.current)return;
  if(quote.expiresAt<=Date.now()){setNow(Date.now());setError("Quote expired. Refresh before starting.");return}
  if(quote.available<quote.cost)return;
- const source={...run,quote,started:true};updateRun(source,true);lock.current=true;setBusy(true);setTracking(true);setError("");
+ const source={...run,quote,started:true};updateRun(source,true);lock.current=true;setBusy(true);setTracking(true);setUsage(null);setError("");
  try{const result=await validateReviewJob(await transport("start",{...source.request,quoteDigest:quote.quoteDigest,expiresAt:quote.expiresAt}),source.request);applyJob(result,source)}
  catch(e){fail(e);setTracking(false)}finally{lock.current=false;if(alive.current)setBusy(false)}
  }
@@ -85,7 +85,7 @@ export function useHostedReview({draft,dirty,owner,transport,enabled,signIn,sele
  {readout}
  {!owner?<p className="job-review-note">Hosted reviews require a signed-in account. Guest hosted trials are not enabled; local evidence checks are free.</p>:<>
  <div className="job-review-section-heading"><strong>Hosted Jev review</strong><Button type="button" variant="ghost" size="sm" disabled={busy} onClick={()=>void fetchUsage()}>Check credits</Button></div>
- {usage?<ReviewCreditReadout kind="account" available={usage.balance.available} resetAt={usage.resetAt} now={now}/>:quote?<ReviewCreditReadout kind="account" available={quote.available} resetAt={quote.resetAt} now={now}/>:<p className="job-review-note">Credit balance not loaded.</p>}
+ {usage?<ReviewCreditReadout kind="account" available={usage.balance.available} resetAt={usage.resetAt} now={now}/>:quote&&!run?.started?<ReviewCreditReadout kind="account" available={quote.available} resetAt={quote.resetAt} now={now}/>:<p className="job-review-note">Credit balance not loaded or awaiting settlement.</p>}
  {run?<div className="job-review-fields"><Badge variant="outline">Saved r{run.request.target.revision} · {run.request.job?"Quality + job match":"Quality"}</Badge>{quote&&<p role="status">Quoted cost: {quote.cost} {quote.cost===1?"credit":"credits"}. {quote.expiresAt<=now?"Quote expired. Refresh before starting.":"Only a verified completed review uses a credit."}</p>}
  {!exact&&<p className="job-review-note">This review belongs to a different saved revision; evidence jumps are unavailable.</p>}
  {job?.status==="released"&&<p role="status">Review released ({job.releaseReason??"not completed"}). No credit committed for this request.</p>}
