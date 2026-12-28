@@ -1,4 +1,4 @@
-import { openImportReview } from "./workspace-import-ui.mjs";
+import { openImportDetails, openImportReview } from "./workspace-import-ui.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 const origin=new URL(process.env.BASE_URL||"http://127.0.0.1:5271");
@@ -26,6 +26,7 @@ try{
  await mobile.goto(new URL("/?guest-test",origin).href);
  const phone=await openImportReview(mobile,upload("mobile-guest.json"));
  await phone.getByRole("button",{name:"Read and review"}).click();
+ await openImportDetails(phone);
  await phone.getByRole("button",{name:"Show candidate preview",exact:true}).click();
  await phone.locator(".resume-sheet").getByText("Avery Synthetic",{exact:true}).waitFor();
  if(process.env.ISSUE21_SCREENSHOT_DIR)await mobile.screenshot({path:process.env.ISSUE21_SCREENSHOT_DIR+"/review-phone.png"});

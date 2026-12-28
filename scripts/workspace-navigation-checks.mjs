@@ -216,6 +216,13 @@ try {
   await ownerReview
     .getByRole("button", { name: "Read and review", exact: true })
     .click();
+  // The compact review keeps creation destination inside Draft settings.
+  const draftSettings = ownerReview.getByRole("button", {
+    name: "Draft settings & actions",
+  });
+  await draftSettings.waitFor();
+  assert.equal(await draftSettings.getAttribute("aria-expanded"), "false");
+  await draftSettings.click();
   await ownerReview
     .getByText(fixture.folders[0].name + " · New private resume", {
       exact: true,

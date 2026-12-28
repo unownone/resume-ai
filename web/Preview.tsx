@@ -91,6 +91,7 @@ type PreviewProps = {
   onCopyBlock?: BlockHandler;
   readonly?: boolean;
   publicPages?: boolean;
+  pageNavigation?: boolean;
   zoomOverride?: number | null;
   onZoomChange?: (zoom: number | null) => void;
 };
@@ -1096,6 +1097,7 @@ export default function Preview({
   onCopyBlock,
   readonly = false,
   publicPages = false,
+  pageNavigation = false,
   zoomOverride,
   onZoomChange,
 }: PreviewProps) {
@@ -1147,6 +1149,15 @@ export default function Preview({
     width: 0,
     height: 0,
   });
+  const [activePage,setActivePage]=useState(0);
+  const currentPage=Math.min(activePage,Math.max(0,pages.length-1));
+  function goToPage(index:number){
+    const container=viewport.current as HTMLDivElement|null;
+    const target=container?.querySelectorAll<HTMLElement>(".preview-frame")[index];
+    if(!container||!target)return;
+    setActivePage(index);
+    container.scrollTo({top:container.scrollTop+target.getBoundingClientRect().top-container.getBoundingClientRect().top,behavior:"auto"});
+  }
   const [localZoom, setLocalZoom] = useState<number | null>(null);
   const [zoomAnimated, setZoomAnimated] = useState(false);
   const zoom = zoomOverride === undefined ? localZoom : zoomOverride;
@@ -1275,7 +1286,18 @@ export default function Preview({
           </Button>
         </div>
       </div>}
-      <div className="preview-scroll" ref={viewport}>
+      {pageNavigation&&<div className="import-preview-pagination" aria-label="Candidate pages">
+        <Button variant="ghost" type="button" aria-label="Previous candidate page" disabled={currentPage===0} onClick={()=>goToPage(currentPage-1)}>‹</Button>
+        <span aria-live="polite">Page {currentPage+1} of {pages.length}</span>
+        <Button variant="ghost" type="button" aria-label="Next candidate page" disabled={currentPage>=pages.length-1} onClick={()=>goToPage(currentPage+1)}>›</Button>
+      </div>}
+      <div className="preview-scroll" ref={viewport} onScroll={pageNavigation?event=>{
+        const area=event.currentTarget;
+        const top=area.getBoundingClientRect().top;
+        const frames=[...area.querySelectorAll<HTMLElement>(".preview-frame")];
+        const index=frames.findIndex(frame=>frame.getBoundingClientRect().bottom>top+10);
+        if(index>=0)setActivePage(index);
+      }:undefined}>
         {viewWidth > 0 &&
           pages.map((page, i) => (
             <div

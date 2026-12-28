@@ -25,3 +25,14 @@ export async function openImportReview(page, upload) {
   }
   return dialog;
 }
+
+// Exercise real disclosure navigation before testing the existing detailed controls.
+export async function openImportDetails(dialog) {
+  await dialog.getByLabel("Resume name").or(dialog.getByLabel("Import destination")).first().waitFor({timeout:90000});
+  const extra=dialog.getByRole("button",{name:"Draft settings & actions"});
+  await extra.waitFor();
+  if(await extra.getAttribute("aria-expanded")!=="true")await extra.click();
+  const triggers=dialog.locator(".import-review-section-trigger");
+  await triggers.first().waitFor();
+  for(const trigger of await triggers.all())if(await trigger.getAttribute("aria-expanded")!=="true")await trigger.click();
+}

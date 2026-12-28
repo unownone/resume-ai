@@ -9,9 +9,9 @@ const stateLabel: Record<TransferState,string> = {
   blocked: "Cannot continue", retry: "Try again", success: "Ready",
 };
 
-export function TransferDialog({ open, onClose, title, stage, state, preview, children, actions, appearance }: {
+export function TransferDialog({ open, onClose, title, stage, state, preview, children, actions, appearance, className }: {
   open: boolean; onClose: () => void; title: string; stage: string; state: TransferState;
-  preview: ReactNode; children: ReactNode; actions: ReactNode; appearance?: {dark?: boolean; scheme?: string};
+  preview: ReactNode; children: ReactNode; actions: ReactNode; className?:string; appearance?: {dark?: boolean; scheme?: string};
 }) {
   const opener = useRef<HTMLElement | null>(null);
   const heading = useRef<HTMLDivElement>(null);
@@ -20,7 +20,7 @@ export function TransferDialog({ open, onClose, title, stage, state, preview, ch
     setAnnouncement(open ? `${stage}: ${stateLabel[state]}` : "");
   }, [open, stage, state]);
   return <Dialog open={open} onOpenChange={(value) => { if (!value) onClose(); }}>
-    <DialogContent showCloseButton={false} className={`transfer-dialog destiny${appearance?.dark ? " dark" : ""}`} data-scheme={appearance?.scheme} aria-describedby={undefined}
+    <DialogContent showCloseButton={false} className={`transfer-dialog destiny ${className??""}${appearance?.dark ? " dark" : ""}`} data-scheme={appearance?.scheme} aria-describedby={undefined}
       onOpenAutoFocus={(event) => {
         opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         event.preventDefault();
@@ -59,9 +59,9 @@ export function TransferPaper({ working = false, children }: { working?: boolean
     {working ? <div className="transfer-skeleton" aria-hidden="true"><i/><i/><i/><i/></div> : children}
   </div>;
 }
-export function TransferFinding({ title, severity, children }: { title: string; severity: "warning" | "blocked"; children: ReactNode }) {
+export function TransferFinding({ title, severity, children }: { title: string; severity: "warning" | "blocked" | "info"; children: ReactNode }) {
   return <article className="transfer-finding" data-state={severity}>
-    <strong>{severity === "blocked" ? "Blocked" : "Warning"}: {title}</strong><div>{children}</div>
+    <strong>{severity === "blocked" ? "Blocked" : severity==="info"?"Info":"Warning"}: {title}</strong><div>{children}</div>
   </article>;
 }
 export function TransferFormatPicker({ value, options, onChange }: {

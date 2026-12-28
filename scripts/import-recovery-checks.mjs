@@ -1,4 +1,4 @@
-import { openImportReview } from "./workspace-import-ui.mjs";
+import { openImportDetails, openImportReview } from "./workspace-import-ui.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 const origin=new URL(process.env.BASE_URL||"http://127.0.0.1:5283");
@@ -44,6 +44,7 @@ try{
 \end{itemize}`));
   await phone.getByRole("button",{name:"Remove",exact:true}).first().waitFor();
   await phone.getByRole("button",{name:"Retry read"}).click();
+ await openImportDetails(phone);
   await phone.getByText("Warning: Missing cosmetic asset",{exact:true}).waitFor();
   await phone.getByLabel("Resume name").fill("Recovered Phone");
   await phone.getByLabel("Font for editable draft").selectOption("Instrument Sans");
@@ -56,6 +57,7 @@ try{
   await phone.getByLabel("File for selected path").setInputFiles({name:"avatar.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXyoAAAAASUVORK5CYII=","base64")});
   await phone.getByRole("button",{name:"Remove",exact:true}).nth(1).waitFor();
   await phone.getByRole("button",{name:"Retry read"}).click();
+ await openImportDetails(phone);
   await phone.getByLabel("Resume name").waitFor();
   assert.equal(await phone.getByLabel("Resume name").inputValue(),"Recovered Phone");
   assert.equal(await phone.getByLabel("Font for editable draft").inputValue(),"Instrument Sans");

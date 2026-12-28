@@ -1,4 +1,4 @@
-import { openImportReview } from "./workspace-import-ui.mjs";
+import { openImportDetails, openImportReview } from "./workspace-import-ui.mjs";
 import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 import {chromium} from "playwright-core";
@@ -56,6 +56,7 @@ try{
  if(embedded){
    await openImportReview(page,upload("nonembedded-source.pdf",source));
    await dialog.getByRole("button",{name:"Read and review"}).click();
+ await openImportDetails(dialog);
    await dialog.getByRole("button",{name:"Review source grouping (7 rows)"}).waitFor({timeout:60000});
    assert.equal(await dialog.getByLabel(/Use measured uniform source text colors/).count(),0,"Unembedded color must not be guessed");
    assert.equal(await dialog.getByLabel(/Use exact-name bundled source faces/).count(),0);
@@ -67,6 +68,7 @@ try{
  await openImportReview(page,upload(embedded?"embedded-review.pdf":"independent-source.pdf",embedded?readFileSync(embeddedFile):source));
 
  await dialog.getByRole("button",{name:"Read and review"}).click();
+ await openImportDetails(dialog);
  const group=dialog.getByRole("button",{name:"Review source grouping (7 rows)"});
  await group.waitFor({timeout:60000});await group.click();
  await dialog.getByLabel("Synthetic Name",{exact:true}).selectOption("header");
@@ -155,6 +157,7 @@ try{
    // Optional independently generated fictional embedded-face fixture (not copied into repo).
    await openImportReview(page,upload("mixed-embedded.pdf",readFileSync(process.env.RESUME_PDF_MIXED_SOURCE)));
    await dialog.getByRole("button",{name:"Read and review"}).click();
+ await openImportDetails(dialog);
    const marks=dialog.getByLabel(/Use verified mixed source emphasis/);
    await marks.waitFor({timeout:60000});assert.equal(await marks.isChecked(),false);
    await accept.check();await marks.check();assert.equal(await accept.isChecked(),false);
@@ -187,6 +190,7 @@ try{
  await page.goto(new URL("/resumes",origin).href);
  await openImportReview(page,upload(embedded?"embedded-apply-all.pdf":"apply-all.pdf",embedded?readFileSync(embeddedFile):source));
  await dialog.getByRole("button",{name:"Read and review"}).click();
+ await openImportDetails(dialog);
  const applyAll=dialog.getByRole("button",{name:"Apply all detected",exact:true});
  await applyAll.waitFor({timeout:60000});
  await applyAll.click();
