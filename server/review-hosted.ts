@@ -3,7 +3,7 @@ import { id } from "./resume-contract.ts";
 import type { WorkerDatabase } from "./contracts.ts";
 import { reviewResume, RUBRIC_VERSION, PARSER_VERSION, type ReviewInput } from "./review-engine.ts";
 import { prepareReviewRevision, prepareGuestReviewSnapshot, freezeReviewLens, reviewLensSchema } from "./review-source.ts";
-import { systemOneJudge, SYSTEM_ONE_PROMPT } from "./review-system-one.ts";
+import { systemOneJudge, SYSTEM_ONE_PROMPT, MAX_MATCHED_REVIEW_CALLS } from "./review-system-one.ts";
 import { createJevTransport, HOSTED_REVIEW_MODEL } from "./review-hosted-provider.ts";
 import { hostedReviewPolicy, recordReviewAttempt, reserveFreeProviderDispatch, MAX_SYSTEM_ONE_INPUT_TOKENS, type FreeAllowance } from "./review-usage.ts";
 import { quoteReview, reserveReview, commitReview, releaseReview, reapExpiredReservations,
@@ -110,8 +110,8 @@ type HostedEnv = { DB: WorkerDatabase; TYPESAFE_API_KEY?: string; HOSTED_REVIEW_
 export function hostedReviewAvailable(env: HostedEnv): boolean {
   // Hard free-only cap; key or flag alone cannot enable spending.
   return Boolean(hostedReviewPolicy.enabled && hostedReviewPolicy.providerFreeOnlyVerified &&
-    hostedReviewPolicy.maxProviderCalls >= 2 && hostedReviewPolicy.freeAllowanceId &&
-    hostedReviewPolicy.maxFreeInputTokens >= 2 * MAX_SYSTEM_ONE_INPUT_TOKENS &&
+    hostedReviewPolicy.maxProviderCalls >= 1 && hostedReviewPolicy.freeAllowanceId &&
+    hostedReviewPolicy.maxFreeInputTokens >= MAX_SYSTEM_ONE_INPUT_TOKENS &&
     (hostedReviewPolicy.allowedModels as readonly string[]).includes(HOSTED_REVIEW_MODEL) &&
     hostedReviewPolicy.maxPaidUsdMicros === 0 &&
     env.TYPESAFE_API_KEY && env.HOSTED_REVIEW_ENABLED === "true");
@@ -193,6 +193,8 @@ export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typ
         const startSchema = typeof caller === "string" ? reviewAccountStart : guestStart;
         const args = path.endsWith("/start") ? startSchema.parse(body) : quoteSchema.parse(body);
         const { input, identity } = await prepare(db, caller, owner, args);
+        const inputHasJob=Boolean(input.job);
+        if(allowance && inputHasJob && (allowance.maxCalls<MAX_MATCHED_REVIEW_CALLS || allowance.maxInputTokens<MAX_MATCHED_REVIEW_CALLS*MAX_SYSTEM_ONE_INPUT_TOKENS))return disabled();
         const now = Date.now();
         const quoted = await quoteReview(db, identity, now);
         if (path.endsWith("/quote")) {
@@ -227,7 +229,7 @@ export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typ
               const row = await readJob(db, owner, lease.jobId);
               if (row.status !== "reserved" || row.lease_token !== lease.leaseToken) throw Error("LEASE_INVALID");
               const n = ++attempt;
-              if (n > 2) throw Error("PROVIDER_UNAVAILABLE");
+              if (n > (inputHasJob ? MAX_MATCHED_REVIEW_CALLS : 1)) throw Error("PROVIDER_UNAVAILABLE");
               await setReviewPhase(db,owner,lease.jobId,lease.leaseToken,n===1?"evaluating_quality":"evaluating_match");
               // Production wrappers always supply configured finite allowance.
               // Test seams may omit it only with mocked fetch, no live traffic.

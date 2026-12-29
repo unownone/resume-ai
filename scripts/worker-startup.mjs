@@ -268,7 +268,7 @@ try {
   const check = await send({ action: "preflight", runId });
   assert.equal(check.status, 200);
   const approved = await check.json();
-  assert.equal(approved.appAllowanceReady, true);
+  assert.equal(approved.appAllowanceReady, false);
   assert.deepEqual(await (await approval()).json(), approved);
   assert.deepEqual(await (await probe()).json(),{code:"DIAGNOSTIC_OK",approval:approved});
   assert.deepEqual(await (await transport()).json(),{code:"TRANSPORT_OK",approval:approved});
@@ -284,25 +284,12 @@ try {
       assert.equal((await checkRead({ body: input })).status, 400);
   assert.equal(calls, 0);
   const response = await run();
-  const report = await response.json();
-  assert.equal(response.status, 200, report.error);
-  assert.equal(report.status, "failed");
-  assert.equal(report.failure, "free-credit-exhausted");
-  assert.equal((await run()).status, 409);
-  assert.equal((await send(body)).status, 409);
-  assert.equal(calls, 1);
-  assert.equal(
-    (await db.prepare("SELECT state FROM review_calibration_runs").first())
-      .state,
-    "failed",
-  );
-  const budget = await db
-    .prepare(
-      "SELECT reserved_calls,reserved_tokens FROM review_provider_allowances",
-    )
-    .first();
-  assert.equal(budget.reserved_calls, 1);
-  assert.equal(budget.reserved_tokens, 64000);
+  assert.equal(response.status,403);
+  assert.equal((await run()).status,403);
+  assert.equal((await send(body)).status,403);
+  assert.equal(calls,0);
+  assert.equal(await db.prepare("SELECT state FROM review_calibration_runs").first("state"),"ready");
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM review_provider_allowances").first("n"),0);
   // Local fixture only: expired, already claimed and missing operator records.
   await db.prepare("UPDATE review_calibration_runs SET expires_at=1").run();
   const snapshot = async () =>
@@ -316,19 +303,19 @@ try {
   assert.equal(diagnostic.status, 200);
   const terminal=await diagnostic.json();
   assert.equal(terminal.code,"DIAGNOSTIC_OK");
-  assert.equal(terminal.approval.state,"failed");
+  assert.equal(terminal.approval.state,"ready");
   assert.deepEqual(await (await transport()).json(),{code:"TRANSPORT_OK",approval:terminal.approval});
   assert.deepEqual(await snapshot(), before);
   await db
     .prepare("UPDATE review_calibration_runs SET operator_digest='other'")
     .run();
   assert.equal((await probe()).status, 404);
-  assert.equal(calls, 1);
+  assert.equal(calls, 0);
   console.log(
     "Expired diagnostic passed without provider requests, D1 or schema writes",
   );
   console.log(
-    "Bodyless run claim and first reservation passed, synthetic 402 stopped dispatch, both transports replay blocked",
+    "Both historical run transports rejected ready row without claims or reservations",
   );
   console.log(
     "Calibration shell restricted to configured preview, Firebase auth required",
@@ -339,7 +326,7 @@ try {
 
 // Historical v1/v2 may still be configured for read-only checks but can never start,
 // even with a synthetic ready row, a valid operator and an unused allowance.
-for(const retiredId of ["resume-ai-jev-calibration-2026-12-28-v1","resume-ai-jev-calibration-2026-12-29-v2"]) {
+for(const retiredId of ["resume-ai-jev-calibration-2026-12-28-v1","resume-ai-jev-calibration-2026-12-29-v2","resume-ai-jev-calibration-2026-12-29-v4"]) {
 const legacy=await start({
   TYPESAFE_API_KEY:"fixture-only-key",FIREBASE_PROJECT:"jobos-staging",
   REVIEW_CALIBRATION_RUN_ID:retiredId,REVIEW_CALIBRATION_BINDING_ID:"6defa5f4-1ab4-43ff-94e6-467c2c951cf6",

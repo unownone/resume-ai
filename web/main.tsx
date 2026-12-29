@@ -57,7 +57,7 @@ async function authOptions(raw: string): Promise<FirebaseOptions> {
   if (!jsonObject(input)) throw Error("Firebase configuration is invalid.");
   return input as FirebaseOptions;
 }
-async function api(path: string, body?: Record<string, unknown> | null, method = body ? "POST" : "GET", confirmation?: "CHECK_TRANSPORT_ONLY" | "RUN_SYNTHETIC_PROMO_ONLY", expiresAt?:number): Promise<unknown> {
+async function api(path: string, body?: Record<string, unknown> | null, method = body ? "POST" : "GET", confirmation?: "CHECK_TRANSPORT_ONLY"): Promise<unknown> {
   const headers = new Headers({ "Content-Type": "application/json" });
   const policy=reviewRequestPolicy(path);
   const account = session;
@@ -72,10 +72,6 @@ async function api(path: string, body?: Record<string, unknown> | null, method =
       // Exact operator routes only. No redirect, retry, or JSON fallback.
       const run = path === "/api/__review-calibration/run";
       if (run && confirmation) headers.set("X-Calibration-Confirmation", confirmation);
-      if(run && confirmation === "RUN_SYNTHETIC_PROMO_ONLY" && Number.isSafeInteger(expiresAt)) {
-        headers.set("X-Calibration-Run-ID","resume-ai-jev-calibration-2026-12-29-v3");
-        headers.set("X-Calibration-Expires-At",String(expiresAt));
-      }
       try {
         return await fetch(path, { method, headers, redirect: "error", mode: "same-origin" });
       } catch {
@@ -462,15 +458,12 @@ function Root() {
       </Card>
     );
   if (operator) return <Card><Suspense fallback={<Spinner />}>
-    <Calibration key={user.uid} uid={user.uid} diagnose={() => {
+    <Calibration key={user.uid} diagnose={() => {
       if (session?.uid !== user.uid) throw Error("Account changed");
       return api("/api/__review-calibration/diagnostic", null, "POST");
     }} checkRunTransport={() => {
       if (session?.uid !== user.uid) throw Error("Account changed");
       return api("/api/__review-calibration/run", null, "POST", "CHECK_TRANSPORT_ONLY");
-    }} runOnce={expiresAt => {
-      if (session?.uid !== user.uid) throw Error("Account changed");
-      return api("/api/__review-calibration/run", null, "POST", "RUN_SYNTHETIC_PROMO_ONLY",expiresAt);
     }} />
   </Suspense></Card>;
   if (!state) return <WorkspaceLoading />;

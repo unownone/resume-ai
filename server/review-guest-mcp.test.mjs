@@ -24,7 +24,7 @@ const provider=calls=>createJevTransport("synthetic-key",async (_,init)=>{
   calls.count++;
   const body=JSON.parse(init.body);
   assert.doesNotMatch(JSON.stringify(body),/candidate@example|Guest Name|hidden-content/);
-  return Response.json({model:HOSTED_REVIEW_MODEL,answers:Object.fromEntries(Object.keys(body.questions).map(k=>[k,{type:"choice",choice:k.startsWith("rating")?"r3":"b0"}])),
+  return Response.json({model:HOSTED_REVIEW_MODEL,answers:Object.fromEntries(Object.keys(body.questions).map(k=>[k,{type:"choice",choice:k.startsWith("rating")?"r3":k.startsWith("decision")?"r3_b0":k.startsWith("absence")?"evidence_exists":"b0"}])),
     usage:{input_tokens:100,output_tokens:10}});
 });
 async function guestCall(handler,path,body,cookie="",ip="203.0.113.42") {
@@ -188,12 +188,12 @@ test("MCP optional job: omitted means verified quality, blank structured lens re
  const matchArgs={...withJob,quoteDigest:matchQuote.value.quoteDigest,expiresAt:matchQuote.value.expiresAt};
  const match=(await send("review_start",matchArgs)).value;
  assert.equal(match.status,"committed");assert.equal(match.result.quality.score,75);assert.equal(match.result.match.score,75);
- assert.equal(calls.count,3);assert.equal(match.balance.available,3);
- assert.equal((await send("review_start",matchArgs)).value.jobId,match.jobId);assert.equal(calls.count,3);
+ assert.equal(calls.count,4);assert.equal(match.balance.available,3);
+ assert.equal((await send("review_start",matchArgs)).value.jobId,match.jobId);assert.equal(calls.count,4);
  const web=await service(req("usage",{}),uid);assert.equal((await web.json()).balance.available,3);
 });
 
-test("guest optional job match uses one trial and exact two mock calls; blank invalid lens spends nothing",async()=>{
+test("guest optional job match uses one trial and exact three mock calls; blank invalid lens spends nothing",async()=>{
  const db=database(),calls={count:0},handler=createGuestReviewHandler(db,provider(calls));
  const trial=await guestCall(handler,"session",{consent:true});const cookie=trial.cookie.split(";")[0];
  assert.equal((await guestCall(handler,"quote",{...args,job:{confirmed:true,text:" ",criteria:[]}},cookie)).status,400);
@@ -204,7 +204,7 @@ test("guest optional job match uses one trial and exact two mock calls; blank in
  const start={...matchArgs,quoteDigest:quote.quoteDigest,expiresAt:quote.expiresAt};
  const result=(await guestCall(handler,"start",start,cookie)).value;
  assert.equal(result.status,"committed");assert.equal(result.result.quality.score,75);assert.equal(result.result.match.score,75);
- assert.equal(result.balance.committed,1);assert.equal(result.balance.available,0);assert.equal(calls.count,2);
+ assert.equal(result.balance.committed,1);assert.equal(result.balance.available,0);assert.equal(calls.count,3);
  assert.equal((await guestCall(handler,"start",start,cookie)).value.jobId,result.jobId);
- assert.equal(calls.count,2);
+ assert.equal(calls.count,3);
 });
