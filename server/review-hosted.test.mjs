@@ -230,44 +230,44 @@ test("in-flight cancel wins against late response; match is not dispatched", asy
   assert.deepEqual(result.balance,{available:5,reserved:0,committed:0});
 });
 
-test("historical v1 result remains byte-identical and readable; v4 has a distinct canonical quote", async () => {
+for(const oldPrompt of ["editor-choice-v1","editor-choice-v4"])test("historical result remains byte-identical and readable; v5 has distinct canonical quote: "+oldPrompt, async () => {
   const db=database(),input=await seed(db),calls={count:0};
   const handler=createReviewHandler(db,mocked(calls));
   const revision=await prepareReviewRevision(db,uid,input.target);
   const digest=value=>createHash("sha256").update(value).digest("hex");
   const principalId=digest("account:"+uid);
   const v1Key=digest(JSON.stringify({revisionId:revision.id,revisionHash:revision.hash,lensHash:null,
-    rubric:RUBRIC_VERSION,parser:PARSER_VERSION,prompt:"editor-choice-v1",model:HOSTED_REVIEW_MODEL}));
+    rubric:RUBRIC_VERSION,parser:PARSER_VERSION,prompt:oldPrompt,model:HOSTED_REVIEW_MODEL}));
   const v1Job=await reserveReview(db,{principalId,principalKind:"account",idempotencyKey:input.idempotencyKey,
     requestDigest:v1Key,canonicalKey:v1Key,needsMatch:false});
   const historical=await reviewResume({revision},systemOneJudge({mode:"hosted",model:HOSTED_REVIEW_MODEL,
     evaluate:async request=>({model:HOSTED_REVIEW_MODEL,answers:Object.fromEntries(Object.keys(request.questions).map(q=>[q,
       {type:"choice",choice:q.startsWith("rating")?"r2":"b0"}]))})}));
-  const old={...historical,verified:true,providerMode:"hosted",promptVersion:"editor-choice-v1"};
+  const old={...historical,verified:true,providerMode:"hosted",promptVersion:oldPrompt};
   const resultJson=JSON.stringify(old),resultDigest="sha256:"+digest(resultJson);
   await commitReview(db,{principalId,jobId:v1Job.jobId,leaseToken:v1Job.leaseToken,resultJson,resultDigest});
   const before=await db.prepare("SELECT * FROM review_results WHERE job_id=?").bind(v1Job.jobId).first();
   assert.equal(old.quality.score,50);
-  assert.equal((await json(handler,"status",{jobId:v1Job.jobId})).value.result.promptVersion,"editor-choice-v1");
+  assert.equal((await json(handler,"status",{jobId:v1Job.jobId})).value.result.promptVersion,oldPrompt);
   const history=(await json(handler,"history",{target:input.target})).value.items;
-  assert.equal(history.length,1);assert.equal(history[0].prompt,"editor-choice-v1");assert.equal(history[0].qualityScore,50);
+  assert.equal(history.length,1);assert.equal(history[0].prompt,oldPrompt);assert.equal(history[0].qualityScore,50);
   assert.equal((await json(handler,"status",{jobId:v1Job.jobId},owner)).status,404);
   assert.equal(calls.count,0);
   // Version changed, so a new explicit quote is required and the old result
-  // must not masquerade as a cached v4 evaluation or be silently rescored.
-  assert.equal(SYSTEM_ONE_PROMPT,"editor-choice-v4");
+  // must not masquerade as a cached v5 evaluation or be silently rescored.
+  assert.equal(SYSTEM_ONE_PROMPT,"editor-choice-v5");
   assert.equal((await json(handler,"quote",input)).status,409);
   const next={...input,idempotencyKey:"synthetic-versioned-quote_0002"};
   const quote=(await json(handler,"quote",next)).value;assert.equal(quote.cost,1);
   assert.equal(calls.count,0);
   const newResult=(await json(handler,"start",{...next,quoteDigest:quote.quoteDigest,expiresAt:quote.expiresAt})).value;
-  assert.equal(newResult.status,"committed");assert.equal(newResult.result.promptVersion,"editor-choice-v4");
+  assert.equal(newResult.status,"committed");assert.equal(newResult.result.promptVersion,"editor-choice-v5");
   assert.equal(newResult.result.quality.score,75);assert.equal(calls.count,1);
   assert.notEqual(newResult.jobId,v1Job.jobId);
   assert.deepEqual(await db.prepare("SELECT * FROM review_results WHERE job_id=?").bind(v1Job.jobId).first(),before);
   assert.deepEqual((await json(handler,"status",{jobId:v1Job.jobId})).value.result,old);
   const both=(await json(handler,"history",{target:input.target})).value.items;
-  assert.equal(both.length,2);assert.deepEqual(new Set(both.map(x=>x.prompt)),new Set(["editor-choice-v1","editor-choice-v4"]));
+  assert.equal(both.length,2);assert.deepEqual(new Set(both.map(x=>x.prompt)),new Set([oldPrompt,"editor-choice-v5"]));
   assert.deepEqual(newResult.balance,{available:3,reserved:0,committed:2});
 });
 
@@ -318,4 +318,33 @@ test("transport independently rejects oversized provider response",async()=>{
 
 test("elapsed lease before next partition prevents provider dispatch and refunds",async()=>{
  const db=database(),input=await seedLarge(db,40,1),calls={count:0};const base=mocked(calls);const handler=createReviewHandler(db,async(...args)=>{const r=await base(...args);if(calls.count===2)clockNow+=181000;return r;});const q=await json(handler,"quote",input);const result=(await json(handler,"start",{...input,quoteDigest:q.value.quoteDigest,expiresAt:q.value.expiresAt})).value;assert.equal(result.status,"released");assert.equal(calls.count,2);assert.deepEqual(result.balance,{available:5,reserved:0,committed:0});
+});
+
+async function seedNegative(db,text="Kubernetes is listed as a learning goal; no production ownership is claimed.") {
+ const input=await seed(db),ops=operations(db,uid,origin,true,true),{drafts:[sample]}=await ops("workspace",{});
+ await ops("draft_save",{id:sample.id,revision:sample.revision,folderId:sample.folderId,name:"Negative verification synthetic",design:sample.design,children:[{id:"p",type:"paragraph",text}]});
+ input.target.revision=sample.revision+1;const criterion="Own Kubernetes production clusters";input.job={confirmed:true,text:criterion,criteria:[{id:"kube",start:0,end:criterion.length,dimension:"mandatory_requirements"}]};return input;
+}
+function negativeMock(calls,final="s1b0",provisional="d0b0") {return async req=>{
+ calls.count++;return {model:HOSTED_REVIEW_MODEL,answers:Object.fromEntries(Object.keys(req.questions).map(k=>[k,{type:"choice",choice:k.startsWith("rating")?"r3":k.startsWith("support")?"b0":k.startsWith("joint")?provisional:final}])),usage:{input_tokens:123,output_tokens:12}};
+};}
+test("small mandatory quote reserves optional verifier worst case before dispatch or debit",async()=>{
+ const db=database(),input=await seedNegative(db),calls={count:0},handler=createReviewHandler(db,negativeMock(calls),{id:"only-two-fixture",maxCalls:2,maxInputTokens:128000});
+ assert.equal((await json(handler,"quote",input)).status,503);assert.equal(calls.count,0);assert.equal((await db.prepare("SELECT COUNT(*) n FROM review_jobs").first()).n,0);
+});
+for(const [provisional,final,expectedCalls,status,critical] of [["r1b0","s1b0",2,"committed","unresolved"],["d0b0","s1b0",3,"committed","unresolved"],["d0b0","uncertain",3,"released",null],["d0b0","r3b0",3,"released",null],["d0b0","absent",3,"released",null]])test("small mandatory negative verification bounded credit settlement and no replay: "+provisional+"/"+final,async()=>{
+ const db=database(),input=await seedNegative(db),calls={count:0},handler=createReviewHandler(db,negativeMock(calls,final,provisional),{id:"negative-three-fixture",maxCalls:3,maxInputTokens:192000});
+ const q=await json(handler,"quote",input);assert.equal(q.status,200);assert.equal(q.value.cost,1);assert.equal(calls.count,0);const start={...input,quoteDigest:q.value.quoteDigest,expiresAt:q.value.expiresAt};
+ const r=await json(handler,"start",start);assert.equal(r.value.status,status,JSON.stringify(r));assert.equal(calls.count,expectedCalls);
+ assert.deepEqual(r.value.balance,status==="committed"?{available:4,reserved:0,committed:1}:{available:5,reserved:0,committed:0});
+ if(critical){assert.equal(r.value.result.criticalRequirementStatus,critical);assert.equal(r.value.result.providerUsage.requests,expectedCalls);}else assert.equal((await db.prepare("SELECT COUNT(*) n FROM review_results").first()).n,0);
+ assert.equal((await db.prepare("SELECT COUNT(*) n FROM review_attempts").first()).n,expectedCalls);assert.deepEqual({...await db.prepare("SELECT reserved_calls,reserved_tokens FROM review_provider_allowances").first()},{reserved_calls:expectedCalls,reserved_tokens:expectedCalls*64000});
+ assert.equal((await json(handler,"start",start)).value.jobId,r.value.jobId);assert.equal(calls.count,expectedCalls);
+});
+for(const fault of ["cancel","expiry","budget"])test("negative verifier never dispatches after "+fault+" and single credit refunds",async()=>{
+ const db=database(),input=await seedNegative(db),calls={count:0},allowance={id:"negative-guard-fixture",maxCalls:3,maxInputTokens:192000};let entered,resume;const seen=new Promise(r=>entered=r),wait=new Promise(r=>resume=r);const base=negativeMock(calls);
+ const handler=createReviewHandler(db,async req=>{const o=await base(req);if(calls.count===2){if(fault==="expiry")clockNow+=121000;if(fault==="budget")await db.prepare("UPDATE review_provider_allowances SET reserved_calls=max_calls,reserved_tokens=max_tokens WHERE id=?").bind(allowance.id).run();if(fault==="cancel"){entered();await wait;}}return o;},allowance);
+ const q=await json(handler,"quote",input);assert.equal(q.status,200);const pending=json(handler,"start",{...input,quoteDigest:q.value.quoteDigest,expiresAt:q.value.expiresAt});
+ if(fault==="cancel"){await Promise.race([seen,pending.then(()=>{throw Error("Provider did not reach the cancellation boundary")})]);const status=(await json(handler,"quote",input)).value;await json(handler,"cancel",{jobId:status.jobId});resume();}
+ const r=await pending;assert.equal(r.value.status,"released",JSON.stringify(r));assert.equal(calls.count,2);assert.deepEqual(r.value.balance,{available:5,reserved:0,committed:0});
 });

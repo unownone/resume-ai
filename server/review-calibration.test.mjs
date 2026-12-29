@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { database } from "./local-db.ts";
-import { calibrationOperator,calibrationPreflight,calibrationStart,calibrationOperatorDigest,CALIBRATION_RUN_ID,CALIBRATION_V1_ID,CALIBRATION_V2_ID,CALIBRATION_V4_ID,CALIBRATION_V5_ID,STAGING_D1_BINDING_ID,STAGING_FIREBASE_PROJECT } from "./review-calibration.ts";
+import { calibrationOperator,calibrationPreflight,calibrationStart,calibrationOperatorDigest,CALIBRATION_RUN_ID,CALIBRATION_V1_ID,CALIBRATION_V2_ID,CALIBRATION_V4_ID,CALIBRATION_V5_ID,CALIBRATION_V6_ID,STAGING_D1_BINDING_ID,STAGING_FIREBASE_PROJECT } from "./review-calibration.ts";
 const origin="https://synthetic-staging.test",uid="synthetic-operator";
-for(const runId of [CALIBRATION_V1_ID,CALIBRATION_V2_ID,CALIBRATION_RUN_ID,CALIBRATION_V4_ID,CALIBRATION_V5_ID])test("historical calibration cannot dispatch even if ready: "+runId,async()=>{
+for(const runId of [CALIBRATION_V1_ID,CALIBRATION_V2_ID,CALIBRATION_RUN_ID,CALIBRATION_V4_ID,CALIBRATION_V5_ID,CALIBRATION_V6_ID])test("historical calibration cannot dispatch even if ready: "+runId,async()=>{
   const DB=database();const sql=readFileSync(new URL("../scripts/review-calibration-staging.sql",import.meta.url),"utf8").replace(/^--.*$/gm,"").trim();await DB.prepare(sql).run();
   const expiresAt=Date.now()+840000;
   await DB.prepare("INSERT INTO review_calibration_runs(id,operator_digest,binding_id,expires_at,state,updated_at) VALUES(?,?,?,?,'ready',?)").bind(runId,await calibrationOperatorDigest(uid),STAGING_D1_BINDING_ID,expiresAt,Date.now()).run();
@@ -12,7 +12,7 @@ for(const runId of [CALIBRATION_V1_ID,CALIBRATION_V2_ID,CALIBRATION_RUN_ID,CALIB
   let calls=0;const fetcher=async()=>{calls++;throw Error("must never dispatch");};
   const request=(body,src=origin)=>new Request(origin+"/api/__review-calibration",{method:"POST",headers:{Origin:src,"Content-Type":"application/json"},body:JSON.stringify(body)});
   const before=await DB.prepare("SELECT * FROM review_calibration_runs").first();
-  const approval=await (await calibrationPreflight(env,uid)).json();assert.equal(approval.appAllowanceReady,false);assert.equal(approval.keyPresent,true);assert.equal(approval.runId,runId);assert.equal(approval.maxCalls,runId===CALIBRATION_V5_ID?13:runId===CALIBRATION_V4_ID?9:8);assert.equal(approval.maxReservedInputTokens,runId===CALIBRATION_V5_ID?832000:runId===CALIBRATION_V4_ID?576000:512000);
+  const approval=await (await calibrationPreflight(env,uid)).json();assert.equal(approval.appAllowanceReady,false);assert.equal(approval.keyPresent,true);assert.equal(approval.runId,runId);assert.equal(approval.maxCalls,runId===CALIBRATION_V5_ID?13:(runId===CALIBRATION_V4_ID||runId===CALIBRATION_V6_ID)?9:8);assert.equal(approval.maxReservedInputTokens,runId===CALIBRATION_V5_ID?832000:(runId===CALIBRATION_V4_ID||runId===CALIBRATION_V6_ID)?576000:512000);
   assert.doesNotMatch(JSON.stringify(approval),/synthetic-only/);
   assert.equal((await calibrationPreflight(env,"other")).status,404);assert.equal((await calibrationPreflight(env,"")).status,401);
   assert.equal((await calibrationPreflight({...env,FIREBASE_PROJECT:"jobos-509314"},uid)).status,404);
