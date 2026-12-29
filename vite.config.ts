@@ -1,7 +1,8 @@
 import { isHistoricalFontAsset } from "./packages/fonts/historical.ts";
 import { readFile, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { isLearnPath } from "./server/learn-route.ts";
+import { isLearnPath, isTemplatePath } from "./server/learn-route.ts";
+import { templateDownloadResponse } from "./server/template-download.ts";
 import { sitePage } from "./server/pages.ts";
 import { siteRoute } from "./web/routes.ts";
 import { defineConfig, type ViteDevServer } from "vite";
@@ -22,7 +23,15 @@ function configureLocal(
         if (!path) return next();
         if (!/^\/(api\/|oauth\/|\.well-known\/|mcp$)/.test(path)) {
           const url = new URL("http://" + req.headers.host + path);
-          if (isLearnPath(url.pathname)) {
+          if(url.pathname.startsWith("/template-assets/")){
+            const result=await templateDownloadResponse(new Request(url,{method:req.method}),{fetch:async request=>{
+              const file=resolve(assetRoot,"."+new URL(request.url).pathname);
+              if(!file.startsWith(resolve(assetRoot)+"\/")||!existsSync(file))return new Response(null,{status:404});
+              return new Response(new Uint8Array(await readFile(file)));
+            }});
+            if(result){res.writeHead(result.status,Object.fromEntries(result.headers));res.end(Buffer.from(await result.arrayBuffer()));return;}
+          }
+          if (isLearnPath(url.pathname)||isTemplatePath(url.pathname)) {
             if (req.method !== "GET" && req.method !== "HEAD") {
               res.writeHead(405, { Allow: "GET, HEAD" });
               res.end();
@@ -34,12 +43,13 @@ function configureLocal(
               res.end();
               return;
             }
-            const baseDir = existsSync(resolve(assetRoot, "learn/index.html"))
+            const area=isTemplatePath(url.pathname)?"templates":"learn";
+            const baseDir = existsSync(resolve(assetRoot, area+"/index.html"))
               ? assetRoot
               : resolve(process.cwd(), ".astro-learn-output");
             const rel = hasExt ? url.pathname.slice(1) : url.pathname.slice(1) + "index.html";
             const file = resolve(baseDir, rel);
-            if (existsSync(file) && file.startsWith(baseDir)) {
+            if (existsSync(file) && file.startsWith(baseDir) && !(area==="templates"&&url.pathname==="/templates/404/")) {
               const ext = file.slice(file.lastIndexOf(".")).toLowerCase();
               const mime: Record<string, string> = {
                 ".html": "text/html; charset=utf-8",
@@ -52,11 +62,11 @@ function configureLocal(
                 ".jpg": "image/jpeg",
                 ".woff2": "font/woff2",
               };
-              res.writeHead(200, { "Content-Type": mime[ext] || "application/octet-stream" });
+              res.writeHead(200, { "Content-Type": mime[ext] || "application/octet-stream", ...(area==="templates"&&url.search?{"X-Robots-Tag":"noindex, follow"}:{}) });
               res.end(req.method === "HEAD" ? undefined : await readFile(file));
               return;
             }
-            const notFound = resolve(baseDir, "learn/404.html");
+            const notFound = resolve(baseDir, area==="templates"?"templates/404/index.html":"learn/404.html");
             res.writeHead(404, { "Content-Type": "text/html; charset=utf-8", "X-Robots-Tag": "noindex, nofollow" });
             res.end(req.method === "HEAD" ? undefined : existsSync(notFound) ? await readFile(notFound) : "Not found");
             return;

@@ -110,7 +110,7 @@ try {
   assert.equal(await saveDialog.getByRole("link", { name: "ikr.one", exact: true }).getAttribute("href"), "https://ikr.one/");
   await page.getByRole("button", { name: "Keep editing as guest" }).click();
   await page.getByRole("button", { name: "Templates", exact: true }).click();
-  await page.waitForURL(/\/templates$/u);
+  await page.waitForURL(/\/resumes\/templates$/u);
   await page.goBack();
   await page.getByText("Guest draft", { exact: true }).waitFor();
   assert.deepEqual(writes, [], "Guest editing and PDF export must not write through the API");

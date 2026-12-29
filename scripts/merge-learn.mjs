@@ -1,6 +1,10 @@
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { resolve, dirname } from "node:path";
+import { createHash } from "node:crypto";
+import { publishedTemplates, templateManifest } from "../packages/templates/published-catalog.ts";
+import { validateTemplateProof } from "./lib/template-proof.mjs";
+import { publicTemplateCandidates } from "../packages/templates/public-catalog.ts";
 import { categoryRoutes, escapeXml } from "./lib/editorial.mjs";
 import { LEARN_ORIGIN } from "./lib/site-meta.mjs";
 import { noindexHeaders, shouldNoindex } from "./lib/site-indexing.mjs";
@@ -18,6 +22,26 @@ await cp(resolve(out, "learn"), resolve(dist, "learn"), {
   recursive: true,
   force: true,
 });
+// Static catalog emission and immutable asset promotion are fail-closed.
+const templates = publishedTemplates();
+if(templates.length)validateTemplateProof(templates,JSON.parse(await readFile(resolve(root,"content/templates/validation-proof.json"),"utf8")),root);
+if (Object.keys(templateManifest.entries).length !== templates.length)
+  throw Error("Invalid or unverified public template manifest entry.");
+for (const t of templates) {
+  const candidate=publicTemplateCandidates.find(c=>c.slug===t.slug);
+  if(Object.keys(templateManifest.entries[t.slug].variants).length!==Object.keys(t.variants).length)throw Error("Invalid or failed template format: "+t.slug);
+  const sourceSha=createHash("sha256").update(JSON.stringify(candidate)).digest("hex");
+  if(sourceSha!==t.candidateSha256)throw Error("Template source changed after verification: "+t.slug);
+  for(const asset of [...t.preview,...Object.values(t.variants).filter(Boolean)]) {
+    const file=resolve(root,"content/templates/assets",asset.url.replace(/^\/template-assets\//u,""));
+    const bytes=await readFile(file);
+    if(bytes.length!==asset.bytes||createHash("sha256").update(bytes).digest("hex")!==asset.sha256)
+      throw Error("Template artifact digest mismatch: "+asset.url);
+    const target=resolve(dist,"."+asset.url);
+    await mkdir(dirname(target),{recursive:true});await writeFile(target,bytes);
+  }
+}
+await cp(resolve(out,"templates"),resolve(dist,"templates"),{recursive:true,force:true});
 if (existsSync(resolve(out, "_astro"))) {
   await cp(resolve(out, "_astro"), resolve(dist, "_astro"), {
     recursive: true,
@@ -35,6 +59,7 @@ if (existsSync(nested404) && !existsSync(resolve(dist, "learn/404.html"))) {
 const urls = [
   { loc: `${LEARN_ORIGIN}/` },
   { loc: `${LEARN_ORIGIN}/learn/` },
+  ...(templates.length?[{loc:`${LEARN_ORIGIN}/templates/`},...templates.map(t=>({loc:`${LEARN_ORIGIN}/templates/${t.slug}/`}))]:[]),
   ...activeCategories.map((c) => ({
     loc: `${LEARN_ORIGIN}/learn/category/${c.slug}/`,
   })),
@@ -91,7 +116,14 @@ const learnLinks = [
     (a) => `- [${a.title}](${LEARN_ORIGIN}/learn/${a.slug}/): ${a.description}`
   ),
 ].join("\n");
-const learnSection = `## Learn guides\n\n${learnLinks}\n\n`;
+const templateSection = templates.length ? [
+  "## Free resume templates",
+  "",
+  `- [Template library](${LEARN_ORIGIN}/templates/): Preview, edit, and download verified fictional resume templates.`,
+  ...templates.map(t => `- [${t.title}](${LEARN_ORIGIN}/templates/${t.slug}/): ${t.description}`),
+  "", "",
+].join("\n") : "";
+const learnSection = `## Learn guides\n\n${learnLinks}\n\n` + templateSection;
 const mergedLlms = baseLlms.includes("## Agent connection")
   ? baseLlms.replace("## Agent connection", learnSection + "## Agent connection")
   : baseLlms.trimEnd() + "\n\n" + learnSection;

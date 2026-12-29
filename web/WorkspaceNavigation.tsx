@@ -681,6 +681,7 @@ export function DashboardDropZone({
         description="PDF, LaTeX (.tex or .zip), evidence JSON"
         browseLabel="Browse files"
       />
+      {empty && <Button asChild variant="outline"><a href="/templates/"><PanelsTopLeft size={16} aria-hidden="true" /> Browse free templates</a></Button>}
       {empty && onBlank && (
         <Button type="button" variant="ghost" onClick={onBlank}>
           <Plus size={16} aria-hidden="true" />

@@ -1,0 +1,19 @@
+---
+import TemplateLayout from "../../layouts/TemplateLayout.astro";
+import TemplateEditorial from "../../components/TemplateEditorial.astro";
+import { templateEditorial } from "../../../content/templates/editorial.ts";
+import { TemplateDetail } from "../../components/TemplateDetail.tsx";
+import { publishedTemplates, type PublishedTemplate } from "../../../packages/templates/published-catalog.ts";
+import { LEARN_ORIGIN,breadcrumbNode } from "../../../scripts/lib/site-meta.mjs";
+export function getStaticPaths(){return publishedTemplates().map(template=>({params:{slug:template.slug},props:{template}}));}
+const {template:t}=Astro.props as {template:PublishedTemplate};
+const path="/templates/"+t.slug+"/";
+const copy=templateEditorial[t.slug];
+if(!copy)throw Error("Published template missing editorial content: "+t.slug);
+const title=copy.title;
+const schema={"@context":"https://schema.org","@graph":[{"@type":"CreativeWork",name:t.title+" resume template",description:copy.description,url:LEARN_ORIGIN+path,isAccessibleForFree:true,license:"https://www.apache.org/licenses/LICENSE-2.0",image:LEARN_ORIGIN+t.preview[0].url,encoding:Object.values(t.variants).map(f=>({"@type":"MediaObject",contentUrl:LEARN_ORIGIN+f!.url,encodingFormat:f!.mime,contentSize:String(f!.bytes)+" bytes"}))},breadcrumbNode([{name:"Templates",url:LEARN_ORIGIN+"/templates/"},{name:t.title,url:LEARN_ORIGIN+path}])]};
+---
+<TemplateLayout {title} description={copy.description} {path} image={t.preview[0].url} imageWidth={t.preview[0].width} imageHeight={t.preview[0].height} {schema}>
+ <TemplateDetail client:load template={t}/>
+ <TemplateEditorial template={t}/>
+</TemplateLayout>

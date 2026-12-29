@@ -96,7 +96,7 @@ test("homepage SSR includes search metadata and attribution", () => {
 
 test("private and published HTML responses are noindex", async () => {
   const cases = [
-    ["/templates", "workspace"],
+    ["/resumes/templates", "workspace"],
     ["/connect", "workspace"],
     ["/resumes/new", "workspace"],
     ["/resumes/fictional-draft", "workspace"],
@@ -119,7 +119,7 @@ test("private and published HTML responses are noindex", async () => {
     children: [{ type: "header", text: "Fictional" }],
   }));
   assert.equal(pubResponse.headers.get("x-robots-tag"), "noindex");
-  const editorResponse = await sitePage(new Request("https://example.test/templates"), async () => template, async () => {
+  const editorResponse = await sitePage(new Request("https://example.test/resumes/templates"), async () => template, async () => {
     assert.fail("Templates must not fetch document data during rendering.");
   });
   assert.equal(editorResponse.headers.get("x-robots-tag"), "noindex");
@@ -170,7 +170,7 @@ test("public shell lists icons, manifest, and a 1200x630 sharing image", async (
   assert.deepEqual(await pngSize("../public/apple-touch-icon.png"), { width: 180, height: 180 });
   const rendered = renderSitePage(html, route("/")).html;
   assert.equal([...rendered.matchAll(/meta name="description"/g)].length, 1);
-  const privateHtml = renderSitePage(html, route("/templates")).html;
+  const privateHtml = renderSitePage(html, route("/resumes/templates")).html;
   assert.doesNotMatch(privateHtml, /meta name="description"/);
   assert.match(privateHtml, /name="robots" content="noindex, nofollow"/);
 });
@@ -198,7 +198,7 @@ test("pinned public HTML fails closed if publication moved or slug was reused", 
 
 
 test("workspace first paint is static, inert and owner-independent", () => {
-  for (const path of ["/", "/resumes/new", "/resumes/private-draft", "/templates", "/knowledge", "/connect"]) {
+  for (const path of ["/", "/resumes/new", "/resumes/private-draft", "/resumes/templates", "/knowledge", "/connect"]) {
     const { html } = renderSitePage(template, route(path));
     assert.match(html, /data-workspace-boot aria-busy="true"/);
     const boot = html.slice(html.indexOf('class="workspace-boot"'),html.indexOf('class="route-shell workspace-static"'));

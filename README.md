@@ -29,6 +29,10 @@ A resume should outlive the editor that created it. Resume AI keeps your experie
 
 *Desktop editor design study. The app is responsive, with compact editing controls and a mobile preview.*
 
+## Free downloadable templates
+
+Browse the [public template library](https://resumes.ikr.one/templates/) by experience, resume type, layout and style. Every published sample has verified direct downloads, fictional content and a guest editor link. See the [template release process](docs/engineering/public-template-library.md) for the strict artifact and search-quality gates.
+
 ## From an existing resume to your next application
 
 1. **Create or import.** Start from a template or drop an existing PDF, TeX file, ZIP project or extracted evidence JSON into the workspace.

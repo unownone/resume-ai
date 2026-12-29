@@ -11,7 +11,7 @@
     "run_worker_first": [
       "/api/*", "/oauth/*", "/.well-known/*", "/mcp",
       "/__/auth/*", "/__/firebase/init.json",
-      "/", "/index.html", "/resumes", "/resumes/*", "/templates", "/knowledge", "/connect", "/authorize", "/r/*",
+      "/", "/index.html", "/resumes", "/resumes/*", "/templates", "/templates/*", "/template-assets/*", "/knowledge", "/connect", "/authorize", "/r/*",
     ],
   },
   "d1_databases": [
