@@ -24,10 +24,10 @@ async function snapshot(db) {
   const tables=["workspaces","revisions","publications","published_pdf_artifacts","review_credit_grants","review_credit_allocations","review_credit_events","review_jobs","review_results","review_attempts","local_review_results"];
   return Object.fromEntries(await Promise.all(tables.map(async t=>[t,(await db.prepare("SELECT * FROM "+t).all()).results])));
 }
-async function fixture(db,uid="owner-a",source="local"){
+async function fixture(db,uid="owner-a",source="local",text="Built a reporting tool for a small team."){
   const ops=operations(db,uid,origin,true,true);
   const {drafts:[draft]}=await ops("workspace",{});
-  const saved=await ops("draft_save",{id:draft.id,revision:draft.revision,folderId:draft.folderId,name:"Fictional",design:draft.design,children:[{id:"visible",type:"paragraph",text:"Built a reporting tool for a small team."}]});
+  const saved=await ops("draft_save",{id:draft.id,revision:draft.revision,folderId:draft.folderId,name:"Fictional",design:draft.design,children:[{id:"visible",type:"paragraph",text}]});
   const head=saved.drafts.find(d=>d.id===draft.id),target={id:head.id,revision:head.revision};
   let result,review;
   if(source==="local"){
@@ -185,4 +185,24 @@ test("real D1 duplicate writes, competing versions, lock race and cleanup",async
     await f.ops("remove",{collection:"drafts",id:locked.id});
     assert.equal(await count(db,"review_feedback_events"),0);assert.equal(await count(db,"local_review_results"),0);assert.equal(await count(db,"review_jobs"),0);
   }finally{await mf.dispose()}
+});
+
+test("deleting hosted evidence removes its approval and preserves independently declared targets",async()=>{
+  const db=database(),uid="hosted-tags-owner";
+  const {review,target,evidence}=await fixture(db,uid,"hosted","Built a reporting tool with TypeScript.");
+  const before=await snapshot(db);
+  const post=body=>route(db,uid,"tags",{target,...body});
+  const approval={action:"approve",review,proposalId:"skill-v1-typescript",span:loc(evidence[0]),expectedEventId:null,requestId:crypto.randomUUID()};
+  const approved=await json200(await post(approval));
+  assert.equal(approved.decisions[0].state,"approved");
+  const intent=await json200(await post({action:"targets",targets:["TypeScript","Senior"],expectedEventId:null,requestId:crypto.randomUUID()}));
+  assert.deepEqual(intent.targets,["TypeScript","Senior"]);
+  assert.deepEqual(await snapshot(db),before);
+  const handler=createReviewHandler(db,()=>{throw Error("No provider request allowed")});
+  assert.equal((await handler(request("delete",{jobId:review.id,confirm:true}),uid)).status,200);
+  assert.equal(await count(db,"review_tag_decisions"),0);
+  assert.equal((await post(approval)).status,404);
+  const remaining=await json200(await post({action:"list"}));
+  assert.deepEqual(remaining.targets,intent.targets);
+  assert.deepEqual(remaining.decisions,[]);
 });

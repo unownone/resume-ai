@@ -1,3 +1,4 @@
+import {ReviewTags,type TagAccount} from "./ReviewTags.tsx";
 // Presentation boundary for IKR-83. This module has no provider, auth, ledger,
 // network or persistence code. Only verified, authorized server results or
 // explicitly labeled development fixtures may reach it.
@@ -20,7 +21,7 @@ const dimensionStates: Record<DimensionResult["state"],string> = {
   contradictory:"Conflicting evidence", input_incomplete:"Incomplete input", provider_failed:"Evaluation failed",
 };
 const critical: Record<ReviewResult["criticalRequirementStatus"],string>={clear:"No confirmed critical gap",gap:"Confirmed critical gap",unresolved:"Mandatory evidence unresolved",not_evaluable:"Critical requirements not evaluated",none_declared:"No mandatory criteria declared"};
-export type ReviewReadoutState = {state:"pending"|"unavailable";status:string} | {state:"complete";result:ReviewResult;currentRevision:{id:string;hash:string};source:"hosted"|"local"|"fixture";receipt:"hosted-credit"|"guest-trial"|"cached"|"local";dismissedSuggestions?:ReadonlySet<string>;onDismiss?:(s:Suggestion,ignored:boolean)=>void;ignoredEvidence?:ReadonlySet<string>;onEvidence?:(blockId:string)=>void;onIgnore?:(span:EvidenceLocation,ignored:boolean)=>void;feedbackBusy?:boolean;feedbackNote?:string};
+export type ReviewReadoutState = {state:"pending"|"unavailable";status:string} | {state:"complete";result:ReviewResult;currentRevision:{id:string;hash:string};source:"hosted"|"local"|"fixture";receipt:"hosted-credit"|"guest-trial"|"cached"|"local";tagAccount?:TagAccount;dismissedSuggestions?:ReadonlySet<string>;onDismiss?:(s:Suggestion,ignored:boolean)=>void;ignoredEvidence?:ReadonlySet<string>;onEvidence?:(blockId:string)=>void;onIgnore?:(span:EvidenceLocation,ignored:boolean)=>void;feedbackBusy?:boolean;feedbackNote?:string};
 function displayDimension(d:DimensionResult){return d.score===undefined?"—":new Intl.NumberFormat("en",{maximumFractionDigits:1}).format(d.score)}
 function Score({label,summary,stale}:{label:string;summary:ReviewResult["quality"]|null;stale:boolean}){
   if(summary?.score==null)return <MetricReadout label={label} state="unavailable" status={summary?"Incomplete evidence – no score":"No job description selected"}/>;
@@ -62,6 +63,7 @@ export function ReviewReadout(props:ReviewReadoutState){
        </li>;
      })}</ul></AccordionContent>
    </AccordionItem></Accordion>}
+   {!stale&&props.onEvidence&&<ReviewTags result={result} account={props.tagAccount}/>}
    <Accordion type="single" collapsible><AccordionItem value="evidence"><AccordionTrigger>{props.source==="local"?"Imported evidence":"Verified evidence"} ({evidence.length})</AccordionTrigger><AccordionContent>
      <ul className="review-evidence-list">{evidence.map((e,i)=><li key={keyOf(e)}><Button type="button" variant="ghost" size="sm" className="review-evidence-choice" aria-pressed={selected&&keyOf(e)===keyOf(selected)} onClick={()=>setSelectedKey(keyOf(e))}>{i+1}. {e.quote.length>72?e.quote.slice(0,72)+"…":e.quote}{props.ignoredEvidence?.has(keyOf(e))&&<Badge variant="secondary">Ignored</Badge>}</Button></li>)}</ul>
    </AccordionContent></AccordionItem></Accordion>

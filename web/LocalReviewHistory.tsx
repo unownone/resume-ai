@@ -1,3 +1,4 @@
+import {ReviewTags} from "./ReviewTags.tsx";
 import { Button, Badge } from "@unownone/destiny";
 import { useLayoutEffect,useRef,useState } from "react";
 import type { ResumeDraft } from "../packages/domain/types.ts";
@@ -33,6 +34,7 @@ export function LocalReviewHistory({draft,dirty,owner,transport,selectBlock,onDe
     {busy&&<p role="status">Loading saved reviews…</p>}
     {error&&<p role="alert">{error}</p>}
     {items?.length===0&&<p>No saved local reviews for this resume.</p>}
+    {items&&!selected&&!dirty&&<ReviewTags account={{owner,transport,target:{id:draft.id,revision:draft.revision},writable}}/>}
     {items?.map(item=><article key={item.id} className="review-history-item">
       <div className="row wrap"><Badge variant="outline">Local BYOK · self-reported</Badge><Badge variant="secondary">r{item.revision}</Badge><strong>Quality {item.qualityScore}</strong>{item.matchScore!==null&&<span>Match {item.matchScore}</span>}</div>
       <small>{new Date(item.createdAt).toLocaleString()} · {item.modelId}</small>
