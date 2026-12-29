@@ -10,19 +10,20 @@ import { reserveFreeProviderDispatch, MAX_SYSTEM_ONE_INPUT_TOKENS } from "./revi
 
 export const CALIBRATION_V1_ID = "resume-ai-jev-calibration-2026-12-28-v1";
 export const CALIBRATION_V2_ID = "resume-ai-jev-calibration-2026-12-29-v2";
-export const CALIBRATION_RUN_ID = "resume-ai-jev-calibration-2026-12-29-v3";
+export const CALIBRATION_V3_ID = "resume-ai-jev-calibration-2026-12-29-v3";
+export const CALIBRATION_RUN_ID = "resume-ai-jev-calibration-2026-12-29-v4";
 export function calibrationReadId(value:string|undefined) {
-  return value===CALIBRATION_V1_ID||value===CALIBRATION_V2_ID||value===CALIBRATION_RUN_ID ? value : undefined;
+  return value===CALIBRATION_V1_ID||value===CALIBRATION_V2_ID||value===CALIBRATION_V3_ID||value===CALIBRATION_RUN_ID ? value : undefined;
 }
 export const STAGING_FIREBASE_PROJECT = "jobos-staging";
 export const STAGING_D1_BINDING_ID = "6defa5f4-1ab4-43ff-94e6-467c2c951cf6";
 export const CALIBRATION_ALLOWANCE = Object.freeze({
-  id: CALIBRATION_RUN_ID, maxCalls: 8, maxInputTokens: 8 * MAX_SYSTEM_ONE_INPUT_TOKENS
+  id: CALIBRATION_RUN_ID, maxCalls: 9, maxInputTokens: 9 * MAX_SYSTEM_ONE_INPUT_TOKENS
 });
 const STANDARD_MAX_USD_MICROS = Math.ceil(CALIBRATION_ALLOWANCE.maxInputTokens * 0.042);
 const APPROVAL_WINDOW_MS = 15 * 60_000;
 const action = z.discriminatedUnion("action", [
-  z.strictObject({action:z.literal("preflight"),runId:z.enum([CALIBRATION_V1_ID,CALIBRATION_V2_ID,CALIBRATION_RUN_ID])}),
+  z.strictObject({action:z.literal("preflight"),runId:z.enum([CALIBRATION_V1_ID,CALIBRATION_V2_ID,CALIBRATION_V3_ID,CALIBRATION_RUN_ID])}),
   z.strictObject({action:z.literal("run"),runId:z.literal(CALIBRATION_RUN_ID),expiresAt:z.number().int().positive(),confirm:z.literal("RUN_SYNTHETIC_PROMO_ONLY")}),
 ]);
 const response = (body:unknown,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
@@ -30,6 +31,16 @@ const digest = async (value:string)=>Array.from(new Uint8Array(await crypto.subt
 export const calibrationOperatorDigest = (uid:string)=>digest("calibration-operator:"+uid);
 
 const fixtureSpecs = [
+  {
+    id:"quality-only",
+    expected:"A fictional resume without a job description gets verified document quality only, never a job-match score.",
+    bullets:[
+      "Operations engineer — fictional Maple Lab (2024–2026).",
+      "Automated recurring report checks and documented failover steps; reduced manual review time from 40 to 15 minutes.",
+      "Maintained a test suite for reporting changes and tracked incident follow-up."
+    ],
+    criteria:[]
+  },
   {
     id:"junior-direct-evidence",
     expected:"Direct early-career TypeScript/SQL evidence should exceed mention-only match; quality is not years of experience.",
@@ -78,6 +89,7 @@ async function fixture(spec:typeof fixtureSpecs[number]):Promise<ReviewInput> {
   const revision = await prepareGuestReviewSnapshot({children:[
     {id:"section",type:"section",text:"Experience",children:spec.bullets.map((text,i)=>({id:"bullet"+i,type:"paragraph",text}))}
   ]});
+  if(!spec.criteria.length)return {revision};
   const text = spec.criteria.join("\n");
   let at=0;
   const job = await freezeReviewLens({confirmed:true,text,criteria:spec.criteria.map((part,i)=>{
@@ -144,9 +156,9 @@ async function runFixedCalibration(db:WorkerDatabase, key:string, signal:AbortSi
         evaluateMatch:request=>{stage="match";return judge.evaluateMatch!(request);},
       });
       stage="result";
-      if(result.status!=="complete" || result.quality.score===null || result.match?.score==null)
+      if(result.status!=="complete" || result.quality.score===null || (input.job ? result.match?.score==null : result.match!==null))
         throw Error("CALIBRATION_INVALID");
-      cases.push({id:spec.id,expected:spec.expected,qualityScore:result.quality.score,matchScore:result.match.score,
+      cases.push({id:spec.id,expected:spec.expected,qualityScore:result.quality.score,matchScore:result.match?.score??null,
         evidenceAndOutcomesRating:result.quality.dimensions.find(d=>d.id==="evidence_and_outcomes")?.rating??null,
         criticalRequirementStatus:result.criticalRequirementStatus,artifactStatus:result.artifactIntegrity.status,
         elapsedMs:Date.now()-began,inputTokens,outputTokens,calls,status:"verified"});
@@ -162,9 +174,11 @@ async function runFixedCalibration(db:WorkerDatabase, key:string, signal:AbortSi
       break;
     }
   }
-  const [strong,weak,nonmatch,transfer]=cases;
+  const [qualityOnly,strong,weak,nonmatch,transfer]=cases;
   const sanityChecks=[
     {name:"all cases have complete exact-evidence scores",pass:cases.length===fixtureSpecs.length&&cases.every(c=>c.status==="verified")},
+    {name:"quality-only returns quality, no match and exactly one call",pass:qualityOnly?.status==="verified"&&qualityOnly.qualityScore!==null&&qualityOnly.matchScore===null&&qualityOnly.calls===1&&qualityOnly.criticalRequirementStatus==="none_declared"},
+    {name:"matched cases each use exactly two calls and nine total reservations",pass:cases.length===fixtureSpecs.length&&cases.slice(1).every(c=>c.status==="verified"&&c.calls===2)&&reservedCalls===CALIBRATION_ALLOWANCE.maxCalls},
     {name:"direct evidence improves job match vs mention only",pass:strong?.matchScore!=null&&weak?.matchScore!=null&&strong.matchScore>weak.matchScore},
     {name:"direct evidence improves evidence/outcome anchor",pass:strong?.evidenceAndOutcomesRating!=null&&weak?.evidenceAndOutcomesRating!=null&&strong.evidenceAndOutcomesRating>weak.evidenceAndOutcomesRating},
     {name:"unmentioned clinical license cannot be marked clear",pass:nonmatch?.status==="verified"&&["unresolved","not_evaluable"].includes(nonmatch.criticalRequirementStatus)},
@@ -206,8 +220,8 @@ export async function calibrationPreflight(env:CalibrationEnv,uid:string) {
   const {row,appAllowanceReady,runId}=checked;
   return response({runId,model:HOSTED_REVIEW_MODEL,appAllowanceReady,
       keyPresent:Boolean(env.TYPESAFE_API_KEY?.trim()),state:row.state,expiresAt:row.expires_at,
-      maxCalls:CALIBRATION_ALLOWANCE.maxCalls,maxReservedInputTokens:CALIBRATION_ALLOWANCE.maxInputTokens,
-      standardMaxUsdMicros:STANDARD_MAX_USD_MICROS,...(row.report_json&&{report:JSON.parse(row.report_json)})});
+      maxCalls:runId===CALIBRATION_RUN_ID?CALIBRATION_ALLOWANCE.maxCalls:8,maxReservedInputTokens:runId===CALIBRATION_RUN_ID?CALIBRATION_ALLOWANCE.maxInputTokens:512000,
+      standardMaxUsdMicros:runId===CALIBRATION_RUN_ID?STANDARD_MAX_USD_MICROS:21504,...(row.report_json&&{report:JSON.parse(row.report_json)})});
 }
 
 // Must be called with UID supplied by existing verified Firebase owner auth.

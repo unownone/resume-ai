@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { database } from "./local-db.ts";
 import { handle } from "./worker.ts";
-import { calibrationOperator, calibrationOperatorDigest, CALIBRATION_RUN_ID, CALIBRATION_V1_ID, CALIBRATION_V2_ID, CALIBRATION_ALLOWANCE, STAGING_D1_BINDING_ID, STAGING_FIREBASE_PROJECT } from "./review-calibration.ts";
+import { calibrationOperator, calibrationOperatorDigest, CALIBRATION_RUN_ID, CALIBRATION_V1_ID, CALIBRATION_V2_ID, CALIBRATION_V3_ID, CALIBRATION_ALLOWANCE, STAGING_D1_BINDING_ID, STAGING_FIREBASE_PROJECT } from "./review-calibration.ts";
 import { HOSTED_REVIEW_MODEL, HOSTED_REVIEW_ENDPOINT } from "./review-hosted-provider.ts";
 
 const origin="https://synthetic-staging.test", uid="synthetic-operator";
@@ -34,9 +34,10 @@ function mocked(counter,mode="good") {
     if(mode==="429")return new Response("private fixture provider body",{status:429});
     if(mode==="malformed")return Response.json({model:"wrong-model",answers:{},usage:{input_tokens:1,output_tokens:1}});
     const text=input.state.blocks.join("\n");
-    const strong=text.includes("reducing query duration"),weak=text.includes("various tasks"),nonmatch=text.includes("event pipeline"),transfer=text.includes("Docker development");
-    assert.ok(strong||weak||nonmatch||transfer);
+    const strong=text.includes("reducing query duration"),weak=text.includes("various tasks"),nonmatch=text.includes("event pipeline"),transfer=text.includes("Docker development"),qualityOnly=text.includes("fictional Maple Lab");
+    assert.ok(strong||weak||nonmatch||transfer||qualityOnly);
     const quality=input.state.items[0]==="evidence_and_outcomes";
+    if(qualityOnly)assert.ok(quality,"No match dispatch for quality-only fixture");
     const answers={};
     for(const q of Object.keys(input.questions)) {
       const rating=q.startsWith("rating");
@@ -46,6 +47,7 @@ function mocked(counter,mode="good") {
       else choice=rating?(strong?"r4":weak?"r1":"r3"):"b2";
       answers[q]={type:"choice",choice};
     }
+    if(qualityOnly&&mode==="quality-only-invalid") answers.support0.choice="none";
     if(weak&&quality) {
       if(mode==="weak-r0-none") {answers.rating0.choice="r0";answers.support0.choice="none";}
       if(mode==="weak-r1-none") {answers.rating0.choice="r1";answers.support0.choice="none";}
@@ -75,47 +77,51 @@ test("unapproved bindings/auth/consent/preflight make zero calls; key presence b
   const ready=await (await calibrationOperator(request(preflight),env,uid,fetcher)).json();
   assert.equal(ready.keyPresent,true);
   assert.equal(ready.appAllowanceReady,true);
-  assert.equal(ready.maxCalls,8);
-  assert.equal(ready.maxReservedInputTokens,512000);
-  assert.equal(ready.standardMaxUsdMicros,21504);
+  assert.equal(ready.maxCalls,9);
+  assert.equal(ready.maxReservedInputTokens,576000);
+  assert.equal(ready.standardMaxUsdMicros,24192);
   assert.doesNotMatch(JSON.stringify(ready),/fixture-only-key/);
   assert.equal(counter.calls,0);
   assert.equal((await handle(request(start),env,true)).status,404); // no local dev token bypass
   assert.equal((await db.prepare("SELECT state FROM review_calibration_runs").first()).state,"ready");
 });
-test("one-shot calibrated four synthetic cases, bounded 8 calls, no replay and no real spend",async()=>{
+test("one-shot calibrated five synthetic cases, bounded 9 calls, no replay and no real spend",async()=>{
   const db=await setUp(),counter={calls:0},env=envFor(db),fetcher=mocked(counter);
   const two=await Promise.all([calibrationOperator(request(start),env,uid,fetcher),calibrationOperator(request(start),env,uid,fetcher)]);
   assert.deepEqual(two.map(r=>r.status).sort(),[200,409]);
   const report=await two.find(r=>r.status===200).json();
   assert.equal(report.status,"completed",JSON.stringify(report));
-  assert.equal(report.cases.length,4);
-  assert.equal(report.reservedCalls,8);
-  assert.equal(report.meteredInputTokens,800);
-  assert.equal(report.meteredOutputTokens,80);
+  assert.equal(report.cases.length,5);
+  assert.equal(report.reservedCalls,9);
+  assert.equal(report.meteredInputTokens,900);
+  assert.equal(report.meteredOutputTokens,90);
   assert.equal(report.unmeteredCalls,0);
   assert.equal(report.billedUsdMicros,null);
   assert.equal(report.independentHumanCalibration,false);
   assert.ok(report.sanityChecks.every(c=>c.pass));
-  assert.equal(counter.calls,8);
+  assert.equal(report.cases[0].id,"quality-only");
+  assert.equal(report.cases[0].matchScore,null);
+  assert.notEqual(report.cases[0].qualityScore,null);
+  assert.equal(report.cases[0].calls,1);
+  assert.equal(counter.calls,9);
   assert.equal((await calibrationOperator(request(start),env,uid,fetcher)).status,409);
   const finished=await (await calibrationOperator(request(preflight),env,uid,fetcher)).json();
   assert.equal(finished.appAllowanceReady,false);
-  assert.deepEqual({...await db.prepare("SELECT reserved_calls,reserved_tokens FROM review_provider_allowances").first()},{reserved_calls:8,reserved_tokens:512000});
+  assert.deepEqual({...await db.prepare("SELECT reserved_calls,reserved_tokens FROM review_provider_allowances").first()},{reserved_calls:9,reserved_tokens:576000});
   assert.doesNotMatch(JSON.stringify(report),/fixture-only-key|Acorn Labs|Cedar Systems/);
 });
-for(const [mode,failure] of [["redirect","provider-failed"],["402","free-credit-exhausted"],["429","provider-rate-limited"],["malformed","provider-failed"]]){
+for(const [mode,failure] of [["redirect","provider-failed"],["402","free-credit-exhausted"],["429","provider-rate-limited"],["malformed","provider-failed"],["quality-only-invalid","invalid-or-incomplete-review"]]){
   test("fail closed, no retry on "+mode,async()=>{
     const db=await setUp(),env=envFor(db),counter={calls:0};
     const report=await (await calibrationOperator(request(start),env,uid,mocked(counter,mode))).json();
     assert.equal(report.status,"failed",JSON.stringify(report));assert.equal(report.failure,failure);
-    assert.equal(report.reservedCalls,1);assert.equal(report.unmeteredCalls,1);assert.equal(counter.calls,1);
+    assert.equal(report.reservedCalls,1);assert.equal(report.unmeteredCalls,mode==="quality-only-invalid"?0:1);assert.equal(counter.calls,1);
     assert.equal(report.cases[0].qualityScore,null);assert.doesNotMatch(JSON.stringify(report),/private fixture provider body|fixture-only-key/);
     assert.equal((await calibrationOperator(request(start),env,uid,mocked(counter))).status,409);
   });
 }
 // Metered valid envelopes with an invalid weak-case answer reproduce v3's
-// exact stop boundary: 2 verified strong calls + 1 failed weak quality call.
+// exact stop boundary: 1 quality-only + 2 verified strong calls + 1 failed weak quality call.
 for(const [mode,code,itemIndex] of [
   ["weak-r0-none","support_none",0],["weak-r1-none","support_none",0],
   ["weak-uncertain","rating_uncertain",0],["weak-count","answer_count"],
@@ -130,21 +136,21 @@ for(const [mode,code,itemIndex] of [
     const report=await result.json();
     assert.equal(report.status,"failed");
     assert.equal(report.failure,"invalid-or-incomplete-review");
-    assert.equal(report.cases.length,2);
+    assert.equal(report.cases.length,3);
     assert.equal(report.cases[0].status,"verified");
-    assert.equal(report.cases[1].id,"junior-mention-only");
-    assert.equal(report.cases[1].qualityScore,null);
-    assert.equal(report.cases[1].calls,1);
-    assert.deepEqual(report.cases[1].diagnostic,{stage:"quality",code,...(itemIndex!==undefined&&{itemIndex})});
-    assert.equal(report.reservedCalls,3);assert.equal(report.meteredInputTokens,300);
-    assert.equal(report.meteredOutputTokens,30);assert.equal(report.unmeteredCalls,0);
-    assert.equal(counter.calls,3);
+    assert.equal(report.cases[2].id,"junior-mention-only");
+    assert.equal(report.cases[2].qualityScore,null);
+    assert.equal(report.cases[2].calls,1);
+    assert.deepEqual(report.cases[2].diagnostic,{stage:"quality",code,...(itemIndex!==undefined&&{itemIndex})});
+    assert.equal(report.reservedCalls,4);assert.equal(report.meteredInputTokens,400);
+    assert.equal(report.meteredOutputTokens,40);assert.equal(report.unmeteredCalls,0);
+    assert.equal(counter.calls,4);
     assert.doesNotMatch(JSON.stringify(report),/private provider value|untrusted_private_key|fixture-only-key|Acorn Labs/);
     const durable=await db.prepare("SELECT state,report_json FROM review_calibration_runs WHERE id=?").bind(CALIBRATION_RUN_ID).first();
     assert.equal(durable.state,"failed");assert.deepEqual(JSON.parse(durable.report_json),report);
-    assert.deepEqual({...await db.prepare("SELECT reserved_calls,reserved_tokens FROM review_provider_allowances").first()},{reserved_calls:3,reserved_tokens:192000});
+    assert.deepEqual({...await db.prepare("SELECT reserved_calls,reserved_tokens FROM review_provider_allowances").first()},{reserved_calls:4,reserved_tokens:256000});
     assert.equal((await calibrationOperator(request(start),env,uid,mocked(counter))).status,409);
-    assert.equal(counter.calls,3);
+    assert.equal(counter.calls,4);
   });
 }
 test("expired approval window and wrong staging DB sentinel never run",async()=>{
@@ -179,7 +185,7 @@ test("preflight fails closed on missing allowance table, and previous/mismatched
   assert.equal((await db.prepare("SELECT state FROM review_calibration_runs").first()).state,"ready");
   const other=await setUp(),otherEnv=envFor(other);
   await other.prepare("INSERT INTO review_provider_allowances(id,max_calls,max_tokens,reserved_calls,reserved_tokens) VALUES(?,?,?,?,?)")
-    .bind(CALIBRATION_ALLOWANCE.id,8,512000,1,64000).run();
+    .bind(CALIBRATION_ALLOWANCE.id,9,576000,1,64000).run();
   const report=await (await calibrationOperator(request(preflight),otherEnv,uid,fetcher)).json();
   assert.equal(report.appAllowanceReady,false);
   assert.equal((await calibrationOperator(request(start),otherEnv,uid,fetcher)).status,409);
@@ -198,8 +204,8 @@ test("claim failure returns only a bounded pre-dispatch code, no retry",async()=
   assert.equal(counter.calls,0);
 });
 
-for(const retiredId of [CALIBRATION_V1_ID,CALIBRATION_V2_ID]) {
-test(`retired ready row ${retiredId} is permanently read-only; v3 uses independent allowance and exact expiry`,async()=>{
+for(const retiredId of [CALIBRATION_V1_ID,CALIBRATION_V2_ID,CALIBRATION_V3_ID]) {
+test(`retired ready row ${retiredId} is permanently read-only; v4 uses independent allowance and exact expiry`,async()=>{
   const db=await setUp(),counter={calls:0},env=envFor(db),fetcher=mocked(counter,"402");
   await db.prepare("INSERT INTO review_calibration_runs(id,operator_digest,binding_id,expires_at,state,updated_at) VALUES(?,?,?,?,'ready',?)")
     .bind(retiredId,await calibrationOperatorDigest(uid),STAGING_D1_BINDING_ID,fixtureExpiry,Date.now()).run();
@@ -210,6 +216,7 @@ test(`retired ready row ${retiredId} is permanently read-only; v3 uses independe
   const oldBudget=await db.prepare("SELECT * FROM review_provider_allowances WHERE id=?").bind(retiredId).first();
   const history=await (await calibrationOperator(request({...preflight,runId:retiredId}),oldEnv,uid,fetcher)).json();
   assert.equal(history.runId,retiredId);assert.equal(history.appAllowanceReady,false);
+  assert.equal(history.maxCalls,8);assert.equal(history.maxReservedInputTokens,512000);assert.equal(history.standardMaxUsdMicros,21504);
   assert.equal((await calibrationOperator(request({...start,runId:retiredId}),oldEnv,uid,fetcher)).status,400);
   assert.equal((await calibrationOperator(request(start),oldEnv,uid,fetcher)).status,404);
   assert.equal((await calibrationOperator(request({...start,expiresAt:fixtureExpiry-1}),env,uid,fetcher)).status,403);

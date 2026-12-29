@@ -1,3 +1,5 @@
+> **Local proposal only (v4): not authorized for deployment or execution.** The independent quality-only fictional case runs first, then the four unchanged matched cases. Nine calls maximum, 576,000 reserved input tokens, standard list ceiling $0.024192; intro price $0.012096 through 2026-12-31 UTC. Output is free under the [provider pricing contract](https://help.typesafe.ai/articles/5187202169-how-much-does-jev-cost), actual charges are not inferred. v1/v2/v3 are read-only; the previous v3 run failed and is not replayable. No new row, configuration, secret, spend, or rollout is authorized by this document. Historical v3 workflow notes below remain archival.
+
 # Staging-only synthetic Jev calibration
 
 **This candidate is code preparation only. It does not provision any remote schema, config, secret, deployment, cron or real TypeSafe call.** Normal hosted

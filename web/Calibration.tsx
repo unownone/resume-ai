@@ -2,31 +2,33 @@ import { Button, Checkbox, Label } from "@unownone/destiny";
 import { useState, useRef, useEffect } from "react";
 import { z } from "zod";
 
-const runId = "resume-ai-jev-calibration-2026-12-29-v3";
+const runId = "resume-ai-jev-calibration-2026-12-29-v4";
+const priorRun3 = "resume-ai-jev-calibration-2026-12-29-v3";
 const priorRun = "resume-ai-jev-calibration-2026-12-28-v1";
 const priorRun2 = "resume-ai-jev-calibration-2026-12-29-v2";
-const proofKey = "resume-ai:calibration-proof:v3";
+const proofKey = "resume-ai:calibration-proof:v4";
 const buildId = import.meta.url; // hashed production module URL; changes with build
 const limits = z.object({
-  runId: z.enum([priorRun,priorRun2,runId]),
+  runId: z.enum([priorRun,priorRun2,priorRun3,runId]),
   model: z.literal("jev-1.16.0"),
-  maxCalls: z.literal(8),
-  standardMaxUsdMicros: z.literal(21504),
+  maxCalls: z.union([z.literal(8),z.literal(9)]),
+  standardMaxUsdMicros: z.union([z.literal(21504),z.literal(24192)]),
 });
 const ready = limits
   .extend({
     runId: z.literal(runId),
+    maxCalls:z.literal(9),standardMaxUsdMicros:z.literal(24192),
     state: z.literal("ready"),
     keyPresent: z.literal(true),
     appAllowanceReady: z.literal(true),
-    maxReservedInputTokens: z.literal(512000),
+    maxReservedInputTokens: z.literal(576000),
     expiresAt: z.number().int(),
   })
   .strict();
 const report = limits.extend({
-  runId:z.literal(runId),
+  runId:z.literal(runId),maxCalls:z.literal(9),standardMaxUsdMicros:z.literal(24192),
   status: z.enum(["completed", "failed"]),
-  reservedCalls: z.number().int().min(0).max(8),
+  reservedCalls: z.number().int().min(0).max(9),
   meteredInputTokens: z.number().int().nonnegative(),
   unmeteredCalls: z.number().int().nonnegative(),
   observedListRateEstimateUsdMicros: z.number().int().nonnegative(),
@@ -263,8 +265,8 @@ export default function Calibration({
       {deadline ? (
         <>
           <p>
-            jev-1.16.0 · 4 fictional reviews · up to 8 calls and 512,000 input
-            tokens. List ceiling $0.021504.
+            jev-1.16.0 · 5 fictional reviews (one without a job description) · up to 9 calls and 576,000 input
+            tokens. List ceiling $0.024192.
           </p>
           <p>Expires {new Date(deadline).toISOString()}</p>
           {transportReady && <p>Refresh normally if Access interrupts. Confirm again before running.</p>}
