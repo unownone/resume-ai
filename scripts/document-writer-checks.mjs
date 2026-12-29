@@ -1,4 +1,4 @@
-// Real product guest flow; only fictional editor data, no hosted review or API mutations.
+// Fictional guest and loopback account flows. Never start a hosted review.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { mkdirSync } from "node:fs";
@@ -111,19 +111,44 @@ try {
   await page.keyboard.press("Control+a");
   await page.keyboard.press("Control+b");
   await name.locator("strong").waitFor();
-  await button("Review").click();
+  await button("Sign in to review").waitFor();
   await name.click();
   await page.keyboard.press("End");
   await page.keyboard.type(" Lee");
   assert.equal(await name.textContent(), "Jordan Taylor Lee");
-  await capture(page, "write-review");
-  await button("Review").click();
+
   await page.setViewportSize({ width: 390, height: 820 });
   await button("Preview").click();
   await name.waitFor();
   await capture(page, "write-mobile");
   await button("Show fields").click();
   await page.locator(".pane").first().waitFor();
+  assert.deepEqual(writes, []);
+
+  // Review requires an account. Use the local dev workspace in a fresh context.
+  const response = await fetch(new URL("/api/workspace", origin), {
+    method: "POST",
+    headers: { Authorization: "Bearer dev", "Content-Type": "application/json", Origin: origin.origin },
+    body: "{}",
+  });
+  assert(response.ok);
+  const draft = (await response.json()).drafts[0];
+  const owner = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+  owner.on("request", r => {
+    if (new URL(r.url()).pathname.startsWith("/api/reviews/") && r.method() !== "GET")
+      writes.push(r.url());
+  });
+  await owner.goto(new URL("/resumes/" + draft.id, origin).href);
+  await owner.getByRole("button", { name: "Review", exact: true }).click();
+  const inspector = owner.getByRole("complementary", { name: "Resume review" });
+  await inspector.waitFor();
+  const fullName = owner.locator('.preview-frame [data-write-id][aria-label="Full name"]').first();
+  await fullName.click();
+  await owner.keyboard.press("Control+a");
+  await owner.keyboard.type("Jordan Taylor Lee");
+  assert.equal(await fullName.textContent(), "Jordan Taylor Lee");
+  assert(await inspector.isVisible());
+  await capture(owner, "write-review");
   assert.deepEqual(writes, []);
 } finally {
   await browser.close();
