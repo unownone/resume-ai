@@ -62,7 +62,7 @@ independent human calibration or proof of model quality.
    route in standard production with normal Firebase project returns 404;
    dev-token bypass also disabled. Only existing signed-in Firebase Google
    auth and matching operator digest may reach the route. Same origin POST,
-   strict small JSON, no caller-controlled resume, model, endpoint or key.
+   bodyless fixed routes, no caller-controlled resume, model, endpoint or key.
 5. Choose **Check approval** in the authenticated staging session. It sends
    a bodyless POST to `/api/__review-calibration/preflight`. The server
    derives the fixed run ID and never parses a caller action. Verify keyPresent and appAllowanceReady are true, run ready,
@@ -70,7 +70,11 @@ independent human calibration or proof of model quality.
    upper estimate. This is read-only and does not contact TypeSafe.
 6. Only after separate root/operator approval to use the promotional
    allowance, invoke once using the same authenticated staging session:
-   `{"action":"run","runId":"resume-ai-jev-calibration-2026-12-28-v1","confirm":"RUN_SYNTHETIC_PROMO_ONLY"}`.
+   **Run once** sends a bodyless POST to `/api/__review-calibration/run`
+   with exact header `X-Calibration-Confirmation: RUN_SYNTHETIC_PROMO_ONLY`.
+   This confirmation is not an authorization credential. The same operator,
+   binding, origin and atomic approval fences remain mandatory. The legacy
+   JSON route shares the one-shot claim and cannot dispatch a second run.
    Atomic D1 claim and first full-context reservation in the same batch fence concurrent invocation and prior/mismatched allowance. If client disconnects,
    query preflight for report; never reset state or retry a running/failed
    ID. No public product activation, ordinary reviewer scope or credits.

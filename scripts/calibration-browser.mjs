@@ -85,13 +85,16 @@ try {
             return route.fulfill({ json: { code: "DIAGNOSTIC_OK" } });
           }
           const reading = p === "/api/__review-calibration/preflight";
-          if (reading) assert.equal(req.postData(), null);
-          else assert.equal(p, "/api/__review-calibration");
+          assert.equal(req.postData(), null);
+          if (!reading) {
+            assert.equal(p, "/api/__review-calibration/run");
+            assert.equal(req.headers()["x-calibration-confirmation"], "RUN_SYNTHETIC_PROMO_ONLY");
+          } else assert.equal(req.headers()["x-calibration-confirmation"], undefined);
           assert.equal(req.method(), "POST");
           assert.equal(req.headers().authorization, "Bearer fictional");
           const body = reading
             ? { action: "preflight", runId }
-            : req.postDataJSON();
+            : { action: "run", runId, confirm: "RUN_SYNTHETIC_PROMO_ONLY" };
           if (!reading) assert.equal(body.action, "run");
           requests.push(body);
           if (mismatch) return miss();

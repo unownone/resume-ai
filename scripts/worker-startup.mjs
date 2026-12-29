@@ -37,6 +37,7 @@ try {
     "/api" + page,
     "/api" + page + "/diagnostic",
     "/api" + page + "/preflight",
+    "/api" + page + "/run",
   ]) {
     assert.equal((await mf.dispatchFetch(host + path)).status, 404);
   }
@@ -103,6 +104,7 @@ try {
     "/api" + page,
     "/api" + page + "/diagnostic",
     "/api" + page + "/preflight",
+    "/api" + page + "/run",
   ]) {
     assert.equal(
       (await staging.dispatchFetch("https://resumes.ikr.one" + path)).status,
@@ -125,6 +127,9 @@ try {
     });
   const probe = (options) => read("/diagnostic", options);
   const approval = (options) => read("/preflight", options);
+  const runHeaders = { Origin: host, Authorization: "Bearer " + token,
+    "Content-Type": "application/json", "X-Calibration-Confirmation": "RUN_SYNTHETIC_PROMO_ONLY" };
+  const run = (options = {}, suffix = "") => read("/run" + suffix, { headers: runHeaders, ...options });
   const db = await staging.getD1Database("DB");
   const schemaCount = () =>
     db.prepare("SELECT COUNT(*) AS n FROM sqlite_master").first("n");
@@ -145,6 +150,14 @@ try {
     );
     assert.equal((await checkRead()).status, 503);
   }
+  assert.equal((await run({method:"GET"})).status,405);
+  assert.equal((await run({headers:{Origin:host}})).status,401);
+  assert.equal((await run({headers:{...runHeaders,Origin:"https://other.invalid"}})).status,403);
+  assert.equal((await run({headers:{Origin:host,Authorization:"Bearer "+token}})).status,400);
+  assert.equal((await run({headers:{...runHeaders,"X-Calibration-Confirmation":"wrong"}})).status,400);
+  assert.equal((await run({}, "?runId=other")).status,400);
+  assert.equal((await run({body:"{}"})).status,400);
+  assert.equal((await run()).status,503);
   assert.equal(await schemaCount(), initial);
   const denied = await staging.dispatchFetch(host + "/api" + page, {
     method: "POST",
@@ -203,6 +216,7 @@ try {
       .prepare("UPDATE review_calibration_runs SET " + column + "='other'")
       .run();
     await compareMiss();
+    assert.equal((await run()).status,404);
     await db
       .prepare("UPDATE review_calibration_runs SET " + column + "=?")
       .bind(previous)
@@ -216,6 +230,7 @@ try {
   assert.equal(original.expiresAt, 1);
   const empty = await approval();
   assert.equal(empty.status, 200);
+  assert.equal((await run()).status,403);
   assert.deepEqual(await empty.json(), original);
   assert.equal(
     await db
@@ -242,14 +257,15 @@ try {
   assert.equal(calls, 0);
   const body = { action: "run", runId, confirm: "RUN_SYNTHETIC_PROMO_ONLY" };
   for (const input of ["{", JSON.stringify(body), "x".repeat(2048)])
-    for (const checkRead of [probe, approval])
+    for (const checkRead of [probe, approval, run])
       assert.equal((await checkRead({ body: input })).status, 400);
   assert.equal(calls, 0);
-  const response = await send(body);
+  const response = await run();
   const report = await response.json();
   assert.equal(response.status, 200, report.error);
   assert.equal(report.status, "failed");
   assert.equal(report.failure, "free-credit-exhausted");
+  assert.equal((await run()).status, 409);
   assert.equal((await send(body)).status, 409);
   assert.equal(calls, 1);
   assert.equal(
@@ -286,7 +302,7 @@ try {
     "Expired diagnostic passed without provider requests, D1 or schema writes",
   );
   console.log(
-    "Bundled claim and first reservation passed, synthetic 402 stopped dispatch, replay blocked",
+    "Bodyless run claim and first reservation passed, synthetic 402 stopped dispatch, both transports replay blocked",
   );
   console.log(
     "Calibration shell restricted to configured preview, Firebase auth required",

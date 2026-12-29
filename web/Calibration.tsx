@@ -89,13 +89,13 @@ function failureNotice(error: unknown, run: boolean, diagnostic = false) {
 }
 
 export default function Calibration({
-  post,
+  runOnce,
   diagnose,
   preflight,
 }: {
   diagnose: () => Promise<unknown>;
   preflight: () => Promise<unknown>;
-  post: (body: Record<string, unknown>) => Promise<unknown>;
+  runOnce: () => Promise<unknown>;
 }) {
   const [deadline, setDeadline] = useState(0);
   const [routeNotice, setRouteNotice] = useState("");
@@ -160,11 +160,7 @@ export default function Calibration({
         setNotice("200 READY · Key present · allowance ready");
       } else {
         const result = report.parse(
-          await post({
-            action: "run",
-            runId,
-            confirm: "RUN_SYNTHETIC_PROMO_ONLY",
-          }),
+          await runOnce(),
         );
         setNotice(
           `Run ${result.status}. ${result.reservedCalls} calls reserved, ${result.unmeteredCalls} unmetered. ${result.meteredInputTokens} metered input tokens. List estimate ${result.observedListRateEstimateUsdMicros} µUSD. Billing unknown.`,

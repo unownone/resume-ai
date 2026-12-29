@@ -196,7 +196,6 @@ export async function calibrationOperator(req:Request,env:CalibrationEnv,uid:str
   if(!uid) return response({error:"AUTH_REQUIRED"},401);
   if(req.method!=="POST") return response({error:"METHOD_NOT_ALLOWED"},405);
   if(req.headers.get("Origin")!==new URL(req.url).origin) return response({error:"INVALID_ORIGIN"},403);
-  let phase: "validation" | "claim" | "dispatch" = "validation";
   try {
     // Strict small request body. No arbitrary resume, JD, model or URL.
     const reader=req.body?.getReader();if(!reader)return response({error:"INVALID_INPUT"},400);
@@ -206,6 +205,20 @@ export async function calibrationOperator(req:Request,env:CalibrationEnv,uid:str
     finally {await reader.cancel().catch(()=>{});reader.releaseLock();}
     const args=action.parse(JSON.parse(text));
     if(args.action==="preflight") return await calibrationPreflight(env,uid);
+    return await calibrationStart(env,uid,req.signal,fetcher);
+  } catch(error) {
+    if(error instanceof z.ZodError||error instanceof SyntaxError)return response({error:"INVALID_INPUT"},400);
+    return response({error:"CALIBRATION_CHECK_UNAVAILABLE"},503);
+  }
+}
+
+// Both authorized transports converge on the same atomic one-shot claim.
+export async function calibrationStart(env:CalibrationEnv,uid:string,signal:AbortSignal,fetcher?:typeof fetch) {
+  if(env.FIREBASE_PROJECT!==STAGING_FIREBASE_PROJECT||env.REVIEW_CALIBRATION_RUN_ID!==CALIBRATION_RUN_ID||
+     env.REVIEW_CALIBRATION_BINDING_ID!==STAGING_D1_BINDING_ID) return response({error:"NOT_FOUND"},404);
+  if(!uid)return response({error:"AUTH_REQUIRED"},401);
+  let phase: "validation" | "claim" | "dispatch" = "validation";
+  try {
     const now=Date.now();
     const checked=await readCalibration(env,uid);
     if(!checked)return response({error:"NOT_FOUND"},404);
@@ -239,7 +252,7 @@ export async function calibrationOperator(req:Request,env:CalibrationEnv,uid:str
     // one-shot fenced rather than attempt a retry.
     if(Number(claimed[2]?.meta?.changes)!==1)return response({error:"CALIBRATION_NOT_AUTHORIZED"},403);
     phase="dispatch";
-    const report=await runFixedCalibration(env.DB,env.TYPESAFE_API_KEY,req.signal,fetcher);
+    const report=await runFixedCalibration(env.DB,env.TYPESAFE_API_KEY,signal,fetcher);
     await env.DB.prepare("UPDATE review_calibration_runs SET state=?,report_json=?,updated_at=? WHERE id=? AND state='running' AND claim_id=?")
       .bind(report.status,JSON.stringify(report),Date.now(),CALIBRATION_RUN_ID,claimId).run();
     return response(report);

@@ -68,7 +68,9 @@ async function api(path: string, body?: Record<string, unknown> | null, method =
     headers.set("Authorization", "Bearer " + (dev ? "dev" : await account?.getIdToken(force)));
     if (!dev && session !== account) throw Error("Account changed; please try again.");
     if (operator && body === null && method === "POST") {
-      // Only the two bodyless operator reads. No redirect, retry, or JSON fallback.
+      // Exact operator routes only. No redirect, retry, or JSON fallback.
+      const run = path === "/api/__review-calibration/run";
+      if (run) headers.set("X-Calibration-Confirmation", "RUN_SYNTHETIC_PROMO_ONLY");
       try {
         return await fetch(path, { method, headers, redirect: "error", mode: "same-origin" });
       } catch {
@@ -444,9 +446,9 @@ function Root() {
     }} preflight={() => {
       if (session?.uid !== user.uid) throw Error("Account changed");
       return api("/api/__review-calibration/preflight", null, "POST");
-    }} post={body => {
+    }} runOnce={() => {
       if (session?.uid !== user.uid) throw Error("Account changed");
-      return api("/api/__review-calibration", body);
+      return api("/api/__review-calibration/run", null, "POST");
     }} />
   </Suspense></Card>;
   if (!state) return <WorkspaceLoading />;
