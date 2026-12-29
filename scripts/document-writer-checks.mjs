@@ -78,7 +78,8 @@ try {
   await page
     .locator(".resume-sheet")
     .first()
-    .getByText("Reduced waiting time")
+    .locator("strong")
+    .filter({ hasText: "Reduced waiting time" })
     .waitFor();
   assert.deepEqual(writes, []);
 } finally {

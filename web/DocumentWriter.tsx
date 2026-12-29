@@ -65,7 +65,16 @@ export function DocumentWriter({
     }));
   }
   const rows = new Map(
-    compose(slots(draft.children), draft.design)
+    compose(slots(draft.children), {
+      font: "Instrument Sans",
+      gap: 14,
+      size: 11,
+      color: "#006b58",
+      align: "left",
+      margin: 16,
+      paper: "A4",
+      ...draft.design,
+    })
       .groups.flatMap((group) =>
         group.flatMap((row) =>
           row.inlineHeading ? [row, row.inlineHeading] : [row],
