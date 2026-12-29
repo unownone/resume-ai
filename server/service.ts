@@ -24,17 +24,21 @@ import {
 import {
   canonicalEdgeId,
   classifyClaimCategory,
+  deriveDraftChildrenFromFacts,
   draftReferencesFact,
   extractClaimMetadata,
   extractFactsFromDraft,
   factBacklinks,
   graphSummary,
+  groundClaimOrRecreate,
   groundDraftClaims,
   matchClaimToFacts,
   mergeFactsInWorkspace,
+  normalizeNodeGrounding,
   removeFactReferences,
   validateKnowledgeEdge,
 } from "../packages/knowledge/index.ts";
+import type { FactLink } from "../packages/knowledge/types.ts";
 import { searchKnowledgeIndex, syncKnowledgeIndex } from "./knowledge-index.ts";
 import {
   parseReference,
@@ -155,7 +159,7 @@ export const catalog = {
   ),
   folder_save: schema("Create or rename a folder.", edit),
   draft_save: schema(
-    "Create a private resume or save complete children. Preserve each parent, list, stable ID and richText runs on edits. Supply current revision. Use draft_verify to compare the stored result.",
+    "Create a private resume or save complete children. Preserve each parent, list, stable ID and richText runs on edits. Call knowledge_search or knowledge_match first and cite grounding[] links (or pass autoGround: true to auto-link matches and materialize unmatched claims as unverified candidate facts). Supply current revision. Use draft_verify to compare the stored result.",
     {
       ...edit,
       folderId: id,
@@ -236,6 +240,13 @@ export const catalog = {
     revision: revision.optional(),
     markUnverified: z.boolean().optional(),
   }),
+  resume_derive: schema("Create a new grounded private resume draft from selected knowledge fact IDs.", {
+    folderId: id,
+    name,
+    factIds: z.array(id).min(1).max(100),
+    baseDraftId: id.optional(),
+    design: style.optional(),
+  }),
   template_save: schema("Create or edit a template.", {
     ...edit,
     design: style,
@@ -267,13 +278,14 @@ export const catalog = {
     "read",
   ),
   block_propose: schema(
-    "Suggest text and optional richText runs using a copied block ID. Owner approves in History. Does not publish or change the draft.",
+    "Suggest text and optional richText runs using a copied block ID. Owner approves in History. Does not publish or change the draft. Pass autoGround: true to match or materialize unverified candidate facts for proposed claims.",
     {
       reference: z.string().max(256),
       instruction: z.string().trim().min(1).max(2000),
       edits: z
         .array(blockEdit)
         .min(1),
+      autoGround: z.boolean().optional(),
     },
   ),
   send_ai: schema(
@@ -290,12 +302,13 @@ export const catalog = {
     "read",
   ),
   selection_propose: schema(
-    "Propose a text change within a pending selection. Owner must accept.",
+    "Propose a text change within a pending selection. Owner must accept. Pass autoGround: true to match or materialize unverified candidate facts for proposed claims.",
     {
       requestId: id,
       edits: z
         .array(blockEdit)
         .min(1),
+      autoGround: z.boolean().optional(),
     },
   ),
   review_ai: schema(
@@ -725,6 +738,34 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         };
         break;
       }
+      case "resume_derive": {
+        const a = command.args;
+        find(s.folders, a.folderId);
+        const seen = new Set<string>();
+        const selectedFacts = a.factIds.flatMap((factId) => {
+          if (seen.has(factId)) return [];
+          seen.add(factId);
+          return [find(s.facts, factId)];
+        });
+        const baseDraft = a.baseDraftId ? get(a.baseDraftId) : undefined;
+        const children = deriveDraftChildrenFromFacts(selectedFacts, s.edges ?? [], {
+          baseDraft,
+          origin: signedInEditor ? "manual" : "mcp",
+        });
+        const design = a.design
+          ? { ...(baseDraft?.design ?? layoutPresets[0].design), ...a.design }
+          : structuredClone(baseDraft?.design ?? layoutPresets[0].design);
+        s.drafts.push(
+          createDraft({
+            id: uuid(),
+            folderId: a.folderId,
+            name: a.name,
+            children,
+            design,
+          }),
+        );
+        break;
+      }
       case "draft_save": {
         const a = command.args;
         find(s.folders, a.folderId);
@@ -787,6 +828,7 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         if (a.autoGround) {
           const grounded = groundDraftClaims(data, s.facts, s.edges ?? [], {
             origin: signedInEditor ? "auto" : "mcp",
+            sourceKind: signedInEditor ? "auto_recreated" : "mcp",
           });
           s.facts = grounded.facts;
           s.edges = grounded.edges;
@@ -906,6 +948,24 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         const selection = selectNode(d, node.id);
         const proposal = proposePatch(selection, command.args.edits);
         assertResumeEdit(d, acceptPatch(d, selection, proposal));
+        let groundings: Record<string, FactLink[]> | undefined;
+        if (command.args.autoGround) {
+          groundings = {};
+          for (const edit of command.args.edits) {
+            const trimmed = edit.text.trim();
+            if (!trimmed) continue;
+            const res = groundClaimOrRecreate(
+              {
+                text: trimmed,
+                origin: signedInEditor ? "auto" : "mcp",
+                sourceKind: signedInEditor ? "auto_recreated" : "mcp",
+              },
+              s.facts,
+            );
+            if (res.createdFact) s.facts.push(res.createdFact);
+            groundings[edit.blockId] = res.links;
+          }
+        }
         s.requests.push({
           id: uuid(),
           draftId: d.id,
@@ -914,6 +974,7 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
           instruction: command.args.instruction,
           proposal,
           reference,
+          ...(groundings && Object.keys(groundings).length ? { groundings } : {}),
         });
         break;
       }
@@ -947,10 +1008,47 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
           const proposal = proposePatch(selection, command.args.edits);
           assertResumeEdit(d, acceptPatch(d, selection, proposal));
           r.proposal = proposal;
+          if (command.args.autoGround) {
+            const groundings: Record<string, FactLink[]> = {};
+            for (const edit of command.args.edits) {
+              const trimmed = edit.text.trim();
+              if (!trimmed) continue;
+              const res = groundClaimOrRecreate(
+                {
+                  text: trimmed,
+                  origin: signedInEditor ? "auto" : "mcp",
+                  sourceKind: signedInEditor ? "auto_recreated" : "mcp",
+                },
+                s.facts,
+              );
+              if (res.createdFact) s.facts.push(res.createdFact);
+              groundings[edit.blockId] = res.links;
+            }
+            if (Object.keys(groundings).length) r.groundings = groundings;
+          }
         } else {
           if (command.args.accept) {
             if (!r.proposal) throw Error("No proposal awaiting review");
-            replace(d, acceptPatch(d, selection, r.proposal));
+            const accepted = acceptPatch(d, selection, r.proposal);
+            if (r.groundings) {
+              const applyLinks = (nodes: typeof accepted.children): typeof accepted.children =>
+                nodes.map((n) => {
+                  const staged = r.groundings?.[n.id];
+                  const merged = staged?.length
+                    ? normalizeNodeGrounding({
+                        factId: staged[0].factId,
+                        grounding: [...(n.grounding ?? []), ...staged],
+                      })
+                    : undefined;
+                  return {
+                    ...n,
+                    ...(merged ? { factId: merged[0].factId, grounding: merged } : {}),
+                    ...(n.children ? { children: applyLinks(n.children) } : {}),
+                  };
+                });
+              accepted.children = applyLinks(accepted.children);
+            }
+            replace(d, accepted);
           }
           s.requests.splice(s.requests.indexOf(r), 1);
         }

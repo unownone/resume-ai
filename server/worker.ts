@@ -195,7 +195,7 @@ async function mcp(req: Request, db: ResumeDatabase, origin: string, local: bool
         ...config,
         annotations: {
           readOnlyHint: scope === "read",
-          destructiveHint: key === "remove" || key === "publish",
+          destructiveHint: key === "remove" || key === "publish" || key === "edge_delete",
           openWorldHint: key === "publish",
         },
       },
@@ -250,12 +250,24 @@ function mcpResult(key: string, args: unknown, result: unknown): unknown {
         : undefined;
     if (!isRecord(request) || typeof request.id !== "string")
       throw new Error("Proposal created without a request ID");
-    return { requestId: request.id, reviewRequired: true };
+    return {
+      requestId: request.id,
+      reviewRequired: true,
+      ...(isRecord(request.groundings) ? { groundings: request.groundings } : {}),
+    };
   }
   if (key === "selection_propose") {
     if (!isRecord(args) || typeof args.requestId !== "string")
       throw new Error("Selection proposal is missing its request ID");
-    return { queued: true, requestId: args.requestId };
+    const request =
+      isRecord(result) && Array.isArray(result.requests)
+        ? result.requests.find((item) => isRecord(item) && item.id === args.requestId)
+        : undefined;
+    return {
+      queued: true,
+      requestId: args.requestId,
+      ...(isRecord(request) && isRecord(request.groundings) ? { groundings: request.groundings } : {}),
+    };
   }
   return result;
 }

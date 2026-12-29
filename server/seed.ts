@@ -1,5 +1,6 @@
 import { layoutPresets } from "../packages/templates/index.ts";
 import type { KnowledgeEdge, KnowledgeFact, ResumeDesign, ResumeDraft, ResumeNode, ResumePatch } from "../packages/domain/types.ts";
+import type { FactLink } from "../packages/knowledge/types.ts";
 
 export interface Folder { id: string; name: string }
 export interface Template { id: string; name: string; design: ResumeDesign }
@@ -12,6 +13,7 @@ export interface SelectionRequest {
   instruction: string;
   proposal?: ResumePatch;
   reference?: string;
+  groundings?: Record<string, FactLink[]>;
 }
 export type StoredDraft = ResumeDraft<ResumeDesign> & { publishedPdfId?: string | null };
 export interface Workspace {

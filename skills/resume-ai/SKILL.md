@@ -2,7 +2,7 @@
 name: resume-ai
 description: Use the Resume AI MCP server to review selections, tailor private forks and share approved revisions.
 metadata:
-  version: 1.6.0
+  version: 1.7.0
 ---
 # Resume AI agent guide
 
@@ -41,9 +41,13 @@ For a local PDF, use Export options in the editor. It includes any unsaved edits
 
 Use `export_docx` with read scope and the exact owned `id` and `revision`. First call with `preflightOnly: true` and the same requested `sectionIds`, `includeContact`, `includeLinks`, `includeImages`, `paper` and `filename` that will be used for download. Review compatibility warnings and non-embedded font substitutions before fetching the actual bytes. Word export emits native left tab stops for `typography.tabWidth` rows, right tab stops for dates and linked trailing details, `emphasisFont` runs, borderless links when `underlineLinks: false`, and editable paragraph bottom borders for `dividerAfter`. Portraits are default-off; only explicitly selected supported JPEGs are included. Download returns base64 .docx bytes, filename, MIME type, revision and warnings. Native text flow may paginate differently; never claim Word compatibility from LibreOffice alone. Do not change revisions on failure or save/publish through export.
 
-### Reusable knowledge blocks
+### Personal Knowledge Graph & grounded derivation
 
-`workspace` returns private knowledge entries, including optional `content` trees. Each tree keeps semantic node types, text, dates, nesting and hidden state; it does not carry a resume template or typography. Search category, text and nested content to find evidence. `fact_save` accepts an optional one-element `content` array using the resume node schema. Existing text-only facts remain valid. A copied block is independent and references the originating fact; do not overwrite another draft or assume subsequent fact edits refresh it. Confirm the intended content with the owner before saving or applying it.
+`workspace` returns private knowledge entries (`facts`), typed `edges`, and optional `content` trees. Public snapshots, PDF, Word, and LaTeX exports strip all `factId`, `grounding`, and graph metadata.
+
+- **Read (`read` scope):** `knowledge_graph` (nodes, edges, resume backlinks, summary counts), `knowledge_search` (weighted prefix token search with `category`, `status`, `tag`, `entity`, `limit`), and `knowledge_match` (scores existing facts for a candidate claim and suggests `category`, `tags`, and `entities`).
+- **Write (`write` scope):** `fact_save` (enriched with `status`, `sourceKind`, `confidence`, `tags`, `entities`, `locked`, plus optional one-element `content`), `fact_verify` (confirm/lock), `fact_merge` (remap edges and draft links), `edge_save`, `edge_delete`, `resume_extract_facts` (idempotently decompose visible draft claims into categorized facts and links), and `resume_derive` (create a new grounded private draft directly from `factIds`).
+- **Search → Link → Auto-Recreate flywheel:** Before writing or proposing resume claims, call `knowledge_search` or `knowledge_match` and cite matching `grounding[]` links. Passing `autoGround: true` on `draft_save`, `block_propose`, or `selection_propose` automatically links matching facts and materializes unmatched claims as `unverified` candidate nodes (`sourceKind: "mcp"`) for owner review in `/knowledge` rather than silently introducing unlinked claims. Confirm intended content with the owner before modifying drafts or verifying facts.
 
 ### Candidate self-review
 

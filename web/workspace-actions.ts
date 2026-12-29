@@ -36,6 +36,13 @@ type MutationInputs = {
   edge_delete: { id: string };
   fact_verify: { id: string; status: FactStatus; confidence?: number; locked?: boolean };
   fact_merge: { sourceId: string; targetId: string };
+  resume_derive: {
+    folderId: string;
+    name: string;
+    factIds: string[];
+    baseDraftId?: string;
+    design?: Partial<ResumeDesign>;
+  };
   publish: Revision & { slug: string | null; pdfBase64?: string };
   restore: Revision & { fromRevision: number };
   send_ai: Revision & { nodeId: string; instruction: string };
@@ -147,6 +154,7 @@ const decoders: { [K in WorkspaceAction]: (value: unknown) => Results[K] } = {
   edge_delete: workspaceData,
   fact_verify: workspaceData,
   fact_merge: workspaceData,
+  resume_derive: workspaceData,
   publish: workspaceData,
   restore: workspaceData,
   send_ai: workspaceData,
