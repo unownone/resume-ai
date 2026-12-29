@@ -1,28 +1,25 @@
 ---
-import "@unownone/destiny/style.css";
+import PublicWorkspaceShell from "./PublicWorkspaceShell.astro";
+import PublicWorkspacePreferences from "../components/PublicWorkspacePreferences.astro";
 import "../styles/templates.css";
-import { TemplateOpenEditor } from "../components/TemplateNav.tsx";
 import { learnMetadataTags, LEARN_ORIGIN } from "../../scripts/lib/site-meta.mjs";
-const { title, description, path, image, imageWidth, imageHeight, robots, schema } = Astro.props;
+const { title, description, path, detail, image, imageWidth, imageHeight, robots, schema } = Astro.props;
 const metadata = learnMetadataTags({title,description,url:LEARN_ORIGIN+path,image:image?LEARN_ORIGIN+image:LEARN_ORIGIN+"/og.png",imageAlt:title,imageWidth,imageHeight,imageType:"image/png",robots,schema});
 ---
 <!doctype html>
-<html lang="en" class="destiny tpl-root light" data-scheme="paper">
+<html lang="en" class="destiny tpl-root public-workspace-root light" data-scheme="paper">
 <head>
  <meta charset="utf-8"/>
  <meta name="viewport" content="width=device-width, initial-scale=1"/>
  <link rel="icon" type="image/svg+xml" href="/logo.svg"/>
  <Fragment set:html={metadata.replace('content="Resume AI Learn"','content="Resume AI"')}/>
+ <PublicWorkspacePreferences/>
  <link rel="expect" href="#main-content" blocking="render"/>
 </head>
 <body>
- <a class="tpl-skip" href="#main-content">Skip to content</a>
- <header class="tpl-top"><div class="tpl-wrap tpl-nav">
-   <a class="tpl-brand" href="/" aria-label="Resume AI home"><img src="/logo.svg" width="28" height="28" alt=""/><strong>Resume AI</strong></a>
-   <nav aria-label="Primary"><a href="/templates/" aria-current="page">Templates</a><a href="/learn/">Learn</a></nav>
-   <TemplateOpenEditor/>
- </div></header>
- <main class="tpl-wrap" id="main-content"><slot/></main>
- <footer class="tpl-wrap tpl-footer"><span>Resume AI · Free and open source</span><nav aria-label="Footer"><a href="/learn/">Resume guides</a> · <a href="/resumes/templates">My templates</a> · <a href="https://github.com/unownone/resume-ai">GitHub</a></nav></footer>
+ <PublicWorkspaceShell section="Templates" {detail}>
+   <main class="tpl-wrap" id="main-content"><slot/></main>
+   <footer class="tpl-wrap tpl-footer"><span>Resume AI · Free and open source</span><nav aria-label="Footer"><a href="/learn/">Resume guides</a> · <a href="/resumes/templates">My templates</a> · <a href="https://github.com/unownone/resume-ai">GitHub</a></nav></footer>
+ </PublicWorkspaceShell>
 </body>
 </html>

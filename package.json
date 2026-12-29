@@ -13,7 +13,7 @@
     "deploy": "npm run build && wrangler deploy",
     "test:browser": "node scripts/ci-browser.mjs",
     "typecheck": "npm run content:learn && tsc --noEmit",
-    "audit:destiny": "node node_modules/@unownone/destiny/audit-ui.mjs web index.html src/components/TemplateCatalog.tsx src/components/TemplateDetail.tsx src/components/TemplateNav.tsx src/styles/templates.css",
+    "audit:destiny": "node node_modules/@unownone/destiny/audit-ui.mjs web index.html src/components/TemplateCatalog.tsx src/components/TemplateDetail.tsx src/components/PublicWorkspaceChrome.tsx src/styles/public-workspace.css src/styles/templates.css",
     "prebuild": "npm run audit:destiny"
   },
   "dependencies": {

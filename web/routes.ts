@@ -1,3 +1,4 @@
+import { builtinPreset } from "./template-library.ts";
 const part = "[A-Za-z0-9_-]{1,128}";
 const editorPath = new RegExp("^/resumes/(" + part + ")$");
 const revisionPath = new RegExp("^/resumes/(" + part + ")/revisions/([1-9][0-9]{0,14})$");
@@ -5,7 +6,7 @@ const publicPath = /^\/r\/([a-z0-9-]{1,60})$/u;
 const id = new RegExp("^" + part + "$");
 export type Page = "Resumes" | "Editor" | "Templates" | "Knowledge base" | "Agent access";
 export type SiteRoute =
-  | { kind: "workspace"; page: Page; draft?: string; create?: boolean; sample?: string; template?: string; from?: string }
+  | { kind: "workspace"; page: Page; draft?: string; create?: boolean; sample?: string; template?: string; preset?: string; from?: string; templateScope?: "explore" }
   | { kind: "revision"; draft: string; revision: number }
   | ({ kind: "public"; slug: string } & PublicRevisionGuard)
   | { kind: "authorize" }
@@ -55,16 +56,21 @@ export function siteRoute(url: Pick<URL, "pathname" | "search">): SiteRoute {
     const sampleSlug = query.get("sample");
     const fromSlug = query.get("from");
     const templateSlug = query.get("template");
+    const presetId = query.get("preset");
+    const selectionCount = ["sample", "template", "preset"].reduce((sum, key) => sum + query.getAll(key).length, 0);
     const slugOk = (v: string | null): v is string => !!v && /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(v);
     return {
       kind: "workspace",
       page: "Resumes",
       create: true,
-      ...(slugOk(sampleSlug) && !templateSlug ? { sample: sampleSlug } : {}),
-      ...(slugOk(templateSlug) && !sampleSlug ? { template: templateSlug } : {}),
+      ...(selectionCount === 1 && slugOk(sampleSlug) ? { sample: sampleSlug } : {}),
+      ...(selectionCount === 1 && slugOk(templateSlug) ? { template: templateSlug } : {}),
+      ...(selectionCount === 1 && presetId && builtinPreset(presetId) ? { preset: presetId } : {}),
       ...(slugOk(fromSlug) ? { from: fromSlug } : {}),
     };
   }
+  // In-app history route only; public template paths are served by the static router first.
+  if (pathname === "/templates") return { kind: "workspace", page: "Templates", templateScope: "explore" };
   if (pathname === "/resumes/templates") return { kind: "workspace", page: "Templates" };
   const editor = editorPath.exec(pathname);
   if (editor) return { kind: "workspace", page: "Editor", draft: editor[1] };

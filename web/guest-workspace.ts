@@ -2,6 +2,7 @@ import { factContent } from "./knowledge-content.ts";
 import { verifyTree } from "../server/resume-contract.ts";
 import { createDraft } from "../packages/domain/index.ts";
 import { layoutPresets } from "../packages/templates/index.ts";
+import { presets } from "../server/seed.ts";
 import type { Workspace } from "./api-contract.ts";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import { workspaceResult } from "./workspace-actions.ts";
@@ -17,7 +18,7 @@ function upsert<T extends { id: string }>(items: T[], entry: T) {
 export function guestWorkspace(initial?: ResumeDraft) {
   let value: Workspace = {
     version: 0, folders: [folder], drafts: initial ? [{ ...initial, folderId: folder.id }] : [],
-    facts: [], templates: structuredClone(layoutPresets), requests: [],
+    facts: [], templates: structuredClone([...layoutPresets, ...presets.filter(preset => !preset.design.layout)]), requests: [],
   };
   const call: WorkspaceCall = async (key, ...[args]) => {
     const next = structuredClone(value);
@@ -50,9 +51,7 @@ export function guestWorkspace(initial?: ResumeDraft) {
         break;
       }
       case "template_save": {
-        const { id, design, name } = input<"template_save">();
-        upsert(next.templates, { id: id ?? crypto.randomUUID(), name, design: { ...layoutPresets[0].design, ...design } });
-        break;
+        throw Error("Sign in to save private templates.");
       }
       case "remove": {
         const { collection, id } = input<"remove">();
@@ -63,7 +62,7 @@ export function guestWorkspace(initial?: ResumeDraft) {
           if (!next.folders.length) next.folders.push(folder);
         }
         if (collection === "facts") next.facts = next.facts.filter((f) => f.id !== id);
-        if (collection === "templates") next.templates = next.templates.filter((t) => t.id !== id);
+        if (collection === "templates") throw Error("Sign in to manage private templates.");
         break;
       }
       case "draft_verify": {

@@ -58,6 +58,7 @@ export type WorkspaceNavProps = {
   activeFolderId?: string;
   folders: readonly { id: string; name: string; count: number }[];
   onNavigate: (page: WorkspacePage, folderId?: string) => void;
+  onBrowseTemplates?: () => void;
   onNewFolder: () => void;
   onSettings: () => void;
   identity: string;
@@ -96,7 +97,8 @@ function NavigationItems({
 }) {
   function navigate(page: WorkspacePage, id?: string) {
     dismiss?.();
-    state.onNavigate(page, id);
+    if (page === "Templates" && state.onBrowseTemplates) state.onBrowseTemplates();
+    else state.onNavigate(page, id);
   }
   return (
     <div className="workspace-nav-links">

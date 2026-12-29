@@ -1,0 +1,15 @@
+---
+import "@unownone/destiny/style.css";
+import "@fontsource-variable/instrument-sans";
+import "../../web/logo.css";
+import "../styles/public-workspace.css";
+import { PublicWorkspaceChrome } from "../components/PublicWorkspaceChrome.tsx";
+const { section, detail } = Astro.props;
+---
+
+<a class="public-skip" href="#main-content">Skip to content</a>
+<div class="public-workspace">
+  <PublicWorkspaceChrome client:load {section} {detail}/>
+  <noscript><nav class="public-noscript-nav" aria-label="Workspace navigation"><a href="/">Resumes</a><a href="/templates/">Templates</a><a href="/resumes/templates">My templates</a><a href="/learn/">Learn</a></nav></noscript>
+  <div class="public-workspace-main"><slot/></div>
+</div>

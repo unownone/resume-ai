@@ -1,6 +1,8 @@
 // Verify public SSG HTML, canonical metadata, editorial uniqueness and exact
 // asset manifest links without executing client JavaScript.
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {editorPresetFamilies} from "../packages/templates/editor-presets.ts";
 import {existsSync,readFileSync,readdirSync} from "node:fs";
 import {join} from "node:path";
 import {publishedTemplates} from "../packages/templates/published-catalog.ts";
@@ -16,8 +18,14 @@ assert(templates.length>0,"At least one verified public template is required");
 validateTemplateProof(templates,JSON.parse(read("content/templates/validation-proof.json")));
 assert(!robots.includes("Disallow: /templates"),"Public template pages must be crawlable");
 assert(robots.includes("Disallow: /resumes"),"Private workspace remains disallowed");
-assert(index.includes("<h1>Find a resume that fits.</h1>"));
-assert.match(index, /data-slot="button"[^>]*tpl-open-editor/u, "SSR header must preserve Destiny Button props");
+assert.match(index, /<h1[^>]*>Templates<\/h1>/u);
+assert.match(index, /data-slot="button"[^>]*public-new-resume/u, "SSR header must preserve Destiny Button props");
+const families=editorPresetFamilies(templates);
+assert.equal(families.length,25);
+assert.equal(new Set(families.flatMap(f=>f.variants.map(v=>v.id))).size,127);
+for(const f of families) assert.equal(createHash("sha256").update(readFileSync("dist"+f.preview.url)).digest("hex"),f.preview.sha256);
+assert(index.includes('href="/resumes/templates"'));
+assert(index.includes('href="/learn/"'));
 assert(index.includes('rel="canonical" href="https://resumes.ikr.one/templates/"'));
 assert(sitemap.includes("<loc>https://resumes.ikr.one/templates/</loc>"));
 assert(llms.includes("https://resumes.ikr.one/templates/"));
