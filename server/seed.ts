@@ -1,9 +1,9 @@
 import { layoutPresets } from "../packages/templates/index.ts";
-import type { ResumeDesign, ResumeDraft, ResumeNode, ResumePatch } from "../packages/domain/types.ts";
+import type { KnowledgeEdge, KnowledgeFact, ResumeDesign, ResumeDraft, ResumeNode, ResumePatch } from "../packages/domain/types.ts";
 
 export interface Folder { id: string; name: string }
 export interface Template { id: string; name: string; design: ResumeDesign }
-export interface WorkspaceFact { id: string; revision: number; category: string; text: string; content?: ResumeNode }
+export type WorkspaceFact = Omit<KnowledgeFact, "source">;
 export interface SelectionRequest {
   id: string;
   draftId: string;
@@ -19,6 +19,7 @@ export interface Workspace {
   templates: Template[];
   drafts: StoredDraft[];
   facts: WorkspaceFact[];
+  edges?: KnowledgeEdge[];
   requests: SelectionRequest[];
   installedLayouts?: string[];
 }
@@ -52,6 +53,7 @@ export function seed(demo: boolean): Workspace {
     templates: structuredClone(presets),
     drafts: [],
     facts: [],
+    edges: [],
     requests: [],
   };
   if (!demo) return state;

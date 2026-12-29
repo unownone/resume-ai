@@ -13,9 +13,19 @@ export function factContent(node: ResumeNode): ResumeNode {
   };
 }
 
-export function copyFactContent(node: ResumeNode, factId: string): ResumeNode {
-  return { ...structuredClone(node), id: crypto.randomUUID(), factId,
-    ...(node.children ? { children: node.children.map(child => copyFactContent(child, factId)) } : {}) };
+export function copyFactContent(node: ResumeNode, factId: string, factRevision?: number): ResumeNode {
+  return {
+    ...structuredClone(node),
+    id: crypto.randomUUID(),
+    factId,
+    grounding: [{
+      factId,
+      ...(factRevision !== undefined ? { factRevision } : {}),
+      strength: "strong",
+      origin: "manual",
+    }],
+    ...(node.children ? { children: node.children.map(child => copyFactContent(child, factId, factRevision)) } : {}),
+  };
 }
 
 // Only explicit category matches are applied. Unknown facts remain available for manual use.
@@ -34,11 +44,11 @@ export function contentFromFacts(facts: KnowledgeFact[]): { children: ResumeNode
       const header = children.find(n => n.type === "header")!;
       const node = fact.content;
       if (node.type === "header") {
-        const replacement = copyFactContent(node, fact.id);
+        const replacement = copyFactContent(node, fact.id, fact.revision);
         children[children.indexOf(header)] = replacement;
       } else if (node.type === "subtitle" || node.type === "contact") {
         header.children = (header.children || []).filter(child => child.type !== node.type);
-        header.children.push(copyFactContent(node, fact.id));
+        header.children.push(copyFactContent(node, fact.id, fact.revision));
       } else continue;
       applied.push(fact);
       continue;
@@ -49,13 +59,13 @@ export function contentFromFacts(facts: KnowledgeFact[]): { children: ResumeNode
     if (node.type === "section") {
       if (node.text.trim().toLowerCase() !== category) continue;
       if (!applied.some(f => f.category.trim().toLowerCase() === category)) section.children = [];
-      section.children!.push(...(node.children || []).map(child => copyFactContent(child, fact.id)));
+      section.children!.push(...(node.children || []).map(child => copyFactContent(child, fact.id, fact.revision)));
     } else if (section.kind === "experience" && node.type === "experience") {
       if (!applied.some(f => f.category.trim().toLowerCase() === category)) section.children = [];
-      section.children!.push(copyFactContent(node, fact.id));
+      section.children!.push(copyFactContent(node, fact.id, fact.revision));
     } else if (section.kind !== "experience" && ["paragraph", "role", "bullet"].includes(node.type)) {
       if (!applied.some(f => f.category.trim().toLowerCase() === category)) section.children = [];
-      section.children!.push(copyFactContent(node, fact.id));
+      section.children!.push(copyFactContent(node, fact.id, fact.revision));
     } else continue;
     applied.push(fact);
   }
