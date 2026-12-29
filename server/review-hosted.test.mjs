@@ -17,6 +17,14 @@ const uid = "synthetic-owner";
 const owner = "another-owner";
 const fixtureKey = "synthetic-only-key";
 const headers = { Origin: origin, "Content-Type": "application/json", Authorization: "Bearer dev" };
+// Tests are isolated in this file and use an explicit logical clock. The
+// production quote bucket remains unchanged; real CI wall-clock rollover
+// must not race a replay assertion, and the boundary itself is tested below.
+let clockNow;
+test.beforeEach(t=>{
+  clockNow=Math.floor(Date.now()/300_000)*300_000+10_000;
+  t.mock.method(Date,"now",()=>clockNow);
+});
 const req = (path, body, patch = {}) => new Request(origin + "/api/reviews/" + path, {
   method: "POST", headers, body: JSON.stringify(body), ...patch,
 });
@@ -93,8 +101,23 @@ test("authenticated exact revision, combined review, verified scores, atomic set
   assert.equal(calls.count, 2);
   assert.deepEqual(r.value.balance, { available: 4, reserved: 0, committed: 1 });
   const replay = await json(handler, "start", start);
+  assert.equal(replay.status,200);
   assert.equal(replay.value.jobId, r.value.jobId);
   assert.equal(calls.count, 2);
+  // Crossing the actual five-minute quote boundary invalidates the old
+  // start request even if the job already committed. The same idempotency
+  // key can safely recover a fresh zero-cost quote and authoritative status.
+  clockNow=quote.expiresAt+1;
+  const expiredReplay=await json(handler,"start",start);
+  assert.equal(expiredReplay.status,409);
+  assert.deepEqual(expiredReplay.value,{error:"QUOTE_EXPIRED_OR_CHANGED"});
+  const recovered=await json(handler,"quote",input);
+  assert.equal(recovered.status,200);
+  assert.equal(recovered.value.cost,0);
+  assert.equal(recovered.value.status,"replay");
+  assert.equal(recovered.value.jobId,r.value.jobId);
+  assert.equal(recovered.value.jobStatus,"committed");
+  assert.equal(calls.count,2);
   const history = await json(handler, "status", { jobId: r.value.jobId });
   assert.equal(history.value.result.quality.score, 75);
   assert.equal((await json(handler, "status", { jobId: r.value.jobId }, owner)).status, 404);
