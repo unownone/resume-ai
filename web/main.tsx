@@ -146,6 +146,9 @@ function Root() {
     if (isWorkspace(result)) {
       setStayGuest(true);
       updateGuestData(result);
+    } else if (key === "resume_extract_facts" && result && typeof result === "object" && "workspace" in result && isWorkspace(result.workspace)) {
+      setStayGuest(true);
+      updateGuestData(result.workspace);
     }
     return result;
   };
@@ -295,6 +298,10 @@ function Root() {
         : await api("/api/" + key, args);
     if (identity.current !== scope) throw Error("Account changed; please try again.");
     if (isWorkspace(value)) update({ kind: "workspace", value, version: value.version }, scope);
+    else if (key === "resume_extract_facts") {
+      const ws = jsonObject(value)?.workspace;
+      if (isWorkspace(ws)) update({ kind: "workspace", value: ws, version: ws.version }, scope);
+    }
     return workspaceResult(key, value);
   }
   useEffect(() => {
