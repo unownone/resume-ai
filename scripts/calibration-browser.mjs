@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { build } from "vite";
 import { chromium } from "playwright-core";
 const origin = "https://fixture.resumes-preview.ikr.one";
-const runId = "resume-ai-jev-calibration-2026-12-29-v3";
+const runId = "resume-ai-jev-calibration-2026-12-29-v4";
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 try {
   for (const signed of [false, true]) {
@@ -52,8 +52,8 @@ try {
       let lastExpiry=0;
       const metadata=()=>({
         state:"ready",expiresAt:(lastExpiry=Date.now()+(mode==="expired"?-1000:600000)),
-        runId,model:"jev-1.16.0",maxCalls:8,maxReservedInputTokens:512000,
-        standardMaxUsdMicros:21504,keyPresent:true,appAllowanceReady:mode!=="spent",
+        runId,model:"jev-1.16.0",maxCalls:9,maxReservedInputTokens:576000,
+        standardMaxUsdMicros:24192,keyPresent:true,appAllowanceReady:mode!=="spent",
       });
       await page.route("**/*", (route) => {
         const req = route.request(),
@@ -117,10 +117,10 @@ try {
               json: {
                 runId,
                 model: "jev-1.16.0",
-                maxCalls: 8,
-                standardMaxUsdMicros: 21504,
+                maxCalls: 9,
+                standardMaxUsdMicros: 24192,
                 status: "completed",
-                reservedCalls: 8,
+                reservedCalls: 9,
                 meteredInputTokens: 123,
                 unmeteredCalls: 0,
                 observedListRateEstimateUsdMicros: 6,
@@ -234,7 +234,7 @@ try {
         await button("Check run transport (no dispatch)").click();
         await page.getByText("200 TRANSPORT_OK · No provider call.").waitFor();
         assert.equal(await run.isEnabled(),false); // probe revokes previous consent
-        const proofKey="resume-ai:calibration-proof:v3";
+        const proofKey="resume-ai:calibration-proof:v4";
         const readProof=()=>page.evaluate(k=>JSON.parse(sessionStorage.getItem(k)||"null"),proofKey);
         const proof=await readProof();
         assert.equal(proof.approval.runId,runId);
