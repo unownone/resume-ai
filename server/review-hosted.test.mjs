@@ -3,11 +3,14 @@ import test from "node:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { reserveReview, getReviewBalance, deleteReviewResult } from "./review-ledger.ts";
+import { reserveReview, commitReview, getReviewBalance, deleteReviewResult } from "./review-ledger.ts";
 import { database } from "./local-db.ts";
 import { operations } from "./service.ts";
 import { handle } from "./worker.ts";
 import { createReviewHandler } from "./review-hosted.ts";
+import { prepareReviewRevision } from "./review-source.ts";
+import { reviewResume, RUBRIC_VERSION, PARSER_VERSION } from "./review-engine.ts";
+import { systemOneJudge, SYSTEM_ONE_PROMPT } from "./review-system-one.ts";
 import { createJevTransport, HOSTED_REVIEW_ENDPOINT, HOSTED_REVIEW_MODEL } from "./review-hosted-provider.ts";
 const origin = "https://local.test";
 const uid = "synthetic-owner";
@@ -33,7 +36,7 @@ function mocked(call, mode = "ok") {
     assert.equal(url, HOSTED_REVIEW_ENDPOINT);
     assert.equal(init.method, "POST");
     assert.equal(init.headers.Authorization, "Bearer " + fixtureKey);
-    assert.equal(init.redirect, "error");
+    assert.equal(init.redirect, "manual");
     assert.ok(init.signal);
     const body = JSON.parse(init.body);
     assert.equal(body.model, HOSTED_REVIEW_MODEL);
@@ -202,4 +205,45 @@ test("in-flight cancel wins against late response; match is not dispatched", asy
   assert.equal(calls.count,1);
   assert.equal(result.result,undefined);
   assert.deepEqual(result.balance,{available:5,reserved:0,committed:0});
+});
+
+test("historical v1 result remains byte-identical and readable; v2 has a distinct canonical quote", async () => {
+  const db=database(),input=await seed(db),calls={count:0};
+  const handler=createReviewHandler(db,mocked(calls));
+  const revision=await prepareReviewRevision(db,uid,input.target);
+  const digest=value=>createHash("sha256").update(value).digest("hex");
+  const principalId=digest("account:"+uid);
+  const v1Key=digest(JSON.stringify({revisionId:revision.id,revisionHash:revision.hash,lensHash:null,
+    rubric:RUBRIC_VERSION,parser:PARSER_VERSION,prompt:"editor-choice-v1",model:HOSTED_REVIEW_MODEL}));
+  const v1Job=await reserveReview(db,{principalId,principalKind:"account",idempotencyKey:input.idempotencyKey,
+    requestDigest:v1Key,canonicalKey:v1Key,needsMatch:false});
+  const historical=await reviewResume({revision},systemOneJudge({mode:"hosted",model:HOSTED_REVIEW_MODEL,
+    evaluate:async request=>({model:HOSTED_REVIEW_MODEL,answers:Object.fromEntries(Object.keys(request.questions).map(q=>[q,
+      {type:"choice",choice:q.startsWith("rating")?"r2":"b0"}]))})}));
+  const old={...historical,verified:true,providerMode:"hosted",promptVersion:"editor-choice-v1"};
+  const resultJson=JSON.stringify(old),resultDigest="sha256:"+digest(resultJson);
+  await commitReview(db,{principalId,jobId:v1Job.jobId,leaseToken:v1Job.leaseToken,resultJson,resultDigest});
+  const before=await db.prepare("SELECT * FROM review_results WHERE job_id=?").bind(v1Job.jobId).first();
+  assert.equal(old.quality.score,50);
+  assert.equal((await json(handler,"status",{jobId:v1Job.jobId})).value.result.promptVersion,"editor-choice-v1");
+  const history=(await json(handler,"history",{target:input.target})).value.items;
+  assert.equal(history.length,1);assert.equal(history[0].prompt,"editor-choice-v1");assert.equal(history[0].qualityScore,50);
+  assert.equal((await json(handler,"status",{jobId:v1Job.jobId},owner)).status,404);
+  assert.equal(calls.count,0);
+  // Version changed, so a new explicit quote is required and the old result
+  // must not masquerade as a cached v2 evaluation or be silently rescored.
+  assert.equal(SYSTEM_ONE_PROMPT,"editor-choice-v2");
+  assert.equal((await json(handler,"quote",input)).status,409);
+  const next={...input,idempotencyKey:"synthetic-versioned-quote_0002"};
+  const quote=(await json(handler,"quote",next)).value;assert.equal(quote.cost,1);
+  assert.equal(calls.count,0);
+  const newResult=(await json(handler,"start",{...next,quoteDigest:quote.quoteDigest,expiresAt:quote.expiresAt})).value;
+  assert.equal(newResult.status,"committed");assert.equal(newResult.result.promptVersion,"editor-choice-v2");
+  assert.equal(newResult.result.quality.score,75);assert.equal(calls.count,1);
+  assert.notEqual(newResult.jobId,v1Job.jobId);
+  assert.deepEqual(await db.prepare("SELECT * FROM review_results WHERE job_id=?").bind(v1Job.jobId).first(),before);
+  assert.deepEqual((await json(handler,"status",{jobId:v1Job.jobId})).value.result,old);
+  const both=(await json(handler,"history",{target:input.target})).value.items;
+  assert.equal(both.length,2);assert.deepEqual(new Set(both.map(x=>x.prompt)),new Set(["editor-choice-v1","editor-choice-v2"]));
+  assert.deepEqual(newResult.balance,{available:3,reserved:0,committed:2});
 });

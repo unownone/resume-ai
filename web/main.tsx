@@ -40,6 +40,9 @@ const loadApp = () => import("./App.tsx");
 const App = lazy(loadApp);
 const dev = import.meta.env.DEV && !new URLSearchParams(location.search).has("guest-test");
 const route = siteRoute(location);
+const operator = import.meta.env.PROD && location.pathname === "/__review-calibration"
+  && location.protocol === "https:" && !location.port && isCloudflareResumePreview(location.hostname);
+const Calibration = lazy(() => import("./Calibration.tsx"));
 if (route.kind === "workspace") void loadApp().catch(() => {});
 const firebaseModules = !dev && route.kind !== "public" && route.kind !== "missing"
   ? Promise.all([import("firebase/app"), import("firebase/auth")])
@@ -54,7 +57,7 @@ async function authOptions(raw: string): Promise<FirebaseOptions> {
   if (!jsonObject(input)) throw Error("Firebase configuration is invalid.");
   return input as FirebaseOptions;
 }
-async function api(path: string, body?: Record<string, unknown> | null, method = body ? "POST" : "GET"): Promise<unknown> {
+async function api(path: string, body?: Record<string, unknown> | null, method = body ? "POST" : "GET", confirmation?: "CHECK_TRANSPORT_ONLY" | "RUN_SYNTHETIC_PROMO_ONLY", expiresAt?:number): Promise<unknown> {
   const headers = new Headers({ "Content-Type": "application/json" });
   const account = session;
   if (!dev && !account) {
@@ -64,15 +67,29 @@ async function api(path: string, body?: Record<string, unknown> | null, method =
     if (!dev && !account) throw Error("Please sign in again.");
     headers.set("Authorization", "Bearer " + (dev ? "dev" : await account?.getIdToken(force)));
     if (!dev && session !== account) throw Error("Account changed; please try again.");
-    return fetch(path, { method, headers, body: body && JSON.stringify(body) });
+    if (operator && body === null && method === "POST") {
+      // Exact operator routes only. No redirect, retry, or JSON fallback.
+      const run = path === "/api/__review-calibration/run";
+      if (run && confirmation) headers.set("X-Calibration-Confirmation", confirmation);
+      if(run && confirmation === "RUN_SYNTHETIC_PROMO_ONLY" && Number.isSafeInteger(expiresAt)) {
+        headers.set("X-Calibration-Run-ID","resume-ai-jev-calibration-2026-12-29-v3");
+        headers.set("X-Calibration-Expires-At",String(expiresAt));
+      }
+      try {
+        return await fetch(path, { method, headers, redirect: "error", mode: "same-origin" });
+      } catch {
+        throw Object.assign(new Error("No HTTP response"), { operatorReadFailed: true });
+      }
+    }
+    return fetch(path, { method, headers, ...(operator ? { redirect: "error" as const } : {}), body: body && JSON.stringify(body) });
   }
   let response = await request();
-  if (response.status === 401 && !dev && session === account) {
+  if (!operator && response.status === 401 && !dev && session === account) {
     // The worker rejects unauthorized requests before the route runs.
     response = await request(true);
   }
   const value: unknown = await response.json().catch(() => undefined);
-  if (!response.ok || value === undefined) {
+  if (!response.ok || value === undefined || (operator && response.status !== 200)) {
     const message = jsonObject(value)?.error;
     throw Object.assign(new Error(typeof message === "string" ? message : "Unable to connect"), { status: response.status });
   }
@@ -214,11 +231,14 @@ function Root() {
           const previousUid = session?.uid ?? null;
           const nextUid = u?.uid ?? null;
           if (previousUid && previousUid !== nextUid) clearWorkspaceCache(previousUid);
+          if(operator && (!nextUid || (previousUid && previousUid!==nextUid))) {
+            try {sessionStorage.removeItem("resume-ai:calibration-proof:v3");} catch {}
+          }
           session = u;
-          if (u?.uid) identifyAnalyticsUser(u.uid);
-          else if (previousUid) resetAnalyticsUser();
+          if (!operator && u?.uid) identifyAnalyticsUser(u.uid);
+          else if (!operator && previousUid) resetAnalyticsUser();
           switchIdentity(nextUid);
-          if (nextUid && !preview && !consent) {
+          if (!operator && nextUid && !preview && !consent) {
             const cached = readWorkspaceCache(nextUid, workspaceData);
             if (cached) {
               inbox.dispatch({
@@ -261,7 +281,7 @@ function Root() {
     return workspaceResult(key, value);
   }
   useEffect(() => {
-    if (!owner) return;
+    if (operator || !owner) return;
     let live = true;
     const expected = scope;
     const current = () => live && identity.current === expected;
@@ -426,6 +446,18 @@ function Root() {
         {loginError && <Alert variant="destructive"><AlertDescription>{loginError}</AlertDescription></Alert>}
       </Card>
     );
+  if (operator) return <Card><Suspense fallback={<Spinner />}>
+    <Calibration key={user.uid} uid={user.uid} diagnose={() => {
+      if (session?.uid !== user.uid) throw Error("Account changed");
+      return api("/api/__review-calibration/diagnostic", null, "POST");
+    }} checkRunTransport={() => {
+      if (session?.uid !== user.uid) throw Error("Account changed");
+      return api("/api/__review-calibration/run", null, "POST", "CHECK_TRANSPORT_ONLY");
+    }} runOnce={expiresAt => {
+      if (session?.uid !== user.uid) throw Error("Account changed");
+      return api("/api/__review-calibration/run", null, "POST", "RUN_SYNTHETIC_PROMO_ONLY",expiresAt);
+    }} />
+  </Suspense></Card>;
   if (!state) return <WorkspaceLoading />;
   if (state.kind === "preview")
     return (
@@ -487,6 +519,6 @@ function Root() {
 }
 const rootElement = document.querySelector("#root");
 if (!rootElement) throw Error("Missing application mount.");
-initAnalytics();
+if (!operator) initAnalytics();
 createRoot(rootElement).render(route.kind === "public" ? <PublicResumeReader slug={route.slug} revision={route.revision} draftId={route.draftId} />
-  : route.kind === "missing" ? <Card><h1>Page not found</h1><a href="/">Back to dashboard</a></Card> : <Root />);
+  : route.kind === "missing" && !operator ? <Card><h1>Page not found</h1><a href="/">Back to dashboard</a></Card> : <Root />);

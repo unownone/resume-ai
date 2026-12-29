@@ -1,3 +1,5 @@
+import { calibrationPreview } from "./calibration-preview.ts";
+import { checkJevRequestConstruction } from "./review-hosted-provider.ts";
 import { isHistoricalFontAsset } from "../packages/fonts/historical.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport as Transport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -15,7 +17,7 @@ import { hostedReviewRoute, hostedGuestReviewRoute, hostedReviewAvailable } from
 import { reviewMcpTools, hasReviewScope, invokeReviewMcp } from "./review-mcp.ts";
 import { reviewFeedbackRoute } from "./review-feedback.ts";
 import { localReviewRoute } from "./review-local-results.ts";
-import { calibrationOperator } from "./review-calibration.ts";
+import { calibrationPreflight, calibrationStart, calibrationOperator, calibrationOperatorDigest, calibrationReadId, CALIBRATION_RUN_ID, STAGING_D1_BINDING_ID } from "./review-calibration.ts";
 import { publicRevisionGuard, publicRevisionMatches } from "../web/routes.ts";
 import type { ResumeDatabase, WorkerEnvironment, WorkerDatabase } from "./contracts.ts";
 
@@ -47,6 +49,76 @@ async function identify(req: Request, project: string | undefined, local: boolea
     }
   } catch {}
 }
+// Dedicated bodyless routes, bypassing schema setup and caller action parsing.
+export async function calibrationBodyless(req: Request, env: WorkerEnvironment<WorkerDatabase>) {
+  const url = new URL(req.url);
+  const preflight = url.pathname === "/api/__review-calibration/preflight";
+  const run = url.pathname === "/api/__review-calibration/run";
+  const configuredRunId=calibrationReadId(env.REVIEW_CALIBRATION_RUN_ID);
+  if (!configuredRunId || (!run && !preflight && url.pathname !== "/api/__review-calibration/diagnostic") || !calibrationPreview(url, env))
+    return json({ error: "NOT_FOUND" }, 404);
+  if (req.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
+  if (req.headers.get("Origin") !== url.origin) return json({ error: "INVALID_ORIGIN" }, 403);
+  if (url.search) return json({ error: "INVALID_INPUT" }, 400);
+  // workerd may represent an empty POST as a stream. Never buffer or parse input.
+  if (req.body) {
+    const reader = req.body.getReader();
+    try {
+      if (!(await reader.read()).done) return json({ error: "INVALID_INPUT" }, 400);
+    } catch {
+      return json({ error: "INVALID_INPUT" }, 400);
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+  }
+  const account = await identify(req, env.FIREBASE_PROJECT, false);
+  if (!account) return json({ error: "AUTH_REQUIRED" }, 401);
+  const confirmation = req.headers.get("X-Calibration-Confirmation");
+  if (run && confirmation === "RUN_SYNTHETIC_PROMO_ONLY") {
+    const expiresAt = req.headers.get("X-Calibration-Expires-At");
+    const runId = req.headers.get("X-Calibration-Run-ID");
+    if (runId !== CALIBRATION_RUN_ID || runId !== env.REVIEW_CALIBRATION_RUN_ID ||
+        !expiresAt || !/^[1-9][0-9]{0,15}$/.test(expiresAt) || !Number.isSafeInteger(Number(expiresAt)))
+      return json({error:"INVALID_INPUT"},400);
+    return calibrationStart(env, account.uid, req.signal, Number(expiresAt));
+  }
+  if (run && confirmation !== "CHECK_TRANSPORT_ONLY")
+    return json({ error: "INVALID_INPUT" }, 400);
+  try {
+    if (preflight) return await calibrationPreflight(env, account.uid);
+    const digest = await calibrationOperatorDigest(account.uid);
+    // A prior operator record identifies the caller even after expiry. It grants no authority to run.
+    const row = await env.DB.prepare("SELECT 1 AS ok FROM review_calibration_runs WHERE id=? AND operator_digest=? AND binding_id=?")
+      .bind(configuredRunId, digest, STAGING_D1_BINDING_ID).first<{ok: number}>();
+    if (row?.ok !== 1) return json({ error: "OPERATOR_UNAVAILABLE" }, 404);
+  } catch {
+    return json({ error: preflight ? "CALIBRATION_CHECK_UNAVAILABLE" : "DIAGNOSTIC_READ_FAILED" }, 503);
+  }
+  // A transport-only probe proves that the exact run route was reached;
+  // it has no claim, allowance mutation or dispatch path, even when ready.
+  if (run) {
+    let approval: unknown = null;
+    try {
+      const result=await calibrationPreflight(env,account.uid);
+      if(result.ok) approval=await result.json();
+    } catch { /* Read failure never grants authority. */ }
+    return json({ code:"TRANSPORT_OK", approval });
+  }
+  try {
+    if (checkJevRequestConstruction()) {
+      // The same proven diagnostic path carries the fixed approval metadata.
+      // Keep route success independent of a missing/unreadable allowance table.
+      let approval: unknown = null;
+      try {
+        const result = await calibrationPreflight(env, account.uid);
+        if (result.ok) approval = await result.json();
+      } catch { /* Read errors cannot create authority. */ }
+      return json({ code: "DIAGNOSTIC_OK", approval });
+    }
+  } catch { /* Do not expose runtime error details. */ }
+  return json({ error: "DIAGNOSTIC_REQUEST_FAILED" }, 503);
+}
+
 function queuePdfWarm(edge: PdfEdge | undefined, db: ResumeDatabase, origin: string, key: string, input: unknown) {
   if (!edge?.waitUntil || key !== "publish" || !isRecord(input) || typeof input.slug !== "string") return;
   edge.waitUntil(warmPublishedPdf(db, origin, input.slug, edge).catch(() => {}));

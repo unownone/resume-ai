@@ -14,6 +14,19 @@ const usage = z.object({
   input_tokens: z.number().int().nonnegative().max(64000),
   output_tokens: z.number().int().nonnegative().max(1000000000),
 });
+function requestOptions(key: string, body: string, signal: AbortSignal): RequestInit {
+  // Never follow redirects with authorization. The transport rejects all 3xx.
+  return { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+    body, signal, redirect: "manual", cache: "no-store" };
+}
+
+// Constructor only. Never supply the runtime key or create a transport here.
+export function checkJevRequestConstruction(): boolean {
+  const options = requestOptions("synthetic-only", JSON.stringify({ model: HOSTED_REVIEW_MODEL, state: {}, questions: {} }), new AbortController().signal);
+  const request = new Request(HOSTED_REVIEW_ENDPOINT, options);
+  return request.method === "POST" && request.redirect === "manual";
+}
+
 export function createJevTransport(key: string, fetcher: typeof fetch = (...args) => globalThis.fetch(...args)) {
   if (!key.trim()) throw new Error("PROVIDER_UNAVAILABLE");
   return async (input: SystemOneRequest, signal: AbortSignal) => {
@@ -21,10 +34,7 @@ export function createJevTransport(key: string, fetcher: typeof fetch = (...args
     const body = JSON.stringify(input);
     if (new TextEncoder().encode(body).length > 100_000) throw new Error("PROVIDER_UNAVAILABLE");
     try {
-      const response = await fetcher(HOSTED_REVIEW_ENDPOINT, {
-        method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
-        body, signal, redirect: "error", cache: "no-store",
-      });
+      const response = await fetcher(HOSTED_REVIEW_ENDPOINT, requestOptions(key, body, signal));
       if (!response.ok) throw new JevTransportUnavailable(response.status);
       // Bound untrusted response even when Content-Length is absent/false.
       const reader = response.body?.getReader();
