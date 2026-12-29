@@ -193,3 +193,109 @@ test("guestWorkspace parity covers knowledge edges, verify, merge, cleanup, and 
   assert.equal(ws.drafts[0].children.find((n) => n.text === "Skills").children[0].text, "TypeScript");
   assert.equal(ws.drafts[0].children.find((n) => n.text === "Skills").children[0].grounding, undefined);
 });
+
+test("unified UI/MCP/guest operations cover knowledge_graph, search filters, match, resume_extract_facts, and autoGround", async () => {
+  const db = database();
+  const alice = operations(db, "alice", "https://example.test", false, true);
+  const bob = operations(db, "bob", "https://example.test", false, true);
+
+  let ws = await alice("draft_save", {
+    name: "Sam Fictional",
+    folderId: (await alice("workspace", {})).folders[0].id,
+    design,
+    children: [
+      {
+        id: "sec-exp",
+        type: "section",
+        text: "Experience",
+        children: [
+          { id: "r1", type: "role", text: "Senior product designer, Alder | 2022 – Present" },
+          { id: "b1", type: "bullet", text: "Cut patient registration time from 9 minutes to 6 across 4 clinics." },
+          { id: "b2", type: "bullet", text: "Hidden private compensation note", hidden: true },
+        ],
+      },
+    ],
+  });
+  const draft = ws.drafts[0];
+
+  // Extract facts from draft
+  const extracted = await alice("resume_extract_facts", { id: draft.id, revision: draft.revision });
+  assert.equal(extracted.createdCount, 2);
+  assert.ok(extracted.workspace.facts.every((f) => !f.text.includes("compensation")));
+  assert.ok(extracted.workspace.edges.some((e) => e.type === "part_of"));
+
+  // knowledge_graph returns facts, edges, backlinksByFact, summary
+  const graph = await alice("knowledge_graph", {});
+  assert.equal(graph.facts.length, 2);
+  assert.equal(graph.summary.totalFacts, 2);
+  assert.equal(graph.summary.groundedClaims, 2);
+  const metricFact = graph.facts.find((f) => f.category === "Metrics");
+  assert.ok(metricFact);
+  assert.equal(graph.backlinksByFact[metricFact.id].length, 1);
+
+  // knowledge_search supports query + entity filter + cross-account isolation
+  await bob("fact_save", { category: "Metrics", text: "Bob private clinics metric" });
+  const hits = await alice("knowledge_search", { query: "registration", entity: "Alder" });
+  assert.equal(hits.total, 1);
+  assert.equal(hits.results[0].id, metricFact.id);
+  assert.equal(hits.results[0].backlinkCount, 1);
+  const bobHits = await bob("knowledge_search", { query: "registration" });
+  assert.equal(bobHits.total, 0);
+
+  // knowledge_match scores existing facts before writes
+  const match = await alice("knowledge_match", {
+    text: "Reduced patient registration from 9 minutes to 6",
+    sectionTitle: "Experience",
+  });
+  assert.equal(match.suggestedCategory, "Metrics");
+  assert.equal(match.matches[0].factId, metricFact.id);
+
+  // autoGround creates unverified candidate node for unmatched claim
+  const saved = await alice("draft_save", {
+    id: draft.id,
+    revision: extracted.workspace.drafts[0].revision,
+    name: draft.name,
+    folderId: draft.folderId,
+    design,
+    autoGround: true,
+    children: [
+      {
+        id: "sec-exp",
+        type: "section",
+        text: "Experience",
+        children: [
+          ...extracted.workspace.drafts[0].children[0].children,
+          { id: "b-new", type: "bullet", text: "Shipped quarterly accessibility review checklist" },
+        ],
+      },
+    ],
+  });
+  assert.equal(saved.facts.length, 3);
+  const autoFact = saved.facts.find((f) => f.sourceKind === "auto_recreated");
+  assert.ok(autoFact);
+  assert.equal(autoFact.status, "unverified");
+
+  // Full lock blocks resume_extract_facts
+  const locked = await alice("draft_lock", { id: draft.id, revision: saved.drafts[0].revision, mode: "resume" });
+  await assert.rejects(
+    () => alice("resume_extract_facts", { id: draft.id, revision: locked.drafts[0].revision }),
+    /locked/i,
+  );
+
+  // Guest parity
+  const guest = guestWorkspace();
+  const gws = await guest.call("draft_save", {
+    name: "Guest Resume",
+    folderId: guest.read().folders[0].id,
+    design,
+    autoGround: true,
+    children: [{ id: "g1", type: "bullet", text: "Built accessible design system tokens" }],
+  });
+  assert.equal(gws.facts.length, 1);
+  const gGraph = await guest.call("knowledge_graph", {});
+  assert.equal(gGraph.summary.totalFacts, 1);
+  const gSearch = await guest.call("knowledge_search", { query: "tokens" });
+  assert.equal(gSearch.total, 1);
+  const gMatch = await guest.call("knowledge_match", { text: "Built accessible design system tokens" });
+  assert.equal(gMatch.matches[0].confidence, 100);
+});

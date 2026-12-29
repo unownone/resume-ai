@@ -3,7 +3,14 @@ import { verifyTree } from "../server/resume-contract.ts";
 import { createDraft } from "../packages/domain/index.ts";
 import {
   canonicalEdgeId,
+  classifyClaimCategory,
   draftReferencesFact,
+  extractClaimMetadata,
+  extractFactsFromDraft,
+  factBacklinks,
+  graphSummary,
+  groundDraftClaims,
+  matchClaimToFacts,
   mergeFactsInWorkspace,
   removeFactReferences,
   validateKnowledgeEdge,
@@ -35,7 +42,13 @@ export function guestWorkspace(initial?: ResumeDraft) {
         const data = input<"draft_save">();
         const existing = data.id && next.drafts.find((d) => d.id === data.id);
         if (data.id && (!existing || existing.revision !== data.revision)) throw Error("This draft is no longer current.");
-        const draft = createDraft({ ...data, id: data.id ?? crypto.randomUUID() });
+        let draft = createDraft({ ...data, id: data.id ?? crypto.randomUUID() });
+        if (data.autoGround) {
+          const grounded = groundDraftClaims(draft, next.facts, next.edges ?? [], { origin: "auto" });
+          next.facts = grounded.facts;
+          next.edges = grounded.edges;
+          draft = grounded.draft;
+        }
         upsert(next.drafts, { ...draft, revision: existing ? existing.revision + 1 : 1 });
         break;
       }
@@ -148,6 +161,89 @@ export function guestWorkspace(initial?: ResumeDraft) {
         const draft=next.drafts.find(d=>d.id===id&&d.revision===revision);
         if(!draft)throw Error("This draft is no longer current.");
         return workspaceResult(key,{draft});
+      }
+      case "knowledge_graph": {
+        const { category, status } = input<"knowledge_graph">();
+        const facts = next.facts.filter((f) => {
+          if (category && f.category.toLowerCase() !== category.toLowerCase()) return false;
+          if (status && (f.status ?? "verified") !== status) return false;
+          return true;
+        });
+        const factIds = new Set(facts.map((f) => f.id));
+        const edges = (next.edges ?? []).filter((e) => factIds.has(e.from) && factIds.has(e.to));
+        const backlinksByFact = Object.fromEntries(
+          facts.map((f) => [f.id, factBacklinks(next.drafts, f.id, f.revision)]),
+        );
+        return workspaceResult(key, {
+          facts,
+          edges,
+          backlinksByFact,
+          summary: graphSummary(next.facts, next.edges ?? [], next.drafts),
+        });
+      }
+      case "knowledge_search": {
+        const { query = "", category, status, tag, entity, limit = 50 } = input<"knowledge_search">();
+        const tokens = (query.match(/[\p{L}\p{N}]+/gu) ?? []).map((t) => t.toLowerCase());
+        const tagKey = tag?.trim().toLowerCase();
+        const entityKey = entity?.trim().toLowerCase();
+        const matched = next.facts.filter((f) => {
+          if (category && f.category.toLowerCase() !== category.toLowerCase()) return false;
+          if (status && (f.status ?? "verified") !== status) return false;
+          if (tagKey && !(f.tags ?? []).some((t) => t.toLowerCase() === tagKey)) return false;
+          if (entityKey && !(f.entities ?? []).some((e) => e.toLowerCase() === entityKey)) return false;
+          if (!tokens.length) return true;
+          const hay = [f.category, f.text, ...(f.tags ?? []), ...(f.entities ?? [])].join(" ").toLowerCase();
+          return tokens.every((tok) => hay.includes(tok));
+        });
+        return workspaceResult(key, {
+          total: matched.length,
+          results: matched.slice(0, limit).map((f) => {
+            const links = factBacklinks(next.drafts, f.id, f.revision);
+            return {
+              id: f.id,
+              category: f.category,
+              text: f.text,
+              status: f.status ?? "verified",
+              sourceKind: f.sourceKind ?? "manual",
+              confidence: f.confidence ?? null,
+              tags: f.tags ?? [],
+              entities: f.entities ?? [],
+              locked: f.locked === true,
+              revision: f.revision,
+              updatedAt: f.updatedAt ?? 0,
+              backlinkCount: links.length,
+              staleCount: links.filter((l) => l.stale).length,
+            };
+          }),
+        });
+      }
+      case "knowledge_match": {
+        const { text, sectionTitle, nodeType, limit } = input<"knowledge_match">();
+        const suggestedCategory = classifyClaimCategory(text, { sectionTitle, nodeType });
+        const { tags: suggestedTags, entities: suggestedEntities } = extractClaimMetadata(text, { sectionTitle });
+        const matches = matchClaimToFacts(text, next.facts, { sectionTitle, nodeType, limit });
+        return workspaceResult(key, { suggestedCategory, suggestedTags, suggestedEntities, matches });
+      }
+      case "resume_extract_facts": {
+        const { id, revision, markUnverified } = input<"resume_extract_facts">();
+        const target = next.drafts.find((d) => d.id === id);
+        if (!target) throw Error("Draft unavailable.");
+        if (revision !== undefined && target.revision !== revision) throw Error("This draft is no longer current.");
+        if (target.lockMode === "resume") throw Error("Unlock this resume before extracting facts.");
+        const extracted = extractFactsFromDraft(target, next.facts, next.edges ?? [], { markUnverified });
+        next.facts = extracted.facts;
+        next.edges = extracted.edges;
+        if (extracted.draftChanged) {
+          upsert(next.drafts, { ...extracted.draft, revision: target.revision + 1 });
+        }
+        next.version++;
+        value = next;
+        return workspaceResult(key, {
+          workspace: next,
+          createdCount: extracted.createdCount,
+          linkedCount: extracted.linkedCount,
+          edgeCount: extracted.edgeCount,
+        });
       }
       case "history":
       case "history_metadata":

@@ -1,4 +1,5 @@
-import type { ResumeChange, ResumeDesign, ResumeDraft, ResumeNode } from "../packages/domain/types.ts";
+import type { ResumeChange, ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType } from "../packages/domain/types.ts";
+import type { FactBacklink, FactMatchCandidate, GraphSummary, KnowledgeEdge, KnowledgeFact } from "../packages/knowledge/index.ts";
 import type { FactSourceKind, FactStatus } from "../packages/knowledge/types.ts";
 import { arrayOf, isWorkspaceDraft, isWorkspaceGrant, jsonObject, workspaceData, previewData } from "./api-contract.ts";
 import type { Workspace, WorkspaceGrant } from "./api-contract.ts";
@@ -14,6 +15,7 @@ type MutationInputs = {
     children: ResumeNode[];
     photo?: string | null;
     design: Partial<ResumeDesign>;
+    autoGround?: boolean;
   };
   draft_lock: Revision & { mode: import("../packages/domain/resume-lock.ts").ResumeLockMode };
   draft_fork: Revision & { name: string };
@@ -48,8 +50,46 @@ type Inputs = MutationInputs & {
   history_metadata: { id: string };
   published_snapshot: { id: string };
   draft_compare: Fork;
+  knowledge_graph: { category?: string; status?: FactStatus };
+  knowledge_search: { query?: string; category?: string; status?: FactStatus; tag?: string; entity?: string; limit?: number };
+  knowledge_match: { text: string; sectionTitle?: string; nodeType?: ResumeNodeType; limit?: number };
+  resume_extract_facts: { id: string; revision?: number; markUnverified?: boolean };
   grants: undefined;
   revoke: { id: string };
+};
+export type KnowledgeSearchHit = {
+  id: string;
+  category: string;
+  text: string;
+  status: FactStatus;
+  sourceKind: string;
+  confidence: number | null;
+  tags: string[];
+  entities: string[];
+  locked: boolean;
+  revision: number;
+  updatedAt: number;
+  score?: number;
+  backlinkCount: number;
+  staleCount: number;
+};
+export type KnowledgeGraphPayload = {
+  facts: KnowledgeFact[];
+  edges: KnowledgeEdge[];
+  backlinksByFact: Record<string, FactBacklink[]>;
+  summary: GraphSummary;
+};
+export type KnowledgeMatchPayload = {
+  suggestedCategory: string;
+  suggestedTags: string[];
+  suggestedEntities: string[];
+  matches: FactMatchCandidate[];
+};
+export type ResumeExtractPayload = {
+  workspace: Workspace;
+  createdCount: number;
+  linkedCount: number;
+  edgeCount: number;
 };
 export type RevisionTimestamp = { revision: number; savedAt: number };
 type Results = { [K in keyof MutationInputs]: Workspace } & {
@@ -59,6 +99,10 @@ type Results = { [K in keyof MutationInputs]: Workspace } & {
   history_metadata: RevisionTimestamp[];
   published_snapshot: ResumeDraft | null;
   draft_compare: ResumeChange[];
+  knowledge_graph: KnowledgeGraphPayload;
+  knowledge_search: { results: KnowledgeSearchHit[]; total: number };
+  knowledge_match: KnowledgeMatchPayload;
+  resume_extract_facts: ResumeExtractPayload;
   grants: WorkspaceGrant[];
   revoke: { revoked: boolean };
 };
@@ -124,6 +168,31 @@ const decoders: { [K in WorkspaceAction]: (value: unknown) => Results[K] } = {
   },
   published_snapshot: (value) => value === null || isWorkspaceDraft(value) ? value : invalid(),
   draft_compare: (value) => arrayOf(value, isChange) ? value : invalid(),
+  knowledge_graph: (value) => {
+    const row = jsonObject(value);
+    if (!row || !Array.isArray(row.facts) || !Array.isArray(row.edges) || !jsonObject(row.backlinksByFact) || !jsonObject(row.summary)) return invalid();
+    return row as unknown as KnowledgeGraphPayload;
+  },
+  knowledge_search: (value) => {
+    const row = jsonObject(value);
+    if (!row || !Array.isArray(row.results) || typeof row.total !== "number") return invalid();
+    return row as unknown as { results: KnowledgeSearchHit[]; total: number };
+  },
+  knowledge_match: (value) => {
+    const row = jsonObject(value);
+    if (!row || typeof row.suggestedCategory !== "string" || !Array.isArray(row.matches)) return invalid();
+    return row as unknown as KnowledgeMatchPayload;
+  },
+  resume_extract_facts: (value) => {
+    const row = jsonObject(value);
+    if (!row || typeof row.createdCount !== "number" || typeof row.linkedCount !== "number" || typeof row.edgeCount !== "number") return invalid();
+    return {
+      workspace: workspaceData(row.workspace),
+      createdCount: row.createdCount,
+      linkedCount: row.linkedCount,
+      edgeCount: row.edgeCount,
+    };
+  },
   grants: (value) => {
     const grants = jsonObject(value)?.grants;
     return arrayOf(grants, isWorkspaceGrant) ? grants : invalid();
