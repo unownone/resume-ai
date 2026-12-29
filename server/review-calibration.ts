@@ -9,9 +9,10 @@ import { createJevTransport, HOSTED_REVIEW_MODEL, JevTransportUnavailable } from
 import { reserveFreeProviderDispatch, MAX_SYSTEM_ONE_INPUT_TOKENS } from "./review-usage.ts";
 
 export const CALIBRATION_V1_ID = "resume-ai-jev-calibration-2026-12-28-v1";
-export const CALIBRATION_RUN_ID = "resume-ai-jev-calibration-2026-12-29-v2";
+export const CALIBRATION_V2_ID = "resume-ai-jev-calibration-2026-12-29-v2";
+export const CALIBRATION_RUN_ID = "resume-ai-jev-calibration-2026-12-29-v3";
 export function calibrationReadId(value:string|undefined) {
-  return value===CALIBRATION_V1_ID||value===CALIBRATION_RUN_ID ? value : undefined;
+  return value===CALIBRATION_V1_ID||value===CALIBRATION_V2_ID||value===CALIBRATION_RUN_ID ? value : undefined;
 }
 export const STAGING_FIREBASE_PROJECT = "jobos-staging";
 export const STAGING_D1_BINDING_ID = "6defa5f4-1ab4-43ff-94e6-467c2c951cf6";
@@ -21,7 +22,7 @@ export const CALIBRATION_ALLOWANCE = Object.freeze({
 const STANDARD_MAX_USD_MICROS = Math.ceil(CALIBRATION_ALLOWANCE.maxInputTokens * 0.042);
 const APPROVAL_WINDOW_MS = 15 * 60_000;
 const action = z.discriminatedUnion("action", [
-  z.strictObject({action:z.literal("preflight"),runId:z.enum([CALIBRATION_V1_ID,CALIBRATION_RUN_ID])}),
+  z.strictObject({action:z.literal("preflight"),runId:z.enum([CALIBRATION_V1_ID,CALIBRATION_V2_ID,CALIBRATION_RUN_ID])}),
   z.strictObject({action:z.literal("run"),runId:z.literal(CALIBRATION_RUN_ID),expiresAt:z.number().int().positive(),confirm:z.literal("RUN_SYNTHETIC_PROMO_ONLY")}),
 ]);
 const response = (body:unknown,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}});

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { build } from "vite";
 import { chromium } from "playwright-core";
 const origin = "https://fixture.resumes-preview.ikr.one";
-const runId = "resume-ai-jev-calibration-2026-12-29-v2";
+const runId = "resume-ai-jev-calibration-2026-12-29-v3";
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 try {
   for (const signed of [false, true]) {
@@ -234,7 +234,7 @@ try {
         await button("Check run transport (no dispatch)").click();
         await page.getByText("200 TRANSPORT_OK · No provider call.").waitFor();
         assert.equal(await run.isEnabled(),false); // probe revokes previous consent
-        const proofKey="resume-ai:calibration-proof:v2";
+        const proofKey="resume-ai:calibration-proof:v3";
         const readProof=()=>page.evaluate(k=>JSON.parse(sessionStorage.getItem(k)||"null"),proofKey);
         const proof=await readProof();
         assert.equal(proof.approval.runId,runId);

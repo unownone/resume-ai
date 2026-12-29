@@ -72,7 +72,7 @@ async function api(path: string, body?: Record<string, unknown> | null, method =
       const run = path === "/api/__review-calibration/run";
       if (run && confirmation) headers.set("X-Calibration-Confirmation", confirmation);
       if(run && confirmation === "RUN_SYNTHETIC_PROMO_ONLY" && Number.isSafeInteger(expiresAt)) {
-        headers.set("X-Calibration-Run-ID","resume-ai-jev-calibration-2026-12-29-v2");
+        headers.set("X-Calibration-Run-ID","resume-ai-jev-calibration-2026-12-29-v3");
         headers.set("X-Calibration-Expires-At",String(expiresAt));
       }
       try {
@@ -232,7 +232,7 @@ function Root() {
           const nextUid = u?.uid ?? null;
           if (previousUid && previousUid !== nextUid) clearWorkspaceCache(previousUid);
           if(operator && (!nextUid || (previousUid && previousUid!==nextUid))) {
-            try {sessionStorage.removeItem("resume-ai:calibration-proof:v2");} catch {}
+            try {sessionStorage.removeItem("resume-ai:calibration-proof:v3");} catch {}
           }
           session = u;
           if (!operator && u?.uid) identifyAnalyticsUser(u.uid);

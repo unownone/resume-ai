@@ -2,12 +2,13 @@ import { Button, Checkbox, Label } from "@unownone/destiny";
 import { useState, useRef, useEffect } from "react";
 import { z } from "zod";
 
-const runId = "resume-ai-jev-calibration-2026-12-29-v2";
+const runId = "resume-ai-jev-calibration-2026-12-29-v3";
 const priorRun = "resume-ai-jev-calibration-2026-12-28-v1";
-const proofKey = "resume-ai:calibration-proof:v2";
+const priorRun2 = "resume-ai-jev-calibration-2026-12-29-v2";
+const proofKey = "resume-ai:calibration-proof:v3";
 const buildId = import.meta.url; // hashed production module URL; changes with build
 const limits = z.object({
-  runId: z.enum([priorRun,runId]),
+  runId: z.enum([priorRun,priorRun2,runId]),
   model: z.literal("jev-1.16.0"),
   maxCalls: z.literal(8),
   standardMaxUsdMicros: z.literal(21504),

@@ -84,7 +84,7 @@ const staging = await start(
   {
     TYPESAFE_API_KEY: "fixture-only-key",
     FIREBASE_PROJECT: "jobos-staging",
-    REVIEW_CALIBRATION_RUN_ID: "resume-ai-jev-calibration-2026-12-29-v2",
+    REVIEW_CALIBRATION_RUN_ID: "resume-ai-jev-calibration-2026-12-29-v3",
     REVIEW_CALIBRATION_BINDING_ID: "6defa5f4-1ab4-43ff-94e6-467c2c951cf6",
   },
   async (req) => {
@@ -127,7 +127,7 @@ try {
     });
   const probe = (options) => read("/diagnostic", options);
   const approval = (options) => read("/preflight", options);
-  const runId = "resume-ai-jev-calibration-2026-12-29-v2";
+  const runId = "resume-ai-jev-calibration-2026-12-29-v3";
   const runHeaders = { Origin: host, Authorization: "Bearer " + token,
     "Content-Type": "application/json", "X-Calibration-Confirmation": "RUN_SYNTHETIC_PROMO_ONLY",
     "X-Calibration-Run-ID":runId,"X-Calibration-Expires-At":"1" };
@@ -271,6 +271,7 @@ try {
   assert.equal((await run()).status,403);
   runHeaders["X-Calibration-Expires-At"]=String(approved.expiresAt);
   assert.equal((await run({headers:{...runHeaders,"X-Calibration-Run-ID":"resume-ai-jev-calibration-2026-12-28-v1"}})).status,400);
+  assert.equal((await run({headers:{...runHeaders,"X-Calibration-Run-ID":"resume-ai-jev-calibration-2026-12-29-v2"}})).status,400);
   assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM review_provider_allowances").first("n"),0);
   assert.equal(calls, 0);
   const body = { action: "run", runId, expiresAt:approved.expiresAt, confirm: "RUN_SYNTHETIC_PROMO_ONLY" };
@@ -332,16 +333,16 @@ try {
   await staging.dispose();
 }
 
-// Historical v1 may still be configured for read-only checks but can never start,
+// Historical v1/v2 may still be configured for read-only checks but can never start,
 // even with a synthetic ready row, a valid operator and an unused allowance.
-const v1Id="resume-ai-jev-calibration-2026-12-28-v1";
+for(const retiredId of ["resume-ai-jev-calibration-2026-12-28-v1","resume-ai-jev-calibration-2026-12-29-v2"]) {
 const legacy=await start({
   TYPESAFE_API_KEY:"fixture-only-key",FIREBASE_PROJECT:"jobos-staging",
-  REVIEW_CALIBRATION_RUN_ID:v1Id,REVIEW_CALIBRATION_BINDING_ID:"6defa5f4-1ab4-43ff-94e6-467c2c951cf6",
+  REVIEW_CALIBRATION_RUN_ID:retiredId,REVIEW_CALIBRATION_BINDING_ID:"6defa5f4-1ab4-43ff-94e6-467c2c951cf6",
 },async req=>{
   if(req.url==="https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com")
     return Response.json({keys:[key]});
-  throw Error("v1 must never dispatch");
+  throw Error("retired run must never dispatch");
 });
 try {
   const db=await legacy.getD1Database("DB");
@@ -351,17 +352,19 @@ try {
   }
   const expires=Date.now()+600000;
   await db.prepare("INSERT INTO review_calibration_runs(id,operator_digest,binding_id,expires_at,state,updated_at) VALUES(?,?,?,?,'ready',?)")
-    .bind(v1Id,createHash("sha256").update("calibration-operator:fixture").digest("hex"),"6defa5f4-1ab4-43ff-94e6-467c2c951cf6",expires,Date.now()).run();
+    .bind(retiredId,createHash("sha256").update("calibration-operator:fixture").digest("hex"),"6defa5f4-1ab4-43ff-94e6-467c2c951cf6",expires,Date.now()).run();
   const headers={Origin:host,Authorization:"Bearer "+token,"Content-Type":"application/json"};
   const send=(path,extra={})=>legacy.dispatchFetch(host+"/api"+page+path,{method:"POST",headers:{...headers,...extra}});
   const before=await db.prepare("SELECT * FROM review_calibration_runs").first();
   const checked=await (await send("/run",{"X-Calibration-Confirmation":"CHECK_TRANSPORT_ONLY"})).json();
   assert.equal(checked.code,"TRANSPORT_OK");
-  assert.equal(checked.approval.runId,v1Id);
+  assert.equal(checked.approval.runId,retiredId);
   assert.equal(checked.approval.appAllowanceReady,false);
-  for(const id of [v1Id,"resume-ai-jev-calibration-2026-12-29-v2"])
+  for(const id of ["resume-ai-jev-calibration-2026-12-28-v1","resume-ai-jev-calibration-2026-12-29-v2","resume-ai-jev-calibration-2026-12-29-v3"])
     assert.equal((await send("/run",{"X-Calibration-Confirmation":"RUN_SYNTHETIC_PROMO_ONLY","X-Calibration-Run-ID":id,"X-Calibration-Expires-At":String(expires)})).status,400);
   assert.deepEqual(await db.prepare("SELECT * FROM review_calibration_runs").first(),before);
   assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM review_provider_allowances").first("n"),0);
-  console.log("Configured ready v1 remains permanently read-only on native Worker, no provider or allowance mutation");
+  console.log("Configured ready retired run remains permanently read-only on native Worker, no provider or allowance mutation");
 } finally {await legacy.dispose();}
+
+}

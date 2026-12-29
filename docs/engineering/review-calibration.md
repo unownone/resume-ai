@@ -18,13 +18,13 @@ allowance, not a user's daily resume credit. Reverify current balance and
 no payment method/auto-top-up immediately before any owner-approved live
 test; don't alter organization-wide billing settings from this workflow.
 
-Only dispatch candidate `resume-ai-jev-calibration-2026-12-29-v2`; the original v1 is permanently read-only. Four synthetic
+Only dispatch candidate `resume-ai-jev-calibration-2026-12-29-v3`; v1 and v2 are permanently read-only. Four synthetic
 paired/direct/mention-only/nonmatching/transferable combined reviews, no
 user-supplied input. Pinned Jev 1.16.0, existing exact review engine/anchors,
 editor-only artifact checks, no raw provider output. At most eight
 dispatches, reserve the full normal 64k possible input tokens per dispatch
 in the existing D1 global allowance table, total 512,000 max. Conservative
-undiscounted $0.042/M list price = $0.021504 upper bound. Separately obtain fresh owner approval for at most 8 calls and 512,000 reserved input tokens before provisioning v2. No refund of reserved provider capacity, no
+undiscounted $0.042/M list price = $0.021504 upper bound. Separately obtain fresh owner approval for at most 8 calls and 512,000 reserved input tokens before provisioning v3. No refund of reserved provider capacity, no
 retry, alias, fallback, automatic paid call or second run with this ID.
 Any 402, 429, timeout, malformed/incomplete review stops the entire run;
 an unmetered call is not assumed zero. Report actual observed token counts
@@ -153,6 +153,6 @@ These checks never authorize another run. Do not reset a prior approval.
 
 ## Versioned one-shot approval and normal Access refresh
 
-The original `resume-ai-jev-calibration-2026-12-28-v1` is read-only forever, even if its record is accidentally marked ready. The only dispatch candidate is `resume-ai-jev-calibration-2026-12-29-v2`, requiring a separately authorized new operator row, exact preview configuration, and independent finite allowance. Do not modify or reset the old row or its allowance. Unrecognized identifiers fail closed.
+The original `resume-ai-jev-calibration-2026-12-28-v1` and `resume-ai-jev-calibration-2026-12-29-v2` are read-only forever, even if either record is accidentally marked ready. The only dispatch candidate is `resume-ai-jev-calibration-2026-12-29-v3`, requiring a separately authorized new operator row, exact preview configuration, and independent finite allowance. Do not modify or reset the old rows or their allowances. Unrecognized identifiers fail closed.
 
-Use **Check run transport (no dispatch)** after normal authenticated navigation; it returns fixed approval metadata as well as TRANSPORT_OK. An eligible v2 proof is stored for at most 15 minutes in tab-scoped session storage, bound to the current Firebase UID and hashed browser module URL. This contains only nonsecret fixed response metadata, no token, provider key or confirmation. On normal reload it restores the diagnostic proof, not consent: the operator must re-confirm the promo settings. Account/build mismatch, expired/invalid proof, or a failed check clears it. Actual run consumes the proof before issuing the request, includes the fixed run ID and exact expiry, and never retries. Server still checks all authorization, expiry and atomic allowance/claim fences; client proof cannot authorize dispatch. A lost response requires staging record inspection, not retry.
+Use **Check run transport (no dispatch)** after normal authenticated navigation; it returns fixed approval metadata as well as TRANSPORT_OK. An eligible v3 proof is stored for at most 15 minutes in tab-scoped session storage, bound to the current Firebase UID and hashed browser module URL. This contains only nonsecret fixed response metadata, no token, provider key or confirmation. On normal reload it restores the diagnostic proof, not consent: the operator must re-confirm the promo settings. Account/build mismatch, expired/invalid proof, or a failed check clears it. Actual run consumes the proof before issuing the request, includes the fixed run ID and exact expiry, and never retries. Server still checks all authorization, expiry and atomic allowance/claim fences; client proof cannot authorize dispatch. A lost response requires staging record inspection, not retry.
