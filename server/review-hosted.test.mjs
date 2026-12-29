@@ -54,7 +54,7 @@ function mocked(call, mode = "ok") {
     call.count++;
     if (mode === "bad-http") return new Response("must not leak", { status: 503 });
     const answers = Object.fromEntries(Object.keys(body.questions).map(q => [q, {
-      type: "choice", choice: q.startsWith("rating") ? "r3" : mode === "bad-evidence" ? "b999" : "b0",
+      type: "choice", choice: q.startsWith("rating") ? "r3" : q.startsWith("decision") ? "r3_b0" : q.startsWith("absence") ? "evidence_exists" : mode === "bad-evidence" ? "b999" : "b0",
       probabilities: {}, confidence: 0.9,
     }]));
     return Response.json({ model: mode === "wrong-model" ? "jev-other" : HOSTED_REVIEW_MODEL, answers,
@@ -93,17 +93,17 @@ test("authenticated exact revision, combined review, verified scores, atomic set
   assert.equal(r.value.result.match.score, 75);
   assert.equal(r.value.result.artifactIntegrity.status, "unverified");
   assert.equal(r.value.result.modelId, HOSTED_REVIEW_MODEL);
-  assert.equal(r.value.result.providerUsage.inputTokens, 246);
-  assert.equal(r.value.result.providerUsage.outputTokens, 24);
-  assert.equal(r.value.result.providerUsage.requests, 2);
-  assert.equal(r.value.result.providerUsage.estimatedUsdMicros, 11);
+  assert.equal(r.value.result.providerUsage.inputTokens, 369);
+  assert.equal(r.value.result.providerUsage.outputTokens, 36);
+  assert.equal(r.value.result.providerUsage.requests, 3);
+  assert.equal(r.value.result.providerUsage.estimatedUsdMicros, 16);
   assert.equal(r.value.result.providerUsage.billedUsdMicros, null);
-  assert.equal(calls.count, 2);
+  assert.equal(calls.count, 3);
   assert.deepEqual(r.value.balance, { available: 4, reserved: 0, committed: 1 });
   const replay = await json(handler, "start", start);
   assert.equal(replay.status,200);
   assert.equal(replay.value.jobId, r.value.jobId);
-  assert.equal(calls.count, 2);
+  assert.equal(calls.count, 3);
   // Crossing the actual five-minute quote boundary invalidates the old
   // start request even if the job already committed. The same idempotency
   // key can safely recover a fresh zero-cost quote and authoritative status.
@@ -117,13 +117,13 @@ test("authenticated exact revision, combined review, verified scores, atomic set
   assert.equal(recovered.value.status,"replay");
   assert.equal(recovered.value.jobId,r.value.jobId);
   assert.equal(recovered.value.jobStatus,"committed");
-  assert.equal(calls.count,2);
+  assert.equal(calls.count,3);
   const history = await json(handler, "status", { jobId: r.value.jobId });
   assert.equal(history.value.result.quality.score, 75);
   assert.equal((await json(handler, "status", { jobId: r.value.jobId }, owner)).status, 404);
   assert.equal((await json(handler, "cancel", { jobId: r.value.jobId }, owner)).status, 404);
   const metrics = (await db.prepare("SELECT input_tokens,output_tokens,billed_usd_micros FROM review_attempts").all()).results;
-  assert.deepEqual(metrics.map(m => ({...m})), [{ input_tokens:123,output_tokens:12,billed_usd_micros:null }, { input_tokens:123,output_tokens:12,billed_usd_micros:null }]);
+  assert.deepEqual(metrics.map(m => ({...m})), [{ input_tokens:123,output_tokens:12,billed_usd_micros:null }, { input_tokens:123,output_tokens:12,billed_usd_micros:null }, { input_tokens:123,output_tokens:12,billed_usd_micros:null }]);
   assert.equal((await db.prepare("SELECT count(*) n FROM publications").first()).n, 0);
 });
 for (const mode of ["bad-http", "wrong-model", "bad-evidence"]) {
@@ -230,7 +230,7 @@ test("in-flight cancel wins against late response; match is not dispatched", asy
   assert.deepEqual(result.balance,{available:5,reserved:0,committed:0});
 });
 
-test("historical v1 result remains byte-identical and readable; v2 has a distinct canonical quote", async () => {
+test("historical v1 result remains byte-identical and readable; v3 has a distinct canonical quote", async () => {
   const db=database(),input=await seed(db),calls={count:0};
   const handler=createReviewHandler(db,mocked(calls));
   const revision=await prepareReviewRevision(db,uid,input.target);
@@ -254,19 +254,41 @@ test("historical v1 result remains byte-identical and readable; v2 has a distinc
   assert.equal((await json(handler,"status",{jobId:v1Job.jobId},owner)).status,404);
   assert.equal(calls.count,0);
   // Version changed, so a new explicit quote is required and the old result
-  // must not masquerade as a cached v2 evaluation or be silently rescored.
-  assert.equal(SYSTEM_ONE_PROMPT,"editor-choice-v2");
+  // must not masquerade as a cached v3 evaluation or be silently rescored.
+  assert.equal(SYSTEM_ONE_PROMPT,"editor-choice-v3");
   assert.equal((await json(handler,"quote",input)).status,409);
   const next={...input,idempotencyKey:"synthetic-versioned-quote_0002"};
   const quote=(await json(handler,"quote",next)).value;assert.equal(quote.cost,1);
   assert.equal(calls.count,0);
   const newResult=(await json(handler,"start",{...next,quoteDigest:quote.quoteDigest,expiresAt:quote.expiresAt})).value;
-  assert.equal(newResult.status,"committed");assert.equal(newResult.result.promptVersion,"editor-choice-v2");
+  assert.equal(newResult.status,"committed");assert.equal(newResult.result.promptVersion,"editor-choice-v3");
   assert.equal(newResult.result.quality.score,75);assert.equal(calls.count,1);
   assert.notEqual(newResult.jobId,v1Job.jobId);
   assert.deepEqual(await db.prepare("SELECT * FROM review_results WHERE job_id=?").bind(v1Job.jobId).first(),before);
   assert.deepEqual((await json(handler,"status",{jobId:v1Job.jobId})).value.result,old);
   const both=(await json(handler,"history",{target:input.target})).value.items;
-  assert.equal(both.length,2);assert.deepEqual(new Set(both.map(x=>x.prompt)),new Set(["editor-choice-v1","editor-choice-v2"]));
+  assert.equal(both.length,2);assert.deepEqual(new Set(both.map(x=>x.prompt)),new Set(["editor-choice-v1","editor-choice-v3"]));
   assert.deepEqual(newResult.balance,{available:3,reserved:0,committed:2});
+});
+
+for(const fault of ["candidate-conflict","final-conflict","budget-third"])test("matched review failure "+fault+" refunds the single credit and never retries",async()=>{
+  const db=database(),input=await seed(db),calls={count:0};input.job={confirmed:true,text:"SQL",criteria:[{id:"sql",start:0,end:3,dimension:"mandatory_requirements"}]};
+  const provider=async(req,signal)=>{calls.count++;const response={model:HOSTED_REVIEW_MODEL,answers:Object.fromEntries(Object.keys(req.questions).map(k=>[k,{type:"choice",choice:k.startsWith("rating")?"r3":k.startsWith("decision")?"r3_b0":k.startsWith("absence")?"evidence_exists":"b0"}])),usage:{input_tokens:123,output_tokens:12}};
+    if(fault==="candidate-conflict"&&response.answers.candidate0)response.answers.candidate0.choice="uncertain";
+    if(fault==="final-conflict"&&response.answers.decision0)response.answers.decision0.choice="absent";
+    if(fault==="budget-third"&&response.answers.candidate0)await db.prepare("UPDATE review_provider_allowances SET reserved_calls=max_calls,reserved_tokens=max_tokens WHERE id=?").bind("three-call-fixture").run();
+    return response;};
+  const allowance={id:"three-call-fixture",maxCalls:3,maxInputTokens:192000};
+  const handler=createReviewHandler(db,provider,allowance);const q=(await json(handler,"quote",input)).value;
+  const start={...input,quoteDigest:q.quoteDigest,expiresAt:q.expiresAt};const r=await json(handler,"start",start);
+  assert.equal(r.value.status,"released",JSON.stringify(r));assert.deepEqual(r.value.balance,{available:5,reserved:0,committed:0});
+  assert.equal(calls.count,fault==="final-conflict"?3:2);assert.equal((await json(handler,"start",start)).value.jobId,r.value.jobId);assert.equal(calls.count,fault==="final-conflict"?3:2);
+  assert.equal((await db.prepare("SELECT COUNT(*) n FROM review_results").first()).n,0);
+});
+test("one-call allowance serves quality-only but refuses a matched quote before accepting credit",async()=>{
+  const db=database(),input=await seed(db),calls={count:0},handler=createReviewHandler(db,mocked(calls),{id:"one-call-fixture",maxCalls:1,maxInputTokens:64000});
+  const matched={...input,job:{confirmed:true,text:"SQL",criteria:[{id:"sql",start:0,end:3,dimension:"mandatory_requirements"}]}};
+  assert.equal((await json(handler,"quote",matched)).status,503);assert.equal(calls.count,0);
+  const q=(await json(handler,"quote",input)).value;const r=await json(handler,"start",{...input,quoteDigest:q.quoteDigest,expiresAt:q.expiresAt});
+  assert.equal(r.value.status,"committed");assert.equal(r.value.result.match,null);assert.equal(calls.count,1);assert.equal(r.value.balance.committed,1);
 });

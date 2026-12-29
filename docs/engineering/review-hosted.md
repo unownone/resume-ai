@@ -18,8 +18,7 @@ JSON `{model,state,questions}` and response `{model,answers,usage}`.
 Use the server-only Cloudflare secret `TYPESAFE_API_KEY` on resume-v2 (not
 jobOS, not a VITE variable). No base URL, alias, key or model is set by a user
 request. Pin candidate `jev-1.16.0`, documented as long-term supported in the
-[model list](https://docs.typesafe.ai/models). Use at most two bounded calls,
-no automatic retries or fallback. Refuse ambiguous, incomplete, invalid,
+[model list](https://docs.typesafe.ai/models). Quality-only uses one bounded call. Matched reviews use three at most (quality, candidate retrieval, final joint anchor/source adjudication with all-source conflict protection) for the same single user credit. Each dispatch reserves up to 64,000 input tokens, so matched review requires configured capacity for 192,000 tokens/three calls. No automatic retries or fallback. Refuse ambiguous, incomplete, invalid,
 wrong-model and cross-revision evidence. No raw provider responses or secrets
 in logs and no render/publish/export action.
 
