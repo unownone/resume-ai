@@ -59,7 +59,7 @@ for (const mode of ["general", "with JD", "cancel pending"])
         answers: Object.fromEntries(
           Object.keys(body.questions).map((k) => [
             k,
-            { type: "choice", choice: k.startsWith("rating") ? "r3" : k.startsWith("decision") ? "r3_b0" : k.startsWith("absence") ? "evidence_exists" : "b0" },
+            { type: "choice", choice: k.startsWith("rating") ? "r3" : k.startsWith("support") ? "b0" : Object.keys(body.questions[k].criteria).find(x=>/^r3b/.test(x))??"absent" },
           ]),
         ),
         usage: { input_tokens: 100, output_tokens: 10 },

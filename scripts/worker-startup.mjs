@@ -326,7 +326,7 @@ try {
 
 // Historical v1/v2 may still be configured for read-only checks but can never start,
 // even with a synthetic ready row, a valid operator and an unused allowance.
-for(const retiredId of ["resume-ai-jev-calibration-2026-12-28-v1","resume-ai-jev-calibration-2026-12-29-v2","resume-ai-jev-calibration-2026-12-29-v4"]) {
+for(const retiredId of ["resume-ai-jev-calibration-2026-12-28-v1","resume-ai-jev-calibration-2026-12-29-v2","resume-ai-jev-calibration-2026-12-29-v4","resume-ai-jev-calibration-2026-12-29-v5"]) {
 const legacy=await start({
   TYPESAFE_API_KEY:"fixture-only-key",FIREBASE_PROJECT:"jobos-staging",
   REVIEW_CALIBRATION_RUN_ID:retiredId,REVIEW_CALIBRATION_BINDING_ID:"6defa5f4-1ab4-43ff-94e6-467c2c951cf6",
@@ -351,7 +351,7 @@ try {
   assert.equal(checked.code,"TRANSPORT_OK");
   assert.equal(checked.approval.runId,retiredId);
   assert.equal(checked.approval.appAllowanceReady,false);
-  for(const id of ["resume-ai-jev-calibration-2026-12-28-v1","resume-ai-jev-calibration-2026-12-29-v2","resume-ai-jev-calibration-2026-12-29-v3"])
+  for(const id of ["resume-ai-jev-calibration-2026-12-28-v1","resume-ai-jev-calibration-2026-12-29-v2","resume-ai-jev-calibration-2026-12-29-v3","resume-ai-jev-calibration-2026-12-29-v4","resume-ai-jev-calibration-2026-12-29-v5"])
     assert.equal((await send("/run",{"X-Calibration-Confirmation":"RUN_SYNTHETIC_PROMO_ONLY","X-Calibration-Run-ID":id,"X-Calibration-Expires-At":String(expires)})).status,400);
   assert.deepEqual(await db.prepare("SELECT * FROM review_calibration_runs").first(),before);
   assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM review_provider_allowances").first("n"),0);

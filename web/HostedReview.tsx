@@ -19,6 +19,7 @@ const errorMessage=(e:unknown)=>{
  if(status===401)return "Sign in again to continue this review.";
  if(msg==="QUOTE_EXPIRED_OR_CHANGED")return "The quote changed or expired. Refresh the quote before continuing.";
  if(msg==="IDEMPOTENCY_CONFLICT")return "This request conflicts with an existing review. Resume the original request instead of starting again.";
+ if(msg==="REVIEW_INPUT_TOO_LARGE")return "This review exceeds the safe evaluation size. No evaluation started or credit charged.";
  if(msg==="INVALID_INPUT")return "The saved revision or confirmed criteria exceed the service limits or cannot be safely evaluated.";
  if(msg==="INSUFFICIENT_CREDITS"||status===429)return "No hosted credits available. Check the balance and next refresh.";
  if(status===503)return "Hosted review is currently unavailable. Check the status of an existing request before retrying.";

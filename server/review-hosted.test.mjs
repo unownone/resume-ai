@@ -54,7 +54,7 @@ function mocked(call, mode = "ok") {
     call.count++;
     if (mode === "bad-http") return new Response("must not leak", { status: 503 });
     const answers = Object.fromEntries(Object.keys(body.questions).map(q => [q, {
-      type: "choice", choice: q.startsWith("rating") ? "r3" : q.startsWith("decision") ? "r3_b0" : q.startsWith("absence") ? "evidence_exists" : mode === "bad-evidence" ? "b999" : "b0",
+      type: "choice", choice: q.startsWith("rating") ? "r3" : q.startsWith("support") ? (mode === "bad-evidence" ? "b999" : "b0") : Object.keys(body.questions[q].criteria).find(k=>/^r3b/.test(k))??"absent",
       probabilities: {}, confidence: 0.9,
     }]));
     return Response.json({ model: mode === "wrong-model" ? "jev-other" : HOSTED_REVIEW_MODEL, answers,
@@ -93,17 +93,17 @@ test("authenticated exact revision, combined review, verified scores, atomic set
   assert.equal(r.value.result.match.score, 75);
   assert.equal(r.value.result.artifactIntegrity.status, "unverified");
   assert.equal(r.value.result.modelId, HOSTED_REVIEW_MODEL);
-  assert.equal(r.value.result.providerUsage.inputTokens, 369);
-  assert.equal(r.value.result.providerUsage.outputTokens, 36);
-  assert.equal(r.value.result.providerUsage.requests, 3);
-  assert.equal(r.value.result.providerUsage.estimatedUsdMicros, 16);
+  assert.equal(r.value.result.providerUsage.inputTokens, 246);
+  assert.equal(r.value.result.providerUsage.outputTokens, 24);
+  assert.equal(r.value.result.providerUsage.requests, 2);
+  assert.equal(r.value.result.providerUsage.estimatedUsdMicros, 11);
   assert.equal(r.value.result.providerUsage.billedUsdMicros, null);
-  assert.equal(calls.count, 3);
+  assert.equal(calls.count, 2);
   assert.deepEqual(r.value.balance, { available: 4, reserved: 0, committed: 1 });
   const replay = await json(handler, "start", start);
   assert.equal(replay.status,200);
   assert.equal(replay.value.jobId, r.value.jobId);
-  assert.equal(calls.count, 3);
+  assert.equal(calls.count, 2);
   // Crossing the actual five-minute quote boundary invalidates the old
   // start request even if the job already committed. The same idempotency
   // key can safely recover a fresh zero-cost quote and authoritative status.
@@ -117,13 +117,13 @@ test("authenticated exact revision, combined review, verified scores, atomic set
   assert.equal(recovered.value.status,"replay");
   assert.equal(recovered.value.jobId,r.value.jobId);
   assert.equal(recovered.value.jobStatus,"committed");
-  assert.equal(calls.count,3);
+  assert.equal(calls.count,2);
   const history = await json(handler, "status", { jobId: r.value.jobId });
   assert.equal(history.value.result.quality.score, 75);
   assert.equal((await json(handler, "status", { jobId: r.value.jobId }, owner)).status, 404);
   assert.equal((await json(handler, "cancel", { jobId: r.value.jobId }, owner)).status, 404);
   const metrics = (await db.prepare("SELECT input_tokens,output_tokens,billed_usd_micros FROM review_attempts").all()).results;
-  assert.deepEqual(metrics.map(m => ({...m})), [{ input_tokens:123,output_tokens:12,billed_usd_micros:null }, { input_tokens:123,output_tokens:12,billed_usd_micros:null }, { input_tokens:123,output_tokens:12,billed_usd_micros:null }]);
+  assert.deepEqual(metrics.map(m => ({...m})), [{ input_tokens:123,output_tokens:12,billed_usd_micros:null }, { input_tokens:123,output_tokens:12,billed_usd_micros:null }]);
   assert.equal((await db.prepare("SELECT count(*) n FROM publications").first()).n, 0);
 });
 for (const mode of ["bad-http", "wrong-model", "bad-evidence"]) {
@@ -230,7 +230,7 @@ test("in-flight cancel wins against late response; match is not dispatched", asy
   assert.deepEqual(result.balance,{available:5,reserved:0,committed:0});
 });
 
-test("historical v1 result remains byte-identical and readable; v3 has a distinct canonical quote", async () => {
+test("historical v1 result remains byte-identical and readable; v4 has a distinct canonical quote", async () => {
   const db=database(),input=await seed(db),calls={count:0};
   const handler=createReviewHandler(db,mocked(calls));
   const revision=await prepareReviewRevision(db,uid,input.target);
@@ -254,29 +254,31 @@ test("historical v1 result remains byte-identical and readable; v3 has a distinc
   assert.equal((await json(handler,"status",{jobId:v1Job.jobId},owner)).status,404);
   assert.equal(calls.count,0);
   // Version changed, so a new explicit quote is required and the old result
-  // must not masquerade as a cached v3 evaluation or be silently rescored.
-  assert.equal(SYSTEM_ONE_PROMPT,"editor-choice-v3");
+  // must not masquerade as a cached v4 evaluation or be silently rescored.
+  assert.equal(SYSTEM_ONE_PROMPT,"editor-choice-v4");
   assert.equal((await json(handler,"quote",input)).status,409);
   const next={...input,idempotencyKey:"synthetic-versioned-quote_0002"};
   const quote=(await json(handler,"quote",next)).value;assert.equal(quote.cost,1);
   assert.equal(calls.count,0);
   const newResult=(await json(handler,"start",{...next,quoteDigest:quote.quoteDigest,expiresAt:quote.expiresAt})).value;
-  assert.equal(newResult.status,"committed");assert.equal(newResult.result.promptVersion,"editor-choice-v3");
+  assert.equal(newResult.status,"committed");assert.equal(newResult.result.promptVersion,"editor-choice-v4");
   assert.equal(newResult.result.quality.score,75);assert.equal(calls.count,1);
   assert.notEqual(newResult.jobId,v1Job.jobId);
   assert.deepEqual(await db.prepare("SELECT * FROM review_results WHERE job_id=?").bind(v1Job.jobId).first(),before);
   assert.deepEqual((await json(handler,"status",{jobId:v1Job.jobId})).value.result,old);
   const both=(await json(handler,"history",{target:input.target})).value.items;
-  assert.equal(both.length,2);assert.deepEqual(new Set(both.map(x=>x.prompt)),new Set(["editor-choice-v1","editor-choice-v3"]));
+  assert.equal(both.length,2);assert.deepEqual(new Set(both.map(x=>x.prompt)),new Set(["editor-choice-v1","editor-choice-v4"]));
   assert.deepEqual(newResult.balance,{available:3,reserved:0,committed:2});
 });
 
-for(const fault of ["candidate-conflict","final-conflict","budget-third"])test("matched review failure "+fault+" refunds the single credit and never retries",async()=>{
-  const db=database(),input=await seed(db),calls={count:0};input.job={confirmed:true,text:"SQL",criteria:[{id:"sql",start:0,end:3,dimension:"mandatory_requirements"}]};
-  const provider=async(req,signal)=>{calls.count++;const response={model:HOSTED_REVIEW_MODEL,answers:Object.fromEntries(Object.keys(req.questions).map(k=>[k,{type:"choice",choice:k.startsWith("rating")?"r3":k.startsWith("decision")?"r3_b0":k.startsWith("absence")?"evidence_exists":"b0"}])),usage:{input_tokens:123,output_tokens:12}};
-    if(fault==="candidate-conflict"&&response.answers.candidate0)response.answers.candidate0.choice="uncertain";
-    if(fault==="final-conflict"&&response.answers.decision0)response.answers.decision0.choice="absent";
-    if(fault==="budget-third"&&response.answers.candidate0)await db.prepare("UPDATE review_provider_allowances SET reserved_calls=max_calls,reserved_tokens=max_tokens WHERE id=?").bind("three-call-fixture").run();
+for(const fault of ["joint-conflict","final-conflict","budget-third"])test("partitioned review failure "+fault+" refunds one credit and never retries",async()=>{
+  const db=database(),input=await seed(db),calls={count:0};
+  const call=operations(db,uid,origin,true,true);const {drafts:[sample]}=await call("workspace",{});await call("draft_save",{id:sample.id,revision:sample.revision,folderId:sample.folderId,name:"Long synthetic",design:sample.design,children:Array.from({length:40},(_,i)=>({id:"p"+i,type:"paragraph",text:"Built SQL reporting service "+i}))});input.target.revision=sample.revision+1;
+  input.job={confirmed:true,text:"SQL",criteria:[{id:"sql",start:0,end:3,dimension:"mandatory_requirements"}]};
+  const provider=async(req,signal)=>{calls.count++;const response={model:HOSTED_REVIEW_MODEL,answers:Object.fromEntries(Object.keys(req.questions).map(k=>[k,{type:"choice",choice:k.startsWith("rating")?"r3":k.startsWith("support")?"b0":Object.keys(req.questions[k].criteria).find(x=>/^r3b/.test(x))??"absent"}])),usage:{input_tokens:123,output_tokens:12}};
+    if(fault==="joint-conflict"&&response.answers.joint0_0)response.answers.joint0_0.choice="uncertain";
+    if(fault==="final-conflict"&&response.answers.final0)response.answers.final0.choice="absent";
+    if(fault==="budget-third"&&response.answers.joint0_0)await db.prepare("UPDATE review_provider_allowances SET reserved_calls=max_calls,reserved_tokens=max_tokens WHERE id=?").bind("three-call-fixture").run();
     return response;};
   const allowance={id:"three-call-fixture",maxCalls:3,maxInputTokens:192000};
   const handler=createReviewHandler(db,provider,allowance);const q=(await json(handler,"quote",input)).value;
@@ -291,4 +293,29 @@ test("one-call allowance serves quality-only but refuses a matched quote before 
   assert.equal((await json(handler,"quote",matched)).status,503);assert.equal(calls.count,0);
   const q=(await json(handler,"quote",input)).value;const r=await json(handler,"start",{...input,quoteDigest:q.quoteDigest,expiresAt:q.expiresAt});
   assert.equal(r.value.status,"committed");assert.equal(r.value.result.match,null);assert.equal(calls.count,1);assert.equal(r.value.balance.committed,1);
+});
+
+async function seedLarge(db,n=128,repeats=14) {
+ const input=await seed(db);const call=operations(db,uid,origin,true,true);const {drafts:[sample]}=await call("workspace",{});
+ await call("draft_save",{id:sample.id,revision:sample.revision,folderId:sample.folderId,name:"Long synthetic",design:sample.design,children:Array.from({length:n},(_,i)=>({id:"p"+i,type:"paragraph",text:"Visible technical task "+i+" "+"界é🚀".repeat(repeats)}))});input.target.revision=sample.revision+1;
+ const criteria=Array.from({length:32},(_,i)=>"Synthetic mandatory criterion "+i),text=criteria.join("\n");let start=0;input.job={confirmed:true,text,criteria:criteria.map((x,i)=>{const at=start;start+=x.length+1;return{id:"c"+i,start:at,end:at+x.length,dimension:"mandatory_requirements"};})};return input;
+}
+test("full eight-call review settles once after >120s simulated wall time, exact lease and metered attempts",async()=>{
+ const db=database(),input=await seedLarge(db),calls={count:0};const began=clockNow;
+ const provider=async req=>{calls.count++;const row=await db.prepare("SELECT lease_expires_at,status FROM review_jobs WHERE status='reserved'").first();assert.equal(row.lease_expires_at,began+180000);assert.ok(row.lease_expires_at>clockNow);clockNow+=16500;return {model:HOSTED_REVIEW_MODEL,answers:Object.fromEntries(Object.keys(req.questions).map(k=>[k,{type:"choice",choice:k.startsWith("rating")?"r3":k.startsWith("support")?"b0":Object.keys(req.questions[k].criteria).find(x=>/^r3b/.test(x))??"absent"}])),usage:{input_tokens:123,output_tokens:12}};};
+ const handler=createReviewHandler(db,provider,{id:"eight-call-fixture",maxCalls:8,maxInputTokens:512000});const q=await json(handler,"quote",input);assert.equal(q.status,200,JSON.stringify(q));
+ const r=await json(handler,"start",{...input,quoteDigest:q.value.quoteDigest,expiresAt:q.value.expiresAt});assert.equal(r.value.status,"committed",JSON.stringify(r));assert.equal(calls.count,8);assert.ok(clockNow-began>120000);assert.deepEqual(r.value.balance,{available:4,reserved:0,committed:1});assert.equal(r.value.result.providerUsage.requests,8);assert.equal((await db.prepare("SELECT COUNT(*) n FROM review_attempts").first()).n,8);assert.deepEqual({...await db.prepare("SELECT reserved_calls,reserved_tokens FROM review_provider_allowances").first()},{reserved_calls:8,reserved_tokens:512000});const replay=await json(handler,"quote",input);assert.equal(replay.value.cost,0);assert.equal(replay.value.jobId,r.value.jobId);assert.equal(calls.count,8);
+});
+test("oversized source prequote explicitly refuses without reserve, charge, or provider",async()=>{
+ const db=database(),input=await seedLarge(db,128,80),calls={count:0},handler=createReviewHandler(db,mocked(calls));const q=await json(handler,"quote",input);assert.equal(q.status,413,JSON.stringify(q));assert.deepEqual(q.value,{error:"REVIEW_INPUT_TOO_LARGE"});assert.equal(calls.count,0);assert.equal((await db.prepare("SELECT COUNT(*) n FROM review_jobs").first()).n,0);
+});
+test("partitioned review cancellation prevents next dispatch and refunds single credit",async()=>{
+ const db=database(),input=await seedLarge(db,40,1),calls={count:0};let entered,resume;const wait=new Promise(r=>resume=r),seen=new Promise(r=>entered=r);const base=mocked(calls);const handler=createReviewHandler(db,async(...args)=>{const r=await base(...args);if(calls.count===2){entered();await wait;}return r;});const q=await json(handler,"quote",input);const pending=json(handler,"start",{...input,quoteDigest:q.value.quoteDigest,expiresAt:q.value.expiresAt});await seen;const status=(await json(handler,"quote",input)).value;await json(handler,"cancel",{jobId:status.jobId});resume();const result=(await pending).value;assert.equal(result.status,"released");assert.equal(calls.count,2);assert.deepEqual(result.balance,{available:5,reserved:0,committed:0});
+});
+test("transport independently rejects oversized provider response",async()=>{
+ const transport=createJevTransport(fixtureKey,async()=>new Response("x".repeat(500001)));await assert.rejects(transport({model:HOSTED_REVIEW_MODEL,state:{blocks:[],items:[]},questions:{}},new AbortController().signal),/PROVIDER_UNAVAILABLE/);
+});
+
+test("elapsed lease before next partition prevents provider dispatch and refunds",async()=>{
+ const db=database(),input=await seedLarge(db,40,1),calls={count:0};const base=mocked(calls);const handler=createReviewHandler(db,async(...args)=>{const r=await base(...args);if(calls.count===2)clockNow+=181000;return r;});const q=await json(handler,"quote",input);const result=(await json(handler,"start",{...input,quoteDigest:q.value.quoteDigest,expiresAt:q.value.expiresAt})).value;assert.equal(result.status,"released");assert.equal(calls.count,2);assert.deepEqual(result.balance,{available:5,reserved:0,committed:0});
 });
