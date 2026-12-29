@@ -2,6 +2,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Checkbox,
 import { useId, useState } from "react";
 import { proposeReviewCriteria, reviewDimensions, type ReviewCriterion, type ReviewDimension, type ReviewLens } from "./hosted-review-api.ts";
 
+const MAX_CANDIDATES=128;
 export function useReviewLensSetup() {
   const [text,setText]=useState("");
   const [criteria,setCriteria]=useState<ReviewCriterion[]>([]);
@@ -11,7 +12,7 @@ export function useReviewLensSetup() {
     const next=proposeReviewCriteria(value);
     setText(value);setCriteria(next);
     setSelected(new Set(next.length<=32?next.map(c=>c.id):[]));
-    setExpanded(next.length>32?"criteria":"");
+    setExpanded(next.length>32&&next.length<=MAX_CANDIDATES?"criteria":"");
   }
   function choose(id:string,checked:boolean) {
     setSelected(prev=>{const next=new Set(prev);if(checked)next.add(id);else next.delete(id);return next});
@@ -21,16 +22,18 @@ export function useReviewLensSetup() {
   }
   const chosen=criteria.filter(c=>selected.has(c.id));
   const hasJob=!!text.trim();
-  const valid=!hasJob||(chosen.length>0&&chosen.length<=32);
+  const tooMany=criteria.length>MAX_CANDIDATES;
+  const valid=!hasJob||(!tooMany&&chosen.length>0&&chosen.length<=32);
   const job=():ReviewLens|undefined=>hasJob?{confirmed:true,text,criteria:chosen}:undefined;
-  return {text,criteria,selected,expanded,setExpanded,edit,choose,dimension,valid,job,hasJob};
+  return {text,criteria,selected,expanded,setExpanded,edit,choose,dimension,valid,job,hasJob,tooMany};
 }
 export function ReviewLensFields({setup,disabled=false}:{setup:ReturnType<typeof useReviewLensSetup>;disabled?:boolean}) {
   const id=useId();
   return <div className="job-review-fields">
     <Label htmlFor={id}>Job description (optional)</Label>
     <Textarea id={id} rows={4} maxLength={50000} placeholder="Paste a job description for a match score" disabled={disabled} value={setup.text} onChange={e=>setup.edit(e.currentTarget.value)}/>
-    {setup.hasJob&&<>
+    {setup.hasJob&&setup.tooMany&&<p role="status">Too many candidate lines. Shorten the job description to the relevant requirements and responsibilities.</p>}
+    {setup.hasJob&&!setup.tooMany&&<>
       <Accordion type="single" collapsible value={setup.expanded} onValueChange={setup.setExpanded}>
         <AccordionItem value="criteria">
           <AccordionTrigger>Job criteria · {setup.selected.size} selected</AccordionTrigger>

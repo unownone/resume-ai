@@ -8,7 +8,7 @@ import { ReviewLensFields, useReviewLensSetup } from "./ReviewLensFields.tsx";
 import { failureField } from "./api-contract.ts";
 import { validateReviewJob, parseReviewQuote, parseReviewUsage, type ReviewJob, type ReviewQuote, type ReviewRequest, type ReviewTransport, type ReviewUsage } from "./hosted-review-api.ts";
 
-type Run={request:ReviewRequest;quote?:ReviewQuote;jobId?:string;started?:boolean};
+type Run={request:ReviewRequest;quote?:ReviewQuote;jobId?:string;started?:boolean;preDispatchRejected?:boolean};
 const key=(owner:string,id:string)=>"resume-hosted-review:"+owner+":"+id;
 function restore(owner:string|null,id:string):Run|null{if(!owner)return null;try{const r=JSON.parse(sessionStorage.getItem(key(owner,id))??"null") as Run|null;return r?.request?.target.id===id&&r.request.consent===true&&typeof r.request.idempotencyKey==="string"?r:null;}catch{return null}}
 function keep(owner:string|null,id:string,run:Run|null){if(!owner)return;try{if(run)sessionStorage.setItem(key(owner,id),JSON.stringify(run));else sessionStorage.removeItem(key(owner,id));}catch{/* local session unavailable: active request still tracked in memory */}}
@@ -45,17 +45,27 @@ export function useHostedReview({draft,dirty,owner,transport,enabled,signIn,sele
  // A single deliberate review action authorizes both the exact quote and, only
  // if it fits the disclosed maximum, its first dispatch. Recovery is read-only.
  async function doQuote(source:Run,persist=false,dispatch=false){
- if(!transport||lock.current)return;lock.current=true;setBusy(true);setError("");try{
+ if(!transport||lock.current)return;lock.current=true;setBusy(true);setError("");let starting:Run|undefined;try{
  const q=parseReviewQuote(await transport("quote",source.request));if(!alive.current||activeKey.current!==source.request.idempotencyKey)return;
- const updated={...source,quote:q,...(q.jobId?{jobId:q.jobId,started:true}:{})};updateRun(updated,persist);setQuote(q);setDisabled(false);
+ const updated={...source,quote:q,...(q.jobId?{jobId:q.jobId,started:true,preDispatchRejected:false}:{})};updateRun(updated,persist);setQuote(q);setDisabled(false);
  if(q.jobId&&q.jobStatus){const status=await validateReviewJob(await transport("status",{jobId:q.jobId}),source.request);applyJob(status,updated);setTracking(status.status==="reserved");return}
- if(!dispatch||source.started){setError(source.started?"Reservation not confirmed. Check the same request again.":"Review not started.");return}
+ if(!dispatch||source.started){
+  if(source.preDispatchRejected&&q.status==="new"&&!q.jobId){updateRun({...updated,started:false,preDispatchRejected:false},true);setError("No reservation was created. Review again.");return}
+  setError(source.started?"Reservation not confirmed. Check the same request again.":"Review not started.");return
+ }
  if(q.expiresAt<=Date.now()){setNow(Date.now());setError("Quote expired before starting. Review again.");return}
  if(q.available<q.cost){setError("No review credits available.");return}
- const started={...updated,started:true};updateRun(started,true);setTracking(true);setUsage(null);
+ const started={...updated,started:true};starting=started;updateRun(started,true);setTracking(true);setUsage(null);
  const result=await validateReviewJob(await transport("start",{...started.request,quoteDigest:q.quoteDigest,expiresAt:q.expiresAt}),started.request);
  applyJob(result,started);
- }catch(e){fail(e);setTracking(false)}finally{lock.current=false;if(alive.current)setBusy(false)}
+ }catch(e){
+  // Only the server's precise pre-reservation rejection can arm an explicit
+  // same-key status check to allow a new review. Transport errors never can.
+  if(starting&&alive.current&&activeKey.current===starting.request.idempotencyKey&&
+     failureField(e,"status")===409&&e instanceof Error&&e.message==="QUOTE_EXPIRED_OR_CHANGED")
+    updateRun({...starting,preDispatchRejected:true},true);
+  fail(e);setTracking(false)
+ }finally{lock.current=false;if(alive.current)setBusy(false)}
  }
  function prepare(){
  if(!owner||!transport||!lens.valid||busy||lock.current||run)return;

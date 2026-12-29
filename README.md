@@ -80,7 +80,7 @@ The MCP and browser editor share the same structured draft operations. Agents ca
 
 - [General agent skill](skills/resume-ai/SKILL.md)
 - [Faithful import skill](skills/resume-ai-import/SKILL.md)
-- [Resume review skill](skills/resume-ai-review/SKILL.md): exact-revision quality and job-match evidence, offline BYOK confirmation and conditional hosted credits. The skill is available from this repository; the existing hosted evaluator remains disabled.
+- [Resume review skill](skills/resume-ai-review/SKILL.md): exact-revision quality and job-match evidence, optional job match and conditional hosted credits. The skill is available from this repository; the existing hosted evaluator remains disabled.
 - [MCP contract and authentication](docs/mcp.md)
 
 No resume data needs to pass through a separate skills registry. Once you authorize an external assistant, its own data-handling rules apply to the data you choose to give it.
@@ -165,11 +165,11 @@ Made with love by [ikr.one](https://ikr.one/).
 
 ### Candidate self-review backend (IKR-81, disabled)
 
-The approved working rubric measures general quality independently of an optional job description. It evaluates an exact visible editor revision. Export integrity remains unverified. The browser's local evidence checker remains available. Hosted scoring, automatic edits, publishing and employer ranking are outside this release. The next milestone is [independent validation and staging](docs/engineering/review-engine.md).
+The approved working rubric measures general quality independently of an optional job description. It evaluates an exact visible editor revision. Export integrity remains unverified. Hosted Jev is the only review path; it is gated until independently validated. Automatic edits, publishing and employer ranking are outside the review scope. The next milestone is [independent validation and staging](docs/engineering/review-engine.md).
 
 ### Private review inspector (IKR-83)
 
-Review opens the free local evidence checker. **Import local result** previews a user-selected BYOK JSON result in memory. Scores are self-reported. The preview does not save, upload or spend a credit. Navigation requires matching evidence on the saved revision. For job matches, independently confirm the original job description and criteria before navigating or saving privately. Only an explicit private save sends them for validation. Locked resumes remain read-only.
+Review opens the hosted Jev inspector. An optional job description adds a job-match score; leaving it blank requests résumé quality alone. The explicit Review action discloses data destination and the maximum credit cost (one verified review). Signed-in users have five free daily credits; guests have one free trial, subject to availability. The hosted service remains gated. Existing historical local results remain stored but are not presented as hosted reviews. No review edits or publishes the résumé.
 
 The owner approved the compact matched-import, evidence suggestion and separate proposed/declared tag designs. Matched imports, deterministic suggestions and [private skills and targets](docs/engineering/review-tags.md) are implemented. Approve or dismiss cited skills separately from **My targets**. Saving requires migration 0008. Open **Suggestions** on a current review to inspect up to two prompts. **View evidence** selects the exact cited passage. Dismissing a saved suggestion leaves the evidence, score and resume unchanged.
 

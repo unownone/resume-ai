@@ -8,7 +8,7 @@ import React, { lazy, Suspense, useState, useEffect, useRef, useSyncExternalStor
 import type { ReactNode } from "react";
 import type { User } from "firebase/auth";
 import type { FirebaseOptions } from "firebase/app";
-import { consentData, errorText, failureField, isWorkspace, jsonObject, previewData, requiredString, workspaceData } from "./api-contract.ts";
+import { consentData, errorText, failureField, isWorkspace, jsonObject, previewData, requiredString, reviewRequestPolicy, workspaceData } from "./api-contract.ts";
 import { workspaceResult } from "./workspace-actions.ts";
 import type { WorkspaceAction, WorkspaceArgs, WorkspaceResult } from "./workspace-actions.ts";
 
@@ -59,6 +59,7 @@ async function authOptions(raw: string): Promise<FirebaseOptions> {
 }
 async function api(path: string, body?: Record<string, unknown> | null, method = body ? "POST" : "GET", confirmation?: "CHECK_TRANSPORT_ONLY" | "RUN_SYNTHETIC_PROMO_ONLY", expiresAt?:number): Promise<unknown> {
   const headers = new Headers({ "Content-Type": "application/json" });
+  const policy=reviewRequestPolicy(path);
   const account = session;
   if (!dev && !account) {
     throw Object.assign(new Error("Please sign in again."), { status: 401 });
@@ -81,10 +82,10 @@ async function api(path: string, body?: Record<string, unknown> | null, method =
         throw Object.assign(new Error("No HTTP response"), { operatorReadFailed: true });
       }
     }
-    return fetch(path, { method, headers, ...(operator ? { redirect: "error" as const } : {}), body: body && JSON.stringify(body) });
+    return fetch(path, { method, headers, ...(policy.review ? {redirect:"error" as const,mode:"same-origin" as const,cache:"no-store" as const}:operator ? { redirect: "error" as const } : {}), body: body && JSON.stringify(body) });
   }
   let response = await request();
-  if (!operator && response.status === 401 && !dev && session === account) {
+  if (!operator && policy.allowAuthRefresh && response.status === 401 && !dev && session === account) {
     // The worker rejects unauthorized requests before the route runs.
     response = await request(true);
   }

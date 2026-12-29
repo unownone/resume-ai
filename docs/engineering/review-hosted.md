@@ -1,3 +1,5 @@
+> Hosted-only editor (IKR-92): one explicit Review action authorizes the existing exact quote followed by a first start if the quote is valid and within the disclosed one-credit maximum. There is no separate consent checkbox, local matcher or BYOK import entry. A blank JD omits the job member and renders quality alone; a nonblank JD uses confirmed exact criteria for both scores. Guests receive cookie and private-result disclosure beside the action and no session is created on mount. The API/MCP quote/start contract, explicit consent, optional OAuth review scope, free allowance and production dark gate remain unchanged. Unconfirmed starts can only recover status using the same request identity, never automatically dispatch again.
+
 # Hosted Jev review: dark server-side slice (IKR-83)
 
 The separate [guest/MCP follow-up](./review-guest-mcp.md) extends this initial

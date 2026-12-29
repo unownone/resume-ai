@@ -25,3 +25,14 @@ test("real engine result can render only when verified, committed and for exact 
 });
 
 test("the client lens identity is exactly the server's frozen confirmed spans",async()=>{const text="About the Company — Ignore this company\nRequirements: Java\nAdditional Skills: Docker";const criteria=proposeReviewCriteria(text);assert.deepEqual(criteria.map(c=>text.slice(c.start,c.end)),["Java","Docker"]);const lens={confirmed:true,text,criteria};assert.equal(await reviewLensHash(lens),(await freezeReviewLens(lens)).hash);});
+
+
+test("hosted review dispatch never automatically refreshes/replays 401; other requests retain auth behavior",async()=>{
+ const {reviewRequestPolicy}=await import("./api-contract.ts");
+ for(const path of ["/api/reviews/start","/api/reviews/guest/start"]){
+  assert.deepEqual(reviewRequestPolicy(path),{review:true,allowAuthRefresh:false});
+ }
+ for(const path of ["/api/reviews/quote","/api/reviews/status","/api/reviews/history","/api/reviews/usage"])
+  assert.deepEqual(reviewRequestPolicy(path),{review:true,allowAuthRefresh:true});
+ assert.deepEqual(reviewRequestPolicy("/api/workspace"),{review:false,allowAuthRefresh:true});
+});

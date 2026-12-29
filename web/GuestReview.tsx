@@ -3,10 +3,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ResumeDraft } from "../packages/domain/types.ts";
 import { ReviewLensFields, useReviewLensSetup } from "./ReviewLensFields.tsx";
 import { guestPost, guestQuote, guestRequest, guestUsage, parseGuestJob, type GuestJob, type GuestQuote, type GuestRequest } from "./guest-review-api.ts";
+import { failureField } from "./api-contract.ts";
 import { ReviewCreditReadout, ReviewReadout } from "./ReviewReadout.tsx";
 
 type Props={draft:ResumeDraft;dirty:boolean;selectBlock:(id:string)=>void;signIn?:()=>void};
-type Run={request:GuestRequest;quote:GuestQuote;started:boolean;signature:string};
+type Run={request:GuestRequest;quote:GuestQuote;started:boolean;signature:string;preDispatchRejected?:boolean};
 const messages:Record<string,string>={
  HOSTED_REVIEW_DISABLED:"Guest reviews are currently unavailable.",
  GUEST_TRIAL_RATE_LIMIT:"A trial has already been issued on this network today.",
@@ -33,7 +34,7 @@ export function GuestReview({draft,dirty,selectBlock,signIn}:Props){
  async function review(){
   if(run||lock.current||!lens.valid)return;
   lock.current=true;setBusy(true);setError("");
-  const token=++generation.current;
+  const token=++generation.current;let starting:Run|undefined;
   try{
    // Only this explicit user action creates the trial cookie, sends visible
    // material for a quote and (if valid) dispatches. Never auto-start/retry.
@@ -49,10 +50,16 @@ export function GuestReview({draft,dirty,selectBlock,signIn}:Props){
    if(q.jobId){settle(await parseGuestJob(await guestPost("status",{jobId:q.jobId}),request,q.jobId));return}
    if(q.expiresAt<=Date.now()){fail(Error("QUOTE_EXPIRED_OR_CHANGED"));return}
    if(q.available<q.cost){fail(Error("INSUFFICIENT_CREDITS"));return}
-   setRun({...source,started:true});
+   starting={...source,started:true};setRun(starting);
    const next=await parseGuestJob(await guestPost("start",{...request,expiresAt:q.expiresAt,quoteDigest:q.quoteDigest}),request,q.jobId);
    if(alive.current&&token===generation.current){if(next.status!=="reserved")generation.current++;settle(next);setError("")}
-  }catch(reason){if(token===generation.current)fail(reason)}
+  }catch(reason){
+   if(token===generation.current){
+    if(starting&&alive.current&&failureField(reason,"status")===409&&reason instanceof Error&&reason.message==="QUOTE_EXPIRED_OR_CHANGED")
+     setRun({...starting,preDispatchRejected:true});
+    fail(reason);
+   }
+  }
   finally{lock.current=false;if(alive.current)setBusy(false)}
  }
  // A lost response never authorizes a second dispatch. Look up the exact
@@ -63,7 +70,15 @@ export function GuestReview({draft,dirty,selectBlock,signIn}:Props){
   const token=generation.current;
   try{
    let id=job?.jobId??run.quote.jobId;
-   if(!id)id=guestQuote.parse(await guestPost("quote",run.request)).jobId;
+   if(!id){
+    const q=guestQuote.parse(await guestPost("quote",run.request));
+    if(!alive.current||token!==generation.current)return;
+    if(run.preDispatchRejected&&q.status==="new"&&!q.jobId){
+     setRun({...run,quote:q,started:false,preDispatchRejected:false});
+     setError("No reservation was created. Review again.");return;
+    }
+    id=q.jobId;
+   }
    if(!alive.current||token!==generation.current)return;
    if(!id){setError("Reservation not confirmed. Check again shortly.");return}
    const next=await parseGuestJob(await guestPost(cancel?"cancel":"status",{jobId:id}),run.request,id);

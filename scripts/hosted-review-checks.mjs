@@ -15,7 +15,7 @@ const evidence={blockId:node.id,start:0,end:node.text.length,quote:node.text};
 const browser=await chromium.launch({executablePath:process.env.CHROME,args:["--no-sandbox"]});
 try{
  const ctx=await browser.newContext({viewport:{width:1280,height:900},reducedMotion:"reduce"});
- let phase="disabled",calls=[],request=null,activeId="",starts=0;
+ let phase="disabled",calls=[],request=null,activeId="",starts=0,rejectedStarts=0;
  const feedback=new Map(),targets=new Map();const {blockId,start,end}=evidence,span={blockId,start,end};
  await ctx.route("**/api/reviews/**",async route=>{
   assert.equal(new URL(route.request().url()).origin,base.origin);assert.equal(route.request().method(),"POST");
@@ -48,7 +48,7 @@ try{
    if(phase==="reconnect"&&request){assert.equal(body.idempotencyKey,request.idempotencyKey);return reply({quoteDigest:hash,expiresAt:now()+120000,cost:0,available:4,status:"replay",jobId:activeId,jobStatus:"committed",resetAt:rst(),provider:"jev",model:"jev-1.16.0",rubric:"2.0.0-draft"})}
    request=body;return reply({quoteDigest:hash,expiresAt:phase==="expired"?now()-1:now()+120000,cost:1,available:phase==="insufficient"?0:5,status:"new",resetAt:rst(),provider:"jev",model:"jev-1.16.0",rubric:"2.0.0-draft"});
   }
-  if(action==="start"){starts++;assert.equal(body.idempotencyKey,request.idempotencyKey);assert.equal(body.quoteDigest,hash);assert(body.expiresAt>now());activeId="rj_00000000-0000-4000-8000-"+String(starts).padStart(12,"0");
+  if(action==="start"){assert.equal(body.idempotencyKey,request.idempotencyKey);assert.equal(body.quoteDigest,hash);assert(body.expiresAt>now());if(phase==="expired-start"){rejectedStarts++;return reply({error:"QUOTE_EXPIRED_OR_CHANGED"},409)}if(phase==="auth-start")return reply({error:"AUTH_REQUIRED"},401);if(phase==="redirect-start")return route.fulfill({status:307,headers:{location:base.origin+"/api/reviews/should-not-follow"}});starts++;activeId="rj_00000000-0000-4000-8000-"+String(starts).padStart(12,"0");
    if(phase==="disconnect")return route.abort("failed");
    return reply({jobId:activeId,status:"reserved",balance:{available:4,reserved:1,committed:0},resetAt:rst()})}
   assert.equal(body.jobId,activeId);
@@ -72,6 +72,8 @@ try{
  const review=()=>desktop.getByRole("button",{name:"Review · up to 1 credit",exact:true});
  await review().waitFor();assert.equal(calls.length,0);assert.equal(await desktop.getByRole("checkbox",{name:/I consent|I agree/}).count(),0);
  assert.equal(await desktop.getByRole("button",{name:/local evidence|import local|check evidence/i}).count(),0);
+ await desktop.getByRole("textbox",{name:"Job description (optional)"}).fill(Array.from({length:129},(_,i)=>"Requirement "+i).join("\n"));
+ await desktop.getByText(/Too many candidate lines/).waitFor();assert(await review().isDisabled());
  await desktop.getByRole("textbox",{name:"Job description (optional)"}).fill("   ");
  assert.equal(calls.length,0,"Opening and typing send no review data");
  await review().click();
@@ -81,6 +83,9 @@ try{
  await desktop.getByRole("button",{name:"Back to review"}).click();
  phase="expired";await review().click();await desktop.getByText("Quote expired before starting. Review again.").waitFor();assert.equal(starts,0);
  await desktop.getByRole("button",{name:"Back to review"}).click();
+ phase="expired-start";await review().click();await desktop.getByText(/quote changed or expired/i).waitFor();assert.equal(rejectedStarts,1);assert.equal(starts,0);
+ await desktop.getByRole("button",{name:"Check review status"}).click();await desktop.getByText("No reservation was created. Review again.").waitFor();
+ await desktop.getByRole("button",{name:"Back to review"}).click();assert.equal(rejectedStarts,1);
  phase="successful";await desktop.getByRole("button",{name:"Check credits"}).click();await desktop.getByText("5/5 credits left").waitFor();
  await review().click();await desktop.getByText("Hosted result",{exact:true}).waitFor();
  assert.equal(request.job,undefined,"Blank JD must omit the job member");assert.equal(starts,1);
@@ -121,19 +126,41 @@ try{
  phase="cancel";await review().click();await desktop.getByRole("button",{name:"Cancel review"}).click();await desktop.getByText(/Review released \(cancelled\)/).waitFor();assert.equal(await desktop.getByText("5/5 credits left").count(),1);
  await desktop.getByRole("button",{name:"New review"}).click();phase="disconnect";
  await review().click();await desktop.getByText(/Could not verify the review state/).waitFor();
- const previous=request.idempotencyKey;phase="reconnect";const priorStarts=starts;
+ const previous=request.idempotencyKey;phase="unconfirmed";const priorStarts=starts;
  await page.reload();await open.click();
- await desktop.getByRole("button",{name:"Check review status"}).click();await desktop.getByText("Hosted result",{exact:true}).waitFor();assert.equal(request.idempotencyKey,previous);assert.equal(starts,priorStarts);
+ await desktop.getByRole("button",{name:"Check review status"}).click();await desktop.getByText(/Reservation not confirmed/).waitFor();
+ assert.equal(await desktop.getByRole("button",{name:"Back to review"}).count(),0);assert.equal(await review().count(),0);assert.equal(starts,priorStarts);
+ phase="reconnect";await desktop.getByRole("button",{name:"Check review status"}).click();await desktop.getByText("Hosted result",{exact:true}).waitFor();assert.equal(request.idempotencyKey,previous);assert.equal(starts,priorStarts);
  assert.equal(await desktop.getByText("Cached review · no additional charge").count(),1);
  await desktop.getByRole("button",{name:"Close inspector"}).click();await desktop.waitFor({state:"hidden"});
  const bullet=page.getByRole("textbox",{name:"Bullet",exact:true}).first();await bullet.fill("Unsaved fictional edit.");
  await open.click();await desktop.getByText("Stale · previous revision",{exact:true}).waitFor();await desktop.getByRole("button",{name:"New review"}).click();
  const savedReview=desktop.getByRole("button",{name:/Review saved r.*up to 1 credit/});assert(await savedReview.isEnabled());await desktop.getByText(/unsaved edits are not included/).waitFor();
  await desktop.getByRole("button",{name:"Close inspector"}).click();
- const guest=await browser.newContext({viewport:{width:390,height:900}});const guestPage=await guest.newPage();let guestCalls=[];let guestEnabled=false;await guest.route("**/api/reviews/guest/**",async r=>{const action=new URL(r.request().url()).pathname.split("/").at(-1);guestCalls.push({action,body:r.request().postDataJSON()});if(!guestEnabled)return r.fulfill({status:503,json:{error:"HOSTED_REVIEW_DISABLED"}});if(action==="session")return r.fulfill({json:{balance:{available:1,reserved:0,committed:0},trialLimit:1,resetAt:null}});if(action==="quote")return r.fulfill({json:{cost:1,available:1,resetAt:null,provider:"jev",model:"jev-1.16.0",rubric:"2.0.0-draft",status:"new",quoteDigest:hash,expiresAt:now()+120000}});if(action==="start")return r.fulfill({json:{jobId:"rj_00000000-0000-4000-8000-000000000001",status:"reserved",balance:{available:0,reserved:1,committed:0},resetAt:null}});if(action==="cancel")return r.fulfill({json:{jobId:"rj_00000000-0000-4000-8000-000000000001",status:"released",balance:{available:1,reserved:0,committed:0},resetAt:null}});throw Error("Unexpected guest action "+action)});
+ const guest=await browser.newContext({viewport:{width:390,height:900}});const guestPage=await guest.newPage();let guestCalls=[];let guestEnabled=false,guestMode="normal";await guest.route("**/api/reviews/guest/**",async r=>{const action=new URL(r.request().url()).pathname.split("/").at(-1);guestCalls.push({action,body:r.request().postDataJSON()});if(!guestEnabled)return r.fulfill({status:503,json:{error:"HOSTED_REVIEW_DISABLED"}});if(action==="session")return r.fulfill({json:{balance:{available:1,reserved:0,committed:0},trialLimit:1,resetAt:null}});if(action==="quote")return r.fulfill({json:{cost:1,available:1,resetAt:null,provider:"jev",model:"jev-1.16.0",rubric:"2.0.0-draft",status:"new",quoteDigest:hash,expiresAt:now()+120000}});if(action==="start"){if(guestMode==="expired")return r.fulfill({status:409,json:{error:"QUOTE_EXPIRED_OR_CHANGED"}});if(guestMode==="lost")return r.abort("failed");return r.fulfill({json:{jobId:"rj_00000000-0000-4000-8000-000000000001",status:"reserved",balance:{available:0,reserved:1,committed:0},resetAt:null}})};if(action==="cancel")return r.fulfill({json:{jobId:"rj_00000000-0000-4000-8000-000000000001",status:"released",balance:{available:1,reserved:0,committed:0},resetAt:null}});throw Error("Unexpected guest action "+action)});
  await guestPage.goto(new URL("/resumes/new?guest-test",base).href);const create=guestPage.getByRole("dialog",{name:"New draft"});await create.getByRole("textbox",{name:"Name"}).fill("Fictional guest");await create.getByRole("button",{name:"Create draft"}).click();await guestPage.getByRole("button",{name:"Review",exact:true}).click();const mobile=guestPage.getByRole("dialog",{name:"Resume review"});const guestReview=mobile.getByRole("button",{name:"Review · free trial",exact:true});await guestReview.waitFor();await mobile.getByText(/30-day trial cookie/).waitFor();
  assert.equal(await mobile.getByRole("checkbox",{name:/I agree|I consent/}).count(),0);assert.equal(guestCalls.length,0);
  await guestReview.click();await mobile.getByText(/Guest reviews are currently unavailable/).waitFor();assert.deepEqual(guestCalls.map(x=>x.action),["session"]);assert.equal(guestCalls[0].body.consent,true);await capture("guest-trial-disabled-after-action",guestPage);
  guestEnabled=true;await guestReview.click();await mobile.getByRole("button",{name:"Cancel review"}).waitFor();assert.deepEqual(guestCalls.map(x=>x.action),["session","session","quote","start"]);assert.equal(guestCalls[2].body.job,undefined);assert.equal(guestCalls[2].body.idempotencyKey,guestCalls[3].body.idempotencyKey);assert.equal(guestCalls[1].body.consent,true);await mobile.getByRole("button",{name:"Cancel review"}).click();await mobile.getByRole("group",{name:"Resume quality"}).getByText("Trial released",{exact:true}).waitFor();assert.equal(await mobile.getByRole("group",{name:"Job match"}).count(),0);assert.deepEqual(guestCalls.map(x=>x.action),["session","session","quote","start","cancel"]);await capture("guest-trial-released",guestPage);
+ await mobile.getByRole("button",{name:"New review",exact:true}).click();guestMode="expired";
+ await guestReview.click();await mobile.getByText(/quote changed or expired before starting/i).waitFor();
+ await mobile.getByRole("button",{name:"Check review status",exact:true}).click();await mobile.getByText("No reservation was created. Review again.").waitFor();
+ await mobile.getByRole("button",{name:"Back to review",exact:true}).click();guestMode="lost";
+ await guestReview.click();await mobile.getByText(/Could not verify the review/).waitFor();
+ const guestStarts=guestCalls.filter(c=>c.action==="start").length;await mobile.getByRole("button",{name:"Check review status",exact:true}).click();await mobile.getByText(/Reservation not confirmed/).waitFor();
+ assert.equal(await guestReview.count(),0);assert.equal(await mobile.getByRole("button",{name:"Back to review",exact:true}).count(),0);assert.equal(guestCalls.filter(c=>c.action==="start").length,guestStarts);
+
+ for(const scenario of ["auth-start","redirect-start"]){
+  phase=scenario;const transportPage=await ctx.newPage();transportPage.setDefaultTimeout(90000);
+  const before=calls.length;await transportPage.goto(new URL("/resumes/"+draft.id,base).href,{waitUntil:"domcontentloaded",timeout:90000});
+  await transportPage.getByRole("button",{name:"Review",exact:true}).click();
+  const panel=transportPage.getByRole("complementary",{name:"Resume review"});
+  await panel.getByRole("button",{name:"Review · up to 1 credit",exact:true}).click();
+  await panel.getByRole("alert").waitFor();
+  assert.deepEqual(calls.slice(before).filter(c=>["quote","start","should-not-follow"].includes(c.action)).map(c=>c.action),["quote","start"]);
+  assert.equal(await panel.getByRole("button",{name:"Check review status",exact:true}).count(),1);
+  assert.equal(await panel.getByRole("button",{name:"Back to review",exact:true}).count(),0);
+  await transportPage.close();
+ }
  console.log("Hosted UI synthetic browser: explicit one-click consent, disabled gate, quote/start, quality-only and two verified scores, credit dial, phone bounds, cancel, reconnect without duplicate start, guest gate passed.");
 }finally{await browser.close()}

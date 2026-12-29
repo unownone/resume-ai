@@ -7,9 +7,10 @@ const origin=new URL(process.env.BASE_URL);
 assert(["127.0.0.1","localhost","[::1]"].includes(origin.hostname));
 const browser=await chromium.launch({executablePath:process.env.CHROME,args:["--no-sandbox"]});
 try{
- const response=await fetch(new URL("/api/workspace",origin),{method:"POST",headers:{Authorization:"Bearer dev","Content-Type":"application/json",Origin:origin.origin},body:"{}"});assert(response.ok);
- const draft=(await response.json()).drafts[0];assert(draft);
- for(const guest of [true,false]){
+ const built=process.env.RESUME_BUILT_UI==="1";
+ let draft;
+ if(!built){const response=await fetch(new URL("/api/workspace",origin),{method:"POST",headers:{Authorization:"Bearer dev","Content-Type":"application/json",Origin:origin.origin},body:"{}"});assert(response.ok);draft=(await response.json()).drafts[0];assert(draft)}
+ for(const guest of built?[true]:[true,false]){
   const page=await browser.newPage({viewport:{width:390,height:900}});
   page.setDefaultTimeout(90000);const calls=[];
   await page.route("**/api/reviews/**",r=>{calls.push(r.request().url());return r.abort()});
@@ -31,5 +32,5 @@ try{
   assert.deepEqual(calls,[],"No source data or cookie request before review action");
   await page.close();
  }
- console.log("Hosted-only product paths: guest and account, no local import/checker or pre-action network.");
+ console.log("Hosted-only product paths: "+(built?"production-built guest":"dev fixture guest and account")+", no local import/checker or pre-action network.");
 }finally{await browser.close()}
