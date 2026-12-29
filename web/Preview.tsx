@@ -393,7 +393,7 @@ function Block({ row, selected, headingSelected, onSelect, reading = false, noCo
   );
 }
 
-export function appendMeasuredInline(element: HTMLElement, runs: readonly RichTextRun[]) {
+function appendMeasuredInline(element: HTMLElement, runs: readonly RichTextRun[]) {
   const doc = element.ownerDocument;
   for (const { href, runs: group } of inlineGroups(runs)) {
     const anchor = href ? doc.createElement("a") : null;
@@ -1325,13 +1325,4 @@ export default function Preview({
       )}
     </div>
   );
-}
-
-// Reuse the template's typography for continuous writing, including empty slots.
-// The paginated preview remains the authority for positioning and page breaks.
-export function writingRows(draft:ResumeDraft){
- function slots(nodes:ResumeNode[]):ResumeNode[]{
-  return nodes.map(n=>({...n,...(!n.text.trim()&&n.type!=="list"?{text:"…",richText:undefined}:{}),children:n.children&&slots(n.children)}))
- }
- return new Map(rowsFor(slots(draft.children),{...defaultDesign,...draft.design},false,false).map(row=>[row.id,row]));
 }

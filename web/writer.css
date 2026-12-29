@@ -153,3 +153,15 @@
     opacity: 0.8;
   }
 }
+.write-row[data-kind="role"] .write-line {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+.shell .writer .write-page input.writing-dates {
+  width: 100%;
+}
+@container (max-width:680px) {
+  .write-row[data-kind="role"] .write-line {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

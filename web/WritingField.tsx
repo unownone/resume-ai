@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import type { ResumeNode, InlineMark } from "../packages/domain/types.ts";
 import { richTextForNode } from "../packages/domain/rich-text.ts";
-import { appendMeasuredInline } from "./Preview.tsx";
+
 import { itemLabel } from "./editor-tree.ts";
 
 export function offsets(el: HTMLElement) {
@@ -42,7 +42,26 @@ export function WritingField({
     if (composition.current) return;
     const range = offsets(el);
     el.replaceChildren();
-    appendMeasuredInline(el, runs);
+    // The editing surface never creates navigable anchors or parses user HTML.
+    for (const run of runs) {
+      const span = document.createElement("span");
+      span.textContent = run.text;
+      if (run.bold) span.style.fontWeight = "bold";
+      if (run.italic) span.style.fontStyle = "italic";
+      span.style.textDecorationLine = [
+        run.underline || run.href ? "underline" : "",
+        run.strike ? "line-through" : "",
+      ]
+        .join(" ")
+        .trim();
+      if (run.color) span.style.color = run.color;
+      if (run.sizePt) span.style.fontSize = run.sizePt + "pt";
+      if (run.spacePt) {
+        span.style.display = "inline-block";
+        span.style.width = run.spacePt + "pt";
+      }
+      el.append(span);
+    }
     if (!range) return;
     const locate = (pos: number): [Node, number] => {
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);

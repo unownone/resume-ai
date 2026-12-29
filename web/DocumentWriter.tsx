@@ -18,7 +18,7 @@ import {
   allowedEditorChildren,
 } from "./editor-tree.ts";
 import { field } from "./workspace-content.ts";
-import { writingRows } from "./Preview.tsx";
+import { compose } from "./Preview.tsx";
 import { WritingField, offsets } from "./WritingField.tsx";
 import { decorate, replaceText, relocate, putRuns } from "./document-edit.ts";
 import "./writer.css";
@@ -54,7 +54,25 @@ export function DocumentWriter({
     [outline, setOutline] = useState(false);
   const [selection, setSelection] = useState(false);
   const drag = useRef("");
-  const rows = writingRows(draft);
+  // Give empty slots their real template typography without storing placeholders.
+  function slots(nodes: ResumeNode[]): ResumeNode[] {
+    return nodes.map((n) => ({
+      ...n,
+      ...(!n.text.trim() && n.type !== "list"
+        ? { text: "…", richText: undefined }
+        : {}),
+      children: n.children && slots(n.children),
+    }));
+  }
+  const rows = new Map(
+    compose(slots(draft.children), draft.design)
+      .groups.flatMap((group) =>
+        group.flatMap((row) =>
+          row.inlineHeading ? [row, row.inlineHeading] : [row],
+        ),
+      )
+      .map((row) => [row.id, row]),
+  );
   const all = walkNodes(draft.children);
   const get = (d: ResumeDraft, id: string) => nodePath(d.children, id).at(-1)!;
   function mark(m: InlineMark) {
