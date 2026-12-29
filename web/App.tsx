@@ -42,6 +42,7 @@ import { publishedTemplate, publishedTemplates } from "../packages/templates/pub
 import { editorPresetFamilies } from "../packages/templates/editor-presets.ts";
 import { TemplateCatalog } from "../src/components/TemplateCatalog.tsx";
 import "../src/styles/templates.css";
+import { KnowledgeWorkspace } from "./KnowledgeWorkspace.tsx";
 import Logo from "./Logo.tsx";
 type WorkspaceProps = {
   state: Workspace;
@@ -1526,8 +1527,24 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         />
       </motion.main>;
     }
-    const resumes = page === "Resumes" || page === "Editor",
-      knowledge = page === "Knowledge base";
+    if (page === "Knowledge base") {
+      return (
+        <motion.main key="knowledge-base" ref={mainRef} tabIndex={-1} className="manage kg-manage" initial={false}>
+          <DestinyPortalProvider value={shell ?? undefined}>
+            <KnowledgeWorkspace
+              facts={facts}
+              edges={state.edges ?? []}
+              drafts={drafts}
+              call={call}
+              busy={busy}
+              onToast={toast}
+              onOpenDraft={(d) => open(d)}
+            />
+          </DestinyPortalProvider>
+        </motion.main>
+      );
+    }
+    const resumes = page === "Resumes" || page === "Editor";
     const visible = items.filter((d) => matches(d.name));
     const endpoint = location.origin + "/mcp";
     const body = (
@@ -1571,12 +1588,6 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               </Button>}
             </>
           )}
-          {knowledge && (
-            <Button variant="default" className="primary" onClick={() => show("Save fact")}>
-              <Plus size={16} />
-              New fact
-            </Button>
-          )}
           {page === "Templates" && canManagePrivateTemplates && (
             <Button
               variant="default"
@@ -1593,15 +1604,13 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         {resumes && <DashboardDropZone empty={items.length===0} onBlank={folder?createDraft:undefined}/>}
         {resumes && !items.length && <AiStart copy={copy} />}
         {resumes && allFolders && items.length>0 && <section className="workspace-folder-tiles" aria-label="Folders"><h3>Folders</h3><div>{folders.map(f=><Button key={f.id} variant="outline" className="workspace-folder-card" onClick={()=>go("Resumes",f.id)}><Folder size={20}/><span><strong>{f.name}</strong><small>{drafts.filter(d=>d.folderId===f.id).length} resumes</small></span><ChevronRight size={16}/></Button>)}</div></section>}
-        {(resumes && items.length>0 || knowledge) && (
+        {resumes && items.length>0 && (
           <Label className="search">
             <Search size={18} />
             <Input
               type="search"
               aria-label="Search"
-              placeholder={
-                resumes ? allFolders ? "Search resumes" : "Search this folder" : "Search facts and categories"
-              }
+              placeholder={allFolders ? "Search resumes" : "Search this folder"}
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
@@ -1655,35 +1664,6 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 </div>
               </motion.div>
             ))}
-          </>
-        )}
-        {knowledge && (
-          <>
-            <p className="muted">Private notes you can reuse in any draft.</p>
-            {facts
-              .filter((f) => matches(factSearchText(f)))
-              .map((f) => (
-                <div className="entry stack" key={f.id}>
-                  <div className="row between">
-                    <strong>{f.category}</strong>
-                    <div className="row">
-                      <Button
-                        variant="link"
-                        className="link"
-                        onClick={() => show("Save fact", { item: f })}
-                      >
-                        Edit fact
-                      </Button>
-                      <Icon
-                        icon={Trash2}
-                        label="Remove fact"
-                        onClick={() => remove("facts", f)}
-                      />
-                    </div>
-                  </div>
-                  <p>{f.text}</p>
-                </div>
-              ))}
           </>
         )}
         {page === "Templates" && <DestinyPortalProvider value={shell??undefined}><PrivateTemplateLibrary
