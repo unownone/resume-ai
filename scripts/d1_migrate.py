@@ -45,12 +45,18 @@ def statements(sql):
 def verify_new(sql):
     # New migrations are idempotent additions only. Complex changes, backfills,
     # trigger creation and ALTERs need a reviewed operator migration, not auto-deploy.
-    for statement in statements(sql):
+    parsed = list(statements(sql))
+    if not parsed:
+        raise ValueError("Empty automated migration")
+    for statement in parsed:
         tokens = normalize(statement)
+        identifiers = {t.strip(chr(34) + chr(39) + chr(96) + '[]').lower() for t in tokens}
+        if identifiers & {"review_calibration_runs", "d1_migrations"}:
+            raise ValueError("Reserved schema object")
         allowed = tokens[:5] == ("create", "table", "if", "not", "exists")
         allowed |= tokens[:5] == ("create", "index", "if", "not", "exists")
         allowed |= tokens[:6] == ("create", "unique", "index", "if", "not", "exists")
-        if not allowed or any(t in tokens for t in ("select", "pragma", "attach", "detach", "drop", "alter", "insert", "update", "delete", "replace", "trigger", "review_calibration_runs")):
+        if not allowed or any(t in tokens for t in ("select", "pragma", "attach", "detach", "drop", "alter", "insert", "update", "delete", "replace", "trigger", "review_calibration_runs", "d1_migrations")):
             raise ValueError("Unsafe or non-idempotent automated migration")
 
 
@@ -76,8 +82,15 @@ def migration_paths(root=ROOT):
 
 def expected_schema(paths):
     with sqlite3.connect(":memory:") as db:
+        before = set()
         for path in paths:
             db.executescript(path.read_text())
+            after = {(kind,name) for kind,name,sql in db.execute(QUERY)}
+            if any(name.lower() in {"review_calibration_runs", "d1_migrations"} for _,name in after):
+                raise ValueError("Reserved schema object in regular migration")
+            if not after - before:
+                raise ValueError(f"No new schema objects: {path.name}")
+            before = after
         return {(kind,name):normalize(sql) for kind,name,sql in db.execute(QUERY)}
 
 
@@ -90,6 +103,13 @@ def compare(rows, expected, target, require_complete):
             raise ValueError(f"Schema drift: {key[0]} {key[1]}")
         if key not in actual and require_complete:
             raise ValueError(f"Missing migration object: {key[0]} {key[1]}")
+
+
+def verify_ledger(ledger, paths):
+    names = [row["name"] for row in ledger]
+    if names != [path.name for path in paths[:len(names)]] or len(names) > len(paths):
+        raise ValueError("D1 migration ledger is not a canonical prefix")
+    return len(names)
 
 
 def target_config(target, root=ROOT):
@@ -132,13 +152,17 @@ def main():
     if not args.apply:
         print(f"{args.target}: {len(paths)} migration files, {len(expected)} objects; no remote access")
         return
-    compare(read_remote(config,QUERY),expected,args.target,False)
+    existing = read_remote(config, QUERY)
+    compare(existing, expected, args.target, False)
+    if any(r["type"] == "table" and r["name"] == "d1_migrations" for r in existing):
+        applied = verify_ledger(read_remote(config,"SELECT name FROM d1_migrations ORDER BY id"), paths)
+        compare(existing, expected_schema(paths[:applied]), args.target, True)
     # Native Wrangler records each idempotent migration atomically. Previously
     # hand-applied objects are accepted only after matching canonical DDL.
     wrangler(config,["migrations","apply"])
     compare(read_remote(config,QUERY),expected,args.target,True)
     ledger = read_remote(config,"SELECT name FROM d1_migrations ORDER BY id")
-    if [row["name"] for row in ledger] != [path.name for path in paths]:
+    if verify_ledger(ledger, paths) != len(paths):
         raise ValueError("D1 migration ledger unexpected or incomplete")
     print(f"{args.target}: all {len(paths)} migrations and {len(expected)} schema objects verified")
 
