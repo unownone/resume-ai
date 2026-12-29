@@ -393,6 +393,20 @@ function Root() {
       // Start in the original click gesture so Google can open its popup.
       void auth.login();
     }
+    function signInToReview(draft: ResumeDraft) {
+      // Direct popup in the user gesture, no guest data sent or stored.
+      // Keep the editor mounted after authentication; only the subsequent
+      // explicit "Save draft to review" transfers its exact current body.
+      if (user) {
+        if (saveIntent && !transferError) return;
+        setDirectSignIn(false);setStayGuest(true);setTransferError("");
+        setSaveIntent(draft);setShowLogin(false);
+        return;
+      }
+      if (!auth || loginPending) return;
+      setDirectSignIn(true);setSaveIntent(undefined);setStayGuest(true);setShowLogin(false);
+      void auth.login(true);
+    }
     const transferring = Boolean(user && saveIntent && !transferError);
     const dismiss = () => {
       if (transferring || loginPending) return;
@@ -404,7 +418,7 @@ function Root() {
 
       <App owner={null} state={guestData} call={guestCall}
         user={{ uid: "guest", name: "Guest", email: null }}
-        guest={{ save: beginSave, signIn: signInFromGuest, signInReady: Boolean(auth || user),
+        guest={{ save: beginSave, signIn: signInFromGuest, review: signInToReview, reviewSignedIn:!!user, reviewSaving:transferring, signInReady: Boolean(auth || user),
           signInPending: loginPending, signInError: directSignIn ? loginError || error
             : !auth && error ? "Sign-in is unavailable. You can still edit as a guest." : undefined }} />
       {showLogin && <GuestSignInDialog close={dismiss}>

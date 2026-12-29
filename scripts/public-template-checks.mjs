@@ -4,11 +4,12 @@ import {createHash} from "node:crypto";
 import {mkdirSync,readFileSync} from "node:fs";
 import {join} from "node:path";
 import {chromium} from "playwright-core";
+import {assertCompactTemplateCards} from "./compact-template-card-assertions.mjs";
 import {publishedTemplates} from "../packages/templates/published-catalog.ts";
-import {filterPublicTemplates} from "../packages/templates/public-catalog.ts";
+import {editorPresetFamilies,filterEditorPresetFamilies} from "../packages/templates/editor-presets.ts";
 const origin=new URL(process.env.BASE_URL);
 assert(["127.0.0.1","localhost","[::1]"].includes(origin.hostname));
-const templates=publishedTemplates();
+const templates=publishedTemplates(),families=editorPresetFamilies(templates);
 assert(templates.length>0,"Release must have at least one independently verified public template");
 const browser=await chromium.launch({executablePath:process.env.CHROME,args:["--no-sandbox"]});
 const screenDir=process.env.TEMPLATE_SCREENSHOT_DIR;
@@ -26,7 +27,15 @@ try{
  assert.equal(canonical.status(),308);
  const html=await page.request.get(url("/templates/"));
  assert.equal(html.status(),200);
- assert.match(await html.text(),/<h1>Find a resume that fits\.<\/h1>/u,"Public index should render content without JS");
+ assert.match(await html.text(),/<h1[^>]*>Templates<\/h1>/u,"Public index should render content without JS");
+ const privateRoute=await page.request.get(url("/resumes/templates"));
+ assert.equal(privateRoute.headers()["x-robots-tag"],"noindex");
+ assert.match(privateRoute.headers()["cache-control"],/no-store/u);
+ assert(!((await sitemapText()).includes("/resumes/templates")));
+ async function sitemapText(){return (await page.request.get(url("/sitemap.xml"))).text();}
+ const staticContext=await browser.newContext({javaScriptEnabled:false,viewport:{width:1440,height:1000}});
+ await staticContext.route("**/*",route=>new URL(route.request().url()).origin===origin.origin?route.continue():route.abort());
+ try{const staticPage=await staticContext.newPage();await staticPage.goto(url("/templates/"));await staticPage.locator(".public-workspace-header").waitFor();assert.equal(await staticPage.locator(".tpl-card").count(),templates.length);assert.equal(await staticPage.getByRole("link",{name:"My templates",exact:true}).first().getAttribute("href"),"/resumes/templates");await staticPage.goto(url("/learn/"));await staticPage.getByRole("heading",{name:"Learn",exact:true}).waitFor();assert.equal(await staticPage.locator(".public-workspace-rail [aria-current=page]").getAttribute("href"),"/learn/");}finally{await staticContext.close();}
  assert.match(await html.text(),/rel="canonical" href="https:\/\/resumes\.ikr\.one\/templates\/"/u);
  const missing=await page.request.get(url("/templates/missing-template/"));assert.equal(missing.status(),404);
  assert.match(missing.headers()["x-robots-tag"],/noindex/u);
@@ -51,28 +60,72 @@ try{
   await page.locator(".tpl-card").first().waitFor();
   await page.waitForFunction(()=>[...document.querySelectorAll(".tpl-thumbnail")].filter(i=>i.getBoundingClientRect().top<innerHeight).every(i=>i.complete&&i.naturalWidth>0));
   assert.equal(await page.locator(".tpl-card").count(),templates.length);
-  if(screenDir)await page.screenshot({path:join(screenDir,"gallery-"+width+".png")});
+  console.log("Public light compact cards",await assertCompactTemplateCards(page));
+  if(screenDir)await page.screenshot({timeout:90000,path:join(screenDir,"gallery-"+width+".png")});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth&&document.documentElement.scrollWidth<=innerWidth),"No horizontal overflow");
   const search=page.getByRole("searchbox",{name:"Search templates"});
   await search.fill(t.title);
-  await page.waitForFunction(count=>document.querySelectorAll(".tpl-card").length===count,filterPublicTemplates(templates,t.title,[]).length);
+  await page.waitForFunction(count=>document.querySelectorAll(".tpl-card").length===count,filterEditorPresetFamilies(families,t.title,[],true).length);
   await search.fill("not-a-real-template-zzzz");
   await page.getByText("No templates found",{exact:true}).waitFor();
   await page.getByRole("button",{name:"Clear search and filters",exact:true}).click();
-  if(width<650){
+  {
     await page.getByRole("button",{name:"Filters",exact:true}).click();
     const sheet=page.getByRole("dialog",{name:"Filter templates"});
     await sheet.waitFor();await sheet.getByText(t.types[0],{exact:true}).click();
-    const filtered=filterPublicTemplates(templates,"",[t.types[0]]).length;
-    await sheet.getByRole("button",{name:"Show "+filtered+(filtered===1?" template":" templates")}).click();
+    const filtered=filterEditorPresetFamilies(families,"",[t.types[0]],true).length;
+    await sheet.getByRole("button",{name:"Show "+filtered+" templates"}).click();
     await page.locator(".tpl-chips").waitFor();
     assert.equal(await page.locator(".tpl-card").count(),filtered);
     await page.getByRole("button",{name:"Remove "+t.types[0]+" filter",exact:true}).click();
   }
-  await page.getByRole("link",{name:"Preview "+t.title,exact:true}).click();
+  await page.getByRole("button",{name:"Editor presets",exact:true}).click();
+  assert.equal(await page.locator(".tpl-card").count(),families.length);
+  assert.match(await page.locator(".tpl-count").innerText(),/127 presets total/u);
+  assert.equal(await page.locator(".tpl-format-chips").count(),0,"Editor presets must not claim verified files");
+  console.log("Public preset compact cards",await assertCompactTemplateCards(page,{presets:true}));
+  const variantCard=page.getByRole("button",{name:/^Browse .+ variants$/u}).first();await variantCard.focus();await page.keyboard.press("Enter");
+  const variants=page.getByRole("dialog",{name:/variants/});
+  await variants.waitFor();
+  assert.equal(await variants.locator(".tpl-variant-row").count(),families[0].variants.length);
+  await page.keyboard.press("Escape");await variants.waitFor({state:"hidden"});
+  if(screenDir&&width===1440)await page.screenshot({timeout:90000,path:join(screenDir,"presets-"+width+".png")});
+  await page.getByRole("button",{name:"Verified downloads",exact:true}).click();
+  if(width===1440){
+    const rail=page.locator(".public-workspace-rail"); const firstWidth=await rail.evaluate(el=>el.getBoundingClientRect().width);
+    assert.equal(firstWidth,208);
+    await page.getByRole("button",{name:"Collapse sidebar",exact:true}).click();
+    assert.equal(await rail.evaluate(el=>el.getBoundingClientRect().width),56);
+    await page.getByRole("button",{name:"Browse folders",exact:true}).click();
+    await page.getByRole("dialog").waitFor();
+    await page.keyboard.press("Escape");await page.getByRole("dialog").waitFor({state:"hidden"});
+    assert.equal(await rail.evaluate(el=>el.getBoundingClientRect().width),56);
+    await page.getByRole("button",{name:"Expand sidebar",exact:true}).click();
+    assert.equal(await rail.evaluate(el=>el.getBoundingClientRect().width),208);
+  }else{
+    await page.getByRole("button",{name:"Open navigation",exact:true}).click();
+    const nav=page.getByRole("dialog");await nav.waitFor();assert.equal(await nav.getByRole("link",{name:"Learn",exact:true}).getAttribute("href"),"/learn/");
+    if(screenDir&&width===390)await page.screenshot({timeout:90000,path:join(screenDir,"menu-"+width+".png")});
+    await page.keyboard.press("Escape");await nav.waitFor({state:"hidden"});
+  }
+  await page.getByRole("button",{name:"Toggle color theme",exact:true}).click();
+  assert(await page.evaluate(()=>document.documentElement.classList.contains("dark")));
+  console.log("Public dark compact cards",await assertCompactTemplateCards(page));
+  if(screenDir)await page.screenshot({timeout:90000,path:join(screenDir,"gallery-dark-"+width+".png")});
+  await page.goto(url("/learn/"));
+  await page.getByRole("heading",{name:"Learn",exact:true}).waitFor();
+  assert(await page.evaluate(()=>document.documentElement.classList.contains("dark")),"Theme persisted before Learn hydration");
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),"Learn no overflow");
+  if(screenDir)await page.screenshot({timeout:90000,path:join(screenDir,"learn-"+width+".png")});
+  await page.goto(url("/templates/"));
+  assert(await page.evaluate(()=>document.documentElement.classList.contains("dark")),"Theme persisted before gallery hydration");
+  await page.getByRole("button",{name:"Toggle color theme",exact:true}).click();
+  assert(await page.evaluate(()=>document.documentElement.classList.contains("light")));
+  const detailCard=page.getByRole("link",{name:"Open "+t.title+" template details",exact:true});
+  await detailCard.focus();await page.keyboard.press("Enter");
   await page.waitForURL("**/templates/"+t.slug+"/");await page.getByRole("heading",{name:t.title,exact:true}).waitFor();
   await page.waitForFunction(()=>document.querySelector(".tpl-detail-paper")?.complete&&document.querySelector(".tpl-detail-paper")?.naturalWidth>0);
-  if(screenDir)await page.screenshot({path:join(screenDir,"detail-"+width+".png"),fullPage:width!==1440});
+  if(screenDir)await page.screenshot({timeout:90000,path:join(screenDir,"detail-"+width+".png"),fullPage:width!==1440});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth&&document.documentElement.scrollWidth<=innerWidth),"No horizontal overflow");
   const pdf=page.getByRole("link",{name:"Download PDF"});
   const saved=page.waitForEvent("download");await pdf.click();const download=await saved;
@@ -86,7 +139,7 @@ try{
   if(zip||t.variants.tex){
     await page.getByRole("button",{name:/LaTeX/}).click();
     const sheet=page.getByRole("dialog",{name:"Download LaTeX"});await sheet.waitFor();
-    if(screenDir)await page.screenshot({path:join(screenDir,"latex-"+width+".png")});
+    if(screenDir)await page.screenshot({timeout:90000,path:join(screenDir,"latex-"+width+".png")});
     const saved=page.waitForEvent("download");await sheet.getByRole("link",{name:/Download (ZIP|\.tex)/}).click();const d=await saved;
     assert.equal(hash(readFileSync(await d.path())),(zip||t.variants.tex).sha256);
     await page.keyboard.press("Escape");await sheet.waitFor({state:"hidden"});

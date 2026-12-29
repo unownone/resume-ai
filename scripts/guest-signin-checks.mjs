@@ -21,16 +21,24 @@ try {
     body: `
       export const getAuth = () => ({});
       export class GoogleAuthProvider {}
-      export function onAuthStateChanged(auth, fn) { queueMicrotask(() => fn(null)); return () => {}; }
+      export function onAuthStateChanged(auth, fn) { window.testAuthObserver=fn;queueMicrotask(() => fn(null)); return () => {}; }
       export function getRedirectResult() { return Promise.resolve(null); }
       export function signOut() { return Promise.resolve(); }
       export function signInWithRedirect() { throw Error("Unexpected redirect in desktop test"); }
       export function signInWithPopup() {
         window.testGooglePopupCalls = (window.testGooglePopupCalls || 0) + 1;
+        if(window.testReviewAuthSuccess){const user={uid:"fictional-review-owner",displayName:"Fixture",email:"fixture@example.invalid",getIdToken:async()=>"synthetic-auth"};queueMicrotask(()=>window.testAuthObserver(user));return Promise.resolve({user});}
         return Promise.reject(Object.assign(Error("Test user closed the popup"), { code: "auth/popup-closed-by-user" }));
       }
     `,
   }));
+  const wsResponse=await fetch(new URL("/api/workspace",base),{method:"POST",headers:{Authorization:"Bearer dev","Content-Type":"application/json",Origin:base.origin},body:"{}"});assert(wsResponse.ok);
+  const ws=await wsResponse.json(),fixture=ws.drafts[0];assert(fixture);
+  const reviewRequests=[],saveRequests=[];
+  const savedId="00000000-0000-4000-8000-000000000991";
+  await page.route("**/api/workspace",r=>r.fulfill({json:ws}));
+  await page.route("**/api/draft_save",r=>{const body=r.request().postDataJSON();saveRequests.push(body);assert.equal(body.name,"Guest stays in this tab");assert(JSON.stringify(body.children).includes("Unsaved exact review evidence"));assert.equal(body.id,undefined);assert.equal(body.slug,undefined);return r.fulfill({json:{...ws,version:ws.version+1,drafts:[...ws.drafts,{...fixture,...body,id:savedId,revision:1,slug:null}]}})});
+  await page.route("**/api/reviews/**",r=>{reviewRequests.push({path:new URL(r.request().url()).pathname,method:r.request().method()});return r.fulfill({json:{account:false}})});
   await page.goto(new URL("/?guest-test", base).href);
   const signIn = page.getByRole("button", { name: "Sign in", exact: true });
   await signIn.click();
@@ -51,5 +59,21 @@ try {
   await shareAction(page, "Save to account");
   await page.getByRole("dialog", { name: "Save to account" }).waitFor();
   assert.equal(await popupCalls(), 2, "Explicit Save to account still retains its private-save explanation");
-  console.log("One-click guest sign-in, popup cancellation, and distinct account-save gate passed.");
+  await page.getByRole("button",{name:"Keep editing as guest",exact:true}).click();
+  const bullet=page.getByRole("textbox",{name:"Bullet",exact:true}).first();
+  await bullet.fill("Unsaved exact review evidence");
+  await page.getByRole("button",{name:"Sign in to review",exact:true}).click();
+  await page.waitForFunction(()=>window.testGooglePopupCalls===3);
+  assert.equal(await bullet.inputValue(),"Unsaved exact review evidence");
+  assert.equal(await page.getByRole("dialog",{name:"Resume review"}).count(),0);assert.deepEqual(reviewRequests,[]);assert.deepEqual(saveRequests,[]);
+  await page.evaluate(()=>window.testReviewAuthSuccess=true);
+  await page.getByRole("button",{name:"Sign in to review",exact:true}).click();
+  await page.getByRole("button",{name:"Save draft to review",exact:true}).waitFor();
+  assert.equal(await bullet.inputValue(),"Unsaved exact review evidence");
+  assert.equal(page.url(),samePath);assert.deepEqual(reviewRequests,[]);assert.deepEqual(saveRequests,[]);
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem("resume-guest-account-handoff:v1")),null);
+  await page.getByRole("button",{name:"Save draft to review",exact:true}).click();
+  await page.waitForURL(new RegExp("/resumes/"+savedId+"$"));
+  assert.equal(saveRequests.length,1);assert.deepEqual(reviewRequests,[]);
+  console.log("Direct guest review login cancellation/success preserves exact unsaved draft, no review/cookie/save until explicit private save.");
 } finally { await browser.close(); }

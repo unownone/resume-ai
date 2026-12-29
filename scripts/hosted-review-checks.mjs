@@ -18,10 +18,12 @@ try{
  let phase="disabled",calls=[],request=null,activeId="",starts=0,rejectedStarts=0;
  const feedback=new Map(),targets=new Map();const {blockId,start,end}=evidence,span={blockId,start,end};
  await ctx.route("**/api/reviews/**",async route=>{
-  assert.equal(new URL(route.request().url()).origin,base.origin);assert.equal(route.request().method(),"POST");
+  assert.equal(new URL(route.request().url()).origin,base.origin);
+  if(new URL(route.request().url()).pathname==="/api/reviews/capability"){assert.equal(route.request().method(),"GET");assert.equal(route.request().postData(),null);assert.equal(route.request().headers().authorization,undefined);return route.fulfill({json:{account:phase!=="disabled"}})}
+  assert.equal(route.request().method(),"POST");
   const action=new URL(route.request().url()).pathname.split("/").at(-1),body=route.request().postDataJSON();calls.push({action,body});
   const reply=(x,status=200)=>route.fulfill({status,json:x});
-  if(phase==="disabled")return reply({enabled:false,error:"HOSTED_REVIEW_DISABLED"},503);
+  if(phase==="disabled"||phase==="disabled-race")return reply({enabled:false,error:"HOSTED_REVIEW_DISABLED"},503);
   const endpoint=new URL(route.request().url()).pathname;
   if(endpoint.endsWith("/feedback/list")){
    assert.equal(body.review.source,"hosted");assert.equal(body.review.id,activeId);
@@ -70,16 +72,16 @@ try{
  const open=page.getByRole("button",{name:"Review",exact:true});await open.click();
  const desktop=page.getByRole("complementary",{name:"Resume review"});
  const review=()=>desktop.getByRole("button",{name:"Review · up to 1 credit",exact:true});
- await review().waitFor();assert.equal(calls.length,0);assert.equal(await desktop.getByRole("checkbox",{name:/I consent|I agree/}).count(),0);
+ await desktop.getByRole("button",{name:"Review unavailable",exact:true}).waitFor();assert(await desktop.getByRole("button",{name:"Review unavailable",exact:true}).isDisabled());assert.equal(calls.length,0);assert.equal(await desktop.getByRole("checkbox",{name:/I consent|I agree/}).count(),0);
  assert.equal(await desktop.getByRole("button",{name:/local evidence|import local|check evidence/i}).count(),0);
  await desktop.getByRole("textbox",{name:"Job description (optional)"}).fill(Array.from({length:129},(_,i)=>"Requirement "+i).join("\n"));
- await desktop.getByText(/Too many candidate lines/).waitFor();assert(await review().isDisabled());
+ await desktop.getByText(/Too many candidate lines/).waitFor();assert(await desktop.getByRole("button",{name:"Review unavailable",exact:true}).isDisabled());
  await desktop.getByRole("textbox",{name:"Job description (optional)"}).fill("   ");
  assert.equal(calls.length,0,"Opening and typing send no review data");
- await review().click();
- await desktop.getByText(/Hosted Jev reviews are not available yet/).waitFor();assert.deepEqual(calls.map(c=>c.action),["quote"]);assert.equal(starts,0);
- await desktop.getByRole("button",{name:"Back to review"}).click();
- phase="insufficient";await review().click();await desktop.getByText("No review credits available.").waitFor();assert.equal(starts,0);
+ assert.equal(starts,0);
+ await desktop.getByRole("button",{name:"Close inspector"}).click();await desktop.waitFor({state:"hidden"});
+ phase="disabled-race";await open.click();await review().click();await desktop.getByText(/Hosted Jev reviews are not available yet/).waitFor();await desktop.getByRole("button",{name:"Back to review"}).click();assert(await desktop.getByRole("button",{name:"Review unavailable",exact:true}).isDisabled());assert.equal(calls.filter(c=>c.action==="quote").length,1);await desktop.getByRole("button",{name:"Close inspector"}).click();await desktop.waitFor({state:"hidden"});
+ phase="insufficient";await open.click();await review().click();await desktop.getByText("No review credits available.").waitFor();assert.equal(starts,0);
  await desktop.getByRole("button",{name:"Back to review"}).click();
  phase="expired";await review().click();await desktop.getByText("Quote expired before starting. Review again.").waitFor();assert.equal(starts,0);
  await desktop.getByRole("button",{name:"Back to review"}).click();
@@ -137,19 +139,6 @@ try{
  await open.click();await desktop.getByText("Stale · previous revision",{exact:true}).waitFor();await desktop.getByRole("button",{name:"New review"}).click();
  const savedReview=desktop.getByRole("button",{name:/Review saved r.*up to 1 credit/});assert(await savedReview.isEnabled());await desktop.getByText(/unsaved edits are not included/).waitFor();
  await desktop.getByRole("button",{name:"Close inspector"}).click();
- const guest=await browser.newContext({viewport:{width:390,height:900}});const guestPage=await guest.newPage();let guestCalls=[];let guestEnabled=false,guestMode="normal";await guest.route("**/api/reviews/guest/**",async r=>{const action=new URL(r.request().url()).pathname.split("/").at(-1);guestCalls.push({action,body:r.request().postDataJSON()});if(!guestEnabled)return r.fulfill({status:503,json:{error:"HOSTED_REVIEW_DISABLED"}});if(action==="session")return r.fulfill({json:{balance:{available:1,reserved:0,committed:0},trialLimit:1,resetAt:null}});if(action==="quote")return r.fulfill({json:{cost:1,available:1,resetAt:null,provider:"jev",model:"jev-1.16.0",rubric:"2.0.0-draft",status:"new",quoteDigest:hash,expiresAt:now()+120000}});if(action==="start"){if(guestMode==="expired")return r.fulfill({status:409,json:{error:"QUOTE_EXPIRED_OR_CHANGED"}});if(guestMode==="lost")return r.abort("failed");return r.fulfill({json:{jobId:"rj_00000000-0000-4000-8000-000000000001",status:"reserved",balance:{available:0,reserved:1,committed:0},resetAt:null}})};if(action==="cancel")return r.fulfill({json:{jobId:"rj_00000000-0000-4000-8000-000000000001",status:"released",balance:{available:1,reserved:0,committed:0},resetAt:null}});throw Error("Unexpected guest action "+action)});
- await guestPage.goto(new URL("/resumes/new?guest-test",base).href);const create=guestPage.getByRole("dialog",{name:"New draft"});await create.getByRole("textbox",{name:"Name"}).fill("Fictional guest");await create.getByRole("button",{name:"Create draft"}).click();await guestPage.getByRole("button",{name:"Review",exact:true}).click();const mobile=guestPage.getByRole("dialog",{name:"Resume review"});const guestReview=mobile.getByRole("button",{name:"Review · free trial",exact:true});await guestReview.waitFor();await mobile.getByText(/30-day trial cookie/).waitFor();
- assert.equal(await mobile.getByRole("checkbox",{name:/I agree|I consent/}).count(),0);assert.equal(guestCalls.length,0);
- await guestReview.click();await mobile.getByText(/Guest reviews are currently unavailable/).waitFor();assert.deepEqual(guestCalls.map(x=>x.action),["session"]);assert.equal(guestCalls[0].body.consent,true);await capture("guest-trial-disabled-after-action",guestPage);
- guestEnabled=true;await guestReview.click();await mobile.getByRole("button",{name:"Cancel review"}).waitFor();assert.deepEqual(guestCalls.map(x=>x.action),["session","session","quote","start"]);assert.equal(guestCalls[2].body.job,undefined);assert.equal(guestCalls[2].body.idempotencyKey,guestCalls[3].body.idempotencyKey);assert.equal(guestCalls[1].body.consent,true);await mobile.getByRole("button",{name:"Cancel review"}).click();await mobile.getByRole("group",{name:"Resume quality"}).getByText("Trial released",{exact:true}).waitFor();assert.equal(await mobile.getByRole("group",{name:"Job match"}).count(),0);assert.deepEqual(guestCalls.map(x=>x.action),["session","session","quote","start","cancel"]);await capture("guest-trial-released",guestPage);
- await mobile.getByRole("button",{name:"New review",exact:true}).click();guestMode="expired";
- await guestReview.click();await mobile.getByText(/quote changed or expired before starting/i).waitFor();
- await mobile.getByRole("button",{name:"Check review status",exact:true}).click();await mobile.getByText("No reservation was created. Review again.").waitFor();
- await mobile.getByRole("button",{name:"Back to review",exact:true}).click();guestMode="lost";
- await guestReview.click();await mobile.getByText(/Could not verify the review/).waitFor();
- const guestStarts=guestCalls.filter(c=>c.action==="start").length;await mobile.getByRole("button",{name:"Check review status",exact:true}).click();await mobile.getByText(/Reservation not confirmed/).waitFor();
- assert.equal(await guestReview.count(),0);assert.equal(await mobile.getByRole("button",{name:"Back to review",exact:true}).count(),0);assert.equal(guestCalls.filter(c=>c.action==="start").length,guestStarts);
-
  for(const scenario of ["auth-start","redirect-start"]){
   phase=scenario;const transportPage=await ctx.newPage();transportPage.setDefaultTimeout(90000);
   const before=calls.length;await transportPage.goto(new URL("/resumes/"+draft.id,base).href,{waitUntil:"domcontentloaded",timeout:90000});
@@ -162,5 +151,5 @@ try{
   assert.equal(await panel.getByRole("button",{name:"Back to review",exact:true}).count(),0);
   await transportPage.close();
  }
- console.log("Hosted UI synthetic browser: explicit one-click consent, disabled gate, quote/start, quality-only and two verified scores, credit dial, phone bounds, cancel, reconnect without duplicate start, guest gate passed.");
+ console.log("Hosted UI synthetic browser: explicit one-click consent, disabled gate, quote/start, quality-only and two verified scores, credit dial, phone bounds, cancel, reconnect without duplicate start, authenticated gate passed; guest direct login covered separately.");
 }finally{await browser.close()}

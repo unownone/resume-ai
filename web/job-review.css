@@ -31,6 +31,9 @@
 @media (prefers-reduced-motion:reduce) { .shell .editor > .review-dock-host,.shell .editor:has(> .review-dock-host) > .inspector { transition:none; } }
 .shell .resume-review-inspector [data-slot="inspector-body"] { min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain; }
 .shell .resume-review-inspector [data-slot="inspector-footer"] > button { width:100%; }
+.job-review-footer {display:grid;gap:6px;min-width:0;width:100%;overflow-wrap:anywhere;}
+.job-review-footer p {margin:0;line-height:1.4;}
+.job-review-footer > button {width:100%;min-height:44px;}
 @media (max-width:767px) {
   .shell .resume-review-inspector :is(.job-review-criterion,.job-review-finding,.job-review-actions > button,[data-slot="inspector-footer"] > button) { min-height:44px; }
 }

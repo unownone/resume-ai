@@ -13,7 +13,7 @@ import { operations, catalog, projectPublic, parseStoredDraft } from "./service.
 import { serveGoogleFont } from "./google-fonts.ts";
 import { jobosTransferOrigins, jobosTransferReceipt } from "./jobos-transfer.ts";
 import { isRecord } from "./contracts.ts";
-import { hostedReviewRoute, hostedGuestReviewRoute, hostedReviewAvailable } from "./review-hosted.ts";
+import { hostedReviewRoute, hostedReviewAvailable, hostedReviewCapability } from "./review-hosted.ts";
 import { reviewMcpTools, hasReviewScope, invokeReviewMcp } from "./review-mcp.ts";
 import { reviewFeedbackRoute } from "./review-feedback.ts";
 import { localReviewRoute } from "./review-local-results.ts";
@@ -209,6 +209,7 @@ export async function handle(
   edge?: PdfEdge,
 ): Promise<Response> {
   const { pathname: path, origin, searchParams } = new URL(req.url), db = env.DB;
+  if(path==="/api/reviews/capability")return hostedReviewCapability(req,{...env,DB:db as WorkerDatabase},local);
   if (path === "/api/google-font") return serveGoogleFont(req);
   if (path === "/api/auth-config") {
     if (env.FIREBASE_PROJECT !== stagingFirebase.projectId) return json({ error: "Not found" }, 404);
@@ -256,11 +257,11 @@ export async function handle(
     if (local || !("batch" in db) || typeof db.batch !== "function") return json({error:"NOT_FOUND"},404);
     return calibrationOperator(req,{...env,DB:db as WorkerDatabase},account?.uid??"");
   }
+  // Guest review is retired as a user-facing workflow. No session cookie,
+  // quote, start, debit or provider can be created through these legacy URLs.
+  // Retain historical records and internal compatibility tests.
   if (path.startsWith("/api/reviews/guest/")) {
-    if (account) return json({error:"USE_ACCOUNT_REVIEW"},409);
-    if (local || !("batch" in db) || typeof db.batch !== "function") return json({error:"HOSTED_REVIEW_DISABLED",enabled:false},503);
-    // Cloudflare supplies this header; never accept an IP in the JSON payload.
-    return hostedGuestReviewRoute(req, {...env,DB:db as WorkerDatabase},req.headers.get("CF-Connecting-IP") ?? "");
+    return json({error:account?"USE_ACCOUNT_REVIEW":"AUTH_REQUIRED"},account?409:401);
   }
   if (path.startsWith("/api/reviews/feedback/")) {
     if (!account) return json({error:"AUTH_REQUIRED"},401);

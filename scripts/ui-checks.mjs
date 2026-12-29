@@ -32,7 +32,7 @@ try {
         );
         const issues = [];
         for (const e of document.querySelectorAll(
-          "html,.workspace-header,.tabs,.pane,.manage,.template,.template-list,.block-fields,.mobile-tabs,.preview-bar,[role=dialog],.doc-grid,.gallery,.template-entry",
+          "html,.workspace-header,.tabs,.pane,.manage,.template,.template-list,.block-fields,.mobile-tabs,.preview-bar,[role=dialog],.doc-grid,.gallery,.template-entry,.private-template-grid,.private-template-card,.private-template-toolbar,.tpl-explore,.tpl-gallery,.tpl-card,.tpl-dataset",
         )) {
           if (e.clientWidth && e.scrollWidth > e.clientWidth + 1)
             issues.push(
@@ -173,15 +173,14 @@ try {
   await page.locator("[role=dialog]").waitFor({ state: "detached" });
   await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "New draft");
   await button("Templates").click();
-  await visible(".gallery .sample");
-  await inspect("Gallery");
-  assert.equal(
-    await page
-      .locator(".template-entry .sample")
-      .first()
-      .evaluate((el) => getComputedStyle(el).transitionDuration),
-    "0s",
-  );
+  await page.waitForURL(/\/templates\/$/u);
+  await visible(".tpl-explore .tpl-card");
+  await inspect("Explore templates");
+  assert.equal(await page.locator(".tpl-explore .tpl-thumbnail").first().evaluate(el=>getComputedStyle(el).transitionDuration),"0s");
+  await page.getByRole("link",{name:"My templates",exact:true}).click();
+  await page.waitForURL(/\/resumes\/templates$/u);
+  await page.getByText("No saved templates yet.",{exact:true}).waitFor();
+  await inspect("Private template shelf");
   assert.deepEqual(failures, []);
   console.log(
     "UI passed at " +

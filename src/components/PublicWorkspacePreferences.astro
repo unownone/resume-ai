@@ -1,0 +1,13 @@
+<script is:inline blocking="render">
+  // Same preference keys as the app, resolved before either layout paints.
+  try {
+    const stored = localStorage.getItem("resume-theme");
+    const dark = stored === "dark" || (stored !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.classList.toggle("dark", dark);
+    document.documentElement.classList.toggle("light", !dark);
+    document.documentElement.style.colorScheme = dark ? "dark" : "light";
+    if (localStorage.getItem("resume-sidebar") === "collapsed") document.documentElement.dataset.resumeRail = "collapsed";
+    const density = localStorage.getItem("resume-density");
+    if (density === "compact") document.documentElement.dataset.density = "compact";
+  } catch {}
+</script>

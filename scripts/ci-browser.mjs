@@ -10,7 +10,7 @@ const port = Number(process.env.RESUME_TEST_PORT || 5253);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Invalid local browser test port");
 const checks = process.argv.slice(2);
 const suites = checks.length ? checks : [
-  "ui-checks", "workspace-navigation-checks", "workspace-boot-checks", "workspace-history-checks", "design-workspace-checks", "scheme-checks", "redux-workspace-checks", "editor-tree-checks", "contextual-editor-checks", "workspace-state-checks", "fidelity-checks", "import-stage-checks", "import-review-checks", "import-grouped-review-checks", "import-review-phone-checks", "import-recovery-checks", "pdf-import-review-checks", "import-review-verification-guest-checks", "rich-text-check", "public-reader-checks", "real-pdf-check", "latex-assets-checks", "word-export-checks", "guest-route-checks", "job-review-inspector-checks", "review-local-preview-checks", "review-history-scope-checks", "hosted-review-checks", "guest-signin-checks", "explicit-save-checks", "published-pdf-ui-checks", "trailing-detail-checks", "resume-lock-checks", "google-font-check", "page-design-checks", "date-typography-checks", "first-display-checks", "block-spacing-checks", "pinned-font-check", "page-break-checks", "preview-frame-raster-check",
+  "ui-checks", "workspace-navigation-checks", "workspace-boot-checks", "workspace-history-checks", "design-workspace-checks", "scheme-checks", "redux-workspace-checks", "editor-tree-checks", "contextual-editor-checks", "workspace-state-checks", "fidelity-checks", "import-stage-checks", "import-review-checks", "import-grouped-review-checks", "import-review-phone-checks", "import-recovery-checks", "pdf-import-review-checks", "import-review-verification-guest-checks", "rich-text-check", "public-reader-checks", "real-pdf-check", "latex-assets-checks", "word-export-checks", "guest-route-checks", "private-template-checks", "job-review-inspector-checks", "review-local-preview-checks", "review-history-scope-checks", "hosted-review-checks", "guest-signin-checks", "explicit-save-checks", "published-pdf-ui-checks", "trailing-detail-checks", "resume-lock-checks", "google-font-check", "page-design-checks", "date-typography-checks", "first-display-checks", "block-spacing-checks", "pinned-font-check", "page-break-checks", "preview-frame-raster-check",
 ];
 const builtRequested=process.env.RESUME_BUILT_UI==="1";
 // The mandatory verification job builds dist before running the default
@@ -19,15 +19,16 @@ const builtRequested=process.env.RESUME_BUILT_UI==="1";
 const builtImportSuite="import-grouped-review-built-checks";
 const builtLensSuite="review-local-preview-built-checks";
 const builtTemplateSuite="public-template-built-checks";
-if(!checks.length&&!builtRequested&&existsSync("dist/index.html"))suites.push(builtImportSuite,builtLensSuite,builtTemplateSuite);
-if(builtRequested||suites.includes(builtImportSuite)||suites.includes(builtLensSuite)||suites.includes(builtTemplateSuite)){
+const builtCompactSuite="compact-template-embedded-built-checks";
+if(!checks.length&&!builtRequested&&existsSync("dist/index.html"))suites.push(builtImportSuite,builtLensSuite,builtTemplateSuite,builtCompactSuite);
+if(builtRequested||suites.includes(builtImportSuite)||suites.includes(builtLensSuite)||suites.includes(builtTemplateSuite)||suites.includes(builtCompactSuite)){
   if(!existsSync("dist/index.html"))throw Error("RESUME_BUILT_UI=1 requires npm run build first (from the same checkout).");
-  if(builtRequested&&suites.some(check=>["guest-signin-checks","redux-workspace-checks","workspace-boot-checks","word-export-checks"].includes(check)))
+  if(builtRequested&&suites.some(check=>["guest-signin-checks","redux-workspace-checks","workspace-boot-checks","word-export-checks","private-template-checks"].includes(check)))
     throw Error("Built UI mode cannot inject suite-specific VITE_FIREBASE_CONFIG at runtime; run auth-dependent owner suites in development mode.");
 }
 for (const suite of suites) {
-  const built=builtRequested||suite===builtImportSuite||suite===builtLensSuite||suite===builtTemplateSuite;
-  const check=suite===builtImportSuite?"import-grouped-review-checks":suite===builtLensSuite?"review-local-preview-checks":suite===builtTemplateSuite?"public-template-checks":suite;
+  const built=builtRequested||suite===builtImportSuite||suite===builtLensSuite||suite===builtTemplateSuite||suite===builtCompactSuite;
+  const check=suite===builtImportSuite?"import-grouped-review-checks":suite===builtLensSuite?"review-local-preview-checks":suite===builtTemplateSuite?"public-template-checks":suite===builtCompactSuite?"compact-template-embedded-checks":suite;
   if (!/^[a-z-]+$/.test(check)) throw new Error("Invalid check name");
   const dir = mkdtempSync(join(tmpdir(), "resume-ai-ui-"));
   const base = "http://127.0.0.1:" + port;

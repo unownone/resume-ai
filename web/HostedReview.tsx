@@ -5,6 +5,7 @@ import type { ResumeDraft } from "../packages/domain/types.ts";
 import { OwnerReviewReadout } from "./OwnerReviewReadout.tsx";
 import { ReviewCreditReadout, ReviewReadout } from "./ReviewReadout.tsx";
 import { ReviewLensFields, useReviewLensSetup } from "./ReviewLensFields.tsx";
+import type { ReviewCapability } from "./review-capability.ts";
 import { failureField } from "./api-contract.ts";
 import { validateReviewJob, parseReviewQuote, parseReviewUsage, type ReviewJob, type ReviewQuote, type ReviewRequest, type ReviewTransport, type ReviewUsage } from "./hosted-review-api.ts";
 
@@ -23,12 +24,13 @@ const errorMessage=(e:unknown)=>{
  if(status===503)return "Hosted review is currently unavailable. Check the status of an existing request before retrying.";
  return "Could not verify the review state. Continue the same request to check its status.";
 };
-export function useHostedReview({draft,dirty,owner,transport,enabled,signIn,selectBlock}:{draft:ResumeDraft;dirty:boolean;owner:string|null;transport?:ReviewTransport;enabled:boolean;signIn?:()=>void;selectBlock:(id:string)=>void}){
+export function useHostedReview({draft,dirty,owner,transport,enabled,signIn,selectBlock,capability}:{draft:ResumeDraft;dirty:boolean;owner:string|null;transport?:ReviewTransport;enabled:boolean;signIn?:()=>void;selectBlock:(id:string)=>void;capability:ReviewCapability}){
  const disclosure=useId(),lens=useReviewLensSetup();
  const [run,setRun]=useState<Run|null>(()=>restore(owner,draft.id)),[quote,setQuote]=useState<ReviewQuote|null>(null),[job,setJob]=useState<ReviewJob|null>(null),[usage,setUsage]=useState<ReviewUsage|null>(null);
  const [busy,setBusy]=useState(false),[tracking,setTracking]=useState(false),[error,setError]=useState(""),[disabled,setDisabled]=useState(false);
  const lock=useRef(false),cancelLock=useRef(false),alive=useRef(true),terminalIds=useRef(new Set<string>()),activeKey=useRef(run?.request.idempotencyKey);const [now,setNow]=useState(Date.now());
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
+ useEffect(()=>{if(capability===true)setDisabled(false)},[capability]);
  useEffect(()=>{if(!enabled||!usage&&!job&&!quote)return;const id=setInterval(()=>setNow(Date.now()),30_000);return()=>clearInterval(id)},[enabled,usage,job,quote]);
  const target={id:draft.id,revision:draft.revision};
  const terminal=job?.status==="committed"||job?.status==="released";
@@ -68,7 +70,7 @@ export function useHostedReview({draft,dirty,owner,transport,enabled,signIn,sele
  }finally{lock.current=false;if(alive.current)setBusy(false)}
  }
  function prepare(){
- if(!owner||!transport||!lens.valid||busy||lock.current||run)return;
+ if(!owner||!transport||!lens.valid||busy||lock.current||run||capability!==true||disabled)return;
  const job=lens.job();
  const request:ReviewRequest={target,consent:true,idempotencyKey:crypto.randomUUID(),...(job&&{job})};
  const next={request};updateRun(next);void doQuote(next,false,true)
@@ -84,7 +86,7 @@ export function useHostedReview({draft,dirty,owner,transport,enabled,signIn,sele
  }catch(e){if(!stopped){fail(e);setTracking(false)}}};
  timer=setTimeout(poll,2500);return()=>{stopped=true;clearTimeout(timer)}
  },[enabled,tracking,run?.jobId,run?.request.idempotencyKey,terminal,transport]);
- async function fetchUsage(){if(!transport||busy)return;setBusy(true);setError("");try{const next=parseReviewUsage(await transport("usage",{}));if(alive.current){setUsage(next);setDisabled(false)}}catch(e){fail(e)}finally{if(alive.current)setBusy(false)}}
+ async function fetchUsage(){if(!transport||busy||capability!==true||disabled)return;setBusy(true);setError("");try{const next=parseReviewUsage(await transport("usage",{}));if(alive.current){setUsage(next);setDisabled(false)}}catch(e){fail(e)}finally{if(alive.current)setBusy(false)}}
  function clear(){if(busy||job?.status==="reserved"||run?.started&&!terminal)return;updateRun(null,true);setQuote(null);setJob(null);setTracking(false);setError("")}
  const {isBound,currentHash}=useReviewBinding(draft,dirty||!job?.result);
  const exact=!!job?.result&&isBound(job.result);
@@ -92,11 +94,11 @@ export function useHostedReview({draft,dirty,owner,transport,enabled,signIn,sele
  const ready=lens.valid;
  const footer=!owner?<Button type="button" onClick={signIn} disabled={!signIn}>Sign in for daily reviews</Button>:run&&!terminal?<>
  {run.jobId&&job?.status==="reserved"?<Button type="button" variant="outline" onClick={()=>void cancel()}>Cancel review</Button>:null}
- {!tracking&&!busy&&run.started?<Button type="button" onClick={()=>void doQuote(run,true)}>Check review status</Button>:!tracking&&!busy&&!run.started?<Button type="button" variant="outline" onClick={clear}>Back to review</Button>:<Button type="button" disabled>Checking review…</Button>}</>:terminal?<Button type="button" variant="outline" onClick={clear}>New review</Button>:<Button type="button" aria-describedby={disclosure} disabled={!ready||busy||!transport} onClick={prepare}>{dirty?`Review saved r${draft.revision} · up to 1 credit`:"Review · up to 1 credit"}</Button>;
+ {!tracking&&!busy&&run.started?<Button type="button" onClick={()=>void doQuote(run,true)}>Check review status</Button>:!tracking&&!busy&&!run.started?<Button type="button" variant="outline" onClick={clear}>Back to review</Button>:<Button type="button" disabled>Checking review…</Button>}</>:terminal?<Button type="button" variant="outline" onClick={clear}>New review</Button>:<div className="job-review-footer"><p id={disclosure} className="job-review-note">Review sends visible résumé evidence{lens.hasJob?" and selected job text":""} to Jev. A verified review uses at most 1 credit; results stay private.{dirty?` Last saved r${draft.revision} only; unsaved edits are not included.`:""}</p><Button type="button" aria-describedby={disclosure} disabled={capability!==true||disabled||!ready||busy||!transport} onClick={prepare}>{capability===null?"Checking availability…":capability===false||disabled?"Review unavailable":dirty?`Review saved r${draft.revision} · up to 1 credit`:"Review · up to 1 credit"}</Button></div>;
  const content=<>
  {readout}
  {!owner?<p className="job-review-note">Sign in for five free reviews per day.</p>:<>
- <div className="job-review-section-heading"><strong>Jev review</strong><Button type="button" variant="ghost" size="sm" disabled={busy} onClick={()=>void fetchUsage()}>Check credits</Button></div>
+ <div className="job-review-section-heading"><strong>Jev review</strong><Button type="button" variant="ghost" size="sm" disabled={busy||capability!==true||disabled} onClick={()=>void fetchUsage()}>Check credits</Button></div>
  {usage?<ReviewCreditReadout kind="account" available={usage.balance.available} resetAt={usage.resetAt} now={now}/>:quote&&!run?.started?<ReviewCreditReadout kind="account" available={quote.available} resetAt={quote.resetAt} now={now}/>:<p className="job-review-note">5 free reviews per day.</p>}
  {run?<div className="job-review-fields"><Badge variant="outline">Saved r{run.request.target.revision} · {run.request.job?"Quality + job match":"Quality"}</Badge>{quote&&!terminal&&<p role="status">Quoted cost: {quote.cost} {quote.cost===1?"credit":"credits"}. {quote.expiresAt<=now?"Quote expired. Back to review.":"Only a verified completed review uses a credit."}</p>}
  {job?.result&&!exact&&<p className="job-review-note">This review belongs to a different saved revision; evidence jumps are unavailable.</p>}
@@ -104,7 +106,6 @@ export function useHostedReview({draft,dirty,owner,transport,enabled,signIn,sele
 </div>:
  <div className="job-review-fields">
  <ReviewLensFields setup={lens} disabled={busy}/>
- <p id={disclosure} className="job-review-note">Review sends visible résumé evidence{lens.hasJob?" and selected job text":""} to Jev. A verified review uses at most 1 credit; results stay private.{dirty?` Last saved r${draft.revision} only; unsaved edits are not included.`:""}</p>
  </div>}
  {error&&<p role="alert" className="job-review-note">{error}</p>}
 

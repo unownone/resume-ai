@@ -28,6 +28,7 @@ import { errorText } from "./api-contract.ts";
 import type { Workspace, WorkspaceGrant } from "./api-contract.ts";
 import type { WorkspaceCall, WorkspaceAction, WorkspaceActionInput, WorkspaceArgs, WorkspaceResult } from "./workspace-actions.ts";
 import { siteRoute, workspacePath } from "./routes.ts";
+import { builtinPreset, privateTemplates } from "./template-library.ts";
 import type { WorkspacePage, WorkspaceTab } from "./workspace-state.ts";
 import { deleteTitles, formText, selectedMergeIds } from "./workspace-modal.ts";
 import type { WorkspaceModal, ModalArgs, DeleteCollection, DeleteItem } from "./workspace-modal.ts";
@@ -37,7 +38,10 @@ import { createEditorStore } from "./workspace-redux.ts";
 import { preferredScheme } from "./appearance.ts";
 import { captureAnalyticsEvent } from "./analytics.ts";
 import { getPublishedLearnSample } from "./learn-samples.ts";
-import { publishedTemplate } from "../packages/templates/published-catalog.ts";
+import { publishedTemplate, publishedTemplates } from "../packages/templates/published-catalog.ts";
+import { editorPresetFamilies } from "../packages/templates/editor-presets.ts";
+import { TemplateCatalog } from "../src/components/TemplateCatalog.tsx";
+import "../src/styles/templates.css";
 import Logo from "./Logo.tsx";
 type WorkspaceProps = {
   state: Workspace;
@@ -48,6 +52,9 @@ type WorkspaceProps = {
   guest?: {
     save: (draft: ResumeDraft) => void;
     signIn: () => void;
+    review: (draft: ResumeDraft) => void;
+    reviewSignedIn: boolean;
+    reviewSaving: boolean;
     signInReady: boolean;
     signInPending: boolean;
     signInError?: string;
@@ -122,7 +129,7 @@ import {
 
 import { draftInput, field, startContent } from "./workspace-content.ts";
 import { contentFromFacts, copyFactContent, factContent, factSearchText } from "./knowledge-content.ts";
-import { base, defaults, Design, Sample, TemplateBrowser, Thumb } from "./WorkspaceDesign.tsx";
+import { base, defaults, Design, PrivateTemplateLibrary, TemplateBrowser, Thumb } from "./WorkspaceDesign.tsx";
 import { Dialog, Icon, spring } from "./WorkspaceUI.tsx";
 import { ShellAttribution } from "./Attribution.tsx";
 import JobReview from "./JobReview.tsx";
@@ -190,6 +197,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   useEffect(() => () => cancelPendingWorkspaceView(), []);
   const { folders, drafts, facts, templates, requests } = state;
   const [entry] = useState(() => siteRoute(location));
+  const [templateScope,setTemplateScope] = useState<"mine"|"explore">(() => entry.kind === "workspace" && entry.templateScope === "explore" ? "explore" : "mine");
   const [restored] = useState(() =>
     restoreWorkspaceSession(
       readWorkspaceSession(owner),
@@ -251,6 +259,13 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   const [importTarget,setImportTarget]=useState<ResumeDraft|null>(null);
   const [importFolder,setImportFolder]=useState<{id:string;name:string}|null>(null);
   const settings = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const query = new URLSearchParams(location.search);
+    if (query.getAll("settings").length !== 1 || query.get("settings") !== "appearance" || !settings.current) return;
+    query.delete("settings");
+    window.history.replaceState(null,"",location.pathname + (query.size ? "?" + query.toString() : "") + location.hash);
+    if (!settings.current.open) settings.current.showModal();
+  }, []);
   const [appearance, setAppearance] = useState<Appearance>(() => {
     const mode = readPreference("resume-theme");
     return {
@@ -280,7 +295,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [error, setError] = useState("");
-  const [template, setTemplate] = useState<Partial<ResumeDesign>>(base),
+  const [routePreset, setRoutePreset] = useState(() => entry.kind === "workspace" ? builtinPreset(entry.preset) : undefined);
+  const [template, setTemplate] = useState<Partial<ResumeDesign>>(() => structuredClone(routePreset?.design ?? base)),
     [history, setHistory] = useState<WorkspaceResult<"history"> | null>(null),
     [grants, setGrants] = useState<WorkspaceGrant[] | null>(null);
   const [saving, setSaving] = useState(false),
@@ -302,6 +318,11 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   const section = sectionOf(draft, selected),
     node = find(draft, selected);
   const library = templates.length ? templates : defaults;
+  const canManagePrivateTemplates = !guest && Boolean(owner);
+  const savedTemplates = useMemo(() => canManagePrivateTemplates ? privateTemplates(templates) : [], [canManagePrivateTemplates, templates]);
+  // A user may have removed or customized a built-in in the account. A public
+  // preset link must still select the immutable canonical design, not that copy.
+  const draftLibrary = routePreset ? [routePreset, ...library.filter(t=>t.id !== routePreset.id)] : library;
   const items = allFolders ? drafts : drafts.filter((d) => d.folderId === folder?.id);
   const matches = (v: string) => v.toLowerCase().includes(filter.toLowerCase());
   const openRequests = requests.filter((r) => r.draftId === draftId);
@@ -361,6 +382,10 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     messages.current = setTimeout(() => setMessage(""), 3200);
   }
   function show<K extends WorkspaceModal["kind"]>(kind: K, ...[data]: ModalArgs<K>) {
+    if (!canManagePrivateTemplates && (kind === "Save template" || kind === "Delete template")) {
+      if (guest?.signInReady && !guest.signInPending) guest.signIn();
+      return;
+    }
     setError("");
     setModal({ kind, ...data } as WorkspaceModal);
     setCopied(false);
@@ -372,7 +397,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     }
   }
   const focusMain = () => mainRef.current?.focus({ preventScroll: true });
-  function go(next: WorkspacePage, id?: string) {
+  function go(next: WorkspacePage, id?: string, scope: "mine"|"explore" = "mine") {
     if (dirty) {
       toast("Save or discard your edits before leaving.");
       return false;
@@ -381,16 +406,17 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       writePreference("resume-library-view", id === undefined ? "all" : "folder");
     }
     if (next !== "Editor") {
-      const url = workspacePath(next);
+      const url = next === "Templates" && scope === "explore" ? "/templates/" : workspacePath(next);
       if (location.pathname !== url || location.search) window.history.pushState(null, "", url);
     }
     const update = () => {
       if (next !== "Editor") setReviewPanel(null);
+      if (next === "Templates") setTemplateScope(scope);
       if (next === "Resumes") setAllFolders(id === undefined);
       setHistorySnapshot(null);
       editorStore.patch({ page: next, folderId: id ?? folder?.id, filter: "", mobilePreview: false });
     };
-    const switching = next !== page || (next === "Resumes" && (id === undefined) !== allFolders) || (id !== undefined && id !== folder?.id);
+    const switching = next !== page || (next === "Templates" && templateScope !== scope) || (next === "Resumes" && (id === undefined) !== allFolders) || (id !== undefined && id !== folder?.id);
     if (switching && next !== "Editor") transitionWorkspaceView(update, focusMain);
     else {
       cancelPendingWorkspaceView();
@@ -400,6 +426,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   }
   function openReview(target: ResumeDraft) {
     if(reviewing) return;
+    if(guest){if(guest.signInReady&&!guest.signInPending&&!guest.reviewSaving){close();guest.review(target);}return;}
     if(page!=="Editor"||draftId!==target.id){
       if(dirty){toast("Save or discard your edits before leaving.");return;}
       open(target);
@@ -478,16 +505,23 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       }
       const target = drafts.find((item) => item.id === route.draft);
       const nextPage = route.page === "Editor" && !target ? "Resumes" : route.page;
-      const changed = nextPage !== page || Boolean(target && target.id !== draftId);
+      const nextScope = route.templateScope === "explore" ? "explore" : "mine";
+      const changed = nextPage !== page || (nextPage === "Templates" && nextScope !== templateScope) || Boolean(target && target.id !== draftId);
       const apply = () => {
         if (route.page !== "Editor" || target?.id !== draftId) setReviewPanel(null);
         setPage(nextPage);
+        if (nextPage === "Templates") setTemplateScope(nextScope);
         setFilter("");
         setMobilePreview(false);
         if (target && target.id !== draftId) {
           editorStore.patch({ folderId: target.folderId, draftId: target.id, selected: target.children[0]?.id,
             tab: "Content", collapsed: [], zoom: null });
           resetEditHistory();
+        }
+        if (route.create) {
+          const preset = builtinPreset(route.preset);
+          setRoutePreset(preset);
+          setTemplate(structuredClone(preset?.design ?? base));
         }
         setModal(route.create ? { kind: "New draft" } : null);
       };
@@ -499,7 +533,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     };
     window.addEventListener("popstate", restoreRoute);
     return () => window.removeEventListener("popstate", restoreRoute);
-  }, [dirty, page, draftId, drafts]);
+  }, [dirty, page, draftId, drafts, templateScope]);
   useEffect(() => {
     if (entry.kind !== "workspace" || !entry.draft || !drafts.some((item) => item.id === entry.draft)) return;
     // Only rewrite the old ?draft= route. Explicit paths keep their query
@@ -799,6 +833,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   const anchor = (d: ResumeDraft) => ({ id: d.id, revision: d.revision });
   const modalDraft = modal && "draft" in modal ? modal.draft : draft;
   const createDraft = () => {
+    setRoutePreset(undefined);
     setTemplate(library[0].design);
     show("New draft");
   };
@@ -806,6 +841,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     show(deleteTitles[collection], { collection, item });
   function submit(data: FormData) {
     if (!modal) return;
+    if (!canManagePrivateTemplates && (modal.kind === "Save template" || modal.kind === "Delete template")) return;
     const name = formText(data, "name");
     const destination = formText(data, "folderId");
     const text = formText(data, "text");
@@ -1006,7 +1042,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               {nameInput("", "Resume name")}
               <strong>Choose a template</strong>
               <TemplateBrowser
-                library={library}
+                library={draftLibrary}
                 value={template}
                 change={setTemplate}
               />
@@ -1086,8 +1122,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               </Label>
               {save()}</>}
               <Button variant="ghost" type="button" className="link"
-                onClick={() => openReview(d)}>
-                Review résumé…
+                disabled={!!guest&&(!guest.signInReady||guest.signInPending||guest.reviewSaving)} onClick={() => openReview(d)}>
+                {guest?guest.reviewSignedIn?"Save draft to review":"Sign in to review":"Review résumé…"}
               </Button>
               <Button
                 variant="outline"
@@ -1450,12 +1486,26 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   const navigation:WorkspaceNavProps = {
     portal:shell,page,activeFolderId: page==="Resumes"&&allFolders?undefined:folder?.id,
     folders:folders.map(f=>({...f,count:drafts.filter(d=>d.folderId===f.id).length})),
-    onNavigate:go,onNewFolder:()=>show("New folder"),onSettings:()=>settings.current?.showModal(),
+    onNavigate:go,onBrowseTemplates:()=>{go("Templates",undefined,"explore");},onNewFolder:()=>show("New folder"),onSettings:()=>settings.current?.showModal(),
     identity:user.name||user.email||"Workspace",onSignIn:guest?.signIn,signInDisabled:!!guest&&!guest.signInReady,signInPending:guest?.signInPending,
     onSignOut:logout,signOutDisabled:dirty,
   };
   const sidebar=<WorkspaceSidebar state={navigation} collapsed={railCollapsed} onCollapsedChange={value=>{setRailCollapsed(value);writePreference("resume-sidebar",value?"collapsed":"expanded");}}/>;
   function manager() {
+    if (page === "Templates" && templateScope === "explore") {
+      const published=publishedTemplates();
+      return <motion.main key="explore-templates" ref={mainRef} tabIndex={-1} className="manage private-template-explore-manager" initial={false}>
+        <TemplateCatalog templates={published} families={editorPresetFamilies(published)}
+          onMyTemplates={()=>go("Templates")}
+          onUsePreset={id=>{const preset=builtinPreset(id);if(!preset||!folder||dirty)return;setRoutePreset(preset);setTemplate(structuredClone(preset.design));show("New draft");}}
+          onUseTemplate={slug=>{const selected=publishedTemplate(slug);if(!selected||!folder||dirty)return;const sample={...selected,status:"published" as const,careerStage:selected.stages.join(", ")};
+            if(!guest){show("Open sample",{sample});return;}
+            void act("draft_save",{name:sample.draftName,folderId:folder.id,children:structuredClone(sample.children),design:structuredClone(sample.design)},s=>{
+              captureAnalyticsEvent("resume_created",{source:"sample",sample_slug:sample.slug});open(s.drafts.at(-1));},"Loaded sample as a fresh guest draft.");}}
+          onPreview={slug=>{if(dirty){toast("Save or discard your edits before leaving.");return;}if(publishedTemplate(slug))window.open("/templates/"+slug+"/","_blank","noopener");}}
+        />
+      </motion.main>;
+    }
     const resumes = page === "Resumes" || page === "Editor",
       knowledge = page === "Knowledge base";
     const visible = items.filter((d) => matches(d.name));
@@ -1465,12 +1515,13 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         key={page + folder?.id}
         ref={mainRef}
         tabIndex={-1}
-        className="manage"
+        className={"manage"+(page === "Templates" ? " private-template-manager" : "")}
         initial={false}
       >
         <div className="row wrap between manager-heading">
           <div className="grow">
             <h1>{guest && resumes && !items.length && allFolders ? "Build your resume" : resumes ? allFolders ? "All resumes" : folder?.name || "Resumes" : page}</h1>
+            {page === "Templates" && <p className="muted">Find a layout, make it yours, or download a verified file.</p>}
             {resumes && (
               <p className="muted">
                 {guest ? "No account needed. Download a PDF anytime or sign in to save your work." : <>
@@ -1506,10 +1557,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               New fact
             </Button>
           )}
-          {page === "Templates" && (
-            <Button asChild variant="outline"><a href="/templates/">Browse public templates</a></Button>
-          )}
-          {page === "Templates" && (
+          {page === "Templates" && canManagePrivateTemplates && (
             <Button
               variant="default"
               className="primary"
@@ -1518,7 +1566,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 show("Save template");
               }}
             >
-              New template
+              <Plus size={16} aria-hidden="true" /> New template
             </Button>
           )}
         </div>
@@ -1618,54 +1666,14 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               ))}
           </>
         )}
-        {page === "Templates" && (
-          <TemplateBrowser library={library}>
-            {(t) => (
-              <article className="template-entry" key={t.id || t.name}>
-                <Sample design={t.design} />
-                <div>
-                  <h3>{t.name}</h3>
-                  <small>
-                    {t.design.font} · {t.design.size} pt · {t.design.paper}
-                  </small>
-                </div>
-                <div className="row wrap">
-                  {folder && (
-                    <Button
-                      variant="outline"
-                      className="line"
-                      onClick={() => {
-                        setTemplate(t.design);
-                        show("New draft");
-                      }}
-                    >
-                      Use template
-                    </Button>
-                  )}
-                  <Button
-                    variant="link"
-                    className="link"
-                    onClick={() => {
-                      setTemplate(t.design);
-                      show("Save template", {
-                        item: t.id?.startsWith("preset") ? null : t,
-                      });
-                    }}
-                  >
-                    {t.id?.startsWith("preset") ? "Customize copy" : "Edit"}
-                  </Button>
-                  {t.id && !t.id.startsWith("preset") && (
-                    <Icon
-                      icon={Trash2}
-                      label="Remove template"
-                      onClick={() => { if (t.id) remove("templates", { id: t.id, name: t.name }); }}
-                    />
-                  )}
-                </div>
-              </article>
-            )}
-          </TemplateBrowser>
-        )}
+        {page === "Templates" && <DestinyPortalProvider value={shell??undefined}><PrivateTemplateLibrary
+          templates={savedTemplates} authenticated={canManagePrivateTemplates}
+          signIn={guest?.signIn} signInReady={guest?.signInReady} signInPending={guest?.signInPending}
+          browse={()=>navigation.onBrowseTemplates?.()}
+          useTemplate={item=>{if(folder){setRoutePreset(undefined);setTemplate(structuredClone(item.design));show("New draft");}}}
+          editTemplate={item=>{setTemplate(structuredClone(item.design));show("Save template",{item});}}
+          deleteTemplate={item=>remove("templates",{id:item.id,name:item.name})}
+        /></DestinyPortalProvider>}
         {page === "Agent access" && (
           <div className="stack">
             <AiStart copy={copy} />
@@ -1723,7 +1731,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     return resumes ? <DashboardImportRegion disabled={!folder||dirty||busy||saving} onFile={file=>openImport(file,null)} onReject={toast}>{body}</DashboardImportRegion> : body;
   }
   return (
-    <div data-scheme={appearance.scheme} data-density={appearance.density} ref={setShell} className={"destiny shell " + (dark ? "dark" : "light")}>
+    <div data-scheme={appearance.scheme} data-density={appearance.density} data-template-area={page==="Templates"||undefined} ref={setShell} className={"destiny shell " + (dark ? "dark" : "light")}>
       <NativeDialog className="appearance-dialog" ref={settings} aria-labelledby="appearance-title">
         <div className="row between">
           <h2 id="appearance-title">Settings</h2>
@@ -1770,7 +1778,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
             toast("Imported revision "+saved.revision+" · content and preview verified.");
           } else toast("Import saved, but this revision could not be verified. Inspect the saved resume before retrying.");
         }}/></DestinyPortalProvider>}
-      <WorkspaceToolbar portal={shell} folderName={page==="Resumes"&&allFolders?"Resumes":folder?.name||"Resumes"} onHome={()=>go("Resumes")} onFolder={()=>go("Resumes",page==="Resumes"&&allFolders?undefined:folder?.id)}
+      <WorkspaceToolbar portal={shell} folderName={page==="Templates"?"Templates":page==="Resumes"&&allFolders?"Resumes":folder?.name||"Resumes"} onHome={()=>go("Resumes")} onFolder={()=>page==="Templates"?go("Templates",undefined,templateScope):go("Resumes",page==="Resumes"&&allFolders?undefined:folder?.id)}
         collapsed={railCollapsed} leading={<WorkspaceMobileNavigation state={navigation}/>}
         document={editor?{name:draft.name,lock:<ResumeLockIcon mode={lockMode}/>,status:reviewing?"Revision "+reviewing.revision+" · Read only":saving?"Saving…":pending?"Unsaved changes":guest?"Guest draft":"Saved · Rev "+draft.revision,statusError:!reviewing&&!!saveError,
           actions:reviewing?[{label:"Back to history",icon:History,onSelect:stopHistoryReview}]:[
@@ -1786,9 +1794,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           ...(draft.slug&&!guest?[{label:"Copy public link",icon:Link2,onSelect:()=>copy(location.origin+"/r/"+draft.slug)}]:[]),
           ...(!guest?[{label:"Published versions",icon:History,onSelect:()=>{setTab("History");setMobilePreview(false);}}]:[]),
         ]:[]}
-        reviewAction={editor&&!reviewing?<Button ref={reviewTrigger} type="button" size="sm" variant="ghost" className="resume-review-trigger" aria-label="Review" aria-expanded={panelOpen} title="Review" onClick={()=>panelOpen?closeReview():openReview(draft)}><ClipboardCheck size={17} aria-hidden="true"/><span className="workspace-action-label">Review</span></Button>:undefined}
-        secondaryAction={editor&&dirty&&!reviewing?<EditorSaveButton status={saving?"saving":"dirty"} label="Save draft" disabled={fullyLocked||dragging||busy} onSave={()=>void saveDraft()}/>:undefined}
-        primaryAction={editor?<DestinyPortalProvider value={shell??undefined}><ResumeExportOptions key={draft.id+":"+(reviewing?.revision??"working")} draft={reviewing??draft} dirty={!reviewing&&dirty} variant={!reviewing&&dirty?"outline":"default"} onSaveBeforeExport={!reviewing&&!guest&&!fullyLocked?saveDraft:undefined} saving={!reviewing&&saving}/></DestinyPortalProvider>:undefined}/>
+        reviewAction={editor&&!reviewing?<Button ref={reviewTrigger} type="button" size="sm" variant="ghost" className="resume-review-trigger" aria-label={guest?guest.reviewSignedIn?"Save draft to review":"Sign in to review":"Review"} aria-expanded={guest?undefined:panelOpen} title={guest?guest.reviewSignedIn?"Save draft to review":"Sign in to review":"Review"} disabled={!!guest&&(!guest.signInReady||guest.signInPending||guest.reviewSaving)} onClick={()=>panelOpen?closeReview():openReview(draft)}><ClipboardCheck size={17} aria-hidden="true"/><span className="workspace-action-label">{guest?guest.reviewSaving?"Saving…":guest.reviewSignedIn?"Save draft to review":"Sign in to review":"Review"}</span></Button>:undefined}
+        secondaryAction={editor&&dirty&&!reviewing?<EditorSaveButton status={saving?"saving":"dirty"} label="Save draft" disabled={fullyLocked||dragging||busy} onSave={()=>void saveDraft()}/>:page==="Templates"?<Button type="button" variant="ghost" size="icon-sm" className="template-header-theme" aria-label="Toggle color theme" onClick={()=>changeAppearance({...appearance,mode:dark?"light":"dark"})}>{dark?<Sun size={19} aria-hidden="true"/>:<Moon size={19} aria-hidden="true"/>}</Button>:undefined}
+        primaryAction={editor?<DestinyPortalProvider value={shell??undefined}><ResumeExportOptions key={draft.id+":"+(reviewing?.revision??"working")} draft={reviewing??draft} dirty={!reviewing&&dirty} variant={!reviewing&&dirty?"outline":"default"} onSaveBeforeExport={!reviewing&&!guest&&!fullyLocked?saveDraft:undefined} saving={!reviewing&&saving}/></DestinyPortalProvider>:page==="Templates"?<Button type="button" className="template-header-create" aria-label="New resume" disabled={dirty||busy||!folder} onClick={createDraft}><Plus size={16} aria-hidden="true"/><span className="workspace-action-label">New resume</span></Button>:undefined}/>
       {guest?.signInError && <Alert variant="destructive" className="row wrap snippet">
         <AlertDescription>{guest.signInError}</AlertDescription>
       </Alert>}
@@ -1872,7 +1880,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                     ? lockMode !== "unlocked" ? <p>Design is locked. Unlock it in Resume Settings.</p> : <DestinyPortalProvider value={shell??undefined}><WorkspaceDesignPane
                         draft={draft} node={node} section={section} library={library}
                         edit={edit} toast={toast}
-                        saveTemplate={() => { setTemplate(draft.design); show("Save template"); }}
+                        saveTemplateLabel={canManagePrivateTemplates ? "Save as new template" : "Sign in to save template"}
+                        saveTemplate={() => { if(canManagePrivateTemplates) setTemplate(draft.design); show("Save template"); }}
                       /></DestinyPortalProvider>
                     : historyPane(draft)}
               </motion.div>
@@ -1889,8 +1898,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               />
             </motion.div>
             {tab==="Content"&&lockMode==="unlocked"&&<div className="context-style-host" ref={setStyleHost}/>}
-            {!reviewing&&<div className="review-dock-host" data-open={panelOpen||undefined} inert={!panelOpen&&!reviewPhone?true:undefined} aria-hidden={!panelOpen&&!reviewPhone?true:undefined}>{reviewPanel?.draftId===draft.id&&<DestinyPortalProvider value={shell??undefined}>
-              <JobReview key={(owner??"guest")+":"+draft.id} draft={draft} dirty={dirty} open={panelPresented} onOpenChange={open=>open?openReview(draft):closeReview()} returnFocusRef={reviewTrigger} selectBlock={viewReviewEvidence} owner={owner} transport={reviewTransport} signIn={guest?.signIn}/>
+            {!reviewing&&!guest&&<div className="review-dock-host" data-open={panelOpen||undefined} inert={!panelOpen&&!reviewPhone?true:undefined} aria-hidden={!panelOpen&&!reviewPhone?true:undefined}>{reviewPanel?.draftId===draft.id&&<DestinyPortalProvider value={shell??undefined}>
+              <JobReview key={(owner??"guest")+":"+draft.id} draft={draft} dirty={dirty} open={panelPresented} onOpenChange={open=>open?openReview(draft):closeReview()} returnFocusRef={reviewTrigger} selectBlock={viewReviewEvidence} owner={owner} transport={reviewTransport}/>
             </DestinyPortalProvider>}</div>}
           </main>
         ) : (

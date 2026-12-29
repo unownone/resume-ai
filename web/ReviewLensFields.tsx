@@ -1,4 +1,4 @@
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Checkbox, Label, NativeSelect, NativeSelectOption, Textarea } from "@unownone/destiny";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Checkbox, Input, Label, NativeSelect, NativeSelectOption, Textarea } from "@unownone/destiny";
 import { useId, useState } from "react";
 import { proposeReviewCriteria, reviewDimensions, type ReviewCriterion, type ReviewDimension, type ReviewLens } from "./hosted-review-api.ts";
 
@@ -29,6 +29,8 @@ export function useReviewLensSetup() {
 }
 export function ReviewLensFields({setup,disabled=false}:{setup:ReturnType<typeof useReviewLensSetup>;disabled?:boolean}) {
   const id=useId();
+  const [search,setSearch]=useState("");
+  const visible=setup.criteria.filter(c=>setup.text.slice(c.start,c.end).toLowerCase().includes(search.trim().toLowerCase()));
   return <div className="job-review-fields">
     <Label htmlFor={id}>Job description (optional)</Label>
     <Textarea id={id} rows={4} maxLength={50000} placeholder="Paste a job description for a match score" disabled={disabled} value={setup.text} onChange={e=>setup.edit(e.currentTarget.value)}/>
@@ -39,7 +41,8 @@ export function ReviewLensFields({setup,disabled=false}:{setup:ReturnType<typeof
           <AccordionTrigger>Job criteria · {setup.selected.size} selected</AccordionTrigger>
           <AccordionContent>
             <div className="job-review-criteria">
-              {setup.criteria.map(c=><div className="job-review-hosted-criterion" key={c.id}>
+              {setup.criteria.length>8&&<Input type="search" aria-label="Find a criterion" placeholder="Find a criterion" value={search} onChange={e=>setSearch(e.currentTarget.value)}/>}
+              {visible.map(c=><div className="job-review-hosted-criterion" key={c.id}>
                 <Label className="job-review-criterion"><Checkbox disabled={disabled||(!setup.selected.has(c.id)&&setup.selected.size>=32)} checked={setup.selected.has(c.id)} onCheckedChange={v=>setup.choose(c.id,v===true)}/>{setup.text.slice(c.start,c.end)}</Label>
                 <NativeSelect disabled={disabled} aria-label="Criterion dimension" value={c.dimension} onChange={e=>setup.dimension(c.id,e.currentTarget.value as ReviewDimension)}>{Object.entries(reviewDimensions).map(([key,label])=><NativeSelectOption value={key} key={key}>{label}</NativeSelectOption>)}</NativeSelect>
               </div>)}

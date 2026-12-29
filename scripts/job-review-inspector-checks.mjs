@@ -16,16 +16,9 @@ try {
  const page=await context.newPage();
  page.setDefaultTimeout(90000);
  const writes=[];
- page.on("request",r=>{if(new URL(r.url()).pathname.startsWith("/api/")&&r.method()!=="GET")writes.push(r.url())});
- await page.goto(new URL("/resumes/new?guest-test",origin).href,{waitUntil:"domcontentloaded",timeout:90000});
- const create=page.getByRole("dialog",{name:"New draft"});
- await create.getByRole("textbox",{name:"Name"}).fill("Fictional platform engineer");
- await create.getByRole("button",{name:"Create draft"}).click();
- await page.waitForURL(/\/resumes\/[a-f0-9-]+$/u);
- await page.getByText("Guest draft",{exact:true}).waitFor();
- const evidence=page.getByRole("textbox",{name:"Bullet",exact:true}).first();
- await evidence.fill("Built TypeScript services for billing and reduced cycle time by 20%.");
- await page.locator(".resume-sheet").first().getByText("Built TypeScript services for billing and reduced cycle time by 20%.",{exact:true}).waitFor();
+ page.on("request",r=>{if(new URL(r.url()).pathname.startsWith("/api/reviews/")&&r.method()!=="GET")writes.push(r.url())});
+ const account=await fetch(new URL("/api/workspace",origin),{method:"POST",headers:{Authorization:"Bearer dev","Content-Type":"application/json",Origin:origin.origin},body:"{}"});assert(account.ok);const fixture=(await account.json()).drafts[0];assert(fixture);
+ await page.goto(new URL("/resumes/"+fixture.id,origin).href,{waitUntil:"domcontentloaded",timeout:90000});
  const button=page.getByRole("button",{name:"Review",exact:true});
  await capture(page,"desktop-before");
  await button.click();
@@ -34,10 +27,10 @@ try {
  assert.equal(await button.getAttribute("aria-expanded"),"true");
  assert.equal(await page.getByRole("dialog",{name:"Resume review"}).count(),0);
  const assertSetup=async panel=>{
-   await panel.getByRole("button",{name:"Review · free trial",exact:true}).waitFor();
+   await panel.getByRole("button",{name:"Review unavailable",exact:true}).waitFor();
    assert.equal(await panel.getByRole("button",{name:/local evidence|import local|check evidence/i}).count(),0);
    assert.equal(await panel.getByRole("checkbox",{name:/I agree|I consent/}).count(),0);
-   await panel.getByText(/30-day trial cookie/).waitFor();
+   await panel.getByText(/sends visible résumé evidence/).waitFor();
    assert.equal(await panel.locator(".destiny-metric-value").count(),0);
  };
  await assertSetup(inspector);
@@ -48,9 +41,6 @@ try {
  await inspector.getByRole("button",{name:"Close inspector"}).click();await inspector.waitFor({state:"hidden"});
  await button.click();await assertSetup(inspector);
  await inspector.getByRole("button",{name:"Close inspector"}).click();await inspector.waitFor({state:"hidden"});
- await evidence.fill("Built TypeScript services for billing and reduced cycle time by 20%.");
- await page.getByRole("button",{name:"Save draft",exact:true}).click();
- await page.getByText("Guest draft",{exact:true}).waitFor();
  await documentAction(page,"Resume settings");
  await page.getByRole("dialog",{name:"Resume settings"}).getByRole("button",{name:"Review résumé…"}).click();
  await inspector.waitFor();await assertSetup(inspector);await inspector.getByRole("button",{name:"Close inspector"}).click();await inspector.waitFor({state:"hidden"});
@@ -67,7 +57,7 @@ try {
  await page.waitForFunction(()=>!matchMedia("(prefers-reduced-motion: reduce)").matches);
  // Start collecting before the trusted click to avoid sampling only after the
  // short transition has completed on slower test runners.
- const sample=()=>dock.evaluate(el=>new Promise(resolve=>{const frames=[],events=[];const event=e=>{if(e.propertyName==="width")events.push(e.type)};el.addEventListener("transitionrun",event);el.addEventListener("transitionend",event);const started=performance.now();function frame(){frames.push(Math.round(el.getBoundingClientRect().width));if(performance.now()-started<900)requestAnimationFrame(frame);else{el.removeEventListener("transitionrun",event);el.removeEventListener("transitionend",event);resolve({widths:[...new Set(frames)],events,duration:getComputedStyle(el).transitionDuration})}}frame()}));
+ const sample=()=>dock.evaluate(el=>new Promise((resolve,reject)=>{const frames=[Math.round(el.getBoundingClientRect().width)],events=[];let started=false,done=false;const timeout=setTimeout(()=>{cleanup();reject(Error("No complete width transition after click"))},10000);function cleanup(){clearTimeout(timeout);el.removeEventListener("transitionrun",event);el.removeEventListener("transitionend",event);}function finish(){cleanup();resolve({widths:[...new Set(frames)],events,duration:getComputedStyle(el).transitionDuration})}function frame(){frames.push(Math.round(el.getBoundingClientRect().width));if(done)finish();else requestAnimationFrame(frame)}function event(e){if(e.propertyName!=="width")return;events.push(e.type);if(e.type==="transitionrun"&&!started){started=true;requestAnimationFrame(frame)}if(e.type==="transitionend")done=true;}el.addEventListener("transitionrun",event);el.addEventListener("transitionend",event);}));
  const [animated]=await Promise.all([sample(),button.click()]);
  console.log("Review dock open animation:",JSON.stringify(animated));
  assert(animated.widths.length>2,"Desktop dock opens through intermediate widths");assert(animated.events.includes("transitionrun"));assert(!animated.duration.split(',').every(v=>v.trim()==='0s'));
@@ -81,16 +71,16 @@ try {
  for(const width of [1440,1280,1024,390,320]){
    await page.setViewportSize({width,height:900});await button.click();
    const panel=page.getByRole(width<768?"dialog":"complementary",{name:"Resume review"});await panel.waitFor();
-   const edit=panel.getByRole("button",{name:"Edit criteria",exact:true});if(await edit.isVisible())await edit.click();
+
    const jd=panel.getByRole("textbox",{name:"Job description"});await jd.fill(longJD+"\nFixture viewport "+width);
    const body=panel.locator('[data-slot="inspector-body"]');const footer=panel.locator('[data-slot="inspector-footer"]');
-   assert(await footer.isVisible());assert(await body.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+   assert(await footer.isVisible());assert(await footer.getByRole("button",{name:"Review unavailable",exact:true}).isDisabled());assert(await body.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    const bounds=await panel.boundingBox();assert(bounds&&bounds.x>=-1&&bounds.x+bounds.width<=width+1);
    if(width<768)assert(bounds.height<=900*.8+2);
    if(width>=768){await page.waitForFunction(()=>document.querySelector('.editor > .inspector')?.getBoundingClientRect().width<=1);assert.equal(await page.locator('.editor > .inspector').getAttribute('inert'),'');assert.equal(await page.locator('.editor > .canvas').isVisible(),true);}
-   await panel.getByRole("button",{name:"Find criteria"}).click();await panel.getByText("Confirm the criteria to check",{exact:true}).waitFor();
-   const search=panel.getByRole("searchbox",{name:"Find a criterion"});await search.fill("Redis");await panel.getByRole("checkbox",{name:"Redis",exact:true}).check();await search.fill("TypeScript");await panel.getByRole("checkbox",{name:"TypeScript",exact:true}).check();await search.fill("Redis");assert.equal(await panel.getByRole("checkbox",{name:"Redis",exact:true}).isChecked(),true);await search.fill("");
+   const criteria=panel.getByRole("button",{name:/Job criteria ·/});if(await criteria.getAttribute("aria-expanded")!=="true")await criteria.click();
+   const search=panel.getByRole("searchbox",{name:"Find a criterion"});await search.fill("Redis");await panel.getByRole("checkbox",{name:"Redis",exact:true}).uncheck();await panel.getByRole("checkbox",{name:"Redis",exact:true}).check();await search.fill("TypeScript");await panel.getByRole("checkbox",{name:"Experience with TypeScript",exact:true}).check();await search.fill("Redis");assert.equal(await panel.getByRole("checkbox",{name:"Redis",exact:true}).isChecked(),true);await search.fill("");
    assert(await body.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    if(width===1440||width===390)await capture(page,`long-jd-${width}`);
    await panel.getByRole("button",{name:"Close inspector"}).click();await panel.waitFor({state:"hidden"});
@@ -123,10 +113,10 @@ try {
  await page.getByText("0/1 trial reviews left",{exact:true}).waitFor();
  await page.getByText("Different context · no delta",{exact:true}).waitFor();
  if(output)await page.screenshot({path:join(output,"fictional-hosted-states-not-live.png"),animations:"disabled",fullPage:true});
- assert.deepEqual(writes,[],"Opening and editing guest review must never send API writes");
+ assert.deepEqual(writes,[],"Opening and editing review must never send API writes");
  const wsResponse=await fetch(new URL("/api/workspace",origin),{method:"POST",headers:{Authorization:"Bearer dev","Content-Type":"application/json",Origin:origin.origin},body:"{}"});assert(wsResponse.ok);const accountDraft=(await wsResponse.json()).drafts[0];assert(accountDraft);
  const privateContext=await browser.newContext({viewport:{width:1280,height:900},reducedMotion:"reduce"});const privatePage=await privateContext.newPage();privatePage.setDefaultTimeout(90000);const historyCalls=[];const historyItem={jobId:"rj_00000000-0000-4000-8000-000000000001",createdAt:Date.now(),revisionId:`${accountDraft.id}:${accountDraft.revision}`,revisionHash:"a".repeat(64),lensHash:null,rubric:"2.0.0-draft",parser:"editor-tree/1",prompt:"synthetic-browser-fixture",model:"jev-1.16.0",qualityScore:72,matchScore:null};
- await privatePage.route("**/api/reviews/**",async route=>{const request=route.request(),action=new URL(request.url()).pathname.split("/").at(-1),body=request.postDataJSON();historyCalls.push({action,body,headers:request.headers()});assert.equal(request.method(),"POST");assert.equal(request.headers().authorization,"Bearer dev");if(action==="history"){assert.deepEqual(body,{target:{id:accountDraft.id},limit:20});return route.fulfill({json:{items:historyCalls.some(c=>c.action==="delete")?[]:[historyItem]}})}if(action==="delete"){assert.deepEqual(body,{jobId:historyItem.jobId,confirm:true});return route.fulfill({json:{deleted:true,jobId:historyItem.jobId}})}throw Error("Unexpected private review endpoint: "+action)});
+ await privatePage.route("**/api/reviews/**",async route=>{const request=route.request(),action=new URL(request.url()).pathname.split("/").at(-1),body=request.postDataJSON();if(action==="capability"){assert.equal(request.method(),"GET");assert.equal(body,null);return route.fulfill({json:{account:false}})}historyCalls.push({action,body,headers:request.headers()});assert.equal(request.method(),"POST");assert.equal(request.headers().authorization,"Bearer dev");if(action==="history"){assert.deepEqual(body,{target:{id:accountDraft.id},limit:20});return route.fulfill({json:{items:historyCalls.some(c=>c.action==="delete")?[]:[historyItem]}})}if(action==="delete"){assert.deepEqual(body,{jobId:historyItem.jobId,confirm:true});return route.fulfill({json:{deleted:true,jobId:historyItem.jobId}})}throw Error("Unexpected private review endpoint: "+action)});
  await privatePage.goto(new URL("/resumes/"+accountDraft.id,origin).href,{waitUntil:"domcontentloaded",timeout:90000});await privatePage.getByRole("button",{name:"Review",exact:true}).click();const review=privatePage.getByRole("complementary",{name:"Resume review"});await review.getByRole("button",{name:"History",exact:true}).click();const history=review.getByRole("region",{name:"Review history"});await history.getByText("Private hosted reviews for this resume.",{exact:false}).waitFor();await history.getByText("Quality 72",{exact:false}).waitFor();assert.deepEqual(historyCalls.map(c=>c.action),["history"]);await captureFixture(privatePage,"private-review-history-synthetic");await history.getByRole("button",{name:"Delete",exact:true}).click();await history.getByRole("group",{name:"Confirm review deletion"}).getByRole("button",{name:"Delete result"}).click();await history.getByText("No hosted reviews for this resume yet.",{exact:true}).waitFor();assert.deepEqual(historyCalls.map(c=>c.action),["history","delete"]);assert.equal(historyCalls[0].headers.authorization,"Bearer dev");await captureFixture(privatePage,"private-review-history-deleted");await privateContext.close();
- console.log("Guest Review inspector: desktop, mobile 390/320, close/reopen, Settings fallback and no pre-action API writes passed. Private ReviewHistory browser: authenticated exact-draft list and confirmed delete passed.");
+ console.log("Authenticated Review inspector: desktop, mobile 390/320, close/reopen, Settings fallback and no pre-action API writes passed. Private ReviewHistory browser: authenticated exact-draft list and confirmed delete passed.");
 }finally{await browser.close();}

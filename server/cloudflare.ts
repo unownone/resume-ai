@@ -3,6 +3,7 @@ import { sitePage } from "./pages.ts";
 import { learnAssetResponse, templatePageResponse } from "./learn-route.ts";
 import { templateDownloadResponse } from "./template-download.ts";
 import { siteRoute } from "../web/routes.ts";
+import { hostedReviewCapability } from "./review-hosted.ts";
 import { handle, calibrationBodyless } from "./worker.ts";
 import { runReviewMaintenance } from "./review-maintenance.ts";
 import { firebaseAuthHelper } from "./firebase-auth-helper.ts";
@@ -43,6 +44,9 @@ export default {
     const auth = await firebaseAuthHelper(req, env.FIREBASE_PROJECT);
     if (auth) return auth;
     const url = new URL(req.url);
+    // Capability cannot initialize schema, read DB or invoke a provider.
+    if(url.pathname==="/api/reviews/capability")return hostedReviewCapability(req,env);
+    if(url.pathname.startsWith("/api/reviews/guest/"))return handle(req,env,false);
     // Operator bodyless routes must never reach initialize(), which can create schema.
     if (url.pathname === "/api/__review-calibration/diagnostic" || url.pathname === "/api/__review-calibration/preflight" || url.pathname === "/api/__review-calibration/run") return calibrationBodyless(req, env);
     if (url.pathname === "/__review-calibration" || url.pathname === "/api/__review-calibration") {

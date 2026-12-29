@@ -138,6 +138,10 @@ try {
   const schemaCount = () =>
     db.prepare("SELECT COUNT(*) AS n FROM sqlite_master").first("n");
   const initial = await schemaCount();
+  const capability=await staging.dispatchFetch(host+"/api/reviews/capability");
+  assert.deepEqual(await capability.json(),{account:false});
+  assert.equal(capability.headers.has("set-cookie"),false);
+  assert.equal(await schemaCount(),initial); // capability must bypass initialization
   for (const checkRead of [probe, approval]) {
     assert.equal((await checkRead({ method: "GET" })).status, 405);
     assert.equal((await checkRead({ headers: { Origin: host } })).status, 401);
