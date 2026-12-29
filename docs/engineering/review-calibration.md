@@ -64,13 +64,17 @@ independent human calibration or proof of model quality.
    auth and matching operator digest may reach the route. Same origin POST,
    bodyless fixed routes, no caller-controlled resume, model, endpoint or key.
 5. Choose **Check approval** in the authenticated staging session. It sends
-   a bodyless POST to `/api/__review-calibration/preflight`. The server
+   a bodyless POST to `/api/__review-calibration/diagnostic`. The same response supplies read-only approval metadata. The server
    derives the fixed run ID and never parses a caller action. Verify keyPresent and appAllowanceReady are true, run ready,
    correct model, deadline, eight calls/512k maximum, $0.021504 standard
    upper estimate. This is read-only and does not contact TypeSafe.
 6. Only after separate root/operator approval to use the promotional
    allowance, invoke once using the same authenticated staging session:
-   **Run once** sends a bodyless POST to `/api/__review-calibration/run`
+   First click **Check run transport (no dispatch)**; it sends the exact
+   run route an exclusive `X-Calibration-Confirmation: CHECK_TRANSPORT_ONLY`
+   literal that cannot claim, reserve or dispatch, regardless of run state.
+   Only `200 TRANSPORT_OK` proves the route was reached; it grants no approval.
+   **Run once** is enabled only after this check and explicit consent. It sends a bodyless POST to `/api/__review-calibration/run`
    with exact header `X-Calibration-Confirmation: RUN_SYNTHETIC_PROMO_ONLY`.
    This confirmation is not an authorization credential. The same operator,
    binding, origin and atomic approval fences remain mandatory. The legacy
@@ -132,7 +136,7 @@ request status, provider connectivity, billing eligibility or approval.
 Record only the status code and time. Stop on any unexpected result.
 
 Compare the two read-only results on the same page. **Check route only**
-and **Check approval** send empty POSTs to separate read-only paths.
+and **Check approval** send identical empty POSTs to the same read-only diagnostic path.
 Both use the same origin, Firebase session and no redirects
 or automatic retries. The Firebase configuration request alone uses GET.
 

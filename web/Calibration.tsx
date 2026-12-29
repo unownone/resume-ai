@@ -91,15 +91,17 @@ function failureNotice(error: unknown, run: boolean, diagnostic = false) {
 export default function Calibration({
   runOnce,
   diagnose,
-  preflight,
+  checkRunTransport,
 }: {
   diagnose: () => Promise<unknown>;
-  preflight: () => Promise<unknown>;
+  checkRunTransport: () => Promise<unknown>;
   runOnce: () => Promise<unknown>;
 }) {
   const [deadline, setDeadline] = useState(0);
   const [routeNotice, setRouteNotice] = useState("");
   const [notice, setNotice] = useState("");
+  const [transportNotice, setTransportNotice] = useState("");
+  const [transportReady, setTransportReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmed, confirm] = useState(false);
   const locked = useRef(false);
@@ -123,7 +125,7 @@ export default function Calibration({
     setRouteNotice("Checking preview…");
     try {
       const result = z
-        .strictObject({ code: z.literal("DIAGNOSTIC_OK") })
+        .object({ code: z.literal("DIAGNOSTIC_OK"), approval: z.unknown() })
         .safeParse(await diagnose());
       setRouteNotice(
         result.success
@@ -137,8 +139,29 @@ export default function Calibration({
       setBusy(false);
     }
   }
+  async function probeRunTransport() {
+    if (locked.current) return;
+    locked.current = true;
+    setBusy(true);
+    setTransportReady(false);
+    setTransportNotice("Checking run transport…");
+    try {
+      const checked = z.strictObject({ code: z.literal("TRANSPORT_OK") })
+        .safeParse(await checkRunTransport());
+      setTransportReady(checked.success);
+      setTransportNotice(checked.success
+        ? "200 TRANSPORT_OK · No provider call."
+        : "Transport check failed (200 INVALID_RESPONSE).");
+    } catch (error) {
+      setTransportNotice(failureNotice(error, false, true).replace("Diagnostic failed", "Transport check failed"));
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
+  }
+
   async function submit(run: boolean) {
-    if (locked.current || (run && (!confirmed || !valid(deadline)))) return;
+    if (locked.current || (run && (!transportReady || !confirmed || !valid(deadline)))) return;
     locked.current = true;
     setBusy(true);
     setDeadline(0);
@@ -146,7 +169,13 @@ export default function Calibration({
     setNotice(run ? "Running synthetic cases…" : "Checking approval…");
     try {
       if (!run) {
-        const check = ready.safeParse(await preflight());
+        const response = z.object({ code: z.literal("DIAGNOSTIC_OK"), approval: z.unknown() })
+          .safeParse(await diagnose());
+        const approval = response.success ? response.data.approval : null;
+        const expired = limits.extend({ expiresAt: z.number().int() }).safeParse(approval);
+        if (expired.success && expired.data.expiresAt <= Date.now())
+          return setNotice("Approval unavailable (200 EXPIRED).");
+        const check = ready.safeParse(approval);
         if (!check.success)
           return setNotice("Approval unavailable (200 NOT_READY).");
         const result = check.data;
@@ -178,6 +207,9 @@ export default function Calibration({
       <h1>Preview calibration</h1>
       {routeNotice && <p role="status">Route · {routeNotice}</p>}
       {notice && <p role="status">Approval · {notice}</p>}
+      {transportNotice && <p role="status">Transport · {transportNotice}</p>}
+      <p><Button variant="outline" disabled={busy || locked.current}
+        onClick={() => void probeRunTransport()}>Check run transport (no dispatch)</Button></p>
       {!deadline && (
         <p>
           <Button
@@ -205,7 +237,7 @@ export default function Calibration({
           </Label>
           <p>
             <Button
-              disabled={!confirmed || busy}
+              disabled={!transportReady || !confirmed || busy}
               onClick={() => void submit(true)}
             >
               Run once

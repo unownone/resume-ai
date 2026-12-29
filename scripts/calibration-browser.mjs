@@ -76,26 +76,26 @@ try {
               },
             });
 
-          if (p === "/api/__review-calibration/diagnostic") {
-            assert.equal(req.method(), "POST");
-            assert.equal(req.postData(), null);
-            assert.equal(req.headers().authorization, "Bearer fictional");
-            probes++;
-            if (mismatch) return miss();
-            return route.fulfill({ json: { code: "DIAGNOSTIC_OK" } });
-          }
-          const reading = p === "/api/__review-calibration/preflight";
+          const reading = p === "/api/__review-calibration/diagnostic";
           assert.equal(req.postData(), null);
-          if (!reading) {
-            assert.equal(p, "/api/__review-calibration/run");
-            assert.equal(req.headers()["x-calibration-confirmation"], "RUN_SYNTHETIC_PROMO_ONLY");
-          } else assert.equal(req.headers()["x-calibration-confirmation"], undefined);
           assert.equal(req.method(), "POST");
           assert.equal(req.headers().authorization, "Bearer fictional");
+          if (reading) {
+            probes++;
+            assert.equal(req.headers()["x-calibration-confirmation"], undefined);
+          } else {
+            assert.equal(p, "/api/__review-calibration/run");
+            if (req.headers()["x-calibration-confirmation"] === "CHECK_TRANSPORT_ONLY") {
+              requests.push({ action:"transport", runId });
+              if (mode === "lost") return route.abort();
+              if (mismatch) return miss();
+              return route.fulfill({json:{code:"TRANSPORT_OK"}});
+            }
+            assert.equal(req.headers()["x-calibration-confirmation"], "RUN_SYNTHETIC_PROMO_ONLY");
+          }
           const body = reading
             ? { action: "preflight", runId }
             : { action: "run", runId, confirm: "RUN_SYNTHETIC_PROMO_ONLY" };
-          if (!reading) assert.equal(body.action, "run");
           requests.push(body);
           if (mismatch) return miss();
           if (mode === "redirect")
@@ -128,7 +128,7 @@ try {
           if (mode === "denied")
             return route.fulfill({ status: 403, json: { error: "DENIED" } });
           return route.fulfill({
-            json: {
+            json: { code:"DIAGNOSTIC_OK", approval:{
               state: "ready",
               expiresAt: Date.now() + (mode === "expired" ? -1000 : 600000),
               runId,
@@ -138,7 +138,7 @@ try {
               standardMaxUsdMicros: 21504,
               keyPresent: true,
               appAllowanceReady: mode !== "spent",
-            },
+            }},
           });
         }
         const html = p === "/__review-calibration";
@@ -181,8 +181,18 @@ try {
           }
           assert.equal(await button("Run once").count(), 0);
         }
-        assert.equal(probes, 3);
-        assert.equal(requests.length, 2);
+        assert.equal(probes, 5);
+        assert.equal(requests.length, 5);
+        mode="lost";
+        await button("Check run transport (no dispatch)").click();
+        await page.getByText("Transport check failed (NO_HTTP_RESPONSE).").waitFor();
+        mode="expired";
+        await button("Check run transport (no dispatch)").click();
+        await page.getByText("200 TRANSPORT_OK · No provider call.").waitFor();
+        assert.equal(await button("Run once").count(),0);
+        mode="lost";
+        await button("Check run transport (no dispatch)").click();
+        await page.getByText("Transport check failed (NO_HTTP_RESPONSE).").waitFor();
         for (mode of [
           "expired",
           "redirect",
@@ -222,6 +232,10 @@ try {
           true,
         );
         await page.getByRole("checkbox").click();
+        assert.equal(await run.isEnabled(),false);
+        await button("Check run transport (no dispatch)").click();
+        await page.getByText("200 TRANSPORT_OK · No provider call.").waitFor();
+        assert.equal(await run.isEnabled(),true);
         await run.evaluate((b) => {
           b.click();
           b.click();
@@ -236,7 +250,12 @@ try {
           )
           .waitFor();
         assert.deepEqual(requests, [
-          ...Array(8).fill({ action: "preflight", runId }),
+          ...Array(5).fill({ action: "preflight", runId }),
+          { action: "transport", runId },
+          { action: "transport", runId },
+          { action: "transport", runId },
+          ...Array(6).fill({ action: "preflight", runId }),
+          { action: "transport", runId },
           { action: "run", runId, confirm: "RUN_SYNTHETIC_PROMO_ONLY" },
         ]);
         assert.equal(await button("Check approval").isEnabled(), false);

@@ -72,11 +72,11 @@ export async function calibrationBodyless(req: Request, env: WorkerEnvironment<W
   }
   const account = await identify(req, env.FIREBASE_PROJECT, false);
   if (!account) return json({ error: "AUTH_REQUIRED" }, 401);
-  if (run) {
-    if (req.headers.get("X-Calibration-Confirmation") !== "RUN_SYNTHETIC_PROMO_ONLY")
-      return json({ error: "INVALID_INPUT" }, 400);
+  const confirmation = req.headers.get("X-Calibration-Confirmation");
+  if (run && confirmation === "RUN_SYNTHETIC_PROMO_ONLY")
     return calibrationStart(env, account.uid, req.signal);
-  }
+  if (run && confirmation !== "CHECK_TRANSPORT_ONLY")
+    return json({ error: "INVALID_INPUT" }, 400);
   try {
     if (preflight) return await calibrationPreflight(env, account.uid);
     const digest = await calibrationOperatorDigest(account.uid);
@@ -87,8 +87,20 @@ export async function calibrationBodyless(req: Request, env: WorkerEnvironment<W
   } catch {
     return json({ error: preflight ? "CALIBRATION_CHECK_UNAVAILABLE" : "DIAGNOSTIC_READ_FAILED" }, 503);
   }
+  // A transport-only probe proves that the exact run route was reached;
+  // it has no claim, allowance mutation or dispatch path, even when ready.
+  if (run) return json({ code: "TRANSPORT_OK" });
   try {
-    if (checkJevRequestConstruction()) return json({ code: "DIAGNOSTIC_OK" });
+    if (checkJevRequestConstruction()) {
+      // The same proven diagnostic path carries the fixed approval metadata.
+      // Keep route success independent of a missing/unreadable allowance table.
+      let approval: unknown = null;
+      try {
+        const result = await calibrationPreflight(env, account.uid);
+        if (result.ok) approval = await result.json();
+      } catch { /* Read errors cannot create authority. */ }
+      return json({ code: "DIAGNOSTIC_OK", approval });
+    }
   } catch { /* Do not expose runtime error details. */ }
   return json({ error: "DIAGNOSTIC_REQUEST_FAILED" }, 503);
 }

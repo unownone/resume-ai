@@ -57,7 +57,7 @@ async function authOptions(raw: string): Promise<FirebaseOptions> {
   if (!jsonObject(input)) throw Error("Firebase configuration is invalid.");
   return input as FirebaseOptions;
 }
-async function api(path: string, body?: Record<string, unknown> | null, method = body ? "POST" : "GET"): Promise<unknown> {
+async function api(path: string, body?: Record<string, unknown> | null, method = body ? "POST" : "GET", confirmation?: "CHECK_TRANSPORT_ONLY" | "RUN_SYNTHETIC_PROMO_ONLY"): Promise<unknown> {
   const headers = new Headers({ "Content-Type": "application/json" });
   const account = session;
   if (!dev && !account) {
@@ -70,7 +70,7 @@ async function api(path: string, body?: Record<string, unknown> | null, method =
     if (operator && body === null && method === "POST") {
       // Exact operator routes only. No redirect, retry, or JSON fallback.
       const run = path === "/api/__review-calibration/run";
-      if (run) headers.set("X-Calibration-Confirmation", "RUN_SYNTHETIC_PROMO_ONLY");
+      if (run && confirmation) headers.set("X-Calibration-Confirmation", confirmation);
       try {
         return await fetch(path, { method, headers, redirect: "error", mode: "same-origin" });
       } catch {
@@ -443,12 +443,12 @@ function Root() {
     <Calibration key={user.uid} diagnose={() => {
       if (session?.uid !== user.uid) throw Error("Account changed");
       return api("/api/__review-calibration/diagnostic", null, "POST");
-    }} preflight={() => {
+    }} checkRunTransport={() => {
       if (session?.uid !== user.uid) throw Error("Account changed");
-      return api("/api/__review-calibration/preflight", null, "POST");
+      return api("/api/__review-calibration/run", null, "POST", "CHECK_TRANSPORT_ONLY");
     }} runOnce={() => {
       if (session?.uid !== user.uid) throw Error("Account changed");
-      return api("/api/__review-calibration/run", null, "POST");
+      return api("/api/__review-calibration/run", null, "POST", "RUN_SYNTHETIC_PROMO_ONLY");
     }} />
   </Suspense></Card>;
   if (!state) return <WorkspaceLoading />;

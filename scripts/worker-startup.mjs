@@ -130,6 +130,8 @@ try {
   const runHeaders = { Origin: host, Authorization: "Bearer " + token,
     "Content-Type": "application/json", "X-Calibration-Confirmation": "RUN_SYNTHETIC_PROMO_ONLY" };
   const run = (options = {}, suffix = "") => read("/run" + suffix, { headers: runHeaders, ...options });
+  const transportHeaders = {...runHeaders, "X-Calibration-Confirmation":"CHECK_TRANSPORT_ONLY"};
+  const transport = (options = {}, suffix = "") => run({headers: transportHeaders, ...options},suffix);
   const db = await staging.getD1Database("DB");
   const schemaCount = () =>
     db.prepare("SELECT COUNT(*) AS n FROM sqlite_master").first("n");
@@ -158,6 +160,11 @@ try {
   assert.equal((await run({}, "?runId=other")).status,400);
   assert.equal((await run({body:"{}"})).status,400);
   assert.equal((await run()).status,503);
+  assert.equal((await transport()).status,503);
+  assert.equal((await transport({headers:{Origin:host}})).status,401);
+  assert.equal((await transport({headers:{...transportHeaders,Origin:"https://other.invalid"}})).status,403);
+  assert.equal((await transport({body:"{}"})).status,400);
+  assert.equal((await transport({}, "?runId=other")).status,400);
   assert.equal(await schemaCount(), initial);
   const denied = await staging.dispatchFetch(host + "/api" + page, {
     method: "POST",
@@ -217,17 +224,21 @@ try {
       .run();
     await compareMiss();
     assert.equal((await run()).status,404);
+    assert.equal((await transport()).status,404);
     await db
       .prepare("UPDATE review_calibration_runs SET " + column + "=?")
       .bind(previous)
       .run();
   }
   await db.prepare("UPDATE review_calibration_runs SET expires_at=1").run();
-  assert.deepEqual(await (await probe()).json(), { code: "DIAGNOSTIC_OK" });
+  const expiredProbe = await (await probe()).json();
+  assert.equal(expiredProbe.code, "DIAGNOSTIC_OK");
   const expired = await send({ action: "preflight", runId });
   assert.equal(expired.status, 200);
   const original = await expired.json();
   assert.equal(original.expiresAt, 1);
+  assert.deepEqual(expiredProbe.approval,original);
+  assert.deepEqual(await (await transport()).json(),{code:"TRANSPORT_OK"});
   const empty = await approval();
   assert.equal(empty.status, 200);
   assert.equal((await run()).status,403);
@@ -254,10 +265,13 @@ try {
   const approved = await check.json();
   assert.equal(approved.appAllowanceReady, true);
   assert.deepEqual(await (await approval()).json(), approved);
+  assert.deepEqual(await (await probe()).json(),{code:"DIAGNOSTIC_OK",approval:approved});
+  assert.deepEqual(await (await transport()).json(),{code:"TRANSPORT_OK"});
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM review_provider_allowances").first("n"),0);
   assert.equal(calls, 0);
   const body = { action: "run", runId, confirm: "RUN_SYNTHETIC_PROMO_ONLY" };
   for (const input of ["{", JSON.stringify(body), "x".repeat(2048)])
-    for (const checkRead of [probe, approval, run])
+    for (const checkRead of [probe, approval, transport, run])
       assert.equal((await checkRead({ body: input })).status, 400);
   assert.equal(calls, 0);
   const response = await run();
@@ -291,7 +305,10 @@ try {
   const before = await snapshot();
   const diagnostic = await probe();
   assert.equal(diagnostic.status, 200);
-  assert.deepEqual(await diagnostic.json(), { code: "DIAGNOSTIC_OK" });
+  const terminal=await diagnostic.json();
+  assert.equal(terminal.code,"DIAGNOSTIC_OK");
+  assert.equal(terminal.approval.state,"failed");
+  assert.deepEqual(await (await transport()).json(),{code:"TRANSPORT_OK"});
   assert.deepEqual(await snapshot(), before);
   await db
     .prepare("UPDATE review_calibration_runs SET operator_digest='other'")
