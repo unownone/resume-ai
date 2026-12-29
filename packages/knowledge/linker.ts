@@ -1,6 +1,7 @@
 import { canonicalEdgeId, normalizeNodeGrounding } from "./index.ts";
 import type {
   FactLink,
+  FactSourceKind,
   GroundingOrigin,
   KnowledgeEdge,
   KnowledgeFact,
@@ -274,6 +275,7 @@ export function groundClaimOrRecreate(
     nodeType?: ResumeNode["type"];
     employer?: string;
     origin: GroundingOrigin;
+    sourceKind?: FactSourceKind;
     createId?: () => string;
   },
   facts: readonly KnowledgeFact[],
@@ -316,7 +318,7 @@ export function groundClaimOrRecreate(
     text: input.text.trim(),
     revision: 1,
     status: "unverified",
-    sourceKind: input.origin === "mcp" ? "mcp" : "auto_recreated",
+    sourceKind: input.sourceKind ?? (input.origin === "mcp" ? "mcp" : "auto_recreated"),
     confidence,
     ...(tags.length ? { tags } : {}),
     ...(entities.length ? { entities } : {}),
@@ -636,7 +638,7 @@ export function groundDraftClaims<TDraft extends ResumeDraft>(
   draft: TDraft,
   existingFacts: readonly KnowledgeFact[],
   existingEdges: readonly KnowledgeEdge[] = [],
-  opts: { origin: GroundingOrigin; createId?: () => string },
+  opts: { origin: GroundingOrigin; sourceKind?: FactSourceKind; createId?: () => string },
 ): {
   facts: KnowledgeFact[];
   edges: KnowledgeEdge[];
@@ -674,6 +676,7 @@ export function groundDraftClaims<TDraft extends ResumeDraft>(
             nodeType: node.type,
             employer: activeEmployer,
             origin: opts.origin,
+            sourceKind: opts.sourceKind,
             createId: opts.createId,
           },
           facts,
@@ -712,4 +715,254 @@ export function groundDraftClaims<TDraft extends ResumeDraft>(
     createdCount,
     linkedCount,
   };
+}
+
+function makeLink(fact: KnowledgeFact, origin: GroundingOrigin): FactLink {
+  return {
+    factId: fact.id,
+    factRevision: fact.revision,
+    strength: "strong",
+    confidence: fact.confidence ?? 100,
+    origin,
+  };
+}
+
+function sanitizeNodeId(raw: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 80);
+  return cleaned || "node";
+}
+
+export function deriveDraftChildrenFromFacts(
+  selectedFacts: readonly KnowledgeFact[],
+  edges: readonly KnowledgeEdge[] = [],
+  opts: { baseDraft?: ResumeDraft; origin?: GroundingOrigin; createId?: () => string } = {},
+): ResumeNode[] {
+  const origin: GroundingOrigin = opts.origin ?? "manual";
+  const makeId = opts.createId ?? defaultId;
+  const usedIds = new Set<string>();
+  const uniqueId = (prefix: string) => {
+    let candidate = sanitizeNodeId(`${prefix}_${makeId().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 12)}`);
+    while (usedIds.has(candidate)) {
+      candidate = sanitizeNodeId(`${prefix}_${makeId().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 16)}`);
+    }
+    usedIds.add(candidate);
+    return candidate;
+  };
+
+  const registerExisting = (nodes: readonly ResumeNode[]) => {
+    for (const n of nodes) {
+      usedIds.add(n.id);
+      if (n.children?.length) registerExisting(n.children);
+    }
+  };
+
+  const out: ResumeNode[] = [];
+  const baseHeader = opts.baseDraft?.children.find((n) => n.type === "header");
+  const identityFacts = selectedFacts.filter((f) => f.category.toLowerCase() === "identity");
+
+  if (baseHeader) {
+    const cloned = structuredClone(baseHeader);
+    registerExisting([cloned]);
+    out.push(cloned);
+  } else if (identityFacts.length) {
+    const [first, ...rest] = identityFacts;
+    out.push({
+      id: uniqueId("header"),
+      type: "header",
+      text: first.text,
+      factId: first.id,
+      grounding: [makeLink(first, origin)],
+      children: rest.map((fact, idx) => ({
+        id: uniqueId(idx === 0 ? "subtitle" : "contact"),
+        type: idx === 0 ? "subtitle" : "contact",
+        text: fact.text,
+        factId: fact.id,
+        grounding: [makeLink(fact, origin)],
+      })),
+    });
+  } else {
+    out.push({
+      id: uniqueId("header"),
+      type: "header",
+      text: opts.baseDraft?.name ?? "Resume",
+      children: [],
+    });
+  }
+
+  const stories: KnowledgeFact[] = [];
+  const roles: KnowledgeFact[] = [];
+  const expBullets: KnowledgeFact[] = [];
+  const skills: KnowledgeFact[] = [];
+  const education: KnowledgeFact[] = [];
+  const custom = new Map<string, KnowledgeFact[]>();
+
+  for (const fact of selectedFacts) {
+    const key = fact.category.trim().toLowerCase();
+    if (key === "identity") continue;
+    if (key === "stories" || key === "summary" || key === "profile") stories.push(fact);
+    else if (key === "roles" || key === "experience") roles.push(fact);
+    else if (key === "projects" || key === "metrics" || key === "achievements") expBullets.push(fact);
+    else if (key === "skills") skills.push(fact);
+    else if (key === "education") education.push(fact);
+    else {
+      const cat = fact.category.trim() || "Notes";
+      const list = custom.get(cat);
+      if (list) list.push(fact);
+      else custom.set(cat, [fact]);
+    }
+  }
+
+  if (stories.length) {
+    out.push({
+      id: uniqueId("sec_summary"),
+      type: "section",
+      text: "Summary",
+      children: stories.map((fact) => ({
+        id: uniqueId("p"),
+        type: "paragraph",
+        text: fact.text,
+        factId: fact.id,
+        grounding: [makeLink(fact, origin)],
+      })),
+    });
+  }
+
+  if (roles.length || expBullets.length) {
+    const roleIds = new Set(roles.map((r) => r.id));
+    const bulletsByRole = new Map<string, KnowledgeFact[]>();
+    const looseBullets: KnowledgeFact[] = [];
+    for (const bullet of expBullets) {
+      const parentEdge = edges.find(
+        (e) => e.type === "part_of" && e.from === bullet.id && roleIds.has(e.to),
+      );
+      if (parentEdge) {
+        const list = bulletsByRole.get(parentEdge.to);
+        if (list) list.push(bullet);
+        else bulletsByRole.set(parentEdge.to, [bullet]);
+      } else {
+        looseBullets.push(bullet);
+      }
+    }
+
+    const expChildren: ResumeNode[] = [];
+    for (const role of roles) {
+      const attached = bulletsByRole.get(role.id) ?? [];
+      if (attached.length) {
+        expChildren.push({
+          id: uniqueId("exp"),
+          type: "experience",
+          text: role.text,
+          factId: role.id,
+          grounding: [makeLink(role, origin)],
+          children: [
+            {
+              id: uniqueId("list"),
+              type: "list",
+              text: "",
+              children: attached.map((fact) => ({
+                id: uniqueId("b"),
+                type: "bullet",
+                text: fact.text,
+                factId: fact.id,
+                grounding: [makeLink(fact, origin)],
+              })),
+            },
+          ],
+        });
+      } else {
+        expChildren.push({
+          id: uniqueId("exp"),
+          type: "experience",
+          text: role.text,
+          factId: role.id,
+          grounding: [makeLink(role, origin)],
+          children: [],
+        });
+      }
+    }
+
+    if (looseBullets.length) {
+      expChildren.push({
+        id: uniqueId("exp"),
+        type: "experience",
+        text: roles.length ? "Additional highlights" : "Highlights",
+        children: [
+          {
+            id: uniqueId("list"),
+            type: "list",
+            text: "",
+            children: looseBullets.map((fact) => ({
+              id: uniqueId("b"),
+              type: "bullet",
+              text: fact.text,
+              factId: fact.id,
+              grounding: [makeLink(fact, origin)],
+            })),
+          },
+        ],
+      });
+    }
+
+    out.push({
+      id: uniqueId("sec_exp"),
+      type: "section",
+      kind: "experience",
+      text: "Experience",
+      children: expChildren,
+    });
+  }
+
+  if (skills.length) {
+    out.push({
+      id: uniqueId("sec_skills"),
+      type: "section",
+      text: "Skills",
+      children: skills.map((fact) => ({
+        id: uniqueId("skill"),
+        type: "paragraph",
+        text: fact.text,
+        factId: fact.id,
+        grounding: [makeLink(fact, origin)],
+      })),
+    });
+  }
+
+  if (education.length) {
+    out.push({
+      id: uniqueId("sec_edu"),
+      type: "section",
+      text: "Education",
+      children: education.map((fact) => ({
+        id: uniqueId("edu"),
+        type: "paragraph",
+        text: fact.text,
+        factId: fact.id,
+        grounding: [makeLink(fact, origin)],
+      })),
+    });
+  }
+
+  for (const [category, items] of custom.entries()) {
+    out.push({
+      id: uniqueId("sec_cat"),
+      type: "section",
+      text: category,
+      children: [
+        {
+          id: uniqueId("list"),
+          type: "list",
+          text: "",
+          children: items.map((fact) => ({
+            id: uniqueId("b"),
+            type: "bullet",
+            text: fact.text,
+            factId: fact.id,
+            grounding: [makeLink(fact, origin)],
+          })),
+        },
+      ],
+    });
+  }
+
+  return out;
 }

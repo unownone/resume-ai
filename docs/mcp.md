@@ -25,6 +25,22 @@ After import, call `draft_verify` with `{ id, revision, expected: children }`. I
 
 Use Copy block ID from an editor field, a preview or a published page. The value is `resume-ai:v1:<draft|published>:<resumeId>:<revision>:<blockId>`. It contains no user text, secret or permission. With read scope, call block_get with the entire reference, or block_id to generate it. With read and write access, block_propose takes reference, instruction and edits. Only selected visible nodes are eligible. The owner applies or rejects suggestions in History. A stale reference cannot overwrite a newer draft. Unpublishing or replacing the public revision invalidates its published references. The older selection queue is retained for compatibility. The remaining sections document earlier proposals.
 
+## Personal Knowledge Graph & grounded derivation
+
+Private atomic career facts live in the workspace Knowledge Graph (`Roles`, `Projects`, `Metrics`, `Skills`, `Education`, `Stories`, `Identity`, `Unsorted`). Public snapshots, PDF, Word, and LaTeX exports strip all `factId`, `grounding`, and graph edge metadata.
+
+| Scope | Tools | Purpose |
+| --- | --- | --- |
+| `read` | `knowledge_graph` | Return private graph nodes, typed edges, per-fact resume backlinks, and summary counts. |
+| `read` | `knowledge_search` | Search facts using weighted prefix token matching with optional `category`, `status`, `tag`, `entity`, and `limit` filters. |
+| `read` | `knowledge_match` | Score existing facts for a candidate resume claim and suggest `category`, `tags`, and `entities` before writing. |
+| `write` | `fact_save`, `fact_verify`, `fact_merge` | Create/update facts, confirm/lock verification status, and merge duplicates while remapping edges and draft links. |
+| `write` | `edge_save`, `edge_delete` | Manage typed fact-to-fact relationships (`part_of`, `supports`, `uses`, `derived_from`, `related`, etc.). `edge_delete` carries `destructiveHint: true`. |
+| `write` | `resume_extract_facts` | Idempotently decompose visible claims from a draft into categorized facts, `part_of`/heuristic edges, and grounding links. |
+| `write` | `resume_derive` | Build a new grounded private draft directly from selected `factIds` with `factId` and `grounding[]` pre-attached. |
+
+**Search → Link → Auto-Recreate flywheel:** Before writing or proposing resume claims, call `knowledge_search` or `knowledge_match` and cite matching `grounding[]` links (`{ factId, factRevision, strength, confidence, origin }`). You may also pass `autoGround: true` on `draft_save`, `block_propose`, or `selection_propose`: matching claims link automatically, while unmatched claims materialize `unverified` candidate facts (`sourceKind: "mcp"`) for owner review in `/knowledge` instead of introducing unlinked claims. Proposals with `autoGround: true` return the staged `groundings` map and apply those links onto accepted nodes when the owner runs `review_ai({ accept: true })`.
+
 A tool client should be able to create, inspect, revise, render and share a resume without driving the website. The React app and MCP adapter call the same domain operations. The storage service never lays out a page.
 
 ## Connection and discovery

@@ -4,6 +4,7 @@ import { createDraft } from "../packages/domain/index.ts";
 import {
   canonicalEdgeId,
   classifyClaimCategory,
+  deriveDraftChildrenFromFacts,
   draftReferencesFact,
   extractClaimMetadata,
   extractFactsFromDraft,
@@ -244,6 +245,29 @@ export function guestWorkspace(initial?: ResumeDraft) {
           linkedCount: extracted.linkedCount,
           edgeCount: extracted.edgeCount,
         });
+      }
+      case "resume_derive": {
+        const a = input<"resume_derive">();
+        if (!next.folders.some((f) => f.id === a.folderId)) throw Error("Folder unavailable.");
+        const seen = new Set<string>();
+        const selectedFacts = a.factIds.flatMap((factId) => {
+          if (seen.has(factId)) return [];
+          seen.add(factId);
+          const found = next.facts.find((f) => f.id === factId);
+          if (!found) throw Error("Item unavailable");
+          return [found];
+        });
+        const baseDraft = a.baseDraftId ? next.drafts.find((d) => d.id === a.baseDraftId) : undefined;
+        if (a.baseDraftId && !baseDraft) throw Error("Item unavailable");
+        const children = deriveDraftChildrenFromFacts(selectedFacts, next.edges ?? [], {
+          baseDraft,
+          origin: "manual",
+        });
+        const design = a.design
+          ? { ...(baseDraft?.design ?? layoutPresets[0].design), ...a.design }
+          : structuredClone(baseDraft?.design ?? layoutPresets[0].design);
+        next.drafts.push(createDraft({ id: crypto.randomUUID(), folderId: a.folderId, name: a.name, children, design }));
+        break;
       }
       case "history":
       case "history_metadata":
