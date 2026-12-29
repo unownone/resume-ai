@@ -13,7 +13,7 @@ import { layoutIds, layouts } from "../templates/index.ts";
 import type { ResumeDesign, ResumeDraft, ResumeNode, ResumeNodeType, RichTextRun, ListStyle, Typography } from "../domain/types.ts";
 import { z } from "zod";
 
-import { portableFontCommand,portableRowFont,portableReferencedFamilies,portableRowWeight,portableLicensePath,type PortableFonts } from "./portable-fonts.ts";
+import { portableFontCommand,portableRowFont,portableReferencedFamilies,portableRowWeight,portableLicensePath,loadPortableFonts,type PortableFontFetcher,type PortableFonts } from "./portable-fonts.ts";
 import { portableLineBox, portableFaceMetrics, portableEditorLineBox } from "./font-linebox.ts";
 import {nativeFirstDisplayBox,type NativeDisplayProjection} from "./display-linebox.ts";
 import {portableWholeWordFlowCommand} from "./whole-word-flow.ts";
@@ -155,12 +155,31 @@ export function latex(draft: Pick<ResumeDraft, "children" | "design">): string {
   return renderLatex(draft);
 }
 
+/**
+ * Editable standalone source, conditional on exact locally available pinned
+ * static font files. This never changes the legacy latex() or ZIP contract.
+ * TeX must find these literal filenames (for example in its TTFONTS search
+ * path). Arbitrary installed families with the same name are not equivalent.
+ */
+export async function latexInstalledSource(draft: Pick<ResumeDraft,"children"|"design"|"photo">,fetcher?:PortableFontFetcher):Promise<string>{
+  if(draft.photo&&draft.design.layout&&layouts[draft.design.layout]?.photo)
+    throw Error("Standalone source does not include required portrait assets");
+  const requested=portableReferencedFamilies(draft),bundled=await loadPortableFonts(draft,fetcher);
+  if(requested.some(family=>!bundled.families.some(face=>face.family===family)))
+    throw Error("Standalone source requires pinned local font files for every referenced family");
+  const hashes=await Promise.all(bundled.files.filter(([path])=>path.endsWith(".ttf")).map(async([path,bytes])=>{
+    const digest=await crypto.subtle.digest("SHA-256",bytes);
+    return path.slice("fonts/".length)+" SHA-256 "+Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,"0")).join("");
+  }));
+  return renderLatex(draft,true,false,bundled,hashes);
+}
+
 function documentProfile(design:Partial<ResumeDesign>){
   // The versioned global template profile contains no source membership IDs.
   const {flowPlan:_flow,nativeDisplayBaselines:_native,nativeAdvanceWitnesses:_advance,nativeMixedBaselines:_mixed,nativePitchWitness:_pitch,nativeAuthoredRegions:_regions,nativePdfAdjacent:_adjacent,nativeStyledBlanks:_styled,...ordinary}=design;
   return profile.parse(ordinary);
 }
-function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<Pick<ResumeDraft,"photo">>, portable = false, hasPortrait = false, bundledFonts?:PortableFonts): string {
+function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<Pick<ResumeDraft,"photo">>, portable = false, hasPortrait = false, bundledFonts?:PortableFonts,installedFontHashes?:readonly string[]): string {
   const design = documentProfile(draft.design);
   const plan=portable&&!hasPortrait&&applicableEditableFlowPlan(draft);
   const segments=plan?resolveEditableFlowPlan(draft.children,plan):undefined;
@@ -173,6 +192,14 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
     nodes.some(n => !n.hidden && (Boolean(n.dividerAfter) || Boolean(n.children && hasExplicitDividers(n.children))));
   const suppressDefaultContactRule = hasExplicitDividers(draft.children);
   let suppressFirstGap=false, insideReviewedFlow=false;
+  // Only ordinary authored single-column preset identity rows share the
+  // layout-free editor line box. Never project source-reviewed placement or
+  // continue this projection once the first body row has been reached.
+  const ordinaryTemplateLead=portable&&design.layout!==undefined&&layouts[design.layout]?.family==="single"&&
+    !hasPortrait&&!draft.design.flowPlan&&!draft.design.nativeDisplayBaselines&&!draft.design.nativeAdvanceWitnesses&&
+    !draft.design.nativeMixedBaselines&&!draft.design.nativePitchWitness&&!draft.design.nativeAuthoredRegions&&
+    !draft.design.nativePdfAdjacent&&!draft.design.nativeStyledBlanks;
+  let inTemplateLead=ordinaryTemplateLead;
   const fonts = new Set([design.font]);
   // Fontspec constructs a font family once per effective selection, not once
   // per rendered row. The literal declarations are editable and the bounded
@@ -181,7 +208,7 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
   const letters=(index:number):string=>index<26?String.fromCharCode(65+index):letters(Math.floor(index/26)-1)+String.fromCharCode(65+index%26);
   const fontCommand = (command:"fontspec"|"setmainfont", font:string,weight=400) => {
     if(!portable)return "\\"+command+"{"+font+"}";
-    const selection=portableFontCommand(command,font,bundledFonts,weight);
+    const selection=portableFontCommand(command,font,bundledFonts,weight,Boolean(installedFontHashes));
     if(command==="setmainfont")return selection;
     if(!fontAliases.has(selection))fontAliases.set(selection,"ResumeAIFace"+letters(fontAliases.size));
     return "\\"+fontAliases.get(selection)!;
@@ -341,9 +368,11 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
       // fontspec LetterSpace=0, which would unnecessarily alter shaping.
       const trackingCommand = tracking === undefined || tracking === 0 ? "" :
         String.raw`\addfontfeatures{LetterSpace=${Number((100 * tracking / size).toFixed(4))}}`;
-      // Project CSS line boxes only in the layout-free single-column base
+      // Project CSS line boxes only in the layout-free single-column base or
+      // ordinary leading identity of the simple single-column layout family,
       // when every actually used pinned face shares the same hhea metrics.
-      // Unknown/mixed/synthetic or template geometry keeps normal TeX flow.
+      // Unverified/mixed/synthetic faces and body/complex template geometry
+      // keep normal native TeX flow.
       const getFace=(spec:string,bold=false,italic=false)=>{
         const key=bold&&italic?"BoldItalicFont":bold?"BoldFont":italic?"ItalicFont":"";
         const match=key?new RegExp("(?:\\[|,)"+key+"=\\{([a-z0-9-]+\\.ttf)\\}","u").exec(spec):
@@ -351,7 +380,7 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
         return match?bundledFonts?.files.find(([path])=>path==="fonts/"+match[1])?.[1]:undefined;
       };
       const spec=portable&&bundledFonts?.families.some(f=>f.family===roleFont)?
-        portableFontCommand("fontspec",roleFont,bundledFonts,weight):"";
+        portableFontCommand("fontspec",roleFont,bundledFonts,weight,Boolean(installedFontHashes)):"";
       const bytes=getFace(spec),baseMetrics=portableFaceMetrics(bytes);
       const compatible=(face:Uint8Array|undefined)=>{
         const m=portableFaceMetrics(face);
@@ -364,7 +393,7 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
       // spelling. Mixed sizes, unrelated families and fallback faces retain
       // natural TeX flow; neither glyph extents nor line height are clipped.
       const detailSpec=trailing&&detailFont===roleFont&&spec?
-        portableFontCommand("fontspec",detailFont,bundledFonts,detailWeight):"";
+        portableFontCommand("fontspec",detailFont,bundledFonts,detailWeight,Boolean(installedFontHashes)):"";
       const detailFace=getFace(detailSpec,false,!!(detailToken.italic??typography.italic));
       const detailMetricsCompatible=!trailing||
         (detailFont===roleFont&&(detailToken.size===undefined||detailToken.size===size)&&compatible(detailFace));
@@ -374,10 +403,12 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
       const exactEditorFamily=(family:string)=>["Inter","Noto Sans","Raleway"].includes(family)||Object.hasOwn(historicalPortableFamilies,family);
       const editorMetrics=exactEditorFamily(roleFont);
       const lineBox=editorMetrics?portableEditorLineBox:portableLineBox;
-      let box=portable&&!design.layout&&rowFacesCompatible?lineBox(bytes,size,size*leading):undefined;
+      if(inTemplateLead&&!["header","subtitle","contact"].includes(node.type))inTemplateLead=false;
+      const ordinaryTemplateIdentity=inTemplateLead&&editorMetrics&&align==="left"&&!date&&!trailing;
+      let box=portable&&(!design.layout||ordinaryTemplateIdentity)&&rowFacesCompatible?lineBox(bytes,size,size*leading):undefined;
       if(box&&date){
         const dateFamily=dateFont||roleFont;
-        const dateSpec=portableFontCommand("fontspec",dateFamily,bundledFonts,400);
+        const dateSpec=portableFontCommand("fontspec",dateFamily,bundledFonts,400,Boolean(installedFontHashes));
         const dateBytes=getFace(dateSpec,false,dateType.italic);
         const db=lineBox(dateBytes,dateType.size,dateType.size*1.4);
         if(dateFamily!==roleFont||!db||!compatible(dateBytes)||
@@ -392,7 +423,7 @@ function renderLatex(draft: Pick<ResumeDraft, "children" | "design"> & Partial<P
       // reviewed whole-word preference if its actual selected static faces
       // are also pinned and compatible with editable native shaping.
       const inlineSpec=nativeInlineFace&&bundledFonts?.families.some(f=>f.family===nativeInlineFace!.font)?
-        portableFontCommand("fontspec",nativeInlineFace.font,bundledFonts,nativeInlineFace.weight):"";
+        portableFontCommand("fontspec",nativeInlineFace.font,bundledFonts,nativeInlineFace.weight,Boolean(installedFontHashes)):"";
       const verifiedInlineWholeWords=!!nativeInlineFace&&rowFacesCompatible&&exactEditorFamily(nativeInlineFace.font)&&
         !!inlineSpec&&nativeInlineFace.runs.every(run=>!!portableFaceMetrics(getFace(inlineSpec,!!run.bold,!!(nativeInlineFace!.italic||run.italic))));
       // Keep the independently verified first body line's ordinary editor
@@ -518,8 +549,8 @@ ${firstEdge}${semanticText}${inlineText}${edge}`;
     ? "margin=" + top + "mm"
     : "top=" + top + "mm,right=" + right + "mm,bottom=" + bottom + "mm,left=" + left + "mm";
   return String.raw`${marker}${JSON.stringify(design)}
-% Compile with LuaLaTeX. ${portable ? (bundledFonts?.families.length ? "Bundled pinned fonts and Latin Modern fallback." : "This archive uses the standard Latin Modern fallback.") : `Install these Google Fonts locally first: ${[...fonts].join(", ")}.`}
-% The import profile reads only the first line. TeX pagination can differ from the web preview.
+% Compile with LuaLaTeX. ${installedFontHashes ? "Requires exact pinned static TTF files in the TeX font search path. Verify each SHA-256 before compilation." : portable ? (bundledFonts?.families.length ? "Bundled pinned fonts and Latin Modern fallback." : "This archive uses the standard Latin Modern fallback.") : `Install these Google Fonts locally first: ${[...fonts].join(", ")}.`}
+${installedFontHashes ? installedFontHashes.map(value=>"% Required font: "+value).join("\n")+"\n" : ""}% The import profile reads only the first line. TeX pagination can differ from the web preview.
 \documentclass{article}
 \usepackage[${design.paper === "A4" ? "a4paper" : "letterpaper"},${marginOptions}]{geometry}
 \usepackage{fontspec,xcolor}

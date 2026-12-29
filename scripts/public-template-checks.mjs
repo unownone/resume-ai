@@ -7,6 +7,7 @@ import {chromium} from "playwright-core";
 import {assertCompactTemplateCards} from "./compact-template-card-assertions.mjs";
 import {publishedTemplates} from "../packages/templates/published-catalog.ts";
 import {editorPresetFamilies,filterEditorPresetFamilies} from "../packages/templates/editor-presets.ts";
+import {historicalReleases,historicalTemplates} from "../packages/templates/historical-catalog.ts";
 const origin=new URL(process.env.BASE_URL);
 assert(["127.0.0.1","localhost","[::1]"].includes(origin.hostname));
 const templates=publishedTemplates(),families=editorPresetFamilies(templates);
@@ -53,6 +54,21 @@ try{
     assert.equal(Number(head.headers()["content-length"]),variant.bytes);
    }
    for(const image of p.preview){const r=await page.request.get(url(image.url));assert.equal(hash(await r.body()),image.sha256);}
+ }
+ // Previously published links survive current release replacement. Verify old-only
+ // digest URLs directly; the current catalog remains the only card source.
+ const currentUrls=new Set(templates.flatMap(t=>[...t.preview,...Object.values(t.variants)].map(a=>a.url)));
+ const retained=new Set();
+ for(const archive of historicalReleases)for(const previous of historicalTemplates(archive.manifest)){
+  for(const a of [...previous.preview,...Object.values(previous.variants)]){
+   if(currentUrls.has(a.url)||retained.has(a.url))continue;
+   retained.add(a.url);
+   const r=await page.request.get(url(a.url));assert.equal(r.status(),200);assert.equal(hash(await r.body()),a.sha256);
+   assert.equal(r.headers()["content-type"],"mime" in a?a.mime:"image/png");
+   assert.equal(Number(r.headers()["content-length"]),a.bytes);assert.match(r.headers()["cache-control"],/immutable/u);
+   if("filename" in a)assert.match(r.headers()["content-disposition"],/attachment/u);
+   const head=await page.request.head(url(a.url));assert.equal(head.status(),200);assert.equal(Number(head.headers()["content-length"]),a.bytes);
+  }
  }
  for(const width of [1440,390,320]){
   await page.setViewportSize({width,height:width===1440?1000:844});
