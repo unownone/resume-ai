@@ -71,7 +71,9 @@ function failureNotice(error: unknown, run: boolean) {
 
 export default function Calibration({
   post,
+  diagnose,
 }: {
+  diagnose: () => Promise<unknown>;
   post: (body: Record<string, unknown>) => Promise<unknown>;
 }) {
   const [deadline, setDeadline] = useState(0);
@@ -92,6 +94,37 @@ export default function Calibration({
     return () => clearTimeout(timer);
   }, [deadline]);
 
+  async function probe() {
+    if (locked.current || deadline) return;
+    locked.current = true;
+    setBusy(true);
+    setNotice("Checking preview…");
+    try {
+      z.strictObject({ code: z.literal("DIAGNOSTIC_OK") }).parse(
+        await diagnose(),
+      );
+      setNotice(
+        "DIAGNOSTIC_OK · Identity, D1 read and request construction passed. No provider call.",
+      );
+    } catch (error) {
+      const code =
+        error instanceof Error &&
+        "status" in error &&
+        typeof error.status === "number"
+          ? error.status + " " + error.message
+          : "";
+      setNotice(
+        refusalCodes.has(code) ||
+          code === "503 DIAGNOSTIC_READ_FAILED" ||
+          code === "503 DIAGNOSTIC_REQUEST_FAILED"
+          ? "Diagnostic failed (" + code + ")."
+          : "Diagnostic unconfirmed.",
+      );
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
+  }
   async function submit(run: boolean) {
     if (locked.current || (run && (!confirmed || !valid(deadline)))) return;
     locked.current = true;
@@ -128,6 +161,17 @@ export default function Calibration({
     <section className="ph-no-autocapture">
       <h1>Preview calibration</h1>
       <p role="status">{notice}</p>
+      {!deadline && (
+        <p>
+          <Button
+            variant="outline"
+            disabled={busy || locked.current}
+            onClick={() => void probe()}
+          >
+            Check route only
+          </Button>
+        </p>
+      )}
       {deadline ? (
         <>
           <p>

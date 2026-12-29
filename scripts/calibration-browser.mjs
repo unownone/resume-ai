@@ -47,6 +47,7 @@ try {
       const requests = [],
         errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
+      let probes = 0;
       let mode = "expired";
       await page.route("**/*", (route) => {
         const req = route.request(),
@@ -63,6 +64,13 @@ try {
             },
           });
         if (p.startsWith("/api/")) {
+          if (p === "/api/__review-calibration/diagnostic") {
+            assert.equal(req.method(), "POST");
+            assert.equal(req.postData(), null);
+            assert.equal(req.headers().authorization, "Bearer fictional");
+            probes++;
+            return route.fulfill({ json: { code: "DIAGNOSTIC_OK" } });
+          }
           assert.equal(p, "/api/__review-calibration");
           assert.equal(req.method(), "POST");
           assert.equal(req.headers().authorization, "Bearer fictional");
@@ -125,7 +133,13 @@ try {
         signed ? "Check approval" : "Continue with Google",
       ).waitFor();
       assert.deepEqual(requests, []);
+      assert.equal(probes, 0);
       if (signed) {
+        await button("Check route only").click();
+        await page.getByText(/DIAGNOSTIC_OK/).waitFor();
+        assert.equal(probes, 1);
+        assert.deepEqual(requests, []);
+        assert.equal(await button("Run once").count(), 0);
         for (mode of ["expired", "denied", "spent", "ready"]) {
           await button("Check approval").click();
           if (mode !== "ready") {

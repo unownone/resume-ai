@@ -32,7 +32,7 @@ const page = "/__review-calibration";
 const mf = await start({ FIREBASE_PROJECT: "synthetic-preview" });
 try {
   await mf.ready;
-  for (const path of [page, "/api" + page]) {
+  for (const path of [page, "/api" + page, "/api" + page + "/diagnostic"]) {
     assert.equal((await mf.dispatchFetch(host + path)).status, 404);
   }
   for (const path of [
@@ -93,7 +93,7 @@ const staging = await start(
   },
 );
 try {
-  for (const path of [page, "/api" + page]) {
+  for (const path of [page, "/api" + page, "/api" + page + "/diagnostic"]) {
     assert.equal(
       (await staging.dispatchFetch("https://resumes.ikr.one" + path)).status,
       404,
@@ -103,13 +103,41 @@ try {
   assert.equal(shell.status, 200);
   assert.match(shell.headers.get("cache-control"), /no-store/);
   assert.equal(await shell.text(), "Synthetic shell");
+  const probe = (overrides = {}) =>
+    staging.dispatchFetch(host + "/api" + page + "/diagnostic", {
+      method: "POST",
+      headers: {
+        Origin: host,
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      ...overrides,
+    });
+  const db = await staging.getD1Database("DB");
+  const schemaCount = () =>
+    db.prepare("SELECT COUNT(*) AS n FROM sqlite_master").first("n");
+  const initial = await schemaCount();
+  assert.equal((await probe({ method: "GET" })).status, 405);
+  assert.equal((await probe({ headers: { Origin: host } })).status, 401);
+  assert.equal(
+    (
+      await probe({
+        headers: {
+          Origin: "https://other.invalid",
+          Authorization: "Bearer " + token,
+        },
+      })
+    ).status,
+    403,
+  );
+  assert.equal((await probe()).status, 503);
+  assert.equal(await schemaCount(), initial);
   const denied = await staging.dispatchFetch(host + "/api" + page, {
     method: "POST",
     headers: { Origin: host },
     body: "{}",
   });
   assert.equal(denied.status, 401);
-  const db = await staging.getD1Database("DB");
   for (const file of [
     "../migrations/0004_review_guest_trials.sql",
     "review-calibration-staging.sql",
@@ -147,6 +175,9 @@ try {
   assert.equal((await check.json()).appAllowanceReady, true);
   assert.equal(calls, 0);
   const body = { action: "run", runId, confirm: "RUN_SYNTHETIC_PROMO_ONLY" };
+  for (const input of ["{", JSON.stringify(body), "x".repeat(2048)])
+    assert.equal((await probe({ body: input })).status, 400);
+  assert.equal(calls, 0);
   const response = await send(body);
   const report = await response.json();
   assert.equal(response.status, 200, report.error);
@@ -166,6 +197,27 @@ try {
     .first();
   assert.equal(budget.reserved_calls, 1);
   assert.equal(budget.reserved_tokens, 64000);
+  // Local fixture only: expired, already claimed and missing operator records.
+  await db.prepare("UPDATE review_calibration_runs SET expires_at=1").run();
+  const snapshot = async () =>
+    Promise.all(
+      ["review_calibration_runs", "review_provider_allowances"].map((t) =>
+        db.prepare("SELECT * FROM " + t).first(),
+      ),
+    );
+  const before = await snapshot();
+  const diagnostic = await probe();
+  assert.equal(diagnostic.status, 200);
+  assert.deepEqual(await diagnostic.json(), { code: "DIAGNOSTIC_OK" });
+  assert.deepEqual(await snapshot(), before);
+  await db
+    .prepare("UPDATE review_calibration_runs SET operator_digest='other'")
+    .run();
+  assert.equal((await probe()).status, 404);
+  assert.equal(calls, 1);
+  console.log(
+    "Expired diagnostic passed without provider requests, D1 or schema writes",
+  );
   console.log(
     "Bundled claim and first reservation passed, synthetic 402 stopped dispatch, replay blocked",
   );

@@ -430,7 +430,10 @@ function Root() {
       </Card>
     );
   if (operator) return <Card><Suspense fallback={<Spinner />}>
-    <Calibration key={user.uid} post={body => {
+    <Calibration key={user.uid} diagnose={() => {
+      if (session?.uid !== user.uid) throw Error("Account changed");
+      return api("/api/__review-calibration/diagnostic", null, "POST");
+    }} post={body => {
       if (session?.uid !== user.uid) throw Error("Account changed");
       return api("/api/__review-calibration", body);
     }} />

@@ -109,3 +109,20 @@ Offline checks: run `CHROME=/path/to/chromium node scripts/calibration-browser.m
 for the unmodified signed-out entry and an in-memory build with synthetic
 Firebase auth and intercepted responses. No service credentials are used.
 The bundled Worker startup check exercises the shell and API fences.
+
+### Read-only incident check
+
+On the configured preview operator page, choose **Check route only**.
+This is a bodyless same-origin POST to
+`/api/__review-calibration/diagnostic`. It requires staging Firebase
+authentication and a matching operator digest, fixed run ID and binding
+in the existing preview row. An expired or consumed row is sufficient
+for this check. Do not reset, renew or replace it.
+
+`DIAGNOSTIC_OK` confirms the authenticated route, D1 read and local
+Request construction with synthetic authorization. The diagnostic
+skips schema initialization and never fetches the provider, reads its
+key, reserves allowance or enables a run. Firebase verification can still
+require public signing keys. A successful check cannot establish past
+request status, provider connectivity, billing eligibility or approval.
+Record only the status code and time. Stop on any unexpected result.
