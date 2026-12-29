@@ -8,6 +8,12 @@ import GoogleFontPicker from "./GoogleFontPicker.tsx";
 import {
   Accordion,
   Button,
+  Badge,
+  Card,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -22,6 +28,12 @@ import {
 import React, { useId, useState } from "react";
 import {
   Check,
+  ArrowUpRight,
+  Ellipsis,
+  Folder,
+  Lock,
+  PanelsTopLeft,
+  Trash2,
   ChevronDown,
   LayoutTemplate,
   Palette,
@@ -31,6 +43,8 @@ import {
 } from "lucide-react";
 import { TemplatePreview } from "./Preview.tsx";
 import "./design-disclosure.css";
+import "./private-templates.css";
+import type { AccountTemplate } from "./template-library.ts";
 import type { ResumeDesign, ResumeDraft } from "../packages/domain/types.ts";
 
 interface TemplateChoice {
@@ -515,6 +529,64 @@ export const Sample = React.memo(function Sample({
     </div>
   );
 });
+/** Private library renders only account-owned template designs. No resume
+ * contents, fabricated edit dates, account data in public catalog, or uploads. */
+export function PrivateTemplateLibrary({templates, authenticated, signIn, signInPending, signInReady, browse, useTemplate, editTemplate, deleteTemplate}: {
+  templates: AccountTemplate[];
+  authenticated: boolean;
+  signIn?: () => void;
+  signInPending?: boolean;
+  signInReady?: boolean;
+  browse: () => void;
+  useTemplate: (item: AccountTemplate) => void;
+  editTemplate: (item: AccountTemplate) => void;
+  deleteTemplate: (item: AccountTemplate) => void;
+}) {
+  const [query,setQuery] = useState("");
+  const results = authenticated ? templates.filter(t => `${t.name} ${t.design.font} ${t.design.paper}`.toLowerCase().includes(query.trim().toLowerCase())) : [];
+  const explore = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault(); browse();
+    }
+  };
+  return <section className="private-template-library" aria-label="My templates">
+    <nav className="private-template-tabs" aria-label="Template library">
+      <Button asChild variant="ghost"><a href="/templates/" onClick={explore}><PanelsTopLeft size={16} aria-hidden="true"/> Explore</a></Button>
+      <span aria-current="page" className="private-template-tab-active"><Folder size={16} aria-hidden="true"/> My templates{authenticated && <Badge variant="secondary">{templates.length}</Badge>}</span>
+    </nav>
+    {!authenticated ? <div className="private-template-empty">
+      <Lock size={28} aria-hidden="true"/>
+      <h2>Keep your templates in one place.</h2>
+      <p>Sign in to create and save your own reusable designs. Exploring and downloading is still free.</p>
+      <Button onClick={signIn} disabled={!signInReady || signInPending}>{signInPending ? "Signing in…" : "Sign in"}</Button>
+      <Button asChild variant="ghost"><a href="/templates/" onClick={explore}>Back to Explore</a></Button>
+    </div> : <>
+      <div className="private-template-toolbar">
+        <Label className="private-template-search"><Search size={18} aria-hidden="true"/><Input type="search" placeholder="Search my templates" aria-label="Search my templates" value={query} onChange={e=>setQuery(e.target.value)}/></Label>
+        <span className="private-template-count"><Lock size={13} aria-hidden="true"/> {templates.length} saved · Private</span>
+      </div>
+      {results.length ? <div className="private-template-grid">
+        {results.map(item=><Card role="article" key={item.id} className="private-template-card">
+          <div className="private-template-paper"><Sample design={item.design}/></div>
+          <div className="private-template-body">
+            <div className="private-template-title"><h2>{item.name}</h2>
+              <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={`Options for ${item.name}`}><Ellipsis size={18}/></Button></DropdownMenuTrigger>
+                <DropdownMenuContent align="end"><DropdownMenuItem onSelect={()=>deleteTemplate(item)}><Trash2 size={16} aria-hidden="true"/> Delete template</DropdownMenuItem></DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+            <p>Private · {item.design.font} · {item.design.size} pt · {item.design.paper}</p>
+            <div><Badge variant="secondary">Saved template</Badge></div>
+            <div className="private-template-actions"><Button variant="outline" onClick={()=>useTemplate(item)}>Use template <ArrowUpRight size={15} aria-hidden="true"/></Button><Button variant="ghost" onClick={()=>editTemplate(item)}>Edit</Button></div>
+          </div>
+        </Card>)}
+      </div> : <div className="private-template-empty" role="status">
+        <Folder size={28} aria-hidden="true"/>
+        <h2>{query.trim() ? "No matching templates." : "No saved templates yet."}</h2>
+        {query.trim() ? <Button variant="ghost" onClick={()=>setQuery("")}>Clear search</Button> : <><p>Create a reusable design or start with a built-in layout.</p><Button asChild variant="outline"><a href="/templates/" onClick={explore}>Explore templates</a></Button></>}
+      </div>}
+    </>}
+  </section>;
+}
 function Template({
   item,
   apply,

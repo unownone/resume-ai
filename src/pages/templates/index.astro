@@ -2,12 +2,14 @@
 import TemplateLayout from "../../layouts/TemplateLayout.astro";
 import { TemplateCatalog } from "../../components/TemplateCatalog.tsx";
 import { publishedTemplates } from "../../../packages/templates/published-catalog.ts";
+import { editorPresetFamilies } from "../../../packages/templates/editor-presets.ts";
 import { LEARN_ORIGIN, breadcrumbNode } from "../../../scripts/lib/site-meta.mjs";
 const templates=publishedTemplates();
+const families=editorPresetFamilies(templates);
 const path="/templates/";
 const description="Find free resume templates by experience, role, layout and style. Preview verified downloads or edit a template online without an account.";
 const schema={"@context":"https://schema.org","@graph":[{"@type":"CollectionPage",name:"Free resume templates",url:LEARN_ORIGIN+path,description,mainEntity:{"@type":"ItemList",itemListElement:templates.map((t,i)=>({"@type":"ListItem",position:i+1,name:t.title,url:LEARN_ORIGIN+path+t.slug+"/"}))}},breadcrumbNode([{name:"Templates",url:LEARN_ORIGIN+path}])]};
 ---
 <TemplateLayout title="Free resume templates · Resume AI" {description} {path} {schema} robots={templates.length?undefined:"noindex, follow"}>
- <TemplateCatalog client:load {templates}/>
+ <TemplateCatalog client:load {templates} {families}/>
 </TemplateLayout>

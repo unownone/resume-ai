@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["packages/**/*.ts", "server/**/*.ts", "skills/**/*.ts", "web/**/*.ts", "web/**/*.tsx", "src/components/Template*.tsx", "types/**/*.d.ts", "vite.config.ts", "posthog-build-env.ts", "posthog-build-env.test.ts"]
+  "include": ["packages/**/*.ts", "server/**/*.ts", "skills/**/*.ts", "web/**/*.ts", "web/**/*.tsx", "src/components/Template*.tsx", "src/components/PublicWorkspaceChrome.tsx", "types/**/*.d.ts", "vite.config.ts", "posthog-build-env.ts", "posthog-build-env.test.ts"]
 }
