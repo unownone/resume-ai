@@ -118,6 +118,14 @@ export function childrenSchema<TStyle extends Partial<ResumeDesign>>(style: { pa
     listStyle: listStyle.optional(),
     richText: richText.optional(),
     factId: id.optional(),
+    grounding: z.array(z.strictObject({
+      factId: id,
+      factRevision: z.number().int().positive().optional(),
+      strength: z.enum(["strong", "loose"]),
+      confidence: z.number().min(0).max(100).optional(),
+      origin: z.enum(["manual", "auto", "mcp", "ai", "import"]).optional(),
+      note: z.string().trim().max(200).optional(),
+    })).max(12).optional(),
     hidden: z.boolean().optional(),
   };
   const node = (depth: number): z.ZodType<ResumeNode> => z.strictObject({
@@ -179,7 +187,7 @@ function canonical(value: unknown): unknown {
 }
 
 // Content values are intentionally never echoed in verification diagnostics.
-type VerifiedField = PresentationField | "hidden" | "factId";
+type VerifiedField = PresentationField | "hidden" | "factId" | "grounding";
 type TreeDifference =
   | { id: string; issue: "missing" | "unexpected" | "parent" | "order" }
   | { id: string; issue: "field"; field: VerifiedField };
@@ -216,7 +224,7 @@ export function verifyTree(expected: readonly ResumeNode[], actual: readonly Res
     if (entry.position !== persisted.position) {
       differences.push({ id, issue: "order" });
     }
-    const orderedFields: readonly VerifiedField[] = [...presentationFields, "hidden", "factId"];
+    const orderedFields: readonly VerifiedField[] = [...presentationFields, "hidden", "factId", "grounding"];
     for (const field of orderedFields) {
       if (JSON.stringify(canonical(entry.node[field])) !==
           JSON.stringify(canonical(persisted.node[field]))) {

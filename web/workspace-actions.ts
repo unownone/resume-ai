@@ -1,4 +1,5 @@
 import type { ResumeChange, ResumeDesign, ResumeDraft, ResumeNode } from "../packages/domain/types.ts";
+import type { FactSourceKind, FactStatus } from "../packages/knowledge/types.ts";
 import { arrayOf, isWorkspaceDraft, isWorkspaceGrant, jsonObject, workspaceData, previewData } from "./api-contract.ts";
 import type { Workspace, WorkspaceGrant } from "./api-contract.ts";
 
@@ -17,7 +18,22 @@ type MutationInputs = {
   draft_lock: Revision & { mode: import("../packages/domain/resume-lock.ts").ResumeLockMode };
   draft_fork: Revision & { name: string };
   template_save: Rename & { design: Partial<ResumeDesign> };
-  fact_save: { id?: string; category: string; text: string; content?: ResumeNode[] };
+  fact_save: {
+    id?: string;
+    category: string;
+    text: string;
+    content?: ResumeNode[];
+    status?: FactStatus;
+    sourceKind?: FactSourceKind;
+    confidence?: number;
+    tags?: string[];
+    entities?: string[];
+    locked?: boolean;
+  };
+  edge_save: { id?: string; from: string; to: string; type: string; weight?: number; auto?: boolean };
+  edge_delete: { id: string };
+  fact_verify: { id: string; status: FactStatus; confidence?: number; locked?: boolean };
+  fact_merge: { sourceId: string; targetId: string };
   publish: Revision & { slug: string | null; pdfBase64?: string };
   restore: Revision & { fromRevision: number };
   send_ai: Revision & { nodeId: string; instruction: string };
@@ -83,6 +99,10 @@ const decoders: { [K in WorkspaceAction]: (value: unknown) => Results[K] } = {
   draft_fork: workspaceData,
   template_save: workspaceData,
   fact_save: workspaceData,
+  edge_save: workspaceData,
+  edge_delete: workspaceData,
+  fact_verify: workspaceData,
+  fact_merge: workspaceData,
   publish: workspaceData,
   restore: workspaceData,
   send_ai: workspaceData,

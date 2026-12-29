@@ -1,5 +1,5 @@
 import { isResumeFont } from "../packages/fonts/catalog.ts";
-import type { ResumeDesign, ResumeDraft, ResumeNode } from "../packages/domain/types.ts";
+import type { KnowledgeEdge, ResumeDesign, ResumeDraft, ResumeNode } from "../packages/domain/types.ts";
 
 import type { Folder, WorkspaceFact, Template, SelectionRequest } from "../server/seed.ts";
 export type { Folder, WorkspaceFact, Template, SelectionRequest };
@@ -20,6 +20,7 @@ export type Workspace = {
   drafts: ResumeDraft[];
   folders: Folder[];
   facts: WorkspaceFact[];
+  edges?: KnowledgeEdge[];
   templates: Template[];
   requests: SelectionRequest[];
 };
@@ -108,11 +109,20 @@ export function isWorkspaceGrant(value: unknown): value is WorkspaceGrant {
   return !!item && string(item.id) && string(item.client_name) && string(item.scope) &&
     integer(item.created_at) && integer(item.expires_at);
 }
+function isEdge(value: unknown): value is KnowledgeEdge {
+  const item = jsonObject(value);
+  return !!item && string(item.from) && string(item.to) && string(item.type) &&
+    (item.id === undefined || string(item.id)) &&
+    (item.weight === undefined || typeof item.weight === "number" && Number.isFinite(item.weight)) &&
+    (item.auto === undefined || typeof item.auto === "boolean");
+}
 export function isWorkspace(value: unknown): value is Workspace {
   const data = jsonObject(value);
   return !!data && typeof data.version === "number" && Number.isSafeInteger(data.version) &&
     arrayOf(data.drafts, isWorkspaceDraft) && arrayOf(data.folders, isFolder) &&
-    arrayOf(data.facts, isFact) && arrayOf(data.templates, isTemplate) && arrayOf(data.requests, isRequest);
+    arrayOf(data.facts, isFact) &&
+    (data.edges === undefined || arrayOf(data.edges, isEdge)) &&
+    arrayOf(data.templates, isTemplate) && arrayOf(data.requests, isRequest);
 }
 export function workspaceData(value: unknown): Workspace {
   if (!isWorkspace(value)) throw Error("The workspace response is invalid.");

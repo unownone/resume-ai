@@ -22,6 +22,14 @@ import {
   mergeDrafts,
 } from "../packages/domain/index.ts";
 import {
+  canonicalEdgeId,
+  draftReferencesFact,
+  mergeFactsInWorkspace,
+  removeFactReferences,
+  validateKnowledgeEdge,
+} from "../packages/knowledge/index.ts";
+import { syncKnowledgeIndex } from "./knowledge-index.ts";
+import {
   parseReference,
   blockReference,
 } from "../packages/domain/reference.ts";
@@ -171,6 +179,31 @@ export const catalog = {
     category: name,
     text: z.string().trim().min(1).max(12000),
     content: children.refine(value => value.length === 1, "Provide one knowledge block.").optional(),
+    status: z.enum(["verified", "unverified"]).optional(),
+    sourceKind: z.enum(["manual", "import", "resume_extract", "auto_recreated", "mcp"]).optional(),
+    confidence: z.number().min(0).max(100).optional(),
+    tags: z.array(z.string().trim().min(1).max(80)).max(32).optional(),
+    entities: z.array(z.string().trim().min(1).max(80)).max(32).optional(),
+    locked: z.boolean().optional(),
+  }),
+  edge_save: schema("Create or update a typed edge between two distinct knowledge facts.", {
+    id: id.optional(),
+    from: id,
+    to: id,
+    type: name,
+    weight: z.number().min(0).max(1).optional(),
+    auto: z.boolean().optional(),
+  }),
+  edge_delete: schema("Delete an edge between knowledge facts.", { id }),
+  fact_verify: schema("Update verification status, confidence, or lock on an existing knowledge fact.", {
+    id,
+    status: z.enum(["verified", "unverified"]),
+    confidence: z.number().min(0).max(100).optional(),
+    locked: z.boolean().optional(),
+  }),
+  fact_merge: schema("Merge a duplicate source fact into a target fact, remapping edges and draft grounding links.", {
+    sourceId: id,
+    targetId: id,
   }),
   template_save: schema("Create or edit a template.", {
     ...edit,
@@ -328,6 +361,7 @@ function parseStoredWorkspace(json: string): Workspace {
   const value: unknown = JSON.parse(json);
   if (!isRecord(value) || !["folders", "templates", "drafts", "facts", "requests"]
       .every((key) => Array.isArray(value[key]))) throw new Error("Invalid stored workspace");
+  if (!Array.isArray(value.edges)) value.edges = [];
   return value as unknown as Workspace;
 }
 
@@ -520,14 +554,66 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         break;
       }
       case "fact_save": {
-        const { id, category, text, content } = command.args;
+        const { id, category, text, content, status, sourceKind, confidence, tags, entities, locked } = command.args;
         const fact: WorkspaceFact = id
           ? find(s.facts, id)
           : { id: uuid(), category, text, revision: 0 };
         if (!id) s.facts.push(fact);
-        Object.assign(fact, { category, text, revision: (fact.revision || 0) + 1 });
+        Object.assign(fact, {
+          category,
+          text,
+          revision: (fact.revision || 0) + 1,
+          ...(status !== undefined ? { status } : {}),
+          ...(sourceKind !== undefined ? { sourceKind } : {}),
+          ...(confidence !== undefined ? { confidence } : {}),
+          ...(tags !== undefined ? { tags } : {}),
+          ...(entities !== undefined ? { entities } : {}),
+          ...(locked !== undefined ? { locked } : {}),
+          updatedAt: Date.now(),
+        });
         if (content?.[0]) fact.content = factContent({ ...content[0], text });
         else if (fact.content) fact.content = { ...fact.content, text };
+        break;
+      }
+      case "edge_save": {
+        const a = command.args;
+        const edges = (s.edges ??= []);
+        const factIds = new Set(s.facts.map((f) => f.id));
+        validateKnowledgeEdge(a, factIds);
+        const edgeId = canonicalEdgeId(a);
+        const nextEdge = { ...a, id: edgeId };
+        const byId = edges.findIndex((e) => canonicalEdgeId(e) === edgeId);
+        const byTuple = edges.findIndex((e) => e.from === a.from && e.to === a.to && e.type === a.type);
+        const idx = byId !== -1 ? byId : byTuple;
+        if (idx === -1) edges.push(nextEdge);
+        else edges[idx] = { ...edges[idx], ...nextEdge };
+        break;
+      }
+      case "edge_delete": {
+        const edges = (s.edges ??= []);
+        const idx = edges.findIndex((e) => canonicalEdgeId(e) === command.args.id);
+        if (idx === -1) throw Error("Item unavailable");
+        edges.splice(idx, 1);
+        break;
+      }
+      case "fact_verify": {
+        const { id, status, confidence, locked } = command.args;
+        const fact = find(s.facts, id);
+        fact.status = status;
+        if (confidence !== undefined) fact.confidence = confidence;
+        if (locked !== undefined) fact.locked = locked;
+        fact.updatedAt = Date.now();
+        break;
+      }
+      case "fact_merge": {
+        const { sourceId, targetId } = command.args;
+        if (s.drafts.some((d) => d.lockMode === "resume" && draftReferencesFact(d, sourceId))) {
+          throw Error("Cannot merge a fact referenced by a locked resume");
+        }
+        const merged = mergeFactsInWorkspace(s.facts, s.edges ?? [], s.drafts, sourceId, targetId);
+        s.facts = merged.facts;
+        s.edges = merged.edges;
+        s.drafts = merged.drafts;
         break;
       }
       case "draft_save": {
@@ -655,7 +741,16 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
               throw Error("Empty the folder first");
             removeFrom(s.folders, a.id);
             break;
-          case "facts": removeFrom(s.facts, a.id); break;
+          case "facts": {
+            removeFrom(s.facts, a.id);
+            const edges = (s.edges ??= []);
+            const unlocked = s.drafts.filter((d) => d.lockMode !== "resume");
+            const cleaned = removeFactReferences(edges, unlocked, a.id);
+            s.edges = cleaned.edges;
+            const byId = new Map(cleaned.drafts.map((d) => [d.id, d]));
+            s.drafts = s.drafts.map((d) => byId.get(d.id) ?? d);
+            break;
+          }
           case "templates": removeFrom(s.templates, a.id); break;
         }
         break;
@@ -802,6 +897,7 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
       throw error;
     }
     if (previousPdfId) await discard(previousPdfId);
+    await syncKnowledgeIndex(db, uid, s);
     return { ...s, version: row.version + 1 };
   };
 }
