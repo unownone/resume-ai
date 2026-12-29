@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { portableLineBox, portableEditorLineBox } from "./font-linebox.ts";
 import { loadPortableFonts } from "./portable-fonts.ts";
-import { latexZip } from "./index.ts";
+import { latex, latexInstalledSource, latexZip } from "./index.ts";
 import { readTexZip } from "./project-import.ts";
 import { prepareTexImport } from "../../web/tex-import-evidence.ts";
 import type { ResumeDraft } from "../domain/types.ts";
@@ -107,4 +107,66 @@ test("same-size exact independent italic detail shares ordinary baseline edges; 
  assert.match(source,/\\ResumeAIStyledTrailingDetail\{Fallback face\}/u);
  const fallback=new TextDecoder().decode((await readTexZip(latexZip(shared))).get("main.tex"));
  assert.doesNotMatch(fallback,/\\nointerlineskip|\\rule\[-[0-9.]+bp\]\{0bp\}/u);
+});
+
+test("ordinary named simple single-column presets project only verified leading identity rows",async()=>{
+  const shape={
+    design:{font:"Inter",size:11,gap:14,margin:15,color:"#28394c",align:"left",paper:"A4",layout:"single"},
+    children:[
+      {id:"name",type:"header",text:"Taylor Example",typography:{weight:700,color:"#172c29"},children:[
+        {id:"subtitle",type:"subtitle",text:"Software engineer",typography:{weight:700}},
+        {id:"contact",type:"contact",text:"City · Portfolio",typography:{weight:400,color:"#455b57"},richText:[{text:"City · "},{text:"Portfolio",href:"https://example.test/portfolio"}]},
+      ]},
+      {id:"body",type:"section",text:"EXPERIENCE",children:[
+        {id:"paragraph",type:"paragraph",text:"A complete ordinary body paragraph retains its native editable flow."},
+        {id:"late-contact",type:"contact",text:"A later contact row must not restart the leading projection."},
+      ]},
+    ],
+  } satisfies Pick<ResumeDraft,"children"|"design">;
+  const read=async(bytes:Uint8Array)=>new TextDecoder().decode((await readTexZip(bytes)).get("main.tex"));
+  const fonts=await loadPortableFonts(shape,fetcher);
+  for(const layout of ["single","harvard"] as const){
+    const typed={...shape,design:{...shape.design,layout}};
+    const zip=latexZip(typed,fonts),source=await read(zip);
+    assert.equal((source.match(/\\nointerlineskip/gu)||[]).length,3);
+    assert.match(source,/\\rule\[-[^\]]+\]\{0bp\}\{[^}]+\}\\ResumeAIHeader\{Taylor Example\}/u);
+    assert.match(source,/\\rule\[-[^\]]+\]\{0bp\}\{[^}]+\}Software engineer/u);
+    assert.match(source,/\\rule\[-[^\]]+\]\{0bp\}\{[^}]+\}City · \\href\{https:\/\/example\.test\/portfolio\}\{Portfolio\}/u);
+    assert.doesNotMatch(source,/\\rule\[-[^\]]+\]\{0bp\}\{[^}]+\}\\ResumeAISection\{EXPERIENCE\}/u);
+    assert.doesNotMatch(source,/\\rule\[-[^\]]+\]\{0bp\}\{[^}]+\}A later contact row/u);
+    assert.doesNotMatch(source,/\\hrule/u,"Named template keeps its ordinary contact-decoration contract");
+    const staged=await prepareTexImport(new File([zip],"review.zip"));
+    assert.ok(staged.evidence,JSON.stringify(staged.issues.filter(i=>i.kind==="missing-content")));
+    assert.equal(staged.evidence.rows.find(r=>r.runs.some(x=>x.link?.href))?.runs.find(x=>x.link?.href)?.link?.href,"https://example.test/portfolio");
+    assert.deepEqual(staged.evidence.rows.map(r=>r.runs.map(x=>x.text).join("")),[
+      "Taylor Example","Software engineer","City · Portfolio","EXPERIENCE",
+      "A complete ordinary body paragraph retains its native editable flow.","A later contact row must not restart the leading projection.",
+    ]);
+  }
+  for(const layout of ["double","singlePhoto","classic"] as const){
+    const typed={...shape,design:{...shape.design,layout}};
+    assert.doesNotMatch(await read(latexZip(typed,fonts)),/\\nointerlineskip/u);
+  }
+  assert.doesNotMatch(await read(latexZip(shape)),/\\nointerlineskip/u,"No pinned fonts means ordinary native fallback");
+});
+
+test("standalone exact installed fonts use filename resolution, explicit hashes and portable layout without changing legacy source",async()=>{
+ const source=await latexInstalledSource(draft,fetcher);
+ const fonts=await loadPortableFonts(draft,fetcher);
+ const bundled=new TextDecoder().decode((await readTexZip(latexZip(draft,fonts))).get("main.tex"));
+ assert.match(source,/^% resume-ai\/design-v1 /u);
+ assert.match(source,/% Required font: notosans-normal-400\.ttf SHA-256 [a-f0-9]{64}/u);
+ assert.match(source,/\\setmainfont\[BoldFont=\{notosans-normal-700\.ttf\}/u);
+ assert.doesNotMatch(source,/Path=fonts\//u);
+ assert.match(source,/colorlinks=true,urlcolor=ResumeAILink/u);
+ assert.match(source,/\\nointerlineskip/u);
+ assert.equal(source.slice(source.indexOf("\\documentclass")),bundled.slice(bundled.indexOf("\\documentclass")).replaceAll("Path=fonts/,",""));
+ assert.match(latex(draft),/\\usepackage\[hidelinks\]/u);
+ assert.doesNotMatch(latex(draft),/% Required font:|\\nointerlineskip/u);
+ const stage=await prepareTexImport(new File([source],"exact.tex"));
+ assert.ok(stage.evidence,JSON.stringify(stage.issues));
+ assert.deepEqual(stage.evidence.rows.map(r=>r.runs.map(run=>run.text).join("")),["Alex Sample","Portfolio","Skills","Go & 50% — José"]);
+ assert.equal(stage.evidence.rows[1].runs[0].link?.href,"https://example.test/portfolio");
+ await assert.rejects(latexInstalledSource({...draft,design:{...draft.design,font:"Arial"}},fetcher),/requires pinned local font files/);
+ await assert.rejects(latexInstalledSource({...draft,design:{...draft.design,layout:"singlePhoto"},photo:"data:image/jpeg;base64,AA=="},fetcher),/portrait assets/);
 });
