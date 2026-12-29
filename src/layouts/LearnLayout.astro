@@ -1,5 +1,6 @@
 ---
-import "@fontsource-variable/instrument-sans";
+import PublicWorkspaceShell from "./PublicWorkspaceShell.astro";
+import PublicWorkspacePreferences from "../components/PublicWorkspacePreferences.astro";
 import "@fontsource-variable/source-serif-4";
 import "../styles/learn.css";
 import { learnMetadataTags, LEARN_ORIGIN } from "../../scripts/lib/site-meta.mjs";
@@ -44,7 +45,7 @@ const metadata = learnMetadataTags({
 });
 ---
 <!doctype html>
-<html class="destiny learn-root" lang="en" data-scheme="paper">
+<html class="destiny learn-root public-workspace-root light" lang="en" data-scheme="paper">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -53,38 +54,14 @@ const metadata = learnMetadataTags({
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <Fragment set:html={metadata} />
-  <script is:inline blocking="render">
-    try {
-      const mode = localStorage.getItem("resume-theme");
-      const dark = mode === "dark" || (mode !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
-      document.documentElement.classList.toggle("dark", dark);
-      document.documentElement.style.colorScheme = dark ? "dark" : "light";
-    } catch {}
-  </script>
-  <link rel="expect" href="#main-content" blocking="render" />
+  <PublicWorkspacePreferences/>
+ <link rel="expect" href="#main-content" blocking="render" />
   <script type="speculationrules" is:inline>
     {"prefetch":[{"where":{"and":[{"href_matches":["/learn/*","/"]},{"not":{"href_matches":["/api/*","/oauth/*","/mcp","/r/*"]}}]},"eagerness":"moderate"}]}
   </script>
 </head>
 <body class="learn-root-body" data-learn-slug={articleSlug || ""} data-learn-category={articleCategory || ""}>
-  <a class="skip-link" href="#main-content">Skip to content</a>
-  <header class="learn-header">
-    <div class="learn-header-inner">
-      <a class="learn-brand" href="/learn/" aria-label="Resume AI Learn home">
-        <img src="/logo.svg" width="24" height="24" alt="" />
-        <span>Resume AI</span>
-        <span class="learn-brand-sub">/ Learn</span>
-      </a>
-      <nav class="learn-nav" aria-label="Primary">
-        <a class="learn-nav-link" href="/learn/" aria-current={activeNav === "guides" ? "page" : undefined}>Guides</a>
-        <a class="learn-nav-link" href="/templates/">Templates</a>
-        <a class="learn-nav-link" href="https://ikr.one/resume/">Product</a>
-        <a class="learn-nav-link" href="https://ikr.one/skills/resume-ai/">MCP setup</a>
-        <button id="learn-theme-toggle" class="learn-theme-toggle" type="button" aria-pressed="false" aria-label="Toggle color theme">Dark</button>
-        <a class="learn-btn" href="/">Open editor</a>
-      </nav>
-    </div>
-  </header>
+  <PublicWorkspaceShell section="Learn">
   <main id="main-content" class="learn-main"><slot /></main>
   <footer class="learn-footer">
     <div class="learn-footer-inner">
@@ -98,22 +75,7 @@ const metadata = learnMetadataTags({
       </nav>
     </div>
   </footer>
-  <script is:inline>
-    const btn = document.getElementById("learn-theme-toggle");
-    function applyTheme(dark) {
-      document.documentElement.classList.toggle("dark", dark);
-      if (btn) {
-        btn.setAttribute("aria-pressed", String(dark));
-        btn.textContent = dark ? "Light" : "Dark";
-      }
-    }
-    applyTheme(document.documentElement.classList.contains("dark"));
-    btn?.addEventListener("click", () => {
-      const next = !document.documentElement.classList.contains("dark");
-      applyTheme(next);
-      try { localStorage.setItem("resume-theme", next ? "dark" : "light"); } catch {}
-    });
-  </script>
+  </PublicWorkspaceShell>
   <script>
     import posthog from "posthog-js";
     const key = import.meta.env.VITE_POSTHOG_KEY;

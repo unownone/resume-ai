@@ -31,6 +31,7 @@ export default function WorkspaceDesignPane({
   library,
   edit,
   saveTemplate,
+  saveTemplateLabel = "Save as new template",
   toast,
 }: {
   draft: ResumeDraft;
@@ -39,6 +40,7 @@ export default function WorkspaceDesignPane({
   library: { id?: string; name: string; design: ResumeDesign }[];
   edit: (update: (next: ResumeDraft) => void, key?: string) => void;
   saveTemplate: () => void;
+  saveTemplateLabel?: string;
   toast: (text: string) => void;
 }) {
   const templateName =
@@ -198,7 +200,7 @@ export default function WorkspaceDesignPane({
             size="sm"
             onClick={saveTemplate}
           >
-            Save as new template
+            {saveTemplateLabel}
           </Button>
         </>
       }

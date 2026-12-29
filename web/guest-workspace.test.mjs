@@ -57,3 +57,27 @@ test("OAuth handoff is written only explicitly, cleared, and expires", () => {
     else delete globalThis.sessionStorage;
   }
 });
+
+test("guest cannot create, mutate, or delete reusable templates; account owner can",async(t)=>{
+  t.mock.method(globalThis,"fetch",()=>assert.fail("Guest template operation made a network call"));
+  const guest=guestWorkspace();
+  const before=structuredClone(guest.read());
+  const preset=before.templates[0];
+  for(const payload of [{name:"Private template",design:preset.design},{id:preset.id,name:"Changed built-in",design:preset.design}]){
+    await assert.rejects(guest.call("template_save",payload),/Sign in/);
+    assert.deepEqual(guest.read(),before);
+  }
+  await assert.rejects(guest.call("remove",{collection:"templates",id:preset.id}),/Sign in/);
+  assert.deepEqual(guest.read(),before);
+  const draft=await guest.call("draft_save",{name:"Local preset",folderId:before.folders[0].id,children:startContent(),design:preset.design});
+  assert.deepEqual(draft.drafts[0].design,preset.design);
+  assert.deepEqual(draft.templates,before.templates);
+  const db=database(), owner=operations(db,"template-owner","https://example.test"), other=operations(db,"template-other","https://example.test");
+  const created=await owner("template_save",{name:"Owner-only design",design:preset.design});
+  const custom=created.templates.find(t=>t.name==="Owner-only design");assert(custom);
+  assert(!(await other("workspace",{})).templates.some(t=>t.id===custom.id));
+  const edited=await owner("template_save",{id:custom.id,name:"Renamed owner-only design",design:{...custom.design,color:"#123456"}});
+  assert.equal(edited.templates.find(t=>t.id===custom.id).design.color,"#123456");
+  const removed=await owner("remove",{collection:"templates",id:custom.id});
+  assert(!removed.templates.some(t=>t.id===custom.id));
+});

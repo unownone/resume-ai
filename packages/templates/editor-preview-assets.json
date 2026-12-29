@@ -1,0 +1,62 @@
+{
+  "compact": {
+    "url": "/editor-preset-previews/563ede98c9b6060411cdefe41a3e36ed57cdcb3bfd74377bda2c4b1b1c9c65d1-compact.png",
+    "sha256": "563ede98c9b6060411cdefe41a3e36ed57cdcb3bfd74377bda2c4b1b1c9c65d1",
+    "width": 794,
+    "height": 1123
+  },
+  "contemporary": {
+    "url": "/editor-preset-previews/3dfe2a044b15db93b5710a27d8b1187b73050d7bf037336c1d8d5d2c4e88086f-contemporary.png",
+    "sha256": "3dfe2a044b15db93b5710a27d8b1187b73050d7bf037336c1d8d5d2c4e88086f",
+    "width": 794,
+    "height": 1123
+  },
+  "creative": {
+    "url": "/editor-preset-previews/bb41a89d71fa0c4b74937402380a791e9d2a88c9ce4680ed16afb6c685bc440e-creative.png",
+    "sha256": "bb41a89d71fa0c4b74937402380a791e9d2a88c9ce4680ed16afb6c685bc440e",
+    "width": 794,
+    "height": 1123
+  },
+  "ivy-photo": {
+    "url": "/editor-preset-previews/c2fc1936797b1ee9535a57aca5eeb18c51b151dbaa60d9ae94a8cd67e9626427-ivy-photo.png",
+    "sha256": "c2fc1936797b1ee9535a57aca5eeb18c51b151dbaa60d9ae94a8cd67e9626427",
+    "width": 794,
+    "height": 1123
+  },
+  "left-photo": {
+    "url": "/editor-preset-previews/92ff994a9a9dc80f1b15dccc12b930d30145dcd9fc9190b86d38d36cb8da9614-left-photo.png",
+    "sha256": "92ff994a9a9dc80f1b15dccc12b930d30145dcd9fc9190b86d38d36cb8da9614",
+    "width": 794,
+    "height": 1123
+  },
+  "minimal": {
+    "url": "/editor-preset-previews/c85d72feb36b98896133870b401ab6e1cc5b68afbcb8dcf06b61149d5665a417-minimal.png",
+    "sha256": "c85d72feb36b98896133870b401ab6e1cc5b68afbcb8dcf06b61149d5665a417",
+    "width": 794,
+    "height": 1123
+  },
+  "modern": {
+    "url": "/editor-preset-previews/ae55b6cadcd87ea90a8c90ae257569dfb95196ed632c15bd4cfd102c6b983c24-modern.png",
+    "sha256": "ae55b6cadcd87ea90a8c90ae257569dfb95196ed632c15bd4cfd102c6b983c24",
+    "width": 794,
+    "height": 1123
+  },
+  "single-photo": {
+    "url": "/editor-preset-previews/4cca01d82598f3383cbcd9fab46a1f5bd882f9f90daa78fe74e0b8140e29e0e2-single-photo.png",
+    "sha256": "4cca01d82598f3383cbcd9fab46a1f5bd882f9f90daa78fe74e0b8140e29e0e2",
+    "width": 794,
+    "height": 1123
+  },
+  "stylish": {
+    "url": "/editor-preset-previews/54dd31e8b844dcd48c2c83bd35b8a8592b5863c2d6fb1a7f598d2661f4f83db2-stylish.png",
+    "sha256": "54dd31e8b844dcd48c2c83bd35b8a8592b5863c2d6fb1a7f598d2661f4f83db2",
+    "width": 794,
+    "height": 1123
+  },
+  "timeline-logos": {
+    "url": "/editor-preset-previews/9f1ad5f3e6bb55802f782eba68c98d8bb7f9a81ed9b70a4f86a0a175fc8099de-timeline-logos.png",
+    "sha256": "9f1ad5f3e6bb55802f782eba68c98d8bb7f9a81ed9b70a4f86a0a175fc8099de",
+    "width": 794,
+    "height": 1123
+  }
+}

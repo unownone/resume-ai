@@ -11,34 +11,21 @@ html.learn-root {
   scrollbar-gutter: stable;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .learn-header { view-transition-name: learn-header; }
+  .public-workspace-header { view-transition-name: public-workspace-header; }
   .learn-main { view-transition-name: learn-main; }
-  ::view-transition-old(learn-header),
-  ::view-transition-new(learn-header) { animation: none; }
+  ::view-transition-old(public-workspace-header),
+  ::view-transition-new(public-workspace-header) { animation: none; }
   ::view-transition-old(learn-main) { animation: 150ms ease-out both learn-fade-out; }
   ::view-transition-new(learn-main) { animation: 150ms ease-out both learn-fade-in; }
 }
 @keyframes learn-fade-out { to { opacity: 0; } }
 @keyframes learn-fade-in { from { opacity: 0; } }
 .learn-root {
-  --background: #faf8f1;
-  --foreground: #191a1d;
-  --primary: #184de7;
-  --primary-foreground: #ffffff;
-  --muted-foreground: #53545a;
-  --secondary: #ebe9e2;
-  --border: #191a1d33;
-  --input: #777675;
-  --destructive: #b42318;
-  --signal: #854700;
-  --highlight: #dbe3ff;
-  --radius: 4px;
-  --ui-face: "Instrument Sans Variable", "Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --reading-face: "Source Serif 4 Variable", "Source Serif 4", Georgia, "Times New Roman", serif;
   color-scheme: light;
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--ui-face);
+  font-family: var(--ui-face, "Space Grotesk Variable", sans-serif);
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -46,20 +33,7 @@ html.learn-root {
   transition: background-color 180ms ease-out, color 180ms ease-out;
 }
 
-.learn-root.dark {
-  --background: #15171c;
-  --foreground: #faf8f1;
-  --primary: #8faeff;
-  --primary-foreground: #15171c;
-  --muted-foreground: #c2c5ce;
-  --secondary: #292c33;
-  --border: #ffffff44;
-  --input: #989daa;
-  --destructive: #ff9991;
-  --signal: #ffbc54;
-  --highlight: #303d62;
-  color-scheme: dark;
-}
+.learn-root.dark { color-scheme: dark; }
 
 .learn-root *,
 .learn-root *::before,
@@ -615,7 +589,7 @@ html.learn-root {
 }
 
 .learn-prose :is(h2, h3, h4) {
-  font-family: var(--ui-face);
+  font-family: var(--ui-face, "Space Grotesk Variable", sans-serif);
   line-height: 1.2;
   letter-spacing: -0.025em;
   margin: 1.7em 0 0.55em;
@@ -742,7 +716,7 @@ html.learn-root {
   background: var(--secondary);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  font-family: var(--ui-face);
+  font-family: var(--ui-face, "Space Grotesk Variable", sans-serif);
 }
 
 .learn-cta-box h2 {
@@ -762,7 +736,7 @@ html.learn-root {
   margin-top: 32px;
   padding-top: 20px;
   border-top: 1px solid var(--border);
-  font-family: var(--ui-face);
+  font-family: var(--ui-face, "Space Grotesk Variable", sans-serif);
 }
 
 .learn-sources h2,
@@ -786,7 +760,7 @@ html.learn-root {
   list-style: none;
   padding: 0;
   margin: 24px 0 0;
-  font-family: var(--ui-face);
+  font-family: var(--ui-face, "Space Grotesk Variable", sans-serif);
 }
 
 .learn-tags li {
@@ -907,3 +881,20 @@ html.learn-root {
     transition: none;
   }
 }
+
+/* Compact Learn index; reading typography/content remains untouched. */
+.learn-root.public-workspace-root .learn-wrap{width:min(100%,1240px);max-width:none;padding:43px 46px 42px}
+.learn-root.public-workspace-root .learn-hero{max-width:none;margin-bottom:22px}
+.learn-root.public-workspace-root .learn-hero h1{font-size:34px;font-weight:700;line-height:1.1;letter-spacing:-.05em;margin:0 0 8px}
+.learn-root.public-workspace-root .learn-hero p{font-size:15px;line-height:1.45}
+.learn-root.public-workspace-root .learn-path{padding:15px;margin-bottom:22px}
+.learn-root.public-workspace-root .learn-path-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.learn-root.public-workspace-root .learn-path-step{min-height:80px;padding:10px 12px}
+.learn-root.public-workspace-root .learn-feature{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:23px;padding:16px;border:1px solid var(--border);border-radius:var(--radius);box-shadow:none;margin-bottom:28px;text-align:left}
+.learn-root.public-workspace-root .learn-feature-copy h2{font-size:27px;line-height:1.1;letter-spacing:-.035em}
+.learn-root.public-workspace-root .learn-feature-copy p{font-size:14px}
+.learn-root.public-workspace-root .learn-btn{box-shadow:none}
+.learn-root.public-workspace-root .learn-next{display:flex;align-items:center;gap:12px;border-top:1px solid var(--border);padding-top:16px;margin-top:24px}
+.learn-next h2{font-size:18px;font-weight:650;margin:0}.learn-next span{flex:1;font-size:13px;color:var(--muted-foreground)}
+@media(max-width:1100px){.learn-root.public-workspace-root .learn-wrap{padding:34px 26px}.learn-root.public-workspace-root .learn-path-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.learn-root.public-workspace-root .learn-feature{grid-template-columns:1fr}}
+@media(max-width:767px){.learn-root.public-workspace-root .learn-wrap{padding:22px 15px 27px}.learn-root.public-workspace-root .learn-hero h1{font-size:28px;letter-spacing:-.04em}.learn-root.public-workspace-root .learn-hero p{font-size:13px}.learn-root.public-workspace-root .learn-path{padding:12px;margin-bottom:13px}.learn-root.public-workspace-root .learn-path-grid{gap:6px}.learn-root.public-workspace-root .learn-path-step{padding:9px;min-height:83px}.learn-root.public-workspace-root .learn-feature{gap:12px;padding:12px}.learn-root.public-workspace-root .learn-feature-copy h2{font-size:23px}.learn-root.public-workspace-root .learn-feature-copy p{font-size:13px}.learn-root.public-workspace-root .learn-next{display:grid;gap:7px}.learn-root.public-workspace-root .learn-next a{min-height:44px}.learn-root.public-workspace-root .learn-feature .learn-btn{width:100%}}

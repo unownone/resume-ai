@@ -17,9 +17,8 @@ const learningPath = [
 ---
 <section class="learn-wrap">
   <div class="learn-hero">
-    <p class="learn-eyebrow">{active ? <a href="/learn/">Resume AI Learn</a> : "Free resume guides & editable examples"}</p>
-    <h1>{active ? active.name : "Learn how resumes actually get read."}</h1>
-    <p>{active ? active.description : "Practical guides, before-and-after bullet rewrites, and synthetic samples you can open straight in the editor. No account or paywall required."}</p>
+    <h1>{active ? active.name : "Learn"}</h1>
+    <p>{active ? active.description : "Practical guides and editable examples for stronger resumes."}</p>
   </div>
 
   {!active && (
@@ -120,6 +119,7 @@ const learningPath = [
   ) : (
     <p class="learn-meta">More guides in this wave are in review. Open the featured guide above or launch a synthetic sample in the editor.</p>
   )}
+  <aside class="learn-next"><h2>Choose a layout</h2><span>Find a template that suits the experience you want to show.</span><a class="learn-btn learn-btn-outline" href="/templates/">Explore templates →</a></aside>
   <p id="learn-no-results" class="learn-meta" hidden role="status">No guides match that search.</p>
 </section>
 <script>

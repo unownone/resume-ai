@@ -13,7 +13,7 @@ if(!copy)throw Error("Published template missing editorial content: "+t.slug);
 const title=copy.title;
 const schema={"@context":"https://schema.org","@graph":[{"@type":"CreativeWork",name:t.title+" resume template",description:copy.description,url:LEARN_ORIGIN+path,isAccessibleForFree:true,license:"https://www.apache.org/licenses/LICENSE-2.0",image:LEARN_ORIGIN+t.preview[0].url,encoding:Object.values(t.variants).map(f=>({"@type":"MediaObject",contentUrl:LEARN_ORIGIN+f!.url,encodingFormat:f!.mime,contentSize:String(f!.bytes)+" bytes"}))},breadcrumbNode([{name:"Templates",url:LEARN_ORIGIN+"/templates/"},{name:t.title,url:LEARN_ORIGIN+path}])]};
 ---
-<TemplateLayout {title} description={copy.description} {path} image={t.preview[0].url} imageWidth={t.preview[0].width} imageHeight={t.preview[0].height} {schema}>
+<TemplateLayout {title} detail={t.title} description={copy.description} {path} image={t.preview[0].url} imageWidth={t.preview[0].width} imageHeight={t.preview[0].height} {schema}>
  <TemplateDetail client:load template={t}/>
  <TemplateEditorial template={t}/>
 </TemplateLayout>
