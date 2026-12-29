@@ -18,7 +18,7 @@ JSON `{model,state,questions}` and response `{model,answers,usage}`.
 Use the server-only Cloudflare secret `TYPESAFE_API_KEY` on resume-v2 (not
 jobOS, not a VITE variable). No base URL, alias, key or model is set by a user
 request. Pin candidate `jev-1.16.0`, documented as long-term supported in the
-[model list](https://docs.typesafe.ai/models). Quality-only uses one bounded call. Matched reviews use three at most (quality, candidate retrieval, final joint anchor/source adjudication with all-source conflict protection) for the same single user credit. Each dispatch reserves up to 64,000 input tokens, so matched review requires configured capacity for 192,000 tokens/three calls. No automatic retries or fallback. Refuse ambiguous, incomplete, invalid,
+[model list](https://docs.typesafe.ai/models). Quality-only uses one bounded call. Small matched reviews use two (quality and atomic joint match), larger exhaustive partitioned reviews up to eight, still for one user credit. The prequote planner calculates exact call count, choice cardinality and UTF-8 bytes, and rejects unsupported size before dispatch or debit. Each dispatch independently reserves 64,000 input tokens, so a worst supported review requires 512,000 tokens/eight calls. Lease is at least 120 seconds or planned calls ×15 seconds +60 seconds overhead (maximum 180 seconds), checked before every dispatch and after allowance reservation. Actual response bytes capped at 500,000. No automatic retries or fallback. Refuse ambiguous, incomplete, invalid,
 wrong-model and cross-revision evidence. No raw provider responses or secrets
 in logs and no render/publish/export action.
 

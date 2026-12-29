@@ -3,7 +3,7 @@ import { id } from "./resume-contract.ts";
 import type { WorkerDatabase } from "./contracts.ts";
 import { reviewResume, RUBRIC_VERSION, PARSER_VERSION, type ReviewInput } from "./review-engine.ts";
 import { prepareReviewRevision, prepareGuestReviewSnapshot, freezeReviewLens, reviewLensSchema } from "./review-source.ts";
-import { systemOneJudge, SYSTEM_ONE_PROMPT, MAX_MATCHED_REVIEW_CALLS } from "./review-system-one.ts";
+import { systemOneJudge, SYSTEM_ONE_PROMPT, planSystemOneReviewCalls, SYSTEM_ONE_CALL_TIMEOUT_MS } from "./review-system-one.ts";
 import { createJevTransport, HOSTED_REVIEW_MODEL } from "./review-hosted-provider.ts";
 import { hostedReviewPolicy, recordReviewAttempt, reserveFreeProviderDispatch, MAX_SYSTEM_ONE_INPUT_TOKENS, type FreeAllowance } from "./review-usage.ts";
 import { quoteReview, reserveReview, commitReview, releaseReview, reapExpiredReservations,
@@ -67,7 +67,7 @@ async function prepare(db: WorkerDatabase, caller: Caller, owner: Owner, args: z
   // Avoid spending on obviously oversized or malformed requests.
   if (revision.blocks.length > 128 || (job && job.criteria.length > 32) ||
       new TextEncoder().encode(JSON.stringify({revision, job})).length > 35_000)
-    throw Error("INVALID_INPUT");
+    throw Error("REVIEW_INPUT_TOO_LARGE");
   const input: ReviewInput = { revision, ...(job && { job }) };
   const canonicalKey = await digest(JSON.stringify({
     revisionId: revision.id, revisionHash: revision.hash, lensHash: job?.hash ?? null,
@@ -80,9 +80,9 @@ async function prepare(db: WorkerDatabase, caller: Caller, owner: Owner, args: z
 async function quoteHash(identity: ReviewIdentity, cost: number, expiresAt: number) {
   return digest(JSON.stringify([identity.principalId, identity.idempotencyKey, identity.canonicalKey, cost, expiresAt]));
 }
-type JobRow = { id: string; status: "reserved" | "committed" | "released"; lease_token: string | null; release_reason: string | null };
+type JobRow = { id: string; status: "reserved" | "committed" | "released"; lease_token: string | null; lease_expires_at: number | null; release_reason: string | null };
 async function readJob(db: WorkerDatabase, owner: Owner, jobId: string): Promise<JobRow> {
-  const row = await db.prepare("SELECT id,status,lease_token,release_reason FROM review_jobs WHERE id=? AND principal_id=? AND principal_kind=?")
+  const row = await db.prepare("SELECT id,status,lease_token,lease_expires_at,release_reason FROM review_jobs WHERE id=? AND principal_id=? AND principal_kind=?")
     .bind(jobId, owner.principalId, owner.principalKind).first<JobRow>();
   if (!row) throw Error("JOB_NOT_FOUND");
   return row;
@@ -193,8 +193,8 @@ export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typ
         const startSchema = typeof caller === "string" ? reviewAccountStart : guestStart;
         const args = path.endsWith("/start") ? startSchema.parse(body) : quoteSchema.parse(body);
         const { input, identity } = await prepare(db, caller, owner, args);
-        const inputHasJob=Boolean(input.job);
-        if(allowance && inputHasJob && (allowance.maxCalls<MAX_MATCHED_REVIEW_CALLS || allowance.maxInputTokens<MAX_MATCHED_REVIEW_CALLS*MAX_SYSTEM_ONE_INPUT_TOKENS))return disabled();
+        const plannedCalls=planSystemOneReviewCalls(input,HOSTED_REVIEW_MODEL);
+        if(allowance && (allowance.maxCalls<plannedCalls || allowance.maxInputTokens<plannedCalls*MAX_SYSTEM_ONE_INPUT_TOKENS))return disabled();
         const now = Date.now();
         const quoted = await quoteReview(db, identity, now);
         if (path.endsWith("/quote")) {
@@ -207,7 +207,7 @@ export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typ
           submitted.quoteDigest === await quoteHash(identity, 1, submitted.expiresAt) ? 1 : null;
         if (maxCost === null || quoted.cost > maxCost || submitted.expiresAt !== quoteExpiry(now))
           return response({ error: "QUOTE_EXPIRED_OR_CHANGED" }, 409);
-        const reserved = await reserveReview(db, identity, { now, leaseMs: 120_000, maxCost });
+        const reserved = await reserveReview(db, identity, { now, leaseMs:Math.max(120_000,plannedCalls*SYSTEM_ONE_CALL_TIMEOUT_MS+60_000), maxCost });
         if (!reserved.leaseToken) return response(await projectJob(db, owner, reserved.jobId));
         const lease = { principalId: identity.principalId, jobId: reserved.jobId, leaseToken: reserved.leaseToken };
         let attempt = 0;
@@ -227,9 +227,9 @@ export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typ
             evaluate: async (input, signal) => {
               // Recheck durable state before each provider call, including match.
               const row = await readJob(db, owner, lease.jobId);
-              if (row.status !== "reserved" || row.lease_token !== lease.leaseToken) throw Error("LEASE_INVALID");
+              if (row.status !== "reserved" || row.lease_token !== lease.leaseToken || (row.lease_expires_at??0)<=Date.now() || signal.aborted) throw Error("LEASE_INVALID");
               const n = ++attempt;
-              if (n > (inputHasJob ? MAX_MATCHED_REVIEW_CALLS : 1)) throw Error("PROVIDER_UNAVAILABLE");
+              if (n > plannedCalls) throw Error("PROVIDER_UNAVAILABLE");
               await setReviewPhase(db,owner,lease.jobId,lease.leaseToken,n===1?"evaluating_quality":"evaluating_match");
               // Production wrappers always supply configured finite allowance.
               // Test seams may omit it only with mocked fetch, no live traffic.
@@ -237,8 +237,9 @@ export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typ
                 try { await reserveFreeProviderDispatch(db,allowance); }
                 catch { budgetExhausted = true; throw Error("PROVIDER_BUDGET_EXHAUSTED"); }
                 const afterReserve = await readJob(db,owner,lease.jobId);
-                if (afterReserve.status !== "reserved" || afterReserve.lease_token !== lease.leaseToken) throw Error("LEASE_INVALID");
+                if (afterReserve.status !== "reserved" || afterReserve.lease_token !== lease.leaseToken || (afterReserve.lease_expires_at??0)<=Date.now() || signal.aborted) throw Error("LEASE_INVALID");
               }
+              if(signal.aborted)throw Error("LEASE_INVALID");
               const began = Date.now();
               let usage: Awaited<ReturnType<typeof evaluate>>["usage"] | undefined;
               let status: "success" | "failed" | "cancelled" = "failed";
@@ -329,6 +330,7 @@ export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typ
       return response({ error: "NOT_FOUND" }, 404);
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
+      if (message === "REVIEW_INPUT_TOO_LARGE") return response({error:message},413);
       if (message === "INSUFFICIENT_CREDITS") return response({ error: message }, 429);
       if (message === "IDEMPOTENCY_CONFLICT" || message === "QUOTE_EXPIRED_OR_CHANGED") return response({ error: message }, 409);
       if (message === "JOB_NOT_FOUND" || message === "Revision unavailable") return response({ error: "NOT_FOUND" }, 404);
