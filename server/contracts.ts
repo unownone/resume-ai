@@ -31,6 +31,8 @@ export interface WorkerEnvironment<Database extends ResumeDatabase = ResumeDatab
   JOBOS_RESUME_TRANSFER_SECRET?: string;
   VITE_POSTHOG_KEY?: string;
   VITE_POSTHOG_HOST?: string;
+  AI?: { run(model: string, input: unknown): Promise<unknown> };
+  KNOWLEDGE_AI_ENABLED?: string;
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

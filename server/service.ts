@@ -40,6 +40,7 @@ import {
 } from "../packages/knowledge/index.ts";
 import type { FactLink } from "../packages/knowledge/types.ts";
 import { searchKnowledgeIndex, syncKnowledgeIndex } from "./knowledge-index.ts";
+import { classifyClaimWithOptionalAi, type KnowledgeAiEnv } from "./knowledge-ai.ts";
 import {
   parseReference,
   blockReference,
@@ -229,11 +230,12 @@ export const catalog = {
     entity: z.string().trim().min(1).max(80).optional(),
     limit: z.number().int().min(1).max(200).optional(),
   }, "read"),
-  knowledge_match: schema("Score existing knowledge facts for a resume claim and suggest category, tags, and entities before writing.", {
+  knowledge_match: schema("Score existing knowledge facts for a resume claim and suggest category, tags, and entities before writing. Set useAi: true to opt into free Workers AI refinement when configured.", {
     text: z.string().trim().min(1).max(4000),
     sectionTitle: z.string().trim().max(150).optional(),
     nodeType: z.enum(["header", "section", "subtitle", "contact", "paragraph", "experience", "role", "list", "bullet", "entry"]).optional(),
     limit: z.number().int().min(1).max(20).optional(),
+    useAi: z.boolean().optional(),
   }, "read"),
   resume_extract_facts: schema("Extract reusable categorized facts, typed relationships, and grounding links from a resume draft revision.", {
     id,
@@ -410,7 +412,15 @@ function parseStoredWorkspace(json: string): Workspace {
 }
 
 const uuid = () => crypto.randomUUID();
-export function operations(db: ResumeDatabase, uid: string, origin: string, demo = false, signedInEditor = false, fontAssets?:PortableFontFetcher) {
+export function operations(
+  db: ResumeDatabase,
+  uid: string,
+  origin: string,
+  demo = false,
+  signedInEditor = false,
+  fontAssets?: PortableFontFetcher,
+  knowledgeAiEnv?: KnowledgeAiEnv,
+) {
   const sql = (q: string, ...args: SqlValue[]) => db.prepare(q).bind(...args);
   async function at(id: string, rev: number): Promise<StoredDraft> {
     const row = await sql(
@@ -709,11 +719,18 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         };
       }
       case "knowledge_match": {
-        const { text, sectionTitle, nodeType, limit } = command.args;
-        const suggestedCategory = classifyClaimCategory(text, { sectionTitle, nodeType });
-        const { tags: suggestedTags, entities: suggestedEntities } = extractClaimMetadata(text, { sectionTitle });
-        const matches = matchClaimToFacts(text, s.facts, { sectionTitle, nodeType, limit });
-        return { suggestedCategory, suggestedTags, suggestedEntities, matches };
+        const { text, sectionTitle, nodeType, limit, useAi } = command.args;
+        return await classifyClaimWithOptionalAi({
+          env: knowledgeAiEnv,
+          db,
+          uid,
+          text,
+          sectionTitle,
+          nodeType,
+          facts: s.facts,
+          limit,
+          allowAi: useAi === true,
+        });
       }
       case "resume_extract_facts": {
         const a = command.args;

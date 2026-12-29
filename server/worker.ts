@@ -180,7 +180,15 @@ async function mcp(req: Request, db: ResumeDatabase, origin: string, local: bool
     return new Response(null, { status: 405, headers: { Allow: "POST" } });
   const client = await mcpClientName(req, db);
   const server = new McpServer({ name: "resume-ai", version: "0.1.0" });
-  const call = operations(db, auth.uid, origin, local,false,fontAssets);
+  const call = operations(
+    db,
+    auth.uid,
+    origin,
+    local,
+    false,
+    fontAssets,
+    reviewEnv ? { AI: reviewEnv.AI, KNOWLEDGE_AI_ENABLED: reviewEnv.KNOWLEDGE_AI_ENABLED } : undefined,
+  );
   for (const [key, { scope, ...config }] of Object.entries(catalog)) {
     const selection =
       key.startsWith("selection_") && auth.scopes.includes("selection");
@@ -377,7 +385,15 @@ export async function handle(
     const input: unknown = await req.json();
     if (key === "draft_lock" && req.headers.get("Origin") !== origin)
       return json({ error: "Change the lock from the signed-in editor" }, 403);
-    const result = await operations(db, uid, origin, local, true,fontAssets)(key, input);
+    const result = await operations(
+      db,
+      uid,
+      origin,
+      local,
+      true,
+      fontAssets,
+      { AI: env.AI, KNOWLEDGE_AI_ENABLED: env.KNOWLEDGE_AI_ENABLED },
+    )(key, input);
     queuePdfWarm(edge, db, origin, key, input);
     return json(result);
   } catch (e) {
