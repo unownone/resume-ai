@@ -24,7 +24,7 @@ const provider=calls=>createJevTransport("synthetic-key",async (_,init)=>{
   calls.count++;
   const body=JSON.parse(init.body);
   assert.doesNotMatch(JSON.stringify(body),/candidate@example|Guest Name|hidden-content/);
-  return Response.json({model:HOSTED_REVIEW_MODEL,answers:Object.fromEntries(Object.keys(body.questions).map(k=>[k,{type:"choice",choice:k.startsWith("rating")?"r3":"b0"}])),
+  return Response.json({model:HOSTED_REVIEW_MODEL,answers:Object.fromEntries(Object.keys(body.questions).map(k=>[k,{type:"choice",choice:k.startsWith("rating")?"r3":k.startsWith("support")?"b0":Object.keys(body.questions[k].criteria).find(x=>/^r3b/.test(x))??"absent"}])),
     usage:{input_tokens:100,output_tokens:10}});
 });
 async function guestCall(handler,path,body,cookie="",ip="203.0.113.42") {
@@ -167,4 +167,44 @@ test("real D1 finite global dispatch allowance and guest network issuance are at
     assert.equal(calls.count,1);
     assert.deepEqual(result.value.balance,{available:0,reserved:0,committed:1});
   } finally {await mf.dispose();}
+});
+
+test("MCP optional job: omitted means verified quality, blank structured lens rejected, confirmed job yields both for one shared credit",async()=>{
+ const db=database(),calls={count:0},uid="synthetic-mcp-optional-job";
+ const args=await accountArgs(db,uid),service=createReviewHandler(db,provider(calls));
+ const mcp=(request,owner)=>service(request,owner,"mcp"),auth={uid,scopes:["read","review"]};
+ const send=async(tool,body)=>{const res=await invokeReviewMcp(auth,tool,body,origin,mcp);return {status:res.status,value:await res.json()}};
+ const blank=await send("review_quote",{...args,job:{confirmed:true,text:"   ",criteria:[]}});
+ assert.equal(blank.status,400);assert.equal(calls.count,0);
+ const quote=await send("review_quote",args);assert.equal(quote.value.cost,1);assert.equal(calls.count,0);
+ const qualityArgs={...args,quoteDigest:quote.value.quoteDigest,expiresAt:quote.value.expiresAt};
+ const quality=(await send("review_start",qualityArgs)).value;
+ assert.equal(quality.status,"committed");assert.equal(quality.result.quality.score,75);
+ assert.equal(quality.result.match,null);assert.equal(quality.result.jdLensHash,undefined);
+ assert.equal(calls.count,1);assert.equal(quality.balance.available,4);
+ assert.equal((await send("review_start",qualityArgs)).value.jobId,quality.jobId);assert.equal(calls.count,1);
+ const withJob={...args,idempotencyKey:"optional-match-synthetic-key",job:{confirmed:true,text:"SQL",criteria:[{id:"sql",start:0,end:3,dimension:"mandatory_requirements"}]}};
+ const matchQuote=await send("review_quote",withJob);assert.equal(matchQuote.value.cost,1);
+ const matchArgs={...withJob,quoteDigest:matchQuote.value.quoteDigest,expiresAt:matchQuote.value.expiresAt};
+ const match=(await send("review_start",matchArgs)).value;
+ assert.equal(match.status,"committed");assert.equal(match.result.quality.score,75);assert.equal(match.result.match.score,75);
+ assert.equal(calls.count,3);assert.equal(match.balance.available,3);
+ assert.equal((await send("review_start",matchArgs)).value.jobId,match.jobId);assert.equal(calls.count,3);
+ const web=await service(req("usage",{}),uid);assert.equal((await web.json()).balance.available,3);
+});
+
+test("guest optional job match uses one trial and exact two mock calls; blank invalid lens spends nothing",async()=>{
+ const db=database(),calls={count:0},handler=createGuestReviewHandler(db,provider(calls));
+ const trial=await guestCall(handler,"session",{consent:true});const cookie=trial.cookie.split(";")[0];
+ assert.equal((await guestCall(handler,"quote",{...args,job:{confirmed:true,text:" ",criteria:[]}},cookie)).status,400);
+ assert.equal(calls.count,0);
+ const matchArgs={...args,job:{confirmed:true,text:"SQL",criteria:[{id:"sql",start:0,end:3,dimension:"mandatory_requirements"}]}};
+ const quote=(await guestCall(handler,"quote",matchArgs,cookie)).value;
+ assert.equal(quote.cost,1);assert.equal(calls.count,0);
+ const start={...matchArgs,quoteDigest:quote.quoteDigest,expiresAt:quote.expiresAt};
+ const result=(await guestCall(handler,"start",start,cookie)).value;
+ assert.equal(result.status,"committed");assert.equal(result.result.quality.score,75);assert.equal(result.result.match.score,75);
+ assert.equal(result.balance.committed,1);assert.equal(result.balance.available,0);assert.equal(calls.count,2);
+ assert.equal((await guestCall(handler,"start",start,cookie)).value.jobId,result.jobId);
+ assert.equal(calls.count,2);
 });

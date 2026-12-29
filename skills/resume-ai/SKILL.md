@@ -2,7 +2,7 @@
 name: resume-ai
 description: Use the Resume AI MCP server to review selections, tailor private forks and share approved revisions.
 metadata:
-  version: 1.5.0
+  version: 1.6.0
 ---
 # Resume AI agent guide
 
@@ -47,11 +47,11 @@ Use `export_docx` with read scope and the exact owned `id` and `revision`. First
 
 ### Candidate self-review
 
-Use the dedicated [resume-ai-review skill](../resume-ai-review/SKILL.md) for exact-revision quality and job-match reviews, conditional hosted tools, explicit credit consent, and offline BYOK evidence.
+Use the dedicated [resume-ai-review skill](../resume-ai-review/SKILL.md) for exact-revision quality and job-match reviews, conditional hosted tools, explicit credit consent, and hosted-only Jev evidence.
 
-Use the existing local evidence checker for a candidate's own document. Do not describe it as a hosted score, an ATS test or a probability of selection. The v2 backend is disabled. Never substitute a simulated score. Keep local reviews offline by default. Saving a result, accepting suggested target tags, editing a revision and publishing each need separate owner authorization.
+Hosted Jev is the only supported review experience. Omit the job description for document quality alone, or provide the confirmed criteria for quality and job match in one review. If the hosted review tools are unavailable, stop; do not substitute a local checker or simulated score. Scores are not ATS tests or probabilities of selection. Accepting suggested target tags, editing a revision and publishing each need separate owner authorization.
 
-When hosted review is enabled and the account has explicitly authorized review access, use `review_history` scoped to the requested draft and `review_status` for a selected job. Compare general scores only across the same rubric, parser, provider, model and prompt version. Job deltas also require the same frozen lens. Ask the owner to confirm deletion in the editor. Do not use guest cookies through MCP. In the editor, Import local result previews untrusted BYOK JSON offline. Matched imports require separate owner confirmation of the original job description and exact criteria before evidence navigation or private save. Preview grants no authority to save, edit or publish.
+When hosted review is enabled and the account has explicitly authorized review access, use `review_history` scoped to the requested draft and `review_status` for a selected job. Compare general scores only across the same rubric, parser, provider, model and prompt version. Job deltas also require the same frozen lens. Ask the owner to confirm deletion in the editor. Do not use guest cookies through MCP. The historical local-result storage contract is not an available review experience. Review grants no authority to edit or publish.
 
 The editor’s Suggestions accordion selects existing evidence for up to two deterministic review prompts. Only the owner can dismiss or restore saved suggestions in the editor. No MCP action is added. Dismissal does not authorize an edit, change a score or ignore evidence.
 

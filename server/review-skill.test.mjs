@@ -48,6 +48,10 @@ test("review skill registry is read-only, versioned and separates actual discove
     assert.match(markdown,new RegExp("^name: "+skill.name+"$","m"));
     assert.ok(markdown.includes("version: "+skill.version),skill.name+" version must match registry");
   }
+  const general=readFileSync(new URL("../skills/resume-ai/SKILL.md",import.meta.url),"utf8");
+  assert.match(general,/Hosted Jev is the only supported review experience/);
+  assert.match(general,/Omit the job description for document quality alone/);
+  assert.doesNotMatch(general,/Use the existing local evidence checker|Import local result|Keep local reviews offline/);
   assert.match(registry.setupPrompt,/resume-ai-review/);
   assert.match(registry.setupPrompt,/if the marketplace plugin does not bundle it/);
   assert.match(registry.setupPrompt,/tools\/list/);

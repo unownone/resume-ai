@@ -19,7 +19,7 @@
 
 A resume should outlive the editor that created it. Resume AI keeps your experience, document design and versions together without forcing you into a particular AI subscription or a single export format.
 
-- **Start without an account.** Create, import, edit and export in the browser as a guest. Sign in to keep a persistent workspace or connect an agent. Guest drafts are temporary.
+- **Guest editing only, not AI evaluation.** Create, import, edit and export a temporary browser draft without an account. All Jev evaluation requires sign-in and an explicitly saved private draft; it is not part of the no-account editor. Sign in to keep a persistent workspace or connect an agent.
 - **Bring your own AI.** Connect your preferred MCP-capable assistant to the same workspace you edit yourself. No bundled LLM, model subscription or API key is required for manual editing.
 - **Edit the document, not a screenshot.** Sections, employers, roles, dates, bullets and rich-text runs form a structured document. Rearrange content, adjust fonts and page geometry, preserve links and inspect the paginated preview.
 - **One resume, many versions.** Organize drafts into folders, reuse verified career facts, fork variants for different roles and inspect history. Template and resume locks let owners protect what an agent may change.
@@ -31,7 +31,7 @@ A resume should outlive the editor that created it. Resume AI keeps your experie
 
 ## Free downloadable templates
 
-Browse the [public template library](https://resumes.ikr.one/templates/) by experience, resume type, layout and style. Every published sample has verified direct downloads, fictional content and a guest editor link. See the [template release process](docs/engineering/public-template-library.md) for the strict artifact and search-quality gates.
+Browse the [public template library](https://resumes.ikr.one/templates/) by experience, resume type, layout and style. Every published sample has verified direct downloads, fictional content and a temporary editor link (AI review requires sign-in). See the [template release process](docs/engineering/public-template-library.md) for the strict artifact and search-quality gates.
 
 ## From an existing resume to your next application
 
@@ -80,7 +80,7 @@ The MCP and browser editor share the same structured draft operations. Agents ca
 
 - [General agent skill](skills/resume-ai/SKILL.md)
 - [Faithful import skill](skills/resume-ai-import/SKILL.md)
-- [Resume review skill](skills/resume-ai-review/SKILL.md): exact-revision quality and job-match evidence, offline BYOK confirmation and conditional hosted credits. The skill is available from this repository; the existing hosted evaluator remains disabled.
+- [Resume review skill](skills/resume-ai-review/SKILL.md): exact-revision quality and job-match evidence, optional job match and conditional hosted credits. The skill is available from this repository; the existing hosted evaluator remains disabled.
 - [MCP contract and authentication](docs/mcp.md)
 
 No resume data needs to pass through a separate skills registry. Once you authorize an external assistant, its own data-handling rules apply to the data you choose to give it.
@@ -165,15 +165,15 @@ Made with love by [ikr.one](https://ikr.one/).
 
 ### Candidate self-review backend (IKR-81, disabled)
 
-The approved working rubric measures general quality independently of an optional job description. It evaluates an exact visible editor revision. Export integrity remains unverified. The browser's local evidence checker remains available. Hosted scoring, automatic edits, publishing and employer ranking are outside this release. The next milestone is [independent validation and staging](docs/engineering/review-engine.md).
+The approved working rubric measures general quality independently of an optional job description. It evaluates an exact visible editor revision. Export integrity remains unverified. Hosted Jev is the only review path; it is gated until independently validated. Automatic edits, publishing and employer ranking are outside the review scope. The next milestone is [independent validation and staging](docs/engineering/review-engine.md).
 
 ### Private review inspector (IKR-83)
 
-Review opens the free local evidence checker. **Import local result** previews a user-selected BYOK JSON result in memory. Scores are self-reported. The preview does not save, upload or spend a credit. Navigation requires matching evidence on the saved revision. For job matches, independently confirm the original job description and criteria before navigating or saving privately. Only an explicit private save sends them for validation. Locked resumes remain read-only.
+For signed-in users, Review opens the hosted Jev inspector. An optional job description adds a job-match score; leaving it blank requests résumé quality alone. The explicit Review action discloses data destination and the maximum credit cost (one verified review). Signed-in users have five free daily credits. Guests sign in to review and can explicitly save their current draft privately after signing in. The hosted service remains gated. Existing historical local results remain stored but are not presented as hosted reviews. No review edits or publishes the résumé.
 
-The owner approved the compact matched-import, evidence suggestion and separate proposed/declared tag designs. Matched imports, deterministic suggestions and [private skills and targets](docs/engineering/review-tags.md) are implemented. Approve or dismiss cited skills separately from **My targets**. Saving requires migration 0008. Open **Suggestions** on a current review to inspect up to two prompts. **View evidence** selects the exact cited passage. Dismissing a saved suggestion leaves the evidence, score and resume unchanged.
+The owner approved compact evidence suggestions and separate proposed/declared tag designs. Hosted verified results support deterministic suggestions and [private skills and targets](docs/engineering/review-tags.md). Approve or dismiss cited skills separately from **My targets**. Saving requires migration 0008. Open **Suggestions** on a current review to inspect up to two prompts. **View evidence** selects the exact cited passage. Dismissing a saved suggestion leaves the evidence, score and resume unchanged.
 
-Where hosted review is enabled, guests must consent to a trial cookie and sharing the visible draft before requesting a quote. Starting is a separate action and uses at most one trial. Signed-in owners can open **History** to inspect, compare or explicitly delete private results. Only compatible contexts produce deltas. Hosted activation still requires independent validation and a verified staging run.
+All new hosted review is account-only. The temporary editor directs a person to sign in without sending draft data to Jev or creating a review cookie; saving the draft privately remains a separate explicit action. Signed-in owners can open **History** to inspect, compare or explicitly delete private results. Only compatible contexts produce deltas. Hosted activation still requires independent validation and a verified staging run.
 
 ### Writing directly on the resume (IKR-100)
 

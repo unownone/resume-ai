@@ -1,13 +1,13 @@
+> Hosted-only editor (IKR-92): one explicit Review action authorizes the existing exact quote followed by a first start if the quote is valid and within the disclosed one-credit maximum. There is no separate consent checkbox, local matcher or BYOK import entry. A blank JD omits the job member and renders quality alone; a nonblank JD uses confirmed exact criteria for both scores. Guests sign in directly; the in-memory draft remains local until they explicitly save it privately to review. No guest review session, cookie or quote is available. The API/MCP quote/start contract, explicit consent, optional OAuth review scope, free allowance and production dark gate remain unchanged. Unconfirmed starts can only recover status using the same request identity, never automatically dispatch again.
+
 # Hosted Jev review: dark server-side slice (IKR-83)
 
-The separate [guest/MCP follow-up](./review-guest-mcp.md) extends this initial
-account-only slice with dark guest trial, scoped MCP, history and global
-free-token reservation; consult it for those paths.
+See [authenticated MCP, provider allowance and legacy records](./review-guest-mcp.md) for narrow OAuth scope, private history and shared finite provider capacity.
 
 This implements an authenticated account path through the real TypeSafe
 System One HTTP contract and the existing IKR-81 evidence engine and IKR-82
 transactional ledger. **Not a launch-ready or enabled review feature.**
-No provider call was made and no production or preview settings were changed.
+No production review dispatch is currently authorized. The separate historical, isolated synthetic calibration is not evidence of public readiness.
 
 ## Provider and spend gates
 
@@ -18,8 +18,7 @@ JSON `{model,state,questions}` and response `{model,answers,usage}`.
 Use the server-only Cloudflare secret `TYPESAFE_API_KEY` on resume-v2 (not
 jobOS, not a VITE variable). No base URL, alias, key or model is set by a user
 request. Pin candidate `jev-1.16.0`, documented as long-term supported in the
-[model list](https://docs.typesafe.ai/models). Use at most two bounded calls,
-no automatic retries or fallback. Refuse ambiguous, incomplete, invalid,
+[model list](https://docs.typesafe.ai/models). Quality-only uses one bounded call. Small matched reviews ordinarily use two (quality and atomic joint match); mandatory criteria reserve a third call before quote, only dispatched to independently verify a provisional negative if present. Larger exhaustive partitioned reviews use the existing global adjudication to verify negative candidates, still at most eight calls and one user credit. The prequote planner calculates worst reachable call count, choice cardinality and UTF-8 bytes, and rejects unsupported size before dispatch or debit. Each dispatch independently reserves 64,000 input tokens, so a worst supported review requires 512,000 tokens/eight calls. Lease is at least 120 seconds or planned calls ×15 seconds +60 seconds overhead (maximum 180 seconds), checked before every dispatch and after allowance reservation. Actual response bytes capped at 500,000. No automatic retries or fallback. Refuse ambiguous, incomplete, invalid,
 wrong-model and cross-revision evidence. No raw provider responses or secrets
 in logs and no render/publish/export action.
 
@@ -41,11 +40,7 @@ provider spend guard.
 `hostedReviewPolicy` is hard disabled (`enabled=false`,
 `providerFreeOnlyVerified=false`, empty allowlist, zero calls, no paid
 spend). Even if someone sets `HOSTED_REVIEW_ENABLED=true` and a valid key in
-Cloudflare, calls cannot run. A later reviewed change must add the durable
-global provider budget/circuit breaker, prove the actual account gate and
-complete human calibration. Flag alone cannot activate it. Do not change
-the policy or secrets based on this PR. Both ledger migrations 0002 and
-0003 must exist on the isolated D1 preview before enabling the service.
+Cloudflare, calls cannot run. A later reviewed change must verify the existing finite provider allowance, prove the actual account gate and complete independent human calibration. Flag alone cannot activate it. Do not change policy or secrets based on this document. All applicable migrations must be verified on isolated preview before activation.
 
 ## Authenticated web HTTP contract (dark)
 
@@ -54,8 +49,7 @@ routes. Authentication derives owner from signed account UID, never from a
 body field. All responses private, no-store. Route rejects missing/wrong
 Origin. For the current policy, valid authenticated requests return 503
 `{enabled:false,error:"HOSTED_REVIEW_DISABLED"}` with no ledger or provider
-side effects. Guest requests require sign-in; the guest trial and MCP
-exposure are not active yet. Never substitute fixtures in live requests.
+side effects. Legacy guest routes reject before any session, quote or dispatch. MCP review tools remain absent while disabled. Never substitute fixtures in live requests. The public GET /api/reviews/capability is a data-free Boolean availability signal, not authorization or a quote; it cannot initialize schema, query DB, issue cookies or call a provider. The editor disables Review unless availability is true.
 
 - `/api/reviews/usage` body `{}`: `{balance:{available,reserved,committed},
   resetAt,dailyLimit:5}`. Daily free grant is idempotent, resetAt is UTC ms.
@@ -101,13 +95,7 @@ releases stale leases. A lost request does not cause a fresh automatic
 bill; a late worker cannot commit after release. Cancellation is
 authoritative for settlement; an in-flight provider may have received
 the request before cancellation. Do not promise remote provider cancellation.
-Current route does not yet have durable autonomous scheduler, per-phase
-persisted progress, per-account concurrency/rate and global free-spend
-enforcement, guest one-time consented trial, scoped MCP tools, list/compare
-history, compatible general-quality reuse across JDs, findings state,
-BYOK local import, or retention/deletion UI. Those remain explicit IKR-83
-and IKR-84 release blockers. Reconcile the existing Codex contract branch
-and approved UI before enabling. No new queue/paid resource provisioned.
+Finite provider capacity, private account history and narrow OAuth MCP tools are implemented but cannot grant provider permission while the hard policy is disabled. Legacy guest or local review is not an available workflow. Separate approval, independent calibration, provider billing evidence and operational maintenance remain release gates. No new paid resource is provisioned by this contract.
 
 Tests use a fabricated account and resume, no real resume or key.
 `node --test server/review-*.test.mjs`

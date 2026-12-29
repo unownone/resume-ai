@@ -135,3 +135,11 @@ export function errorText(error: unknown, fallback = "Unable to connect"): strin
 export function failureField(error: unknown, key: string): unknown {
   return jsonObject(error)?.[key];
 }
+
+// Hosted review requests carry independently consented private material. Even
+// a 401 must not automatically replay a dispatch; status recovery is explicit.
+export function reviewRequestPolicy(path:string) {
+  const review=path.startsWith("/api/reviews/");
+  const dispatch=path==="/api/reviews/start"||path==="/api/reviews/guest/start";
+  return {review,allowAuthRefresh:!dispatch};
+}

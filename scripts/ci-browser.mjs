@@ -19,15 +19,16 @@ const builtRequested=process.env.RESUME_BUILT_UI==="1";
 const builtImportSuite="import-grouped-review-built-checks";
 const builtLensSuite="review-local-preview-built-checks";
 const builtTemplateSuite="public-template-built-checks";
-if(!checks.length&&!builtRequested&&existsSync("dist/index.html"))suites.push(builtImportSuite,builtLensSuite,builtTemplateSuite);
-if(builtRequested||suites.includes(builtImportSuite)||suites.includes(builtLensSuite)||suites.includes(builtTemplateSuite)){
+const builtCompactSuite="compact-template-embedded-built-checks";
+if(!checks.length&&!builtRequested&&existsSync("dist/index.html"))suites.push(builtImportSuite,builtLensSuite,builtTemplateSuite,builtCompactSuite);
+if(builtRequested||suites.includes(builtImportSuite)||suites.includes(builtLensSuite)||suites.includes(builtTemplateSuite)||suites.includes(builtCompactSuite)){
   if(!existsSync("dist/index.html"))throw Error("RESUME_BUILT_UI=1 requires npm run build first (from the same checkout).");
   if(builtRequested&&suites.some(check=>["guest-signin-checks","redux-workspace-checks","workspace-boot-checks","word-export-checks","private-template-checks"].includes(check)))
     throw Error("Built UI mode cannot inject suite-specific VITE_FIREBASE_CONFIG at runtime; run auth-dependent owner suites in development mode.");
 }
 for (const suite of suites) {
-  const built=builtRequested||suite===builtImportSuite||suite===builtLensSuite||suite===builtTemplateSuite;
-  const check=suite===builtImportSuite?"import-grouped-review-checks":suite===builtLensSuite?"review-local-preview-checks":suite===builtTemplateSuite?"public-template-checks":suite;
+  const built=builtRequested||suite===builtImportSuite||suite===builtLensSuite||suite===builtTemplateSuite||suite===builtCompactSuite;
+  const check=suite===builtImportSuite?"import-grouped-review-checks":suite===builtLensSuite?"review-local-preview-checks":suite===builtTemplateSuite?"public-template-checks":suite===builtCompactSuite?"compact-template-embedded-checks":suite;
   if (!/^[a-z-]+$/.test(check)) throw new Error("Invalid check name");
   const dir = mkdtempSync(join(tmpdir(), "resume-ai-ui-"));
   const base = "http://127.0.0.1:" + port;

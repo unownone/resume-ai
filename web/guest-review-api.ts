@@ -190,7 +190,7 @@ export async function guestPost(
   const data: unknown = await response.json();
   if (!response.ok) {
     const code = z.object({ error: z.string() }).safeParse(data);
-    throw Error(code.success ? code.data.error : "GUEST_UNAVAILABLE");
+    throw Object.assign(Error(code.success ? code.data.error : "GUEST_UNAVAILABLE"), {status:response.status});
   }
   return data;
 }

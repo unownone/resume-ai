@@ -1,3 +1,5 @@
+> Compatibility note: the current hosted-only review editor no longer exposes local result import, local review history, or a keyword checker. The historical storage/API contract below is retained to avoid silently deleting previously saved private records; it is not a supported user-visible review flow. Hosted Jev remains gated, and there is no automatic fallback or migration of local scores.
+
 # Local BYOK account save (IKR-83)
 
 Local result JSON stays on-device until an authenticated owner chooses **Save to account** (general) or **Save privately** (matched). For a matched result, **Confirm job description** starts empty. Paste the original text, check the exact proposed criteria, categories and credential flags, then choose **Match to review**. Text bundled with an import never supplies confirmation. A mismatch keeps navigation and saving unavailable. Changes invalidate the match. Checking account availability sends no job text.
