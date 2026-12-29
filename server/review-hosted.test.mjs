@@ -33,7 +33,7 @@ function mocked(call, mode = "ok") {
     assert.equal(url, HOSTED_REVIEW_ENDPOINT);
     assert.equal(init.method, "POST");
     assert.equal(init.headers.Authorization, "Bearer " + fixtureKey);
-    assert.equal(init.redirect, "error");
+    assert.equal(init.redirect, "manual");
     assert.ok(init.signal);
     const body = JSON.parse(init.body);
     assert.equal(body.model, HOSTED_REVIEW_MODEL);

@@ -131,6 +131,10 @@ try {
           if (mode !== "ready") {
             await page.getByText(/Approval unavailable/).waitFor();
             assert.equal(await button("Run once").count(), 0);
+            assert.doesNotMatch(
+              await page.locator("body").innerText(),
+              /DENIED/,
+            );
           }
         }
         const run = button("Run once");
@@ -148,7 +152,13 @@ try {
           b.click();
         });
         await page
-          .getByText(width === 1440 ? /Run completed/ : /Run unconfirmed/)
+          .getByText(
+            width === 1440
+              ? /Run completed/
+              : width === 390
+                ? /No dispatch by this request .*401 AUTH_REQUIRED/
+                : /Run unconfirmed/,
+          )
           .waitFor();
         assert.deepEqual(requests, [
           ...Array(4).fill({ action: "preflight", runId }),

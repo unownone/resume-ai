@@ -31,6 +31,44 @@ function valid(deadline: number) {
   return remaining > 0 && remaining <= 900000;
 }
 
+// Never render arbitrary Worker, Access, or SDK error text.
+const refusalCodes = new Set([
+  "400 INVALID_INPUT",
+  "401 AUTH_REQUIRED",
+  "403 INVALID_ORIGIN",
+  "403 CALIBRATION_NOT_AUTHORIZED",
+  "404 NOT_FOUND",
+  "405 METHOD_NOT_ALLOWED",
+  "409 CALIBRATION_ALREADY_CLAIMED_OR_BUDGET_UNAVAILABLE",
+  "503 CALIBRATION_CHECK_UNAVAILABLE",
+  "503 CALIBRATION_CLAIM_UNCONFIRMED",
+]);
+function failureNotice(error: unknown, run: boolean) {
+  const status =
+    error instanceof Error &&
+    "status" in error &&
+    typeof error.status === "number" &&
+    Number.isInteger(error.status) &&
+    error.status >= 400 &&
+    error.status <= 599
+      ? error.status
+      : undefined;
+  const code =
+    status && error instanceof Error ? status + " " + error.message : "";
+  if (refusalCodes.has(code))
+    return run
+      ? "No dispatch by this request (" +
+          code +
+          "). Check staging records. Do not retry."
+      : "Approval unavailable (" + code + ").";
+  const suffix = status ? " (HTTP " + status + ")" : "";
+  return run
+    ? "Run unconfirmed" + suffix + ". Check staging records. Do not retry."
+    : "Approval unavailable" +
+        suffix +
+        ". Check staging configuration and expiry.";
+}
+
 export default function Calibration({
   post,
 }: {
@@ -79,12 +117,8 @@ export default function Calibration({
           `Run ${result.status}. ${result.reservedCalls} calls reserved, ${result.unmeteredCalls} unmetered. ${result.meteredInputTokens} metered input tokens. List estimate ${result.observedListRateEstimateUsdMicros} µUSD. Billing unknown.`,
         );
       }
-    } catch {
-      setNotice(
-        run
-          ? "Run unconfirmed. Check staging records. Do not retry."
-          : "Approval unavailable. Check staging configuration and expiry.",
-      );
+    } catch (error) {
+      setNotice(failureNotice(error, run));
     } finally {
       locked.current = run;
       setBusy(false);

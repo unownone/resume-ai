@@ -166,6 +166,7 @@ export async function calibrationOperator(req:Request,env:CalibrationEnv,uid:str
   if(!uid) return response({error:"AUTH_REQUIRED"},401);
   if(req.method!=="POST") return response({error:"METHOD_NOT_ALLOWED"},405);
   if(req.headers.get("Origin")!==new URL(req.url).origin) return response({error:"INVALID_ORIGIN"},403);
+  let phase: "validation" | "claim" | "dispatch" = "validation";
   try {
     // Strict small request body. No arbitrary resume, JD, model or URL.
     const reader=req.body?.getReader();if(!reader)return response({error:"INVALID_INPUT"},400);
@@ -197,6 +198,7 @@ export async function calibrationOperator(req:Request,env:CalibrationEnv,uid:str
     // never reclaims or retries. The cap and unused state are checked inside
     // the same transaction, not inferred from the earlier preflight read.
     const claimId=crypto.randomUUID();
+    phase="claim";
     const claimed=await env.DB.batch([
       env.DB.prepare(`UPDATE review_calibration_runs SET state='running',claim_id=?,started_at=?,updated_at=?
         WHERE id=? AND operator_digest=? AND binding_id=? AND state='ready' AND expires_at>? AND expires_at<=?
@@ -217,12 +219,19 @@ export async function calibrationOperator(req:Request,env:CalibrationEnv,uid:str
     // Unexpected incomplete claim/reservation: no dispatch; leave claimed
     // one-shot fenced rather than attempt a retry.
     if(Number(claimed[2]?.meta?.changes)!==1)return response({error:"CALIBRATION_NOT_AUTHORIZED"},403);
+    phase="dispatch";
     const report=await runFixedCalibration(env.DB,env.TYPESAFE_API_KEY,req.signal,fetcher);
     await env.DB.prepare("UPDATE review_calibration_runs SET state=?,report_json=?,updated_at=? WHERE id=? AND state='running' AND claim_id=?")
       .bind(report.status,JSON.stringify(report),Date.now(),CALIBRATION_RUN_ID,claimId).run();
     return response(report);
   } catch(error) {
-    if(error instanceof z.ZodError||error instanceof SyntaxError)return response({error:"INVALID_INPUT"},400);
+    // Only the first two phases can guarantee no provider invocation by this request.
+    // A rejected batch may have committed. Never invite replay or expose D1 details.
+    if(phase==="claim")return response({error:"CALIBRATION_CLAIM_UNCONFIRMED"},503);
+    if(phase==="validation"){
+      if(error instanceof z.ZodError||error instanceof SyntaxError)return response({error:"INVALID_INPUT"},400);
+      return response({error:"CALIBRATION_CHECK_UNAVAILABLE"},503);
+    }
     return response({error:"CALIBRATION_UNAVAILABLE"},503);
   }
 }

@@ -25,9 +25,10 @@ function mocked(counter,mode="good") {
     counter.calls++;
     assert.equal(url,HOSTED_REVIEW_ENDPOINT);
     assert.equal(init.headers.Authorization,"Bearer fixture-only-key");
-    assert.equal(init.redirect,"error");
+    assert.equal(init.redirect,"manual");
     const input=JSON.parse(init.body);
     assert.equal(input.model,HOSTED_REVIEW_MODEL);
+    if(mode==="redirect")return Response.redirect("https://fixture.invalid/",307);
     if(mode==="402")return new Response("private fixture provider body",{status:402});
     if(mode==="429")return new Response("private fixture provider body",{status:429});
     if(mode==="malformed")return Response.json({model:"wrong-model",answers:{},usage:{input_tokens:1,output_tokens:1}});
@@ -91,7 +92,7 @@ test("one-shot calibrated four synthetic cases, bounded 8 calls, no replay and n
   assert.deepEqual({...await db.prepare("SELECT reserved_calls,reserved_tokens FROM review_provider_allowances").first()},{reserved_calls:8,reserved_tokens:512000});
   assert.doesNotMatch(JSON.stringify(report),/fixture-only-key|Acorn Labs|Cedar Systems/);
 });
-for(const [mode,failure] of [["402","free-credit-exhausted"],["429","provider-rate-limited"],["malformed","provider-failed"]]){
+for(const [mode,failure] of [["redirect","provider-failed"],["402","free-credit-exhausted"],["429","provider-rate-limited"],["malformed","provider-failed"]]){
   test("fail closed, no retry on "+mode,async()=>{
     const db=await setUp(),env=envFor(db),counter={calls:0};
     const report=await (await calibrationOperator(request(start),env,uid,mocked(counter,mode))).json();
@@ -138,5 +139,16 @@ test("preflight fails closed on missing allowance table, and previous/mismatched
   assert.equal(report.appAllowanceReady,false);
   assert.equal((await calibrationOperator(request(start),otherEnv,uid,fetcher)).status,409);
   assert.equal((await other.prepare("SELECT state FROM review_calibration_runs").first()).state,"ready");
+  assert.equal(counter.calls,0);
+});
+
+test("claim failure returns only a bounded pre-dispatch code, no retry",async()=>{
+  const db=await setUp(),counter={calls:0};
+  let batches=0;
+  const failing={prepare:db.prepare.bind(db),batch:async()=>{batches++;throw Error("private D1 diagnostic")}};
+  const res=await calibrationOperator(request(start),envFor(failing),uid,mocked(counter));
+  assert.equal(res.status,503);
+  assert.deepEqual(await res.json(),{error:"CALIBRATION_CLAIM_UNCONFIRMED"});
+  assert.equal(batches,1);
   assert.equal(counter.calls,0);
 });

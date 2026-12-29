@@ -23,7 +23,9 @@ export function createJevTransport(key: string, fetcher: typeof fetch = (...args
     try {
       const response = await fetcher(HOSTED_REVIEW_ENDPOINT, {
         method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
-        body, signal, redirect: "error", cache: "no-store",
+        // workerd rejects redirect: "error" at this compatibility date. Never
+        // follow redirects with authorization. The !ok guard rejects all 3xx.
+        body, signal, redirect: "manual", cache: "no-store",
       });
       if (!response.ok) throw new JevTransportUnavailable(response.status);
       // Bound untrusted response even when Content-Length is absent/false.
