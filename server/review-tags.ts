@@ -1,30 +1,19 @@
 import { z } from "zod";
 import type { ResumeDatabase } from "./contracts.ts";
 import {
+  ref,
+  target,
+  location as span,
+  writableSql as writable,
   assertWritable,
   digest,
   loadReview,
   spanDigest,
-} from "./review-feedback.ts";
+} from "./review-feedback-source.ts";
 import { evidenceKey } from "../packages/review/evidence-identity.ts";
 import { skillProposals } from "../packages/review/skill-proposals.ts";
-import { id } from "./resume-contract.ts";
 
 const opaque = z.string().uuid();
-const ref = z
-  .strictObject({
-    source: z.enum(["hosted", "local"]),
-    id: z.string().regex(/^(rj_|lr_)[a-f0-9-]{36}$/u),
-  })
-  .refine((r) => r.id.startsWith(r.source === "hosted" ? "rj_" : "lr_"));
-const target = z.strictObject({ id, revision: z.number().int().positive() });
-const span = z
-  .strictObject({
-    blockId: z.string().min(1).max(120),
-    start: z.number().int().nonnegative(),
-    end: z.number().int().positive(),
-  })
-  .refine((x) => x.end > x.start);
 const skillId = z.string().regex(/^skill-v1-[a-z0-9-]+$/u);
 const base = z.strictObject({
   target,
@@ -78,7 +67,6 @@ const reply = (body: unknown, status = 200) =>
     headers: { "Cache-Control": "private, no-store" },
   });
 const fail = (code: string, status: number) => reply({ error: code }, status);
-const writable = `EXISTS (SELECT 1 FROM workspaces w JOIN json_each(w.data,'$.drafts') d WHERE w.uid=? AND json_extract(d.value,'$.id')=? AND json_extract(d.value,'$.revision')=? AND coalesce(json_extract(d.value,'$.lockMode'),'unlocked')='unlocked')`;
 const state = (e: Decision) => ({
   proposalId: e.proposal_id,
   state:
