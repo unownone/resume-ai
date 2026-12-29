@@ -547,6 +547,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     window.history.replaceState(null, "", workspacePath("Editor", entry.draft) + (query ? "?" + query : "") + location.hash);
   }, [entry, drafts]);
   const sampleHandled = useRef(false);
+  const editedDrafts = useRef(new Set<string>());
   useEffect(() => {
     if (sampleHandled.current) return;
     if (entry.kind !== "workspace" || !entry.create || !(entry.sample || entry.template)) return;
@@ -573,7 +574,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         design: structuredClone(sample.design),
       },
       (s) => {
-        captureAnalyticsEvent("resume_created", { source: "sample", sample_slug: sample.slug });
+        captureAnalyticsEvent("resume_created", { source: "auto_sample", sample_slug: sample.slug });
         const created = s.drafts.at(-1);
         open(created, { replaceUrl: true });
       },
@@ -593,6 +594,13 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     fn(next);
     try { assertResumeEdit({ ...draft, lockMode }, next); } catch (e) { toast(errorText(e)); return; }
     if (sameEditableDraft(next, draft)) return;
+    if (!editedDrafts.current.has(draft.id)) {
+      editedDrafts.current.add(draft.id);
+      captureAnalyticsEvent("resume_edited");
+    }
+    if (JSON.stringify(next.design) !== JSON.stringify(draft.design)) {
+      captureAnalyticsEvent("template_changed");
+    }
     const prev = previousEdit.current;
     if (!key || prev.key !== key || Date.now() - prev.time > 900)
       setUndo((u) => [...u.slice(-24), draft]);
@@ -866,7 +874,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
             design: template,
           },
           (s) => {
-            captureAnalyticsEvent("resume_created", { source: "blank" });
+            captureAnalyticsEvent("resume_created", { source: routePreset ? "preset" : "blank" });
             open(s.drafts.at(-1));
           },
           result.applied.length ? "Applied: " + result.applied.map(f => f.category + ": " + f.text).join("; ") : "Draft created",
@@ -897,7 +905,10 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         return act(
           "draft_fork",
           { ...anchor(modalDraft), name },
-          (s) => open(s.drafts.at(-1)),
+          (s) => {
+            captureAnalyticsEvent("resume_forked", { channel: "web" });
+            open(s.drafts.at(-1));
+          },
           "Private variation created",
         );
       case "Resume settings":

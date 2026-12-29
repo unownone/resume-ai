@@ -29,6 +29,8 @@ export interface WorkerEnvironment<Database extends ResumeDatabase = ResumeDatab
   REVIEW_MAINTENANCE_ENABLED?: string;
   JOBOS_RESUME_TRANSFER_ORIGINS?: string;
   JOBOS_RESUME_TRANSFER_SECRET?: string;
+  VITE_POSTHOG_KEY?: string;
+  VITE_POSTHOG_HOST?: string;
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

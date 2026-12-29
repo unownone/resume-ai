@@ -32,7 +32,7 @@ import { GateAttribution } from "./Attribution.tsx";
 import { preferredScheme } from "./appearance.ts";
 import { clearWorkspaceCache, makeWorkspaceRevalidator, readPreference, readWorkspaceCache, writeWorkspaceCache } from "./workspace-state.ts";
 import { createWorkspaceInbox, type WorkspaceSnapshot } from "./workspace-redux.ts";
-import { identifyAnalyticsUser, initAnalytics, resetAnalyticsUser } from "./analytics.ts";
+import { captureAnalyticsEvent, identifyAnalyticsUser, initAnalytics, resetAnalyticsUser } from "./analytics.ts";
 import { workspaceBootContents } from "./workspace-boot.ts";
 // Start the workspace chunk concurrently with Firebase instead of waiting for
 // auth/workspace data before requesting the editor bundle. Keep it off reader routes.
@@ -180,6 +180,7 @@ function Root() {
   }
   const [loginError, setLoginError] = useState("");
   const [loginPending, setLoginPending] = useState(false);
+  const signInAttempt = useRef(false);
   useEffect(() => {
     if (dev) return;
     let live = true;
@@ -208,9 +209,15 @@ function Root() {
           login: async (keepInTab = false) => {
             setLoginError("");
             setLoginPending(true);
+            captureAnalyticsEvent("sign_in_started");
+            signInAttempt.current = true;
+            try { sessionStorage.setItem("resume-ai:sign-in-attempt", "1"); } catch {}
             try {
               await (keepInTab ? googleSignIn(f, service, window, false) : flow).login();
             } catch (e) {
+              signInAttempt.current = false;
+              try { sessionStorage.removeItem("resume-ai:sign-in-attempt"); } catch {}
+              captureAnalyticsEvent("sign_in_failed");
               setLoginError(loginErrorMessage(e));
             } finally {
               setLoginPending(false);
@@ -222,7 +229,12 @@ function Root() {
           },
         });
         // Firebase owns the callback, CSRF checks, and provider credentials.
-        flow.completeRedirect().catch((e) => { if (live) setLoginError(loginErrorMessage(e)); });
+        flow.completeRedirect().catch((e) => {
+          if (!live) return;
+          try { sessionStorage.removeItem("resume-ai:sign-in-attempt"); } catch {}
+          captureAnalyticsEvent("sign_in_failed");
+          setLoginError(loginErrorMessage(e));
+        });
         unsubscribe = f.onAuthStateChanged(service, (u) => {
           if (!live) return;
           const previousUid = session?.uid ?? null;
@@ -232,8 +244,16 @@ function Root() {
             try {sessionStorage.removeItem("resume-ai:calibration-proof:v3");} catch {}
           }
           session = u;
-          if (!operator && u?.uid) identifyAnalyticsUser(u.uid);
-          else if (!operator && previousUid) resetAnalyticsUser();
+          if (!operator && u?.uid) {
+            identifyAnalyticsUser(u.uid);
+            let redirected = false;
+            try { redirected = sessionStorage.getItem("resume-ai:sign-in-attempt") === "1"; } catch {}
+            if (signInAttempt.current || redirected) {
+              signInAttempt.current = false;
+              try { sessionStorage.removeItem("resume-ai:sign-in-attempt"); } catch {}
+              captureAnalyticsEvent("sign_in_completed");
+            }
+          } else if (!operator && previousUid) resetAnalyticsUser();
           switchIdentity(nextUid);
           if (!operator && nextUid && !preview && !consent) {
             const cached = readWorkspaceCache(nextUid, workspaceData);
@@ -352,6 +372,7 @@ function Root() {
     call("draft_save", guestAccountPayload(saveIntent, folder.id)).then((saved) => {
       const imported = saved.drafts.find((draft) => !oldIds.has(draft.id));
       if (!imported) throw Error("The account response did not include the saved draft.");
+      captureAnalyticsEvent("draft_saved_to_account");
       setGuestHandoff(null);
       window.history.replaceState(null, "", workspacePath("Editor", imported.id));
       setSaveIntent(undefined);

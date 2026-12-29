@@ -117,7 +117,16 @@ export default function PublicResumeReader({ slug, revision, draftId }: {
 
   return (
     <Surface className="public-reader">
-      <div className="public-tools" role="group" aria-label="Resume view options">
+      <div className="public-tools" role="group" aria-label="Resume view options" onClickCapture={(event) => {
+        const target = event.target instanceof Element ? event.target.closest("a[download], button") : null;
+        if (!target) return;
+        const label = (target.getAttribute("aria-label") || target.textContent || "").toLowerCase();
+        if (target instanceof HTMLAnchorElement && target.hasAttribute("download")) {
+          captureAnalyticsEvent("published_resume_downloaded", { format: "pdf", actor: "viewer" });
+        } else if (label.includes("retry")) {
+          captureAnalyticsEvent("export_failed", { format: "pdf", actor: "viewer", reason: "prepare" });
+        }
+      }}>
         <Button variant="outline" type="button" className="reader-layout" aria-pressed={paperOnPhone}
           onClick={() => setPaperOnPhone((previous) => !previous)}>
           {paperOnPhone ? "Reading view" : "Page layout"}
@@ -131,7 +140,7 @@ export default function PublicResumeReader({ slug, revision, draftId }: {
             </Button>
             <Button asChild variant="outline">
               <a href={result.pdfUrl} type="application/pdf" download="resume.pdf"
-                onClick={() => captureAnalyticsEvent("resume_exported", { format: "pdf" })}>
+                onClick={() => captureAnalyticsEvent("published_resume_downloaded", { format: "pdf", actor: "viewer" })}>
                 <FileDown size={16} aria-hidden="true" /> Download PDF
               </a>
             </Button>

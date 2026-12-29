@@ -56,8 +56,11 @@ export function redactSensitiveText(value: string): string {
   return value.replace(EMAIL, "[redacted]").replace(PHONE, "[redacted]");
 }
 
+const DIRECT_REFERRER = "$direct";
+
 /** Drop hashes and OAuth query strings; keep path-only URLs for analytics. */
 export function sanitizeAnalyticsUrl(value: string): string {
+  if (value === DIRECT_REFERRER) return DIRECT_REFERRER;
   try {
     const url = new URL(value, "https://resumes.ikr.one");
     url.hash = "";

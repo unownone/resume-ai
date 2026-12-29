@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import react from "@astrojs/react";
 import { defineConfig } from "astro/config";
 import { loadEnv } from "vite";
+import { readWranglerVars } from "./posthog-build-env.ts";
 
 const require = createRequire(import.meta.url);
 const astroCookie = require.resolve("cookie", {
@@ -10,6 +11,7 @@ const astroCookie = require.resolve("cookie", {
 
 const mode = process.env.NODE_ENV === "development" ? "development" : "production";
 const env = { ...loadEnv(mode, process.cwd(), ["VITE_", "PUBLIC_"]), ...process.env };
+const wranglerVars = mode === "production" ? readWranglerVars(process.cwd()) : {};
 
 export default defineConfig({
   output: "static",
@@ -33,10 +35,10 @@ export default defineConfig({
     },
     define: {
       "import.meta.env.VITE_POSTHOG_KEY": JSON.stringify(
-        env.VITE_POSTHOG_KEY || env.PUBLIC_POSTHOG_KEY || ""
+        env.VITE_POSTHOG_KEY || env.PUBLIC_POSTHOG_KEY || wranglerVars.VITE_POSTHOG_KEY || ""
       ),
       "import.meta.env.VITE_POSTHOG_HOST": JSON.stringify(
-        env.VITE_POSTHOG_HOST || env.PUBLIC_POSTHOG_HOST || ""
+        env.VITE_POSTHOG_HOST || env.PUBLIC_POSTHOG_HOST || wranglerVars.VITE_POSTHOG_HOST || ""
       ),
     },
   },
