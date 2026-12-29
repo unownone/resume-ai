@@ -21,9 +21,13 @@ export function templateRendererFingerprint(root=process.cwd()){
  return sha(JSON.stringify(files.sort().map(p=>[relative(root,p),sha(readFileSync(p))])));
 }
 export function validateTemplateProof(templates,proof,root=process.cwd()){
+ return validateTemplateProofForFingerprint(templates,proof,templateRendererFingerprint(root));
+}
+// Historical releases are validated against their independently pinned original renderer fingerprint.
+export function validateTemplateProofForFingerprint(templates,proof,fingerprint){
  assert.equal(proof.schemaVersion,1);
  assert.deepEqual(proof.policy,{dpi:96,rgbTolerance:0,strictChangedPercentExclusive:10,wordSizePolicy:"nearest-native-half-point-only",raster:"chromium-pdfjs-96dpi-srgb-v1"});
- assert.equal(proof.rendererFingerprint,templateRendererFingerprint(root),"Template renderer changed; rerun strict artifact validation before publishing.");
+ assert.equal(proof.rendererFingerprint,fingerprint,"Template renderer changed; rerun strict artifact validation before publishing.");
  assert.equal(Object.keys(proof.entries).length,templates.length);
  for(const t of templates){
    const e=proof.entries[t.slug];assert(e,"Missing template proof: "+t.slug);

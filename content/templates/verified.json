@@ -14,8 +14,8 @@
       ],
       "variants": {
         "pdf": {
-          "url": "/template-assets/single/1444dcc7029be09a06d210480dc0c388c3e1ba72e2a5015d1f95da02ce40fbee-single.pdf",
-          "sha256": "1444dcc7029be09a06d210480dc0c388c3e1ba72e2a5015d1f95da02ce40fbee",
+          "url": "/template-assets/single/d00a87c2c496bb35ec25e4987e4a0004e2488190b20c2722b552db7a58df0aec-single.pdf",
+          "sha256": "d00a87c2c496bb35ec25e4987e4a0004e2488190b20c2722b552db7a58df0aec",
           "bytes": 17102,
           "mime": "application/pdf",
           "filename": "single.pdf",
@@ -36,6 +36,18 @@
             "live": 6.297341369263241,
             "printed": 6.405117634260516
           }
+        },
+        "zip-fonts": {
+          "url": "/template-assets/single/d1023943d19cf8434b1718c6e4af66bcea4ab7955173a7da8ccec96ea328780b-single.zip",
+          "sha256": "d1023943d19cf8434b1718c6e4af66bcea4ab7955173a7da8ccec96ea328780b",
+          "bytes": 286974,
+          "mime": "application/zip",
+          "filename": "single-fonts.zip",
+          "pageCount": 1,
+          "visual": {
+            "live": 6.049489604805409,
+            "printed": 5.990274341622722
+          }
         }
       }
     },
@@ -52,8 +64,8 @@
       ],
       "variants": {
         "pdf": {
-          "url": "/template-assets/double/a5077c9afe0cfd98bb5dce933aa1486dbfd96564d7cb31c75f85e7f38423adcd-double.pdf",
-          "sha256": "a5077c9afe0cfd98bb5dce933aa1486dbfd96564d7cb31c75f85e7f38423adcd",
+          "url": "/template-assets/double/47cc24d3d695e21284212ea1163686b055d0fb66506e9045d14430a50e865d93-double.pdf",
+          "sha256": "47cc24d3d695e21284212ea1163686b055d0fb66506e9045d14430a50e865d93",
           "bytes": 14864,
           "mime": "application/pdf",
           "filename": "double.pdf",
@@ -78,8 +90,8 @@
       ],
       "variants": {
         "pdf": {
-          "url": "/template-assets/ivy/183676700392d3d6d2f4b6619da79213f5f5b1c516b19e510013ecac10e4fac1-ivy.pdf",
-          "sha256": "183676700392d3d6d2f4b6619da79213f5f5b1c516b19e510013ecac10e4fac1",
+          "url": "/template-assets/ivy/293b8891b09152deb0aabc0be0be3c85f096afb3da30e75b4fe554957e310f7f-ivy.pdf",
+          "sha256": "293b8891b09152deb0aabc0be0be3c85f096afb3da30e75b4fe554957e310f7f",
           "bytes": 17579,
           "mime": "application/pdf",
           "filename": "ivy.pdf",
@@ -104,8 +116,8 @@
       ],
       "variants": {
         "pdf": {
-          "url": "/template-assets/elegant/98784d7ff0d08972a52aefa224085ed0a190c15335231b29604a405229c9981d-elegant.pdf",
-          "sha256": "98784d7ff0d08972a52aefa224085ed0a190c15335231b29604a405229c9981d",
+          "url": "/template-assets/elegant/fcde3d477ca6fd082197a12dd2f647904ca4e19b635ea2bb34fd90502d105cfc-elegant.pdf",
+          "sha256": "fcde3d477ca6fd082197a12dd2f647904ca4e19b635ea2bb34fd90502d105cfc",
           "bytes": 14259,
           "mime": "application/pdf",
           "filename": "elegant.pdf",
@@ -130,8 +142,8 @@
       ],
       "variants": {
         "pdf": {
-          "url": "/template-assets/classic/bcf6efe206429426418be163d174c9c6be90756005a3eb684478383aa731c692-classic.pdf",
-          "sha256": "bcf6efe206429426418be163d174c9c6be90756005a3eb684478383aa731c692",
+          "url": "/template-assets/classic/8e24c2bbb4389923eab105e77e70fba07c00956c300d3c3885288aa6ce1ebf74-classic.pdf",
+          "sha256": "8e24c2bbb4389923eab105e77e70fba07c00956c300d3c3885288aa6ce1ebf74",
           "bytes": 18313,
           "mime": "application/pdf",
           "filename": "classic.pdf",
@@ -156,8 +168,8 @@
       ],
       "variants": {
         "pdf": {
-          "url": "/template-assets/timeline/2ed037b14f36dfb98078f4542e569981b1284a91f60ebceacdc765adff13f93f-timeline.pdf",
-          "sha256": "2ed037b14f36dfb98078f4542e569981b1284a91f60ebceacdc765adff13f93f",
+          "url": "/template-assets/timeline/84655452437ecbb5c877b9838dfc234380019a53b34237c32cee2fa37b161370-timeline.pdf",
+          "sha256": "84655452437ecbb5c877b9838dfc234380019a53b34237c32cee2fa37b161370",
           "bytes": 19535,
           "mime": "application/pdf",
           "filename": "timeline.pdf",
@@ -182,8 +194,8 @@
       ],
       "variants": {
         "pdf": {
-          "url": "/template-assets/crest/34e7d324dd9bec656917f7b67e8ccbe574f37e498f50ba264bfa69ce48eb0f67-crest.pdf",
-          "sha256": "34e7d324dd9bec656917f7b67e8ccbe574f37e498f50ba264bfa69ce48eb0f67",
+          "url": "/template-assets/crest/0430372052bfc5660a3901b7989951153a6ed87f7bbff779c71d830d3f727219-crest.pdf",
+          "sha256": "0430372052bfc5660a3901b7989951153a6ed87f7bbff779c71d830d3f727219",
           "bytes": 16108,
           "mime": "application/pdf",
           "filename": "crest.pdf",
@@ -208,8 +220,8 @@
       ],
       "variants": {
         "pdf": {
-          "url": "/template-assets/polished/f54c5654cf85db994ac27f625975af6f22b32eb8a27d1f605ba82fe7da02a3ad-polished.pdf",
-          "sha256": "f54c5654cf85db994ac27f625975af6f22b32eb8a27d1f605ba82fe7da02a3ad",
+          "url": "/template-assets/polished/d7aa53d58e7a39c066c1ec21daa1a2574646299faef0e7d8755f399063115ec3-polished.pdf",
+          "sha256": "d7aa53d58e7a39c066c1ec21daa1a2574646299faef0e7d8755f399063115ec3",
           "bytes": 14383,
           "mime": "application/pdf",
           "filename": "polished.pdf",
@@ -234,8 +246,8 @@
       ],
       "variants": {
         "pdf": {
-          "url": "/template-assets/imprint/dcf4621f2e2460773927bf67abb902d55a952a9123395eb97d7782a11b4178e3-imprint.pdf",
-          "sha256": "dcf4621f2e2460773927bf67abb902d55a952a9123395eb97d7782a11b4178e3",
+          "url": "/template-assets/imprint/6188d869b35186c5eab1fca1d86cb6da051179544d038c0fdb88e473918171e4-imprint.pdf",
+          "sha256": "6188d869b35186c5eab1fca1d86cb6da051179544d038c0fdb88e473918171e4",
           "bytes": 16549,
           "mime": "application/pdf",
           "filename": "imprint.pdf",
@@ -260,8 +272,8 @@
       ],
       "variants": {
         "pdf": {
-          "url": "/template-assets/ivy-logos/98894087b1ecb40474a5f08b837b26a0ee46273ceccaf9929708e0933be060b5-ivy-logos.pdf",
-          "sha256": "98894087b1ecb40474a5f08b837b26a0ee46273ceccaf9929708e0933be060b5",
+          "url": "/template-assets/ivy-logos/8a989f597ba4db21c1a124056a9881182c16846a7aaf5146548337121245006b-ivy-logos.pdf",
+          "sha256": "8a989f597ba4db21c1a124056a9881182c16846a7aaf5146548337121245006b",
           "bytes": 18152,
           "mime": "application/pdf",
           "filename": "ivy-logos.pdf",
@@ -286,8 +298,8 @@
       ],
       "variants": {
         "pdf": {
-          "url": "/template-assets/elegant-logos/496ac24b00823a237d24ef1d4a63a8e68bc02ae188c20ec70518712c3e9541ba-elegant-logos.pdf",
-          "sha256": "496ac24b00823a237d24ef1d4a63a8e68bc02ae188c20ec70518712c3e9541ba",
+          "url": "/template-assets/elegant-logos/d2db240dfa56781d50eb2571b4bb12a1dbe05af615a93ddf55ebd71f521a7753-elegant-logos.pdf",
+          "sha256": "d2db240dfa56781d50eb2571b4bb12a1dbe05af615a93ddf55ebd71f521a7753",
           "bytes": 14601,
           "mime": "application/pdf",
           "filename": "elegant-logos.pdf",
@@ -312,8 +324,8 @@
       ],
       "variants": {
         "pdf": {
-          "url": "/template-assets/double-logos/22b38a845a060193a54b47a3c742ff4b6dd73ba6095aa59924336bfcc0040b21-double-logos.pdf",
-          "sha256": "22b38a845a060193a54b47a3c742ff4b6dd73ba6095aa59924336bfcc0040b21",
+          "url": "/template-assets/double-logos/b8b5bd0f723d5cb917dd9e31599ae07236e10d299e96379b6dfc137329d62870-double-logos.pdf",
+          "sha256": "b8b5bd0f723d5cb917dd9e31599ae07236e10d299e96379b6dfc137329d62870",
           "bytes": 15127,
           "mime": "application/pdf",
           "filename": "double-logos.pdf",
@@ -338,14 +350,14 @@
       ],
       "variants": {
         "pdf": {
-          "url": "/template-assets/high-performer/f05f8e29537e9ceded5cfff06199c369b5053fe8d91394184145a157d8b2331f-high-performer.pdf",
-          "sha256": "f05f8e29537e9ceded5cfff06199c369b5053fe8d91394184145a157d8b2331f",
+          "url": "/template-assets/high-performer/478153b3ff41b1e0104f5737779015a933e3c3cc9f4145e8dbd3be60912d5ec9-high-performer.pdf",
+          "sha256": "478153b3ff41b1e0104f5737779015a933e3c3cc9f4145e8dbd3be60912d5ec9",
           "bytes": 14899,
           "mime": "application/pdf",
           "filename": "high-performer.pdf",
           "pageCount": 1,
           "visual": {
-            "live": 3.0464458505577223,
+            "live": 3.046782300916715,
             "printed": 0
           }
         }
@@ -364,8 +376,8 @@
       ],
       "variants": {
         "pdf": {
-          "url": "/template-assets/crest-projects/208c0419bb4e4af811b47e2074809c90c418337ca508c4fc15e95e311a732259-crest-projects.pdf",
-          "sha256": "208c0419bb4e4af811b47e2074809c90c418337ca508c4fc15e95e311a732259",
+          "url": "/template-assets/crest-projects/e04cf668a4936b81c0dd0645e739c60ca6c83a8914e66b4569dc743c59b5276a-crest-projects.pdf",
+          "sha256": "e04cf668a4936b81c0dd0645e739c60ca6c83a8914e66b4569dc743c59b5276a",
           "bytes": 16796,
           "mime": "application/pdf",
           "filename": "crest-projects.pdf",
@@ -390,14 +402,14 @@
       ],
       "variants": {
         "pdf": {
-          "url": "/template-assets/banner-left/f1a844a06ed9f86a792de0265dfe6ed69708be84ad0c8f68706cadd7bd5da966-banner-left.pdf",
-          "sha256": "f1a844a06ed9f86a792de0265dfe6ed69708be84ad0c8f68706cadd7bd5da966",
+          "url": "/template-assets/banner-left/c26d389d4f24a8f518c1ecbceab470f4ab628d46b393e806609c6f38e5078922-banner-left.pdf",
+          "sha256": "c26d389d4f24a8f518c1ecbceab470f4ab628d46b393e806609c6f38e5078922",
           "bytes": 13860,
           "mime": "application/pdf",
           "filename": "banner-left.pdf",
           "pageCount": 1,
           "visual": {
-            "live": 3.405326233483091,
+            "live": 3.3574381323864873,
             "printed": 0
           }
         }

@@ -10,6 +10,7 @@ import {publicTemplateCandidates} from "../packages/templates/public-catalog.ts"
 import {templateEditorial,relatedTemplateSlugs} from "../content/templates/editorial.ts";
 import {lintProseField} from "./lib/anti-slop.mjs";
 import {validateTemplateProof} from "./lib/template-proof.mjs";
+import {historicalAssetBytes,exactArtifactBytes} from "./lib/template-history.mjs";
 import {shouldNoindex} from "./lib/site-indexing.mjs";
 const read=p=>readFileSync(p,"utf8");
 const esc=s=>s.replace(/[&<>"']/gu,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
@@ -73,4 +74,8 @@ for(const dir of readdirSync("dist/templates",{withFileTypes:true}).filter(d=>d.
 assert(!sitemap.includes("/templates/404/"));
 assert(!sitemap.includes("/resumes/templates"));
 assert(read("dist/templates/404/index.html").includes("noindex, nofollow"));
+for(const {asset} of historicalAssetBytes()){
+ exactArtifactBytes(readFileSync("dist"+asset.url),asset);
+ assert(!sitemap.includes(asset.url)&&!llms.includes(asset.url),"Archived downloads must not become canonical pages");
+}
 console.log("Verified",templates.length,"SSG template pages, unique editorial metadata, strict artifact proofs, exact canonicals and sitemap links");
