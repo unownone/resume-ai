@@ -19,3 +19,7 @@ Retrieve exact main, install the locked dependencies and use a dedicated loopbac
 5. Review exact branch screenshots and audit report before merge/deploy. If any named variant is unavailable, state it plainly; do not claim Word/TeX support for a candidate whose artifact was withheld.
 
 Content suitability is editorial, not an ATS, recruiter, candidate, or career-level rating. Every sample is fictional with explicit license and provenance. Every public detail page presents useful differentiated content, a concise downloadable/editable CTA, related templates, and a relevant Learn resource without stuffing keywords or claiming guaranteed outcomes.
+
+## Previously published immutable downloads
+
+Existing digest-addressed URLs remain available after the active catalog changes. Each prior deployed release is explicitly registered with its exact release commit, original manifest/proof hashes and original renderer fingerprint. Keep the original assets under `content/templates/history/assets` and archive only independently verified, actually published entries; the build validates the original proof, file sizes and SHA-256 and rejects path/type/hash conflicts. The archive is not used to render catalog cards, editorial pages, sitemap or llms.txt, nor evidence that an old format has passed under the current renderer. Never archive failed or unpublished variants. The current release retains its normal fresh-renderer proof and strict checks. No user-upload paths, open lookups or provider calls are involved.

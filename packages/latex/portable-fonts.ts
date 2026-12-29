@@ -196,7 +196,7 @@ export async function loadPortableFonts(draft:Pick<ResumeDraft,"design"|"childre
   }
   return {families,files};
 }
-export function portableFontCommand(command:"fontspec"|"setmainfont",family:string,fonts?:PortableFonts,weight=400){
+export function portableFontCommand(command:"fontspec"|"setmainfont",family:string,fonts?:PortableFonts,weight=400,installedFonts=false){
  const selected=fonts?.families.find(f=>f.family===family);
  if(!selected)return "\\"+command+"{Latin Modern Roman}";
  const definition=Object.hasOwn(licenseNames,family)?licenseNames[family as keyof typeof licenseNames]:undefined;
@@ -212,7 +212,7 @@ export function portableFontCommand(command:"fontspec"|"setmainfont",family:stri
  const pinnedWeight=nearestPinnedWeight(family,weight);
  const weightFace=pinnedWeight===700?{regular:selected.bold,italic:selected.boldItalic}:
    extras.find(face=>face.weight===pinnedWeight)??selected;
- const options=["Path=fonts/","BoldFont={"+selected.bold+"}",...(weightFace.italic?["ItalicFont={"+weightFace.italic+"}"]:[]),
+ const options=[...(installedFonts?[]:["Path=fonts/"]),"BoldFont={"+selected.bold+"}",...(weightFace.italic?["ItalicFont={"+weightFace.italic+"}"]:[]),
   ...(selected.boldItalic?["BoldItalicFont={"+selected.boldItalic+"}"]:[]),...(!weightFace.italic?["AutoFakeSlant=0.2"]:[])];
  return "\\"+command+"["+options.join(",")+"]{"+weightFace.regular+"}";
 }

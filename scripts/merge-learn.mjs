@@ -4,6 +4,7 @@ import { resolve, dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { publishedTemplates, templateManifest } from "../packages/templates/published-catalog.ts";
 import { validateTemplateProof } from "./lib/template-proof.mjs";
+import { historicalAssetBytes } from "./lib/template-history.mjs";
 import { publicTemplateCandidates } from "../packages/templates/public-catalog.ts";
 import { categoryRoutes, escapeXml } from "./lib/editorial.mjs";
 import { LEARN_ORIGIN } from "./lib/site-meta.mjs";
@@ -40,6 +41,12 @@ for (const t of templates) {
     const target=resolve(dist,"."+asset.url);
     await mkdir(dirname(target),{recursive:true});await writeFile(target,bytes);
   }
+}
+// Historical links remain immutable and retrievable even when current manifests change.
+for (const {asset,bytes} of historicalAssetBytes(root)) {
+ const target=resolve(dist,"."+asset.url);
+ if(existsSync(target)&&createHash("sha256").update(await readFile(target)).digest("hex")!==asset.sha256)throw Error("Conflicting historical template URL: "+asset.url);
+ await mkdir(dirname(target),{recursive:true});await writeFile(target,bytes);
 }
 await cp(resolve(out,"templates"),resolve(dist,"templates"),{recursive:true,force:true});
 if (existsSync(resolve(out, "_astro"))) {

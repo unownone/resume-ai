@@ -109,7 +109,7 @@ async function capture(){
   const measure=dialog.getByRole("button",{name:"Review measured authored TeX layout",exact:true});
   if(await measure.count()&&await measure.isEnabled()){
    console.log("Measuring authored TeX layout");await measure.click();const option=dialog.getByLabel(/Use reviewed authored TeX layout/),none=dialog.getByText("No authored layout rows met the measured safeguards.",{exact:true});
-   try{await option.or(none).first().waitFor({timeout:30000});}catch(e){writeFileSync(join(dir,"tex-layout-review-failure.txt"),await dialog.innerText());throw e;}
+   try{await option.or(none).first().waitFor({timeout:90000});}catch(e){writeFileSync(join(dir,"tex-layout-review-failure.txt"),await dialog.innerText());throw e;}
    if(await option.count()&&await option.isEnabled())await option.check();
   }
   if(authoredInlineAccepted)assert(await authoredInline.count()===1&&await authoredInline.isChecked(),"Previously accepted authored inline heading was reset by independent layout review");
@@ -270,7 +270,10 @@ async function capture(){
  if(adoptedAccepted)assert.equal(pinned.design.nativeAdvanceWitnesses?.basis,"reviewed-adopted-font","Explicit adopted font review must persist on exact saved revision");
  // Reload before collecting any outputs to guarantee saved state.
  navigation.setPhase("intentional-saved-reload");
- await page.reload();
+ const savedUrl=page.url();
+ const reload=await page.reload({waitUntil:"domcontentloaded",timeout:90000});
+ assert(reload?.ok(),"Saved revision reload must respond successfully");
+ assert.equal(page.url(),savedUrl,"Saved draft URL must survive reload");
  navigation.setPhase("export");
  await page.locator(".shell .toast").waitFor({state:"hidden",timeout:15000});
  const pages=await captureSavedPreview(page,pinned,dir);

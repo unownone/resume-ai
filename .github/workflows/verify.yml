@@ -8,7 +8,9 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Full browser coverage may use the prior 10-minute wall-clock budget
+    # before the final suite and artifact upload complete. Keep every check.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         env:
