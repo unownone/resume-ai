@@ -76,3 +76,22 @@ test("historical links remain exact after current entry is replaced, never alter
  oldPreview.bytes++;
  assert.throws(()=>buildTemplateAssetIndex(publishedTemplates(),conflicts),/Conflicting published template URL/u);
 });
+
+test("both exact deployed releases remain immutable; TeX release has 32 descriptors including font ZIP",async()=>{
+ const previous=historicalReleases[0],latest=historicalReleases[1];
+ assert.equal(historicalReleases.length,2);
+ assert.equal(previous.commit,"93980d7977a2081594be40b1c8f2ddd5aa7e2efbd71a96d1829e4a3bbe4d647d");
+ assert.equal(latest.commit,"07345e4a609f7ae4bba86ab5244281dfd8f8496ddb43006ade51ad07f648b268");
+ const old=verifyHistoricalRelease(previous),current=verifyHistoricalRelease(latest);
+ assert.equal(old.length,31);assert.equal(current.length,32);assert.equal(historicalTemplates(latest.manifest).length,15);
+ const all=new Map();for(const row of [...old,...current]){assert.equal(sha(row.bytes),row.asset.sha256);const prior=all.get(row.asset.url);if(prior)assert.deepEqual(prior.asset,row.asset);all.set(row.asset.url,row);}
+ assert.equal(all.size,47);
+ const currentTemplates=historicalTemplates(latest.manifest),zip=currentTemplates.find(t=>t.slug==="single").variants['zip-fonts'];assert(zip);
+ const index=buildTemplateAssetIndex([],historicalReleases.flatMap(r=>historicalTemplates(r.manifest)));
+ const assets={fetch:async req=>{const row=all.get(new URL(req.url).pathname);assert(row);return new Response(req.method==='HEAD'?null:row.bytes);}};
+ for(const method of ['GET','HEAD']){
+  const response=await templateDownloadResponse(new Request('https://example.test'+zip.url,{method}),assets,index);
+  assert.equal(response.status,200);assert.equal(response.headers.get('etag'),'"'+zip.sha256+'"');assert.equal(response.headers.get('content-length'),String(zip.bytes));assert.equal(response.headers.get('cache-control'),'public, max-age=31536000, immutable');
+  const body=Buffer.from(await response.arrayBuffer());if(method==='GET')assert.equal(sha(body),zip.sha256);else assert.equal(body.length,0);
+ }
+});

@@ -14,6 +14,7 @@ import {modelAdoptedTexFirstpass} from "./tex-firstpass-glue.ts";
 import {loadNativeAdvanceFace,planNativeAdvanceFragments,nativeAdvanceVersion,adoptedNaturalBulletCrossesWidth,planNativeSourceTitleAdvance,adoptedNaturalBulletStableWidth} from "./native-advance.ts";
 import {verifyNativeSpaceFace,planReviewedNativeBlank,planExplicitNativeSeparator,planInklessReviewedNativeBlank,planReviewedPositionedBlanks,type VerifiedFace} from "./native-space-planner.ts";
 import { plainInlineText, richTextForNode, safeHref } from "../domain/rich-text.ts";
+import {hasNativeNamedTemplateStyle,nativeBundledTemplateFace} from "./named-template-style.ts";
 import {resumeRowMetrics,resumeRowLeading} from "../domain/row-metrics.ts";
 import { roleParts, supportsDateRow } from "../domain/role-parts.ts";
 import type { ResumeDraft, ResumeNode, ResumeDesign, RichTextRun, Typography, ListStyle } from "../domain/types.ts";
@@ -78,6 +79,10 @@ function planResumeDocx(draft: DocxDraft,historicalAssets?:HistoricalWordAssets,
   const sentenceRows=new Map(nativeAdvance?.basis==="reviewed-adopted-font"?nativeAdvance.texSentenceGaps?.rows.map(row=>[row.blockId,row])??[]:[]);
   const styledBlankRows=new Map(applicableNativeStyledBlanks(draft)?.rows.map(r=>[r.blockId,r])??[]);
   const design = draft.design;
+  const namedStyle=hasNativeNamedTemplateStyle(design)&&!draft.photo;
+  const selectedFace=(family:string,weight:number,markedBold=false)=>
+    (namedStyle?nativeBundledTemplateFace(family,markedBold?Math.max(700,weight):weight):undefined)??
+      {family,bold:markedBold||weight>=600,weight};
   const font = fontName(design.font) || "Arial";
   const families = new Set<string>([font]);
   const historicalFaces:HistoricalWordFace[]=[];
@@ -214,8 +219,10 @@ function planResumeDocx(draft: DocxDraft,historicalAssets?:HistoricalWordAssets,
       families.add(runFont);
       recordHistorical(runFont,run.bold?700:appearance.weight,Boolean(run.italic||appearance.italic));
       const ink=validColor(run.color)??(link?(appearance.linkColor??appearance.color):appearance.color);
-      const string=textRun(run.text,fontsXml(runFont)+
-        ((run.bold || appearance.weight>=600)?"<w:b/>":'<w:b w:val="0"/>')+
+      const face=selectedFace(runFont,appearance.weight,Boolean(run.bold));
+      families.add(face.family);
+      const string=textRun(run.text,fontsXml(face.family)+
+        (face.bold?"<w:b/>":'<w:b w:val="0"/>')+
         (run.italic||appearance.italic?"<w:i/>":'<w:i w:val="0"/>')+
         (run.strike||appearance.strike?"<w:strike/>":"")+
         (ink?`<w:color w:val="${ink}"/>`:"")+
@@ -268,7 +275,7 @@ function planResumeDocx(draft: DocxDraft,historicalAssets?:HistoricalWordAssets,
       families.add(roleFont);
       const accent=["section","subtitle","experience"].includes(node.type);
       const localColor=validColor(typography.color)??validColor(node.style?.color);
-      const color=localColor??(accent?validColor(settings.color):!design.layout?(node.type==="contact"?"455B57":"172C29"):undefined);
+      const color=localColor??(accent?validColor(settings.color):(!design.layout||namedStyle)?(node.type==="contact"?"455B57":"172C29"):undefined);
       const alignment=nativeMixedJustified.has(node.id)?"justify":typography.align||settings.align||"left";
       const jc=alignment==="justify"?"both":["left","center","right"].includes(alignment)?alignment:"left";
       const customTabWidth=bounded(typography.tabWidth,12,240);
@@ -330,7 +337,7 @@ function planResumeDocx(draft: DocxDraft,historicalAssets?:HistoricalWordAssets,
       if(trailing.length&&detail.weight!==undefined&&![400,700].includes(detail.weight))warnings.add("Word maps custom numeric font weights to regular or bold; intermediate font weights may differ.");
       const date=design.typography?.date;
       const dateFont=fontName(date?.font)||roleFont;
-      const dateAppearance:ResolvedRun=dated?{...appearance,font:dateFont,size:bounded(date?.size,6,60)??size*.89,italic:date?.italic??true,weight:400,color:validColor(date?.color)??localColor??(!design.layout?"455B57":appearance.color)}:appearance;
+      const dateAppearance:ResolvedRun=dated?{...appearance,font:dateFont,size:bounded(date?.size,6,60)??size*.89,italic:date?.italic??true,weight:400,color:validColor(date?.color)??localColor??((!design.layout||namedStyle)?"455B57":appearance.color)}:appearance;
       if(dated && date?.font)families.add(dateFont);
       // Match the editor's explicit standard bullet geometry as editable
       // paragraph indentation and a native numbering suffix tab. Preserve
@@ -592,10 +599,11 @@ function planResumeDocx(draft: DocxDraft,historicalAssets?:HistoricalWordAssets,
         }
       }
       if(title.some(r=>r.text.trim())||hasDetails)previousNative=nativeCurrent;
-      const markerInk=node.type==="bullet"?(validColor(ls?.color)??(!design.layout?validColor(design.color):undefined)):undefined;
+      const markerInk=node.type==="bullet"?(validColor(ls?.color)??((!design.layout||namedStyle)?validColor(design.color):undefined)):undefined;
       const baseInk=markerInk??color;
-      const markPr=fontsXml(roleFont)+
-        (weight>=600?"<w:b/>":'<w:b w:val="0"/>')+
+      const markFace=selectedFace(roleFont,weight);
+      const markPr=fontsXml(markFace.family)+
+        (markFace.bold?"<w:b/>":'<w:b w:val="0"/>')+
         (typography.italic?"<w:i/>":'<w:i w:val="0"/>')+
         (baseInk?`<w:color w:val="${baseInk}"/>`:"")+
         `<w:sz w:val="${halfPt(size)}"/><w:szCs w:val="${halfPt(size)}"/>`;
