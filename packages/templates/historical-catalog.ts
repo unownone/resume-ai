@@ -2,6 +2,7 @@
 // not current catalog entries. Add only a published, independently verified
 // release with its original exact manifest and proof bytes.
 import first from "../../content/templates/history/93980d79.verified.json" with {type:"json"};
+import second from "../../content/templates/history/07345e4a.verified.json" with {type:"json"};
 import {publicFormats,verifiedArtifactSafe,type VerifiedEntry} from "./published-catalog.ts";
 export const historicalReleases = [{
  commit:"93980d7977a2081594be40b1c8f2ddd5aa7e2efbd71a96d1829e4a3bbe4d647d",
@@ -11,6 +12,14 @@ export const historicalReleases = [{
  proofSha256:"c117fbe18aacbc2e13c09f1608fde05f09abc9584a24b13dfa047be99c30d5d8",
  rendererFingerprint:"1c60b4e81fdddd20204f8c646ff3ecfffa152b50d7dac0add115bbe24e180323",
  manifest:first,
+},{
+ commit:"07345e4a609f7ae4bba86ab5244281dfd8f8496ddb43006ade51ad07f648b268",
+ manifestPath:"content/templates/history/07345e4a.verified.json",
+ manifestSha256:"f8b456fe36e5353e5ebf6e5622750bc4a8271cce5230fcb2f0dfbbc138633f74",
+ proofPath:"content/templates/history/07345e4a.proof.json",
+ proofSha256:"ee5187b6846f5f8fef6de0f6df89f4634a574a46ec14c6a68ca9fd875325f458",
+ rendererFingerprint:"90d2ce51167180fcb38562821ad6e434a624b7093b0237bedda813169a7f1da5",
+ manifest:second,
 }] as const;
 const hash=/^[a-f0-9]{64}$/u;
 const slugSafe=/^[a-z0-9]+(?:-[a-z0-9]+)*$/u;

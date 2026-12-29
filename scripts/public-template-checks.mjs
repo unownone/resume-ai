@@ -161,6 +161,42 @@ try{
     await page.keyboard.press("Escape");await sheet.waitFor({state:"hidden"});
   }
  }
+ // Every additional advertised native format has an actual card/detail
+ // affordance and a same-origin direct download, not just a successful HTTP asset.
+ const moreNative=templates.filter(p=>p.slug!==t.slug&&(p.variants.docx||p.variants["zip-fonts"]));
+ assert(["double","ivy","classic","timeline"].every(slug=>moreNative.some(p=>p.slug===slug&&p.variants.docx)));
+ assert(moreNative.find(p=>p.slug==="timeline")?.variants["zip-fonts"]);
+ for(const p of moreNative){
+  const width=p.slug==="timeline"?390:1440;
+  await page.setViewportSize({width,height:width===390?844:1000});
+  await page.goto(url("/templates/"),{waitUntil:"domcontentloaded",timeout:90000});
+  const card=page.getByRole("link",{name:"Open "+p.title+" template details",exact:true});
+  const badges=card.locator(".tpl-format-chips");
+  if(p.variants.docx)await badges.getByText("DOCX",{exact:true}).waitFor();
+  if(p.variants["zip-fonts"])await badges.getByText("ZIP",{exact:true}).waitFor();
+  await card.click();await page.waitForURL("**/templates/"+p.slug+"/");
+  await page.getByRole("heading",{name:p.title,exact:true}).waitFor();
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth&&document.documentElement.scrollWidth<=innerWidth));
+  async function exactDownload(link,artifact){
+   assert.equal(await link.getAttribute("href"),artifact.url);
+   assert.equal(await link.getAttribute("download"),artifact.filename);
+   const [download]=await Promise.all([page.waitForEvent("download"),link.click()]);
+   assert.equal(download.suggestedFilename(),artifact.filename);assert.equal(await download.failure(),null);
+   const bytes=readFileSync(await download.path());assert.equal(bytes.length,artifact.bytes);assert.equal(hash(bytes),artifact.sha256);
+  }
+  if(p.variants.docx)await exactDownload(page.getByRole("link",{name:/Download Word/}),p.variants.docx);
+  if(p.variants["zip-fonts"]){
+   await page.getByRole("button",{name:/LaTeX/}).click();const sheet=page.getByRole("dialog",{name:"Download LaTeX"});await sheet.waitFor();
+   await sheet.getByText("Licensed fonts included",{exact:true}).waitFor();
+   assert.equal(await sheet.getByText("Single .tex file",{exact:true}).count(),p.variants.tex?1:0);
+   if(screenDir&&p.slug==="timeline")await page.screenshot({timeout:90000,path:join(screenDir,"timeline-latex-mobile.png")});
+   await exactDownload(sheet.getByRole("link",{name:"Download ZIP",exact:true}),p.variants["zip-fonts"]);
+   await page.keyboard.press("Escape");await sheet.waitFor({state:"hidden"});
+  }
+  console.log("Verified additional native downloads",p.slug,width);
+ }
+ await page.setViewportSize({width:320,height:844});
+ await page.goto(url("/templates/"+t.slug+"/"),{waitUntil:"domcontentloaded",timeout:90000});
  assert.deepEqual(writes,[],"Public search, preview and downloads must never touch API or mutate anything");
  assert.deepEqual(errors,[]);
  // Explicitly opening a template creates only a local guest draft.
