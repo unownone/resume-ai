@@ -66,7 +66,7 @@ try {
   const evidence = await page.getByRole("textbox", { name: "Bullet", exact: true }).first();
   await evidence.fill("Built TypeScript services for billing.")
   await page.locator(".resume-sheet").first().getByText("Built TypeScript services for billing.", { exact: true }).waitFor();
-  assert.equal(await page.getByRole("button", { name: "Review against a job…" }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Review résumé…" }).count(), 0);
   await openDocumentMenu(page);
   const resumeSettings = page.getByRole("menuitem", { name: "Resume settings", exact: true });
   assert.equal(await resumeSettings.isDisabled(), true, "Unsaved changes should not open settings for a stale revision");
@@ -77,21 +77,14 @@ try {
   assert.deepEqual(writes, [], "Saving a guest draft must stay in this tab");
   await documentAction(page,"Resume settings");
   const settings = page.getByRole("dialog", { name: "Resume settings" });
-  await settings.getByRole("button", { name: "Review against a job…" }).click();
+  await settings.getByRole("button", { name: "Review résumé…" }).click();
   const review = page.getByRole("complementary", { name: "Resume review" });
-  await review.getByRole("button",{name:"Check evidence locally · free"}).click();
-  await review.getByRole("textbox", { name: "Job description" }).fill("Requirements\n- Experience with TypeScript\n- Kubernetes experience");
-  await review.getByRole("button", { name: "Find criteria" }).click();
-  const check = review.getByRole("button", { name: "Check selected evidence" });
-  assert.equal(await check.isDisabled(), true);
-  await review.getByRole("checkbox", { name: "TypeScript", exact: true }).check();
-  await check.click();
-  await review.getByText("Shown in experience or projects", { exact: true }).first().waitFor();
-  assert.equal(await review.getByText("Not visible in this draft", { exact: true }).count(), 0);
-  await review.getByRole("button", { name: "View evidence for TypeScript" }).click();
-  await review.waitFor({ state: "hidden" });
-  await page.waitForFunction(() => document.activeElement?.value === "Built TypeScript services for billing.");
-  assert.equal(await evidence.inputValue(), "Built TypeScript services for billing.");
+  await review.getByRole("button",{name:"Review · free trial",exact:true}).waitFor();
+  await review.getByRole("textbox",{name:"Job description (optional)"}).fill("Requirements\n- Experience with TypeScript\n- Kubernetes experience");
+  assert.equal(await review.getByRole("button",{name:/local evidence|import local|check evidence/i}).count(),0);
+  assert.deepEqual(writes,[],"Opening and editing review must not transmit guest data");
+  await review.getByRole("button",{name:"Close inspector"}).click();await review.waitFor({state:"hidden"});
+  assert.equal(await evidence.inputValue(),"Built TypeScript services for billing.");
   await exportTrigger(page).click();
   const options=exportDialog(page);
   assert.equal(await options.getByRole("button",{name:"Save draft first",exact:true}).count(),0,"Guest export must not require sign-in or save");

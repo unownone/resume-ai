@@ -1087,7 +1087,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               {save()}</>}
               <Button variant="ghost" type="button" className="link"
                 onClick={() => openReview(d)}>
-                Review against a job…
+                Review résumé…
               </Button>
               <Button
                 variant="outline"
@@ -1890,7 +1890,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
             </motion.div>
             {tab==="Content"&&lockMode==="unlocked"&&<div className="context-style-host" ref={setStyleHost}/>}
             {!reviewing&&<div className="review-dock-host" data-open={panelOpen||undefined} inert={!panelOpen&&!reviewPhone?true:undefined} aria-hidden={!panelOpen&&!reviewPhone?true:undefined}>{reviewPanel?.draftId===draft.id&&<DestinyPortalProvider value={shell??undefined}>
-              <JobReview key={draft.id} draft={draft} dirty={dirty} open={panelPresented} onOpenChange={open=>open?openReview(draft):closeReview()} returnFocusRef={reviewTrigger} selectBlock={viewReviewEvidence} owner={owner} transport={reviewTransport} signIn={guest?.signIn}/>
+              <JobReview key={(owner??"guest")+":"+draft.id} draft={draft} dirty={dirty} open={panelPresented} onOpenChange={open=>open?openReview(draft):closeReview()} returnFocusRef={reviewTrigger} selectBlock={viewReviewEvidence} owner={owner} transport={reviewTransport} signIn={guest?.signIn}/>
             </DestinyPortalProvider>}</div>}
           </main>
         ) : (

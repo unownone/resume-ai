@@ -21,7 +21,7 @@ const dimensionStates: Record<DimensionResult["state"],string> = {
   contradictory:"Conflicting evidence", input_incomplete:"Incomplete input", provider_failed:"Evaluation failed",
 };
 const critical: Record<ReviewResult["criticalRequirementStatus"],string>={clear:"No confirmed critical gap",gap:"Confirmed critical gap",unresolved:"Mandatory evidence unresolved",not_evaluable:"Critical requirements not evaluated",none_declared:"No mandatory criteria declared"};
-export type ReviewReadoutState = {state:"pending"|"unavailable";status:string} | {state:"complete";result:ReviewResult;currentRevision:{id:string;hash:string};source:"hosted"|"local"|"fixture";receipt:"hosted-credit"|"guest-trial"|"cached"|"local";tagAccount?:TagAccount;dismissedSuggestions?:ReadonlySet<string>;onDismiss?:(s:Suggestion,ignored:boolean)=>void;ignoredEvidence?:ReadonlySet<string>;onEvidence?:(blockId:string)=>void;onIgnore?:(span:EvidenceLocation,ignored:boolean)=>void;feedbackBusy?:boolean;feedbackNote?:string};
+export type ReviewReadoutState = {state:"pending"|"unavailable";status:string;matchRequested?:boolean} | {state:"complete";result:ReviewResult;currentRevision:{id:string;hash:string};source:"hosted"|"local"|"fixture";receipt:"hosted-credit"|"guest-trial"|"cached"|"local";tagAccount?:TagAccount;dismissedSuggestions?:ReadonlySet<string>;onDismiss?:(s:Suggestion,ignored:boolean)=>void;ignoredEvidence?:ReadonlySet<string>;onEvidence?:(blockId:string)=>void;onIgnore?:(span:EvidenceLocation,ignored:boolean)=>void;feedbackBusy?:boolean;feedbackNote?:string};
 function displayDimension(d:DimensionResult){return d.score===undefined?"—":new Intl.NumberFormat("en",{maximumFractionDigits:1}).format(d.score)}
 function Score({label,summary,stale}:{label:string;summary:ReviewResult["quality"]|null;stale:boolean}){
   if(summary?.score==null)return <MetricReadout label={label} state="unavailable" status={summary?"Incomplete evidence – no score":"No job description selected"}/>;
@@ -31,7 +31,7 @@ function Score({label,summary,stale}:{label:string;summary:ReviewResult["quality
 export function ReviewReadout(props:ReviewReadoutState){
  const article=useRef<HTMLElement>(null);
  const [selectedKey,setSelectedKey]=useState<string|null>(null);
- if(props.state!=="complete")return <section aria-label="Review metrics" className="review-score-grid"><MetricReadout label="Resume quality" state={props.state} status={props.status}/><MetricReadout label="Job match" state={props.state} status={props.status}/></section>;
+ if(props.state!=="complete")return <section aria-label="Review metrics" className="review-score-grid"><MetricReadout label="Resume quality" state={props.state} status={props.status}/>{props.matchRequested!==false&&<MetricReadout label="Job match" state={props.state} status={props.status}/>}</section>;
  const {result}=props,stale=result.revisionId!==props.currentRevision.id||result.resumeRevisionHash!==props.currentRevision.hash;
  const suggestions=!stale&&props.onEvidence?reviewSuggestions(result):[];
  const receipt={"hosted-credit":"1 credit used","guest-trial":"Free guest trial used",cached:"Cached review · no additional charge",local:"Local review · free"}[props.receipt];
@@ -41,8 +41,8 @@ export function ReviewReadout(props:ReviewReadoutState){
  const evidenceDimensions=selected?[...result.quality.dimensions,...(result.match?.dimensions??[])].filter(d=>d.evidence.some(e=>keyOf(e)===keyOf(selected))).map(d=>dimensions[d.id]??d.id):[];
  return <section className="review-hosted-result" aria-label="Review metrics">
    <div className="row wrap"><Badge variant="outline">{props.source==="fixture"?"Synthetic fixture · not an actual review":props.source==="local"?"Local result":"Hosted result"}</Badge><Badge variant="secondary">{receipt}</Badge>{stale&&<Badge variant="outline">Stale · previous revision</Badge>}</div>
-   <div className="review-score-grid"><Score label="Resume quality" summary={result.quality} stale={stale}/><Score label="Job match" summary={result.match} stale={stale}/></div>
-   <div className="row wrap"><Badge variant={result.criticalRequirementStatus==="gap"?"destructive":"outline"}>{critical[result.criticalRequirementStatus]}</Badge><Badge variant="outline">{result.artifactIntegrity.status==="unverified"?"Export artifact unverified":"Export artifact: "+result.artifactIntegrity.status}</Badge></div>
+   <div className="review-score-grid"><Score label="Resume quality" summary={result.quality} stale={stale}/>{result.match&&<Score label="Job match" summary={result.match} stale={stale}/>}</div>
+   <div className="row wrap">{result.match&&<Badge variant={result.criticalRequirementStatus==="gap"?"destructive":"outline"}>{critical[result.criticalRequirementStatus]}</Badge>}<Badge variant="outline">{result.artifactIntegrity.status==="unverified"?"Export artifact unverified":"Export artifact: "+result.artifactIntegrity.status}</Badge></div>
    <small className="review-result-note">Evidence, not hiring odds · Rubric {result.rubricVersion} · {result.modelId}</small>
    {suggestions.length>0&&<Accordion type="single" collapsible><AccordionItem value="suggestions">
      <AccordionTrigger>Suggestions ({suggestions.length})</AccordionTrigger>
@@ -91,7 +91,7 @@ export function ReviewCreditReadout({kind,available,resetAt,now,onSignIn}:{kind:
  </section>;
 }
 export function ReviewComparison({first,second}:{first:ReviewResult;second:ReviewResult}){
- const sameRubric=first.rubricVersion===second.rubricVersion&&first.providerId===second.providerId&&first.modelId===second.modelId;
+ const sameRubric=first.rubricVersion===second.rubricVersion&&first.parserVersion===second.parserVersion&&first.providerId===second.providerId&&first.modelId===second.modelId&&("promptVersion" in first?first.promptVersion:undefined)===("promptVersion" in second?second.promptVersion:undefined);
  const sameLens=Boolean(first.jdLensHash)&&first.jdLensHash===second.jdLensHash;
  const metric=(label:string,a:number|null|undefined,b:number|null|undefined,comparable:boolean)=><div className="row wrap"><strong>{label}</strong><Badge variant="outline">{a??"—"} → {b??"—"}</Badge><span>{!comparable?"Different context · no delta":a==null||b==null?"Incomplete":`Change ${b-a>=0?"+":""}${b-a}`}</span></div>;
  return <section className="stack" aria-label="Compare reviews"><small>{first.revisionId} → {second.revisionId}</small>{metric("Resume quality",first.quality.score,second.quality.score,sameRubric)}{metric("Job match",first.match?.score,second.match?.score,sameRubric&&sameLens)}</section>;
