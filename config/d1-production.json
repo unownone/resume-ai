@@ -1,0 +1,5 @@
+{
+  "name": "resume-v2",
+  "compatibility_date": "2026-05-01",
+  "d1_databases": [{"binding":"DB","database_name":"resume-ai","database_id":"ac275433-1bcc-4c49-b87a-ca4b64ac87c8","migrations_dir":"../migrations"}]
+}
