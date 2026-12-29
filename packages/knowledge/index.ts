@@ -11,6 +11,7 @@ import type {
   ResumeNode,
 } from "./types.ts";
 export type * from "./types.ts";
+export * from "./linker.ts";
 
 const factStatuses = new Set<FactStatus>(["verified", "unverified"]);
 const factSourceKinds = new Set<FactSourceKind>([
