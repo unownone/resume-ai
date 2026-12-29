@@ -1,0 +1,170 @@
+// Offline only. Build the real entry point, substituting Firebase auth in memory
+// for signed-in tests. Never write the test-only build to deployable assets.
+import assert from "node:assert/strict";
+import { build } from "vite";
+import { chromium } from "playwright-core";
+const origin = "https://fixture.resumes-preview.ikr.one";
+const runId = "resume-ai-jev-calibration-2026-12-28-v1";
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+try {
+  for (const signed of [false, true]) {
+    const output = await build({
+      logLevel: "error",
+      build: { write: false },
+      plugins: signed
+        ? [
+            {
+              name: "synthetic-auth",
+              enforce: "pre",
+              resolveId(id) {
+                if (id === "firebase/auth") return "\0fixture-auth";
+              },
+              load(id) {
+                if (id === "\0fixture-auth")
+                  return `
+ export const getAuth=()=>({}), signOut=async()=>{},getRedirectResult=async()=>null,
+ signInWithRedirect=async()=>{},signInWithPopup=async()=>{};
+ export class GoogleAuthProvider {}
+ export function onAuthStateChanged(_,cb){cb({uid:"fixture",getIdToken:async()=>"fictional"});return ()=>{}}
+ `;
+              },
+            },
+          ]
+        : [],
+    });
+    const files = new Map(
+      [output]
+        .flat()
+        .flatMap((v) => v.output)
+        .map((f) => ["/" + f.fileName, f.code ?? f.source]),
+    );
+    for (const width of [1440, 390, 320]) {
+      const page = await browser.newPage({
+        viewport: { width, height: 800 },
+        serviceWorkers: "block",
+      });
+      page.setDefaultTimeout(5000);
+      const requests = [],
+        errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      let mode = "expired";
+      await page.route("**/*", (route) => {
+        const req = route.request(),
+          u = new URL(req.url()),
+          p = u.pathname;
+        if (u.origin !== origin) return route.abort();
+        if (p === "/api/auth-config")
+          return route.fulfill({
+            json: {
+              apiKey: "fictional",
+              appId: "fictional",
+              projectId: "jobos-staging",
+              authDomain: "jobos-staging.firebaseapp.com",
+            },
+          });
+        if (p.startsWith("/api/")) {
+          assert.equal(p, "/api/__review-calibration");
+          assert.equal(req.method(), "POST");
+          assert.equal(req.headers().authorization, "Bearer fictional");
+          const body = req.postDataJSON();
+          requests.push(body);
+          if (body.action === "run" && width === 1440)
+            return route.fulfill({
+              json: {
+                runId,
+                model: "jev-1.16.0",
+                maxCalls: 8,
+                standardMaxUsdMicros: 21504,
+                status: "completed",
+                reservedCalls: 8,
+                meteredInputTokens: 123,
+                unmeteredCalls: 0,
+                observedListRateEstimateUsdMicros: 6,
+                billedUsdMicros: null,
+              },
+            });
+          if (body.action === "run" && width === 320) return route.abort();
+          if (body.action === "run")
+            return route.fulfill({
+              status: 401,
+              json: { error: "AUTH_REQUIRED" },
+            });
+          if (mode === "denied")
+            return route.fulfill({ status: 403, json: { error: "DENIED" } });
+          return route.fulfill({
+            json: {
+              state: "ready",
+              expiresAt: Date.now() + (mode === "expired" ? -1000 : 600000),
+              runId,
+              model: "jev-1.16.0",
+              maxCalls: 8,
+              maxReservedInputTokens: 512000,
+              standardMaxUsdMicros: 21504,
+              keyPresent: true,
+              appAllowanceReady: mode !== "spent",
+            },
+          });
+        }
+        const html = p === "/__review-calibration";
+        const body = files.get(html ? "/index.html" : p);
+        if (body === undefined) return route.abort();
+        return route.fulfill({
+          body: Buffer.from(body),
+          contentType: html
+            ? "text/html"
+            : p.endsWith(".css")
+              ? "text/css"
+              : p.endsWith(".js")
+                ? "application/javascript"
+                : "application/octet-stream",
+        });
+      });
+      await page.goto(origin + "/__review-calibration");
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await button(
+        signed ? "Check approval" : "Continue with Google",
+      ).waitFor();
+      assert.deepEqual(requests, []);
+      if (signed) {
+        for (mode of ["expired", "denied", "spent", "ready"]) {
+          await button("Check approval").click();
+          if (mode !== "ready") {
+            await page.getByText(/Approval unavailable/).waitFor();
+            assert.equal(await button("Run once").count(), 0);
+          }
+        }
+        const run = button("Run once");
+        await run.waitFor();
+        assert.equal(await run.isEnabled(), false);
+        assert.equal(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+          true,
+        );
+        await page.getByRole("checkbox").click();
+        await run.evaluate((b) => {
+          b.click();
+          b.click();
+        });
+        await page
+          .getByText(width === 1440 ? /Run completed/ : /Run unconfirmed/)
+          .waitFor();
+        assert.deepEqual(requests, [
+          ...Array(4).fill({ action: "preflight", runId }),
+          { action: "run", runId, confirm: "RUN_SYNTHETIC_PROMO_ONLY" },
+        ]);
+        assert.equal(await button("Check approval").isEnabled(), false);
+      }
+      assert.deepEqual(errors, []);
+      console.log(
+        width,
+        signed ? "synthetic operator" : "unmodified signed-out bundle",
+        "passed",
+      );
+      await page.close();
+    }
+  }
+} finally {
+  await browser.close();
+}

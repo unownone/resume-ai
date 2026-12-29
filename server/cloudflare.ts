@@ -1,3 +1,4 @@
+import { calibrationPreview } from "./calibration-preview.ts";
 import { sitePage } from "./pages.ts";
 import { learnAssetResponse } from "./learn-route.ts";
 import { siteRoute } from "../web/routes.ts";
@@ -41,6 +42,16 @@ export default {
     const auth = await firebaseAuthHelper(req, env.FIREBASE_PROJECT);
     if (auth) return auth;
     const url = new URL(req.url);
+    if (url.pathname === "/__review-calibration" || url.pathname === "/api/__review-calibration") {
+      const headers = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" };
+      if (!calibrationPreview(url, env)) return new Response("Not found", { status: 404, headers });
+      if (url.pathname === "/__review-calibration") {
+        if (req.method !== "GET") return new Response(null, { status: 405, headers });
+        const shell = await env.ASSETS.fetch(new Request(new URL("/", url)));
+        if (!shell.ok) return new Response(null, { status: 503, headers });
+        return new Response(shell.body, { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
+      }
+    }
     if (/^\/(?:api(?:\/|$)|oauth\/|\.well-known\/|mcp$)/u.test(url.pathname)) {
       if (!ready) await initialize(env.DB);
       const cache = (globalThis.caches as (CacheStorage & { default?: Cache }) | undefined)?.default;

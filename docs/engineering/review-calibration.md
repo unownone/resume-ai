@@ -87,3 +87,25 @@ were printed or copied.
 
 
 Offline test: `node --test server/review-calibration.test.mjs`, local mocked provider and actual local D1 one-shot concurrency. No live model evaluation yet.
+
+## IKR-87 operator caller
+
+Use the exact configured HTTPS branch host under `resumes-preview.ikr.one`
+and open `/__review-calibration` directly. There is no workspace or MCP
+entry. Cloudflare Access must admit the operator first. A Forbidden page
+there requires normal approved preview access before Firebase can run.
+Use the existing staging Google account whose UID was used for the digest.
+Never copy tokens into a console or use a development identity.
+
+After verifying the isolated binding and provisioning the row above, click
+**Check approval**. Only a matching, unused allowance and ready response
+with at most 15 minutes remaining unlock the confirmation. Recheck promo
+balance and billing controls independently. Only with approval, tick the
+confirmation and click **Run once**. Never repeat on a timeout, error or
+unknown result. Inspect the original preview D1 row and allowance instead.
+The displayed list estimate is not a billing receipt or human calibration.
+
+Offline checks: run `CHROME=/path/to/chromium node scripts/calibration-browser.mjs`
+for the unmodified signed-out entry and an in-memory build with synthetic
+Firebase auth and intercepted responses. No service credentials are used.
+The bundled Worker startup check exercises the shell and API fences.

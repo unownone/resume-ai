@@ -40,6 +40,9 @@ const loadApp = () => import("./App.tsx");
 const App = lazy(loadApp);
 const dev = import.meta.env.DEV && !new URLSearchParams(location.search).has("guest-test");
 const route = siteRoute(location);
+const operator = import.meta.env.PROD && location.pathname === "/__review-calibration"
+  && location.protocol === "https:" && !location.port && isCloudflareResumePreview(location.hostname);
+const Calibration = lazy(() => import("./Calibration.tsx"));
 if (route.kind === "workspace") void loadApp().catch(() => {});
 const firebaseModules = !dev && route.kind !== "public" && route.kind !== "missing"
   ? Promise.all([import("firebase/app"), import("firebase/auth")])
@@ -64,10 +67,10 @@ async function api(path: string, body?: Record<string, unknown> | null, method =
     if (!dev && !account) throw Error("Please sign in again.");
     headers.set("Authorization", "Bearer " + (dev ? "dev" : await account?.getIdToken(force)));
     if (!dev && session !== account) throw Error("Account changed; please try again.");
-    return fetch(path, { method, headers, body: body && JSON.stringify(body) });
+    return fetch(path, { method, headers, ...(operator ? { redirect: "error" as const } : {}), body: body && JSON.stringify(body) });
   }
   let response = await request();
-  if (response.status === 401 && !dev && session === account) {
+  if (!operator && response.status === 401 && !dev && session === account) {
     // The worker rejects unauthorized requests before the route runs.
     response = await request(true);
   }
@@ -215,10 +218,10 @@ function Root() {
           const nextUid = u?.uid ?? null;
           if (previousUid && previousUid !== nextUid) clearWorkspaceCache(previousUid);
           session = u;
-          if (u?.uid) identifyAnalyticsUser(u.uid);
-          else if (previousUid) resetAnalyticsUser();
+          if (!operator && u?.uid) identifyAnalyticsUser(u.uid);
+          else if (!operator && previousUid) resetAnalyticsUser();
           switchIdentity(nextUid);
-          if (nextUid && !preview && !consent) {
+          if (!operator && nextUid && !preview && !consent) {
             const cached = readWorkspaceCache(nextUid, workspaceData);
             if (cached) {
               inbox.dispatch({
@@ -261,7 +264,7 @@ function Root() {
     return workspaceResult(key, value);
   }
   useEffect(() => {
-    if (!owner) return;
+    if (operator || !owner) return;
     let live = true;
     const expected = scope;
     const current = () => live && identity.current === expected;
@@ -426,6 +429,12 @@ function Root() {
         {loginError && <Alert variant="destructive"><AlertDescription>{loginError}</AlertDescription></Alert>}
       </Card>
     );
+  if (operator) return <Card><Suspense fallback={<Spinner />}>
+    <Calibration key={user.uid} post={body => {
+      if (session?.uid !== user.uid) throw Error("Account changed");
+      return api("/api/__review-calibration", body);
+    }} />
+  </Suspense></Card>;
   if (!state) return <WorkspaceLoading />;
   if (state.kind === "preview")
     return (
@@ -487,6 +496,6 @@ function Root() {
 }
 const rootElement = document.querySelector("#root");
 if (!rootElement) throw Error("Missing application mount.");
-initAnalytics();
+if (!operator) initAnalytics();
 createRoot(rootElement).render(route.kind === "public" ? <PublicResumeReader slug={route.slug} revision={route.revision} draftId={route.draftId} />
-  : route.kind === "missing" ? <Card><h1>Page not found</h1><a href="/">Back to dashboard</a></Card> : <Root />);
+  : route.kind === "missing" && !operator ? <Card><h1>Page not found</h1><a href="/">Back to dashboard</a></Card> : <Root />);
