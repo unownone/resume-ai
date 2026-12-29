@@ -75,7 +75,7 @@ async function api(path: string, body?: Record<string, unknown> | null, method =
     response = await request(true);
   }
   const value: unknown = await response.json().catch(() => undefined);
-  if (!response.ok || value === undefined) {
+  if (!response.ok || value === undefined || (operator && response.status !== 200)) {
     const message = jsonObject(value)?.error;
     throw Object.assign(new Error(typeof message === "string" ? message : "Unable to connect"), { status: response.status });
   }

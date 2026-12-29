@@ -43,30 +43,43 @@ const refusalCodes = new Set([
   "503 CALIBRATION_CHECK_UNAVAILABLE",
   "503 CALIBRATION_CLAIM_UNCONFIRMED",
 ]);
-function failureNotice(error: unknown, run: boolean) {
+function failureNotice(error: unknown, run: boolean, diagnostic = false) {
   const status =
     error instanceof Error &&
     "status" in error &&
     typeof error.status === "number" &&
     Number.isInteger(error.status) &&
-    error.status >= 400 &&
+    error.status >= 200 &&
     error.status <= 599
       ? error.status
       : undefined;
   const code =
     status && error instanceof Error ? status + " " + error.message : "";
+  if (!run) {
+    const label = diagnostic ? "Diagnostic failed" : "Approval unavailable";
+    const known =
+      refusalCodes.has(code) ||
+      code === "404 OPERATOR_UNAVAILABLE" ||
+      code === "503 DIAGNOSTIC_READ_FAILED" ||
+      code === "503 DIAGNOSTIC_REQUEST_FAILED";
+    return (
+      label +
+      " (" +
+      (known ? code : status ? "HTTP " + status : "unconfirmed") +
+      ")."
+    );
+  }
   if (refusalCodes.has(code))
-    return run
-      ? "No dispatch by this request (" +
-          code +
-          "). Check staging records. Do not retry."
-      : "Approval unavailable (" + code + ").";
-  const suffix = status ? " (HTTP " + status + ")" : "";
-  return run
-    ? "Run unconfirmed" + suffix + ". Check staging records. Do not retry."
-    : "Approval unavailable" +
-        suffix +
-        ". Check staging configuration and expiry.";
+    return (
+      "No dispatch by this request (" +
+      code +
+      "). Check staging records. Do not retry."
+    );
+  return (
+    "Run unconfirmed" +
+    (status ? " (HTTP " + status + ")" : "") +
+    ". Check staging records. Do not retry."
+  );
 }
 
 export default function Calibration({
@@ -77,6 +90,7 @@ export default function Calibration({
   post: (body: Record<string, unknown>) => Promise<unknown>;
 }) {
   const [deadline, setDeadline] = useState(0);
+  const [routeNotice, setRouteNotice] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmed, confirm] = useState(false);
@@ -98,28 +112,18 @@ export default function Calibration({
     if (locked.current || deadline) return;
     locked.current = true;
     setBusy(true);
-    setNotice("Checking preview…");
+    setRouteNotice("Checking preview…");
     try {
-      z.strictObject({ code: z.literal("DIAGNOSTIC_OK") }).parse(
-        await diagnose(),
-      );
-      setNotice(
-        "DIAGNOSTIC_OK · Identity, D1 read and request construction passed. No provider call.",
+      const result = z
+        .strictObject({ code: z.literal("DIAGNOSTIC_OK") })
+        .safeParse(await diagnose());
+      setRouteNotice(
+        result.success
+          ? "200 DIAGNOSTIC_OK · No provider call."
+          : "Diagnostic failed (200 INVALID_RESPONSE).",
       );
     } catch (error) {
-      const code =
-        error instanceof Error &&
-        "status" in error &&
-        typeof error.status === "number"
-          ? error.status + " " + error.message
-          : "";
-      setNotice(
-        refusalCodes.has(code) ||
-          code === "503 DIAGNOSTIC_READ_FAILED" ||
-          code === "503 DIAGNOSTIC_REQUEST_FAILED"
-          ? "Diagnostic failed (" + code + ")."
-          : "Diagnostic unconfirmed.",
-      );
+      setRouteNotice(failureNotice(error, false, true));
     } finally {
       locked.current = false;
       setBusy(false);
@@ -134,10 +138,20 @@ export default function Calibration({
     setNotice(run ? "Running synthetic cases…" : "Checking approval…");
     try {
       if (!run) {
-        const result = ready.parse(await post({ action: "preflight", runId }));
-        if (!valid(result.expiresAt)) throw Error();
+        const check = ready.safeParse(
+          await post({ action: "preflight", runId }),
+        );
+        if (!check.success)
+          return setNotice("Approval unavailable (200 NOT_READY).");
+        const result = check.data;
+        if (!valid(result.expiresAt))
+          return setNotice(
+            result.expiresAt <= Date.now()
+              ? "Approval unavailable (200 EXPIRED)."
+              : "Approval unavailable (200 INVALID_WINDOW).",
+          );
         setDeadline(result.expiresAt);
-        setNotice("Key present · allowance ready");
+        setNotice("200 READY · Key present · allowance ready");
       } else {
         const result = report.parse(
           await post({
@@ -160,7 +174,8 @@ export default function Calibration({
   return (
     <section className="ph-no-autocapture">
       <h1>Preview calibration</h1>
-      <p role="status">{notice}</p>
+      {routeNotice && <p role="status">Route · {routeNotice}</p>}
+      {notice && <p role="status">Approval · {notice}</p>}
       {!deadline && (
         <p>
           <Button

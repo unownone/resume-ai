@@ -179,7 +179,7 @@ export async function calibrationOperator(req:Request,env:CalibrationEnv,uid:str
     const now=Date.now();
     const row=await env.DB.prepare(`SELECT state,expires_at,report_json FROM review_calibration_runs
       WHERE id=? AND operator_digest=? AND binding_id=?`).bind(CALIBRATION_RUN_ID,operator,STAGING_D1_BINDING_ID).first<CalibrationRow>();
-    if(!row)return response({error:"NOT_FOUND"},404);
+    if(!row)return response({error:args.action==="preflight"?"OPERATOR_UNAVAILABLE":"NOT_FOUND"},404);
     // Read-only proof that the actual isolated D1 has the allowance table
     // and no previous reservation for this immutable run. Do not expose
     // other budget rows or their state. An absent table fails closed.

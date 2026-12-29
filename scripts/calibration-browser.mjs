@@ -54,6 +54,7 @@ try {
           u = new URL(req.url()),
           p = u.pathname;
         if (u.origin !== origin) return route.abort();
+        if (p === "/api/auth-config") assert.equal(req.method(), "GET");
         if (p === "/api/auth-config")
           return route.fulfill({
             json: {
@@ -64,11 +65,23 @@ try {
             },
           });
         if (p.startsWith("/api/")) {
+          assert.equal(req.headers().origin, origin);
+          assert.equal(req.headers()["content-type"], "application/json");
+          const mismatch = mode === "lookup" || mode === "fence";
+          const miss = () =>
+            route.fulfill({
+              status: 404,
+              json: {
+                error: mode === "lookup" ? "OPERATOR_UNAVAILABLE" : "NOT_FOUND",
+              },
+            });
+
           if (p === "/api/__review-calibration/diagnostic") {
             assert.equal(req.method(), "POST");
             assert.equal(req.postData(), null);
             assert.equal(req.headers().authorization, "Bearer fictional");
             probes++;
+            if (mismatch) return miss();
             return route.fulfill({ json: { code: "DIAGNOSTIC_OK" } });
           }
           assert.equal(p, "/api/__review-calibration");
@@ -76,6 +89,7 @@ try {
           assert.equal(req.headers().authorization, "Bearer fictional");
           const body = req.postDataJSON();
           requests.push(body);
+          if (mismatch) return miss();
           if (body.action === "run" && width === 1440)
             return route.fulfill({
               json: {
@@ -135,15 +149,39 @@ try {
       assert.deepEqual(requests, []);
       assert.equal(probes, 0);
       if (signed) {
-        await button("Check route only").click();
-        await page.getByText(/DIAGNOSTIC_OK/).waitFor();
-        assert.equal(probes, 1);
-        assert.deepEqual(requests, []);
-        assert.equal(await button("Run once").count(), 0);
+        for (mode of ["lookup", "fence", "expired"]) {
+          await button("Check route only").click();
+          const text =
+            mode === "lookup"
+              ? "404 OPERATOR_UNAVAILABLE"
+              : mode === "fence"
+                ? "404 NOT_FOUND"
+                : "200 DIAGNOSTIC_OK";
+          await page.getByText(text).waitFor();
+          if (mode !== "expired") {
+            await button("Check approval").click();
+            await page
+              .getByText("Approval unavailable (" + text + ")")
+              .waitFor();
+            assert.equal(await page.getByText(text).count(), 2);
+          }
+          assert.equal(await button("Run once").count(), 0);
+        }
+        assert.equal(probes, 3);
+        assert.equal(requests.length, 2);
         for (mode of ["expired", "denied", "spent", "ready"]) {
           await button("Check approval").click();
           if (mode !== "ready") {
-            await page.getByText(/Approval unavailable/).waitFor();
+            const expected =
+              mode === "expired"
+                ? "200 EXPIRED"
+                : mode === "denied"
+                  ? "HTTP 403"
+                  : "200 NOT_READY";
+            await page
+              .getByText("Approval unavailable (" + expected + ")")
+              .waitFor();
+            assert.equal(await page.getByText("200 DIAGNOSTIC_OK").count(), 1);
             assert.equal(await button("Run once").count(), 0);
             assert.doesNotMatch(
               await page.locator("body").innerText(),
@@ -175,7 +213,7 @@ try {
           )
           .waitFor();
         assert.deepEqual(requests, [
-          ...Array(4).fill({ action: "preflight", runId }),
+          ...Array(6).fill({ action: "preflight", runId }),
           { action: "run", runId, confirm: "RUN_SYNTHETIC_PROMO_ONLY" },
         ]);
         assert.equal(await button("Check approval").isEnabled(), false);

@@ -170,6 +170,39 @@ try {
       },
       body: JSON.stringify(body),
     });
+  // A valid Firebase subject cannot distinguish absent and mismatched operator rows.
+  const compareMiss = async () => {
+    for (const res of [
+      await probe(),
+      await send({ action: "preflight", runId }),
+    ]) {
+      assert.equal(res.status, 404);
+      assert.deepEqual(await res.json(), { error: "OPERATOR_UNAVAILABLE" });
+    }
+  };
+  for (const column of ["id", "binding_id", "operator_digest"]) {
+    const previous = await db
+      .prepare("SELECT " + column + " FROM review_calibration_runs")
+      .first(column);
+    await db
+      .prepare("UPDATE review_calibration_runs SET " + column + "='other'")
+      .run();
+    await compareMiss();
+    await db
+      .prepare("UPDATE review_calibration_runs SET " + column + "=?")
+      .bind(previous)
+      .run();
+  }
+  await db.prepare("UPDATE review_calibration_runs SET expires_at=1").run();
+  assert.deepEqual(await (await probe()).json(), { code: "DIAGNOSTIC_OK" });
+  const expired = await send({ action: "preflight", runId });
+  assert.equal(expired.status, 200);
+  assert.equal((await expired.json()).expiresAt, 1);
+  assert.equal(calls, 0);
+  await db
+    .prepare("UPDATE review_calibration_runs SET expires_at=?")
+    .bind(Date.now() + 900000)
+    .run();
   const check = await send({ action: "preflight", runId });
   assert.equal(check.status, 200);
   assert.equal((await check.json()).appAllowanceReady, true);

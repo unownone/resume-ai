@@ -126,3 +126,18 @@ key, reserves allowance or enables a run. Firebase verification can still
 require public signing keys. A successful check cannot establish past
 request status, provider connectivity, billing eligibility or approval.
 Record only the status code and time. Stop on any unexpected result.
+
+Compare the two read-only results on the same page. **Check route only**
+uses an explicit empty POST. **Check approval** sends the fixed JSON
+preflight POST. Both use the same origin, Firebase session and no redirects
+or automatic retries. The Firebase configuration request alone uses GET.
+
+- `200 DIAGNOSTIC_OK` with `200 EXPIRED` is expected for an otherwise
+  ready, expired record. The browser checks expiry against its clock.
+- `404 OPERATOR_UNAVAILABLE` means authenticated operator lookup did not
+  match. All mismatches are deliberately indistinguishable.
+- A plain HTTP 404 or `404 NOT_FOUND` does not prove operator lookup ran.
+  Check the active preview build and configuration without changing them.
+- `401 AUTH_REQUIRED` means the Worker could not authenticate the session.
+
+These checks never authorize another run. Do not reset a prior approval.

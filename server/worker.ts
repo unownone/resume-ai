@@ -75,7 +75,7 @@ export async function calibrationDiagnostic(req: Request, env: WorkerEnvironment
     // A prior operator record identifies the caller even after expiry. It grants no authority to run.
     const row = await env.DB.prepare("SELECT 1 AS ok FROM review_calibration_runs WHERE id=? AND operator_digest=? AND binding_id=?")
       .bind(CALIBRATION_RUN_ID, digest, STAGING_D1_BINDING_ID).first<{ok: number}>();
-    if (row?.ok !== 1) return json({ error: "NOT_FOUND" }, 404);
+    if (row?.ok !== 1) return json({ error: "OPERATOR_UNAVAILABLE" }, 404);
   } catch {
     return json({ error: "DIAGNOSTIC_READ_FAILED" }, 503);
   }
