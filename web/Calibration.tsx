@@ -1,7 +1,7 @@
 import { Button } from "@unownone/destiny";
 import { useState } from "react";
 import { z } from "zod";
-const history=z.object({runId:z.enum(["resume-ai-jev-calibration-2026-12-28-v1","resume-ai-jev-calibration-2026-12-29-v2","resume-ai-jev-calibration-2026-12-29-v3","resume-ai-jev-calibration-2026-12-29-v4","resume-ai-jev-calibration-2026-12-29-v5"]),appAllowanceReady:z.literal(false),state:z.enum(["ready","running","completed","failed"]),expiresAt:z.number().int(),report:z.object({status:z.enum(["completed","failed"]),reservedCalls:z.number().int().min(0).max(13),meteredInputTokens:z.number().int().nonnegative(),unmeteredCalls:z.number().int().nonnegative(),observedListRateEstimateUsdMicros:z.number().int().nonnegative(),billedUsdMicros:z.null()}).optional()});
+const history=z.object({runId:z.enum(["resume-ai-jev-calibration-2026-12-28-v1","resume-ai-jev-calibration-2026-12-29-v2","resume-ai-jev-calibration-2026-12-29-v3","resume-ai-jev-calibration-2026-12-29-v4","resume-ai-jev-calibration-2026-12-29-v5","resume-ai-jev-calibration-2026-12-29-v6"]),appAllowanceReady:z.literal(false),state:z.enum(["ready","running","completed","failed"]),expiresAt:z.number().int(),report:z.object({status:z.enum(["completed","failed"]),reservedCalls:z.number().int().min(0).max(13),meteredInputTokens:z.number().int().nonnegative(),unmeteredCalls:z.number().int().nonnegative(),observedListRateEstimateUsdMicros:z.number().int().nonnegative(),billedUsdMicros:z.null()}).optional()});
 export default function Calibration({diagnose,checkRunTransport}:{diagnose:()=>Promise<unknown>;checkRunTransport:()=>Promise<unknown>}) {
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState("");
  async function read(transport:boolean) {

@@ -54,17 +54,20 @@ test("missing, ambiguous, invented, late and model-drift answers cannot complete
   assert.throws(() => systemOneJudge({ mode: "fixture", model: "jev-latest", evaluate: answer }));
 });
 
-test("explicit below-minimum proof is distinct from missing evidence", async () => {
-  const job = await freezeReviewLens({ text: "Lead ten teams", confirmed: true,
-    criteria: [{ id: "lead", start: 0, end: 14, dimension: "mandatory_requirements" }] });
-  for (const [choice, status] of [["d2b0", "gap"], ["absent", "unresolved"]]) {
-    const judge = systemOneJudge({ mode: "fixture", model, evaluate: async request => {
-      const result = answer(request);
+test("actual explicit below-minimum proof is distinct from missing evidence and requires independent source verifier", async () => {
+  const job=await lens("Hold a current registered nurse license");
+  const r={...revision,blocks:fixtureBlocks(1,()=>"I do not hold a current registered nurse license.")};
+  for (const [choice, status] of [["d0b0", "gap"], ["absent", "unresolved"]]) {
+    const calls=[];
+    const judge=systemOneJudge({mode:"fixture",model,evaluate:async request=>{
+      calls.push(request);const result=answer(request);
       if(result.answers.joint0_0)result.answers.joint0_0.choice=choice;
+      if(result.answers.final0)result.answers.final0.choice="n0b0";
       return result;
-    } });
-    const result = await reviewResume({ revision, job }, judge);
-    assert.equal(result.criticalRequirementStatus, status);
+    }});
+    const result=await reviewResume({revision:r,job},judge);
+    assert.equal(result.criticalRequirementStatus,status);assert.equal(calls.length,choice==="absent"?2:3);
+    assert.equal(planSystemOneReviewCalls({revision:r,job},model),3);
   }
 });
 
@@ -94,9 +97,9 @@ test("a local diagnostic hook cannot convert invalid answers into accepted resul
 async function lens(text,dimension="mandatory_requirements") {return freezeReviewLens({text,confirmed:true,criteria:[{id:"c",start:0,end:text.length,dimension}]});}
 function fixtureBlocks(n,text=(i)=>"Synthetic visible context "+i) {return Array.from({length:n},(_,i)=>({id:"b"+i,section:"experience",text:text(i),visible:true}));}
 test("small atomic joint choice pairs rating and all exact blocks; no separate absence or support votes",async()=>{
-  assert.equal(SYSTEM_ONE_PROMPT,"editor-choice-v4");const r={...revision,blocks:fixtureBlocks(3,i=>["Skills: SQL only","Built SQL indexes on reporting database","Kubernetes learning goal"][i])};const job=await lens("Use SQL in reporting workflows");const calls=[];
+  assert.equal(SYSTEM_ONE_PROMPT,"editor-choice-v5");const r={...revision,blocks:fixtureBlocks(3,i=>["Skills: SQL only","Built SQL indexes on reporting database","Kubernetes learning goal"][i])};const job=await lens("Use SQL in reporting workflows");const calls=[];
   const judge=systemOneJudge({mode:"fixture",model,evaluate:async req=>{calls.push(req);const res=answer(req);if(res.answers.joint0_0)res.answers.joint0_0.choice="r1b0";return res;}});
-  const result=await reviewResume({revision:r,job},judge);assert.equal(result.status,"complete");assert.equal(result.match.score,25);assert.equal(calls.length,2);assert.equal(planSystemOneReviewCalls({revision:r,job},model),2);
+  const result=await reviewResume({revision:r,job},judge);assert.equal(result.status,"complete");assert.equal(result.match.score,25);assert.equal(calls.length,2);assert.equal(planSystemOneReviewCalls({revision:r,job},model),3);
   assert.deepEqual(calls[1].state.blocks,r.blocks.map(b=>b.text));assert.deepEqual(calls[1].state.blockIndices,[0,1,2]);
   const q=calls[1].questions.joint0_0;assert.deepEqual(Object.keys(calls[1].questions),["joint0_0"]);assert.equal(Object.keys(q.criteria).length,26);assert.ok(Object.hasOwn(q.criteria,"r4b2"));assert.ok(Object.hasOwn(q.criteria,"d2b2"));assert.doesNotMatch(JSON.stringify(calls[0]),/Use SQL/);
   const item=result.match.dimensions.find(d=>d.id==="mandatory_requirements").assessments[0];assert.equal(item.rating,1);assert.deepEqual(item.evidence,[{blockId:"b0",start:0,end:r.blocks[0].text.length,quote:r.blocks[0].text}]);
@@ -150,4 +153,56 @@ test("match call timeout aborts exactly once and never dispatches global adjudic
  const r={...revision,blocks:fixtureBlocks(40)},job=await lens("Build services");const calls=[];let entered;const waiting=new Promise(resolve=>entered=resolve);
  t.mock.timers.enable({apis:["setTimeout"]});
  const judge=systemOneJudge({mode:"fixture",model,evaluate:async req=>{calls.push(req);if(calls.length===2){entered();return new Promise(()=>{});}return answer(req);}});const pending=reviewResume({revision:r,job},judge);const rejected=assert.rejects(pending);await waiting;t.mock.timers.tick(15000);await rejected;assert.equal(calls.length,2);
+});
+
+// The first provisional d never establishes a critical gap. Independently
+// adjudicate the exact same source with all original context and no upgrade.
+for(const fixture of [
+ {label:"no claim",text:"Kubernetes is listed as a learning goal; no production ownership is claimed.",req:"Own Kubernetes production clusters",final:"s1b0",rating:1,status:"unresolved"},
+ {label:"adjacent actual work",text:"Built a Go service and maintained Docker development environments.",req:"Own Kubernetes production clusters",final:"s2b0",rating:2,status:"unresolved"},
+ {label:"actual categorical negative",text:"I have never owned Kubernetes production clusters.",req:"Own Kubernetes production clusters",final:"n0b0",rating:0,status:"gap"},
+ {label:"explicit comparable total",text:"Total of 1 year of Java backend production experience.",req:"At least 3 years of Java backend production experience",final:"q0b0",rating:0,status:"gap"},
+])test("provisional negative independently verifies exact semantics: "+fixture.label,async()=>{
+ const r={...revision,blocks:fixtureBlocks(2,i=>i?"Other visible source, independently available.":fixture.text)},job=await lens(fixture.req),calls=[];
+ const judge=systemOneJudge({mode:"fixture",model,evaluate:async req=>{calls.push(req);const out=answer(req);if(out.answers.joint0_0)out.answers.joint0_0.choice="d0b0";if(out.answers.final0){assert.deepEqual(req.state.blocks,r.blocks.map(b=>b.text));assert.ok(Object.hasOwn(req.questions.final0.criteria,fixture.final));assert.ok(!Object.hasOwn(req.questions.final0.criteria,"d0b0"));assert.ok(!Object.hasOwn(req.questions.final0.criteria,"absent"));assert.ok(!Object.hasOwn(req.questions.final0.criteria,"r3b0"));out.answers.final0.choice=fixture.final;}return out;}});
+ const out=await reviewResume({revision:r,job},judge);assert.equal(out.criticalRequirementStatus,fixture.status);assert.equal(calls.length,3);assert.equal(planSystemOneReviewCalls({revision:r,job},model),3);const a=out.match.dimensions.find(d=>d.id==="mandatory_requirements").assessments[0];assert.equal(a.rating,fixture.rating);assert.equal(a.state??"supported",fixture.status==="gap"?"demonstrated_below_minimum":"supported");assert.deepEqual(a.evidence,[{blockId:"b0",start:0,end:fixture.text.length,quote:fixture.text}]);
+});
+for(const [choice,code] of [["uncertain","negative_unverified"],["absent","joint_partition_conflict"],["d0b0","joint_invalid"],["s1b1","joint_invalid"],["r3b0","joint_invalid"],["r4b0","joint_invalid"],["n2b0","joint_invalid"]])test("negative final cannot invent, drop, switch or upgrade provisional source: "+choice,async()=>{
+ const r={...revision,blocks:fixtureBlocks(2,i=>i?"Built Kubernetes production clusters.":"Unrelated Java tasks.")},job=await lens("Own Kubernetes production clusters"),calls=[],diags=[];
+ const judge=systemOneJudge({mode:"fixture",model,onDiagnostic:x=>diags.push(x),evaluate:async req=>{calls.push(req);const o=answer(req);if(o.answers.joint0_0)o.answers.joint0_0.choice="d0b0";if(o.answers.final0)o.answers.final0.choice=choice;return o;}});await assert.rejects(reviewResume({revision:r,job},judge));assert.equal(calls.length,3);assert.deepEqual(diags,[{stage:"match",code,itemIndex:0}]);
+});
+for(const [req,text] of [
+ ["At least 3 years Java experience","Total of 8 months of Java backend experience."],
+ ["At least 3 years Java experience","Total of 3 years Java backend experience."],
+ ["At least 3 years Java experience","Total of 4 years Java backend experience."],
+ ["At least 3 years Java experience","Spent 1 year on a Java project, other experience unspecified."],
+ ["At least 3 years Java experience","Total of 1+ years of Java backend experience."],
+ ["At least 3 years Java experience","1 to 2 years total Java experience."],
+ ["3 to 5 years Java experience","Total of 4 years Java backend experience."],
+ ["At least 3 years Java experience","Total of 1 year Java experience and 2 years in unrelated duties."],
+ ["At least 3 years Java experience","Java position from 2024 to 2025."],
+])test("numeric negative verifier refuses non-comparable/partial/open quantities: "+text+" vs "+req,async()=>{
+ const r={...revision,blocks:fixtureBlocks(1,()=>text)},job=await lens(req),diags=[];
+ const judge=systemOneJudge({mode:"fixture",model,onDiagnostic:x=>diags.push(x),evaluate:async req=>{const o=answer(req);if(o.answers.joint0_0)o.answers.joint0_0.choice="d0b0";if(o.answers.final0){assert.equal(Object.hasOwn(req.questions.final0.criteria,"q0b0"),false);if(/years?|months?/.test(text))assert.equal(Object.hasOwn(req.questions.final0.criteria,"n0b0"),false);o.answers.final0.choice="q0b0";}return o;}});await assert.rejects(reviewResume({revision:r,job},judge));assert.deepEqual(diags,[{stage:"match",code:"joint_invalid",itemIndex:0}]);
+});
+test("partition global verifier reclassifies exact nonclaim source without adding a call",async()=>{
+ const r={...revision,blocks:fixtureBlocks(40,i=>i===31?"Kubernetes is listed as a learning goal; no production ownership is claimed.":"Other visible source "+i)},job=await lens("Own Kubernetes production clusters"),calls=[];
+ const judge=systemOneJudge({mode:"fixture",model,evaluate:async req=>{calls.push(req);const o=answer(req);if(o.answers.joint0_0)o.answers.joint0_0.choice="absent";if(o.answers.joint0_1)o.answers.joint0_1.choice="d0b0";if(o.answers.final0){assert.deepEqual(req.state.blocks,r.blocks.map(b=>b.text));assert.ok(Object.hasOwn(req.questions.final0.criteria,"s1b31"));assert.equal(Object.hasOwn(req.questions.final0.criteria,"s1b0"),false);o.answers.final0.choice="s1b31";}return o;}});
+ const out=await reviewResume({revision:r,job},judge);assert.equal(out.criticalRequirementStatus,"unresolved");assert.equal(calls.length,3);assert.equal(planSystemOneReviewCalls({revision:r,job},model),3);assert.equal(out.match.dimensions.find(d=>d.id==="mandatory_requirements").evidence[0].blockId,"b31");
+});
+test("max 128×32 expanded negative candidates still bounded to eight exact full-context calls",async()=>{
+ const input=await largeInput(17),calls=[];assert.equal(planSystemOneReviewCalls(input,model),8);
+ const judge=systemOneJudge({mode:"fixture",model,evaluate:async req=>{calls.push(req);assert.ok(size(req)<=100000);let options=0;const o=answer(req);for(const [k,q] of Object.entries(req.questions)){const keys=Object.keys(q.criteria);options+=keys.length;assert.ok(keys.length<=255);if(k.startsWith("joint"))o.answers[k].choice=keys.filter(x=>/^d0b/.test(x)).at(-1);if(k.startsWith("final")){assert.deepEqual(req.state.blocks,input.revision.blocks.map(b=>b.text));assert.ok(!Object.hasOwn(q.criteria,"absent"));assert.ok(Object.hasOwn(q.criteria,"s1b127"));o.answers[k].choice="s1b127";}}assert.ok(options<=6000);return o;}});
+ const out=await reviewResume(input,judge);assert.equal(out.status,"complete");assert.equal(out.criticalRequirementStatus,"unresolved");assert.equal(calls.length,8);
+});
+test("independent negative verifier timeout is terminal and never retries",async t=>{
+ const r={...revision,blocks:fixtureBlocks(1,()=>"Kubernetes is listed as a learning goal; no production ownership is claimed.")},job=await lens("Own Kubernetes production clusters"),calls=[];let entered;const waiting=new Promise(resolve=>entered=resolve);t.mock.timers.enable({apis:["setTimeout"]});
+ const judge=systemOneJudge({mode:"fixture",model,evaluate:async req=>{calls.push(req);const o=answer(req);if(o.answers.joint0_0)o.answers.joint0_0.choice="d0b0";if(o.answers.final0){entered();return new Promise(()=>{});}return o;}});const pending=reviewResume({revision:r,job},judge);const rejected=assert.rejects(pending);await waiting;t.mock.timers.tick(15000);await rejected;assert.equal(calls.length,3);
+});
+for(const [label,criterion,blocks] of [
+ ["contradictory direct facts","Own Kubernetes production clusters",["I have never owned Kubernetes production clusters.","Owned Kubernetes production clusters for two teams."]],
+ ["project-specific total is not personal overall total","At least 3 years Java experience",["Total of 1 year of Java work on Project A; no other duration is specified.","Worked on other Java backend projects, duration unspecified."]],
+])test("full-source negative verification fails closed on "+label,async()=>{
+ const r={...revision,blocks:fixtureBlocks(blocks.length,i=>blocks[i])},job=await lens(criterion),diags=[];
+ const judge=systemOneJudge({mode:"fixture",model,onDiagnostic:d=>diags.push(d),evaluate:async req=>{const o=answer(req);if(o.answers.joint0_0)o.answers.joint0_0.choice="d0b0";if(o.answers.final0){assert.deepEqual(req.state.blocks,blocks);assert.match(req.state.negativeRules,/Conflicting or insufficient evidence/);assert.match(req.state.negativeRules,/not project-only duration/);o.answers.final0.choice="uncertain";}return o;}});await assert.rejects(reviewResume({revision:r,job},judge));assert.deepEqual(diags,[{stage:"match",code:"negative_unverified",itemIndex:0}]);
 });
