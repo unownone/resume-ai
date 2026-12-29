@@ -84,12 +84,23 @@ try {
             if (mismatch) return miss();
             return route.fulfill({ json: { code: "DIAGNOSTIC_OK" } });
           }
-          assert.equal(p, "/api/__review-calibration");
+          const reading = p === "/api/__review-calibration/preflight";
+          if (reading) assert.equal(req.postData(), null);
+          else assert.equal(p, "/api/__review-calibration");
           assert.equal(req.method(), "POST");
           assert.equal(req.headers().authorization, "Bearer fictional");
-          const body = req.postDataJSON();
+          const body = reading
+            ? { action: "preflight", runId }
+            : req.postDataJSON();
+          if (!reading) assert.equal(body.action, "run");
           requests.push(body);
           if (mismatch) return miss();
+          if (mode === "redirect")
+            return route.fulfill({
+              status: 302,
+              headers: { location: origin + "/fixture-login" },
+            });
+          if (mode === "lost") return route.abort();
           if (body.action === "run" && width === 1440)
             return route.fulfill({
               json: {
@@ -169,15 +180,24 @@ try {
         }
         assert.equal(probes, 3);
         assert.equal(requests.length, 2);
-        for (mode of ["expired", "denied", "spent", "ready"]) {
+        for (mode of [
+          "expired",
+          "redirect",
+          "denied",
+          "spent",
+          "lost",
+          "ready",
+        ]) {
           await button("Check approval").click();
           if (mode !== "ready") {
             const expected =
-              mode === "expired"
-                ? "200 EXPIRED"
-                : mode === "denied"
-                  ? "HTTP 403"
-                  : "200 NOT_READY";
+              mode === "lost" || mode === "redirect"
+                ? "NO_HTTP_RESPONSE"
+                : mode === "expired"
+                  ? "200 EXPIRED"
+                  : mode === "denied"
+                    ? "HTTP 403"
+                    : "200 NOT_READY";
             await page
               .getByText("Approval unavailable (" + expected + ")")
               .waitFor();
@@ -213,7 +233,7 @@ try {
           )
           .waitFor();
         assert.deepEqual(requests, [
-          ...Array(6).fill({ action: "preflight", runId }),
+          ...Array(8).fill({ action: "preflight", runId }),
           { action: "run", runId, confirm: "RUN_SYNTHETIC_PROMO_ONLY" },
         ]);
         assert.equal(await button("Check approval").isEnabled(), false);

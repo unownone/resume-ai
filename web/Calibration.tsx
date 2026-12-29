@@ -57,6 +57,12 @@ function failureNotice(error: unknown, run: boolean, diagnostic = false) {
     status && error instanceof Error ? status + " " + error.message : "";
   if (!run) {
     const label = diagnostic ? "Diagnostic failed" : "Approval unavailable";
+    if (
+      error instanceof Error &&
+      "operatorReadFailed" in error &&
+      error.operatorReadFailed === true
+    )
+      return label + " (NO_HTTP_RESPONSE).";
     const known =
       refusalCodes.has(code) ||
       code === "404 OPERATOR_UNAVAILABLE" ||
@@ -85,8 +91,10 @@ function failureNotice(error: unknown, run: boolean, diagnostic = false) {
 export default function Calibration({
   post,
   diagnose,
+  preflight,
 }: {
   diagnose: () => Promise<unknown>;
+  preflight: () => Promise<unknown>;
   post: (body: Record<string, unknown>) => Promise<unknown>;
 }) {
   const [deadline, setDeadline] = useState(0);
@@ -138,9 +146,7 @@ export default function Calibration({
     setNotice(run ? "Running synthetic cases…" : "Checking approval…");
     try {
       if (!run) {
-        const check = ready.safeParse(
-          await post({ action: "preflight", runId }),
-        );
+        const check = ready.safeParse(await preflight());
         if (!check.success)
           return setNotice("Approval unavailable (200 NOT_READY).");
         const result = check.data;

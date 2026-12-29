@@ -63,9 +63,9 @@ independent human calibration or proof of model quality.
    dev-token bypass also disabled. Only existing signed-in Firebase Google
    auth and matching operator digest may reach the route. Same origin POST,
    strict small JSON, no caller-controlled resume, model, endpoint or key.
-5. Through the existing authenticated staging session, POST only
-   `{"action":"preflight","runId":"resume-ai-jev-calibration-2026-12-28-v1"}`
-   to `/api/__review-calibration`. Verify keyPresent and appAllowanceReady are true, run ready,
+5. Choose **Check approval** in the authenticated staging session. It sends
+   a bodyless POST to `/api/__review-calibration/preflight`. The server
+   derives the fixed run ID and never parses a caller action. Verify keyPresent and appAllowanceReady are true, run ready,
    correct model, deadline, eight calls/512k maximum, $0.021504 standard
    upper estimate. This is read-only and does not contact TypeSafe.
 6. Only after separate root/operator approval to use the promotional
@@ -128,8 +128,8 @@ request status, provider connectivity, billing eligibility or approval.
 Record only the status code and time. Stop on any unexpected result.
 
 Compare the two read-only results on the same page. **Check route only**
-uses an explicit empty POST. **Check approval** sends the fixed JSON
-preflight POST. Both use the same origin, Firebase session and no redirects
+and **Check approval** send empty POSTs to separate read-only paths.
+Both use the same origin, Firebase session and no redirects
 or automatic retries. The Firebase configuration request alone uses GET.
 
 - `200 DIAGNOSTIC_OK` with `200 EXPIRED` is expected for an otherwise
@@ -138,6 +138,9 @@ or automatic retries. The Firebase configuration request alone uses GET.
   match. All mismatches are deliberately indistinguishable.
 - A plain HTTP 404 or `404 NOT_FOUND` does not prove operator lookup ran.
   Check the active preview build and configuration without changing them.
+- `NO_HTTP_RESPONSE` means the browser fetch rejected, including a blocked
+  redirect or connection loss. It does not identify which occurred. Never
+  follow an unexpected redirect or retry a run.
 - `401 AUTH_REQUIRED` means the Worker could not authenticate the session.
 
 These checks never authorize another run. Do not reset a prior approval.

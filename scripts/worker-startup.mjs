@@ -32,7 +32,12 @@ const page = "/__review-calibration";
 const mf = await start({ FIREBASE_PROJECT: "synthetic-preview" });
 try {
   await mf.ready;
-  for (const path of [page, "/api" + page, "/api" + page + "/diagnostic"]) {
+  for (const path of [
+    page,
+    "/api" + page,
+    "/api" + page + "/diagnostic",
+    "/api" + page + "/preflight",
+  ]) {
     assert.equal((await mf.dispatchFetch(host + path)).status, 404);
   }
   for (const path of [
@@ -93,7 +98,12 @@ const staging = await start(
   },
 );
 try {
-  for (const path of [page, "/api" + page, "/api" + page + "/diagnostic"]) {
+  for (const path of [
+    page,
+    "/api" + page,
+    "/api" + page + "/diagnostic",
+    "/api" + page + "/preflight",
+  ]) {
     assert.equal(
       (await staging.dispatchFetch("https://resumes.ikr.one" + path)).status,
       404,
@@ -103,8 +113,8 @@ try {
   assert.equal(shell.status, 200);
   assert.match(shell.headers.get("cache-control"), /no-store/);
   assert.equal(await shell.text(), "Synthetic shell");
-  const probe = (overrides = {}) =>
-    staging.dispatchFetch(host + "/api" + page + "/diagnostic", {
+  const read = (path, overrides = {}) =>
+    staging.dispatchFetch(host + "/api" + page + path, {
       method: "POST",
       headers: {
         Origin: host,
@@ -113,24 +123,28 @@ try {
       },
       ...overrides,
     });
+  const probe = (options) => read("/diagnostic", options);
+  const approval = (options) => read("/preflight", options);
   const db = await staging.getD1Database("DB");
   const schemaCount = () =>
     db.prepare("SELECT COUNT(*) AS n FROM sqlite_master").first("n");
   const initial = await schemaCount();
-  assert.equal((await probe({ method: "GET" })).status, 405);
-  assert.equal((await probe({ headers: { Origin: host } })).status, 401);
-  assert.equal(
-    (
-      await probe({
-        headers: {
-          Origin: "https://other.invalid",
-          Authorization: "Bearer " + token,
-        },
-      })
-    ).status,
-    403,
-  );
-  assert.equal((await probe()).status, 503);
+  for (const checkRead of [probe, approval]) {
+    assert.equal((await checkRead({ method: "GET" })).status, 405);
+    assert.equal((await checkRead({ headers: { Origin: host } })).status, 401);
+    assert.equal(
+      (
+        await checkRead({
+          headers: {
+            Origin: "https://other.invalid",
+            Authorization: "Bearer " + token,
+          },
+        })
+      ).status,
+      403,
+    );
+    assert.equal((await checkRead()).status, 503);
+  }
   assert.equal(await schemaCount(), initial);
   const denied = await staging.dispatchFetch(host + "/api" + page, {
     method: "POST",
@@ -174,6 +188,7 @@ try {
   const compareMiss = async () => {
     for (const res of [
       await probe(),
+      await approval(),
       await send({ action: "preflight", runId }),
     ]) {
       assert.equal(res.status, 404);
@@ -197,7 +212,23 @@ try {
   assert.deepEqual(await (await probe()).json(), { code: "DIAGNOSTIC_OK" });
   const expired = await send({ action: "preflight", runId });
   assert.equal(expired.status, 200);
-  assert.equal((await expired.json()).expiresAt, 1);
+  const original = await expired.json();
+  assert.equal(original.expiresAt, 1);
+  const empty = await approval();
+  assert.equal(empty.status, 200);
+  assert.deepEqual(await empty.json(), original);
+  assert.equal(
+    await db
+      .prepare("SELECT COUNT(*) AS n FROM review_provider_allowances")
+      .first("n"),
+    0,
+  );
+  assert.equal(
+    await db
+      .prepare("SELECT expires_at FROM review_calibration_runs")
+      .first("expires_at"),
+    1,
+  );
   assert.equal(calls, 0);
   await db
     .prepare("UPDATE review_calibration_runs SET expires_at=?")
@@ -205,11 +236,14 @@ try {
     .run();
   const check = await send({ action: "preflight", runId });
   assert.equal(check.status, 200);
-  assert.equal((await check.json()).appAllowanceReady, true);
+  const approved = await check.json();
+  assert.equal(approved.appAllowanceReady, true);
+  assert.deepEqual(await (await approval()).json(), approved);
   assert.equal(calls, 0);
   const body = { action: "run", runId, confirm: "RUN_SYNTHETIC_PROMO_ONLY" };
   for (const input of ["{", JSON.stringify(body), "x".repeat(2048)])
-    assert.equal((await probe({ body: input })).status, 400);
+    for (const checkRead of [probe, approval])
+      assert.equal((await checkRead({ body: input })).status, 400);
   assert.equal(calls, 0);
   const response = await send(body);
   const report = await response.json();

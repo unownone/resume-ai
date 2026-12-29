@@ -157,6 +157,36 @@ async function runFixedCalibration(db:WorkerDatabase, key:string, signal:AbortSi
     ...(failure&&{failure}),independentHumanCalibration:false};
 }
 
+async function readCalibration(env:CalibrationEnv,uid:string) {
+    const operator=await calibrationOperatorDigest(uid);
+    const row=await env.DB.prepare(`SELECT state,expires_at,report_json FROM review_calibration_runs
+      WHERE id=? AND operator_digest=? AND binding_id=?`).bind(CALIBRATION_RUN_ID,operator,STAGING_D1_BINDING_ID).first<CalibrationRow>();
+    if(!row)return null;
+    // Read-only proof that the actual isolated D1 has the allowance table
+    // and no previous reservation for this immutable run. Do not expose
+    // other budget rows or their state. An absent table fails closed.
+    const budget=await env.DB.prepare("SELECT max_calls,max_tokens,reserved_calls,reserved_tokens FROM review_provider_allowances WHERE id=?")
+      .bind(CALIBRATION_ALLOWANCE.id).first<{max_calls:number;max_tokens:number;reserved_calls:number;reserved_tokens:number}>();
+    const appAllowanceReady=!budget||(budget.max_calls===CALIBRATION_ALLOWANCE.maxCalls&&
+      budget.max_tokens===CALIBRATION_ALLOWANCE.maxInputTokens&&budget.reserved_calls===0&&budget.reserved_tokens===0);
+    return {row,operator,appAllowanceReady};
+}
+
+// Called only after staging gates and verified Firebase auth. No request
+// body, caller-controlled action, reservation, or transport in this path.
+export async function calibrationPreflight(env:CalibrationEnv,uid:string) {
+  if(env.FIREBASE_PROJECT!==STAGING_FIREBASE_PROJECT||env.REVIEW_CALIBRATION_RUN_ID!==CALIBRATION_RUN_ID||
+     env.REVIEW_CALIBRATION_BINDING_ID!==STAGING_D1_BINDING_ID) return response({error:"NOT_FOUND"},404);
+  if(!uid)return response({error:"AUTH_REQUIRED"},401);
+  const checked=await readCalibration(env,uid);
+  if(!checked)return response({error:"OPERATOR_UNAVAILABLE"},404);
+  const {row,appAllowanceReady}=checked;
+  return response({runId:CALIBRATION_RUN_ID,model:HOSTED_REVIEW_MODEL,appAllowanceReady,
+      keyPresent:Boolean(env.TYPESAFE_API_KEY?.trim()),state:row.state,expiresAt:row.expires_at,
+      maxCalls:CALIBRATION_ALLOWANCE.maxCalls,maxReservedInputTokens:CALIBRATION_ALLOWANCE.maxInputTokens,
+      standardMaxUsdMicros:STANDARD_MAX_USD_MICROS,...(row.report_json&&{report:JSON.parse(row.report_json)})});
+}
+
 // Must be called with UID supplied by existing verified Firebase owner auth.
 // The D1 row is a one-shot operator authorization provisioned ONLY on preview
 // after explicit approval; not a secret or browser activation flag.
@@ -175,22 +205,11 @@ export async function calibrationOperator(req:Request,env:CalibrationEnv,uid:str
       text+=decoder.decode(part.value,{stream:true});}text+=decoder.decode();}
     finally {await reader.cancel().catch(()=>{});reader.releaseLock();}
     const args=action.parse(JSON.parse(text));
-    const operator=await calibrationOperatorDigest(uid);
+    if(args.action==="preflight") return await calibrationPreflight(env,uid);
     const now=Date.now();
-    const row=await env.DB.prepare(`SELECT state,expires_at,report_json FROM review_calibration_runs
-      WHERE id=? AND operator_digest=? AND binding_id=?`).bind(CALIBRATION_RUN_ID,operator,STAGING_D1_BINDING_ID).first<CalibrationRow>();
-    if(!row)return response({error:args.action==="preflight"?"OPERATOR_UNAVAILABLE":"NOT_FOUND"},404);
-    // Read-only proof that the actual isolated D1 has the allowance table
-    // and no previous reservation for this immutable run. Do not expose
-    // other budget rows or their state. An absent table fails closed.
-    const budget=await env.DB.prepare("SELECT max_calls,max_tokens,reserved_calls,reserved_tokens FROM review_provider_allowances WHERE id=?")
-      .bind(CALIBRATION_ALLOWANCE.id).first<{max_calls:number;max_tokens:number;reserved_calls:number;reserved_tokens:number}>();
-    const appAllowanceReady=!budget||(budget.max_calls===CALIBRATION_ALLOWANCE.maxCalls&&
-      budget.max_tokens===CALIBRATION_ALLOWANCE.maxInputTokens&&budget.reserved_calls===0&&budget.reserved_tokens===0);
-    if(args.action==="preflight") return response({runId:CALIBRATION_RUN_ID,model:HOSTED_REVIEW_MODEL,appAllowanceReady,
-      keyPresent:Boolean(env.TYPESAFE_API_KEY?.trim()),state:row.state,expiresAt:row.expires_at,
-      maxCalls:CALIBRATION_ALLOWANCE.maxCalls,maxReservedInputTokens:CALIBRATION_ALLOWANCE.maxInputTokens,
-      standardMaxUsdMicros:STANDARD_MAX_USD_MICROS,...(row.report_json&&{report:JSON.parse(row.report_json)})});
+    const checked=await readCalibration(env,uid);
+    if(!checked)return response({error:"NOT_FOUND"},404);
+    const {row,operator}=checked;
     if(!env.TYPESAFE_API_KEY?.trim()||row.expires_at<=now||row.expires_at>now+APPROVAL_WINDOW_MS)
       return response({error:"CALIBRATION_NOT_AUTHORIZED"},403);
     // Atomic one-shot claim AND first full-context reservation in one D1

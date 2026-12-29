@@ -17,7 +17,7 @@ import { hostedReviewRoute, hostedGuestReviewRoute, hostedReviewAvailable } from
 import { reviewMcpTools, hasReviewScope, invokeReviewMcp } from "./review-mcp.ts";
 import { reviewFeedbackRoute } from "./review-feedback.ts";
 import { localReviewRoute } from "./review-local-results.ts";
-import { calibrationOperator, calibrationOperatorDigest, CALIBRATION_RUN_ID, STAGING_D1_BINDING_ID } from "./review-calibration.ts";
+import { calibrationPreflight, calibrationOperator, calibrationOperatorDigest, CALIBRATION_RUN_ID, STAGING_D1_BINDING_ID } from "./review-calibration.ts";
 import { publicRevisionGuard, publicRevisionMatches } from "../web/routes.ts";
 import type { ResumeDatabase, WorkerEnvironment, WorkerDatabase } from "./contracts.ts";
 
@@ -50,9 +50,10 @@ async function identify(req: Request, project: string | undefined, local: boolea
   } catch {}
 }
 // Dedicated bodyless route. No operator action parser, schema setup, claim or provider transport.
-export async function calibrationDiagnostic(req: Request, env: WorkerEnvironment<WorkerDatabase>) {
+export async function calibrationReadOnly(req: Request, env: WorkerEnvironment<WorkerDatabase>) {
   const url = new URL(req.url);
-  if (url.pathname !== "/api/__review-calibration/diagnostic" || !calibrationPreview(url, env))
+  const preflight = url.pathname === "/api/__review-calibration/preflight";
+  if ((!preflight && url.pathname !== "/api/__review-calibration/diagnostic") || !calibrationPreview(url, env))
     return json({ error: "NOT_FOUND" }, 404);
   if (req.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
   if (req.headers.get("Origin") !== url.origin) return json({ error: "INVALID_ORIGIN" }, 403);
@@ -71,13 +72,14 @@ export async function calibrationDiagnostic(req: Request, env: WorkerEnvironment
   const account = await identify(req, env.FIREBASE_PROJECT, false);
   if (!account) return json({ error: "AUTH_REQUIRED" }, 401);
   try {
+    if (preflight) return await calibrationPreflight(env, account.uid);
     const digest = await calibrationOperatorDigest(account.uid);
     // A prior operator record identifies the caller even after expiry. It grants no authority to run.
     const row = await env.DB.prepare("SELECT 1 AS ok FROM review_calibration_runs WHERE id=? AND operator_digest=? AND binding_id=?")
       .bind(CALIBRATION_RUN_ID, digest, STAGING_D1_BINDING_ID).first<{ok: number}>();
     if (row?.ok !== 1) return json({ error: "OPERATOR_UNAVAILABLE" }, 404);
   } catch {
-    return json({ error: "DIAGNOSTIC_READ_FAILED" }, 503);
+    return json({ error: preflight ? "CALIBRATION_CHECK_UNAVAILABLE" : "DIAGNOSTIC_READ_FAILED" }, 503);
   }
   try {
     if (checkJevRequestConstruction()) return json({ code: "DIAGNOSTIC_OK" });

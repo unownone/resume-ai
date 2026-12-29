@@ -67,6 +67,14 @@ async function api(path: string, body?: Record<string, unknown> | null, method =
     if (!dev && !account) throw Error("Please sign in again.");
     headers.set("Authorization", "Bearer " + (dev ? "dev" : await account?.getIdToken(force)));
     if (!dev && session !== account) throw Error("Account changed; please try again.");
+    if (operator && body === null && method === "POST") {
+      // Only the two bodyless operator reads. No redirect, retry, or JSON fallback.
+      try {
+        return await fetch(path, { method, headers, redirect: "error", mode: "same-origin" });
+      } catch {
+        throw Object.assign(new Error("No HTTP response"), { operatorReadFailed: true });
+      }
+    }
     return fetch(path, { method, headers, ...(operator ? { redirect: "error" as const } : {}), body: body && JSON.stringify(body) });
   }
   let response = await request();
@@ -433,6 +441,9 @@ function Root() {
     <Calibration key={user.uid} diagnose={() => {
       if (session?.uid !== user.uid) throw Error("Account changed");
       return api("/api/__review-calibration/diagnostic", null, "POST");
+    }} preflight={() => {
+      if (session?.uid !== user.uid) throw Error("Account changed");
+      return api("/api/__review-calibration/preflight", null, "POST");
     }} post={body => {
       if (session?.uid !== user.uid) throw Error("Account changed");
       return api("/api/__review-calibration", body);
