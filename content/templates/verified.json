@@ -734,6 +734,84 @@
           }
         }
       }
+    },
+    "modern-product-designer": {
+      "candidateSha256": "36856555d2b235e845bcde6fc6ccb12897e78201597450c477ca138a93c9c6bc",
+      "preview": [
+        {
+          "url": "/template-assets/modern-product-designer/3d9cf9259ecfea302549502dc098c6c4af86e4c5ede24b7af8ccb050438e83df-modern-product-designer-page-1.png",
+          "sha256": "3d9cf9259ecfea302549502dc098c6c4af86e4c5ede24b7af8ccb050438e83df",
+          "bytes": 118651,
+          "width": 794,
+          "height": 1123
+        }
+      ],
+      "variants": {
+        "pdf": {
+          "url": "/template-assets/modern-product-designer/644ea86bb7203a3fce95dc107c3cac0823a4f538bef0497a6d51787f5f50b3a1-modern-product-designer.pdf",
+          "sha256": "644ea86bb7203a3fce95dc107c3cac0823a4f538bef0497a6d51787f5f50b3a1",
+          "bytes": 16957,
+          "mime": "application/pdf",
+          "filename": "modern-product-designer.pdf",
+          "pageCount": 1,
+          "visual": {
+            "live": 5.479654846791721,
+            "printed": 0
+          }
+        }
+      }
+    },
+    "ivy-graduate-researcher": {
+      "candidateSha256": "009746f870b4514b906d3e76898170c7bab99fdd286c550004035f7fe46ab24a",
+      "preview": [
+        {
+          "url": "/template-assets/ivy-graduate-researcher/48a522b5a1ea245a75695aadb7f4d2829af33455d5dda6d1e7ab86b5f8b34b03-ivy-graduate-researcher-page-1.png",
+          "sha256": "48a522b5a1ea245a75695aadb7f4d2829af33455d5dda6d1e7ab86b5f8b34b03",
+          "bytes": 150087,
+          "width": 794,
+          "height": 1123
+        }
+      ],
+      "variants": {
+        "pdf": {
+          "url": "/template-assets/ivy-graduate-researcher/64c6891422afb6ff1045f1b72d773590dfb5542d5a0a390167970cb7756a60e2-ivy-graduate-researcher.pdf",
+          "sha256": "64c6891422afb6ff1045f1b72d773590dfb5542d5a0a390167970cb7756a60e2",
+          "bytes": 20480,
+          "mime": "application/pdf",
+          "filename": "ivy-graduate-researcher.pdf",
+          "pageCount": 1,
+          "visual": {
+            "live": 7.854097180321691,
+            "printed": 0
+          }
+        }
+      }
+    },
+    "creative-marketing-specialist": {
+      "candidateSha256": "6b4eb8ff437735a69eacb41ad3d6bc5b4c7392188a51bc3364d177fb4e77775f",
+      "preview": [
+        {
+          "url": "/template-assets/creative-marketing-specialist/ffb8d05c530a74153e4ef42112c0a88e51874b7a3b6110dcc1f0442501880093-creative-marketing-specialist-page-1.png",
+          "sha256": "ffb8d05c530a74153e4ef42112c0a88e51874b7a3b6110dcc1f0442501880093",
+          "bytes": 151809,
+          "width": 794,
+          "height": 1123
+        }
+      ],
+      "variants": {
+        "pdf": {
+          "url": "/template-assets/creative-marketing-specialist/8997cf93def6b074bd268b330b0578af566f6c3b13fd03e24db43c20213a630e-creative-marketing-specialist.pdf",
+          "sha256": "8997cf93def6b074bd268b330b0578af566f6c3b13fd03e24db43c20213a630e",
+          "bytes": 18182,
+          "mime": "application/pdf",
+          "filename": "creative-marketing-specialist.pdf",
+          "pageCount": 1,
+          "visual": {
+            "live": 7.489384991173786,
+            "printed": 0
+          }
+        }
+      }
     }
   }
 }

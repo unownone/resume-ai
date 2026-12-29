@@ -4,8 +4,9 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { layoutPresets } from "./index.ts";
 import { presets } from "../../server/seed.ts";
-import { publishedTemplates } from "./published-catalog.ts";
-import { editorPresetFamilies, editorPresetHref, filterEditorPresetFamilies } from "./editor-presets.ts";
+import {publicTemplateExamples} from "./public-catalog.ts";
+import { publishedTemplates, type PublishedTemplate } from "./published-catalog.ts";
+import { editorPresetFamilies, editorPresetHref, filterEditorPresetFamilies, filterVerifiedDownloads } from "./editor-presets.ts";
 const published=publishedTemplates(),families=editorPresetFamilies(published);
 test("all actual built-ins appear exactly once inside 25 structural editor families",()=>{
   assert.equal(families.length,25);
@@ -34,7 +35,7 @@ test("only verified download families have manifest previews; editor-only assets
     assert.equal(file.readUInt32BE(16),f.preview.width);
     assert.equal(file.readUInt32BE(20),f.preview.height);
   }
-  assert.equal(filterEditorPresetFamilies(families,"",[],true).length,published.length);
+  assert.equal(filterEditorPresetFamilies(families,"",[],true).length,published.filter(p=>!p.exampleOf).length);
 });
 test("search searches actual variant names and IDs, filters combine, no hidden unverified downloads",()=>{
   assert(filterEditorPresetFamilies(families,"Senior Web Developer",[]).some(f=>f.variants.some(v=>v.id==="preset-senior-web-developer")));
@@ -52,4 +53,20 @@ test("search searches actual variant names and IDs, filters combine, no hidden u
   assert(matches.length>0);
   assert(matches.every(f=>f.stages.includes("Student")&&f.types.includes("Academic")&&f.layout==="One column"));
   assert.deepEqual(filterEditorPresetFamilies(families,"unmatched unlikely",[]),[]);
+});
+
+test("role example collection is separate from design families and combines search, facets and verified-only scope",()=>{
+ const source=publicTemplateExamples.find(t=>t.slug==="compact-backend-engineer")!;
+ const variants=published[0].variants;
+ const synthetic={...source,candidateSha256:published[0].candidateSha256,preview:published[0].preview,variants} satisfies PublishedTemplate;
+ // Model a verified example independently of which artifacts a release offers.
+ const inventory=[...published.filter(t=>!t.exampleOf),synthetic];
+ const baseFamilies=editorPresetFamilies(inventory);
+ assert.equal(baseFamilies.length,25);
+ assert.equal(baseFamilies.flatMap(f=>f.variants).length,127);
+ assert.deepEqual(filterVerifiedDownloads(inventory,baseFamilies,"backend engineer",["Technology","Experienced"],"examples").map(p=>p.slug),[source.slug]);
+ assert.equal(filterVerifiedDownloads(inventory,baseFamilies,"backend engineer",["Student"],"examples").length,0);
+ assert(!filterVerifiedDownloads(inventory,baseFamilies,"",[],"styles").some(p=>p.exampleOf));
+ assert.equal(filterVerifiedDownloads(inventory,baseFamilies,"",[],"all").length,26);
+ assert.equal(filterVerifiedDownloads(inventory.filter(p=>p.slug!==source.slug),baseFamilies,"",[],"examples").length,0);
 });

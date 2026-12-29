@@ -58,8 +58,8 @@ html.tpl-root{min-height:100%;color-scheme:light;scrollbar-gutter:stable;backgro
 .tpl-variant-count{position:absolute;right:6px;bottom:4px;background:var(--background);border:1px solid var(--border);border-radius:var(--radius);padding:2px 5px;font-size:10px;color:var(--muted-foreground)}
 .destiny .tpl-explore .tpl-card-body{display:flex;flex-direction:column;gap:7px;min-width:0;flex:1;padding:12px 12px 0}
 .tpl-card-heading{display:flex;align-items:flex-start;gap:5px;justify-content:space-between;min-width:0}
-.destiny .tpl-explore .tpl-card-heading :is(h2,.tpl-card-preset-heading){font-family:inherit;font-size:16px;font-weight:650;margin:0;line-height:1.25;letter-spacing:-.025em;min-width:0}
-.destiny .tpl-explore .tpl-card-main:hover :is(h2,.tpl-card-preset-heading){text-decoration:underline;text-decoration-color:var(--primary);text-underline-offset:3px}
+.destiny .tpl-explore .tpl-card-heading :is(h2,h3,.tpl-card-preset-heading){font-family:inherit;font-size:16px;font-weight:650;margin:0;line-height:1.25;letter-spacing:-.025em;min-width:0}
+.destiny .tpl-explore .tpl-card-main:hover :is(h2,h3,.tpl-card-preset-heading){text-decoration:underline;text-decoration-color:var(--primary);text-underline-offset:3px}
 .tpl-format-chips{display:flex;align-items:center;gap:3px;flex:none}
 .destiny .tpl-explore .tpl-format-chips [data-slot=badge]{border-color:var(--border);font-size:9px;line-height:1;padding:3px 4px;box-shadow:none!important}
 .tpl-card-description{display:block;margin:0;color:var(--muted-foreground);font-size:12px;line-height:1.45;min-height:35px}
@@ -100,7 +100,7 @@ html.tpl-root{min-height:100%;color-scheme:light;scrollbar-gutter:stable;backgro
  .destiny .tpl-explore .tpl-preview-link{height:100%;min-height:184px;padding:9px 6px}
  .destiny .tpl-explore .tpl-thumbnail{width:min(116.66px,100%);height:auto;max-width:100%;max-height:165px}
  .destiny .tpl-explore .tpl-card-body{padding:11px 9px 49px;gap:6px}
- .destiny .tpl-explore .tpl-card-heading :is(h2,.tpl-card-preset-heading){font-size:14px}
+ .destiny .tpl-explore .tpl-card-heading :is(h2,h3,.tpl-card-preset-heading){font-size:14px}
  .tpl-card-description{font-size:11.5px;min-height:0}
  .destiny .tpl-explore .tpl-tags{gap:3px}.destiny .tpl-explore .tpl-tags [data-slot=badge]{font-size:9px;padding:2px 4px}
  .tpl-use-row{position:absolute;bottom:0;right:4px;padding:0 3px 2px;min-height:44px}
@@ -112,8 +112,18 @@ html.tpl-root{min-height:100%;color-scheme:light;scrollbar-gutter:stable;backgro
  .destiny .tpl-explore .tpl-card .tpl-card-main{grid-template-columns:40% 60%}
  .destiny .tpl-explore .tpl-preview-link{padding-inline:2px}
  .destiny .tpl-explore .tpl-thumbnail{width:min(106.76px,100%);height:auto;max-height:151px}
- .destiny .tpl-explore .tpl-card-heading :is(h2,.tpl-card-preset-heading){font-size:13px}
+ .destiny .tpl-explore .tpl-card-heading :is(h2,h3,.tpl-card-preset-heading){font-size:13px}
  .tpl-format-chips{max-width:52px}
  .tpl-explore .tpl-mode-switch [data-slot=button]{font-size:11px}
 }
 @media(prefers-reduced-motion:reduce){.destiny .tpl-explore :is(.tpl-card,.tpl-thumbnail,.tpl-card-main,.tpl-use-template){transition:none!important}}
+
+/* Role examples are a separate browseable collection, not additional design families.
+ * The original card geometry, quiet borders, preview size and actions stay intact. */
+.tpl-explore .tpl-example-switch{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.tpl-explore .tpl-example-switch [data-slot=button]{font-size:12px;min-height:36px;box-shadow:none}
+.tpl-explore .tpl-group-label{grid-column:1/-1;font-size:15px;font-weight:650;letter-spacing:-.015em;margin:4px 0 0;color:var(--foreground)}
+.tpl-explore .tpl-group-label:not(:first-child){margin-top:14px}
+@media(max-width:650px){.tpl-explore .tpl-example-switch{gap:4px}.tpl-explore .tpl-example-switch [data-slot=button]{min-height:44px;padding-inline:9px}.tpl-explore .tpl-count{white-space:normal}.tpl-explore .tpl-group-label{font-size:14px}}
+
+.tpl-detail-info .tpl-example-origin{display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:12px;margin-top:10px}.tpl-example-origin a{color:var(--primary);text-underline-offset:3px}

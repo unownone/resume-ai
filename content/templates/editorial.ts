@@ -201,8 +201,56 @@ export const templateEditorial:Record<string,Editorial>={
   rationale:"The side area makes room for an optional portrait while keeping the experience narrative in its own column. The fictional sample uses written accomplishments, not visual identity as evidence.",
   steps:["Check application instructions and omit the portrait if it is not appropriate.","Keep the side column for brief qualifications and contact details.","Use the main area to describe real service improvements and responsibilities."],
   caution:"Do not include a portrait simply because the template supports it. Many hiring processes prefer a no-photo resume, and a single-column alternative may parse more predictably."
+ },
+ "modern-product-designer":{
+  title:"Product Designer Resume Example | Resume AI",
+  description:"A fictional five-year product designer resume showing B2B research, accessibility and design-system delivery. Preview the Modern layout and download free.",
+  when:"This fictional Mid-career product designer example is useful if your work spans research and interaction design, and you need to demonstrate decisions alongside finished screens.",
+  rationale:"The Modern two-column layout separates practical methods from project outcomes. Morgan's sample describes reducing subscription steps from seven to four, documenting component states and using participant feedback to prioritize navigation issues.",
+  steps:["Name a product problem, your own role and the design constraints that shaped the outcome.","Include a meaningful usability or delivery observation with enough context for a reviewer to understand it.","Use your own portfolio link and explain how you supported implementation and accessibility."],
+  caution:"The numbers and participants in this example are fictional. Replace them with your own defensible evidence; if the employer requests a plain document, choose a simpler single-column layout."
+ },
+ "compact-backend-engineer":{
+  title:"Backend Engineer Resume Example | Resume AI",
+  description:"A fictional eight-year backend engineer resume with distributed services, invoice reliability and skills. Explore Compact and download free.",
+  when:"Consider this example when you have several backend roles and need to distinguish system ownership, performance work and operational reliability from a long inventory of technologies.",
+  rationale:"Compact groups technical skills alongside the primary work record. Maya's fictional bullets explain idempotent invoice reconciliation, P95 latency, Kafka replay and a tested rollback drill instead of listing technology names alone.",
+  steps:["Describe the service boundaries you owned and identify the reliability or data problem you solved.","Use actual latency, throughput or incident evidence with an appropriate baseline and workload.","Group technologies by category and keep supporting project details relevant to the target position."],
+  caution:"Dense two-column layouts may be unsuitable for some application portals. Check reading order and avoid copying the illustrative workload or results; use a simpler style when needed."
+ },
+ "classic-finance-manager":{
+  title:"Finance Manager Resume Example | Resume AI",
+  description:"A fictional decade-long finance manager resume with planning, reporting and controls initiatives. Explore the Classic multi-page sample and download free.",
+  when:"This example is for experienced finance professionals with several positions and specific initiatives to explain, especially where forecasts, controls and stakeholder responsibilities matter.",
+  rationale:"Classic uses a single conventional reading column. Taylor's sample separates day-to-day finance roles from a forecast-governance refresh and a controls evidence tracker, leaving room to explain assumptions and review responsibilities.",
+  steps:["Lead with the financial processes and reporting scope you genuinely owned.","Distinguish recurring responsibilities from a specific planning or controls improvement.","Keep forecast assumptions, review authority and material outcomes close to the initiative they describe."],
+  caution:"A longer resume should earn its space through relevant evidence, not repeated duties. Never include confidential financial numbers or imply authority you did not have."
+ },
+ "ivy-graduate-researcher":{
+  title:"Graduate Researcher Resume Example | Resume AI",
+  description:"A fictional graduate economics researcher resume with capstone, data methods and peer mentoring. Explore Ivy League and download free.",
+  when:"This example suits students or early-career researchers who have substantial academic work and want to explain methods and findings without substituting coursework for employment.",
+  rationale:"Ivy League places education and research work prominently in a traditional one-column hierarchy. Its fictional capstone describes cleaning household expenditure data, comparing regression specifications and discussing uncertainty with a faculty panel.",
+  steps:["State the research question and distinguish your own contribution from a group assignment.","Describe methods, dataset assumptions and limitations rather than presenting correlation as causation.","List relevant coursework or mentoring only where it provides evidence for the application."],
+  caution:"This is a fictional graduate resume, not an academic publication record. Replace the dataset and findings with your own; a research CV may need citations and different sections."
+ },
+ "creative-marketing-specialist":{
+  title:"Marketing Specialist Resume Example | Resume AI",
+  description:"A fictional four-year marketing specialist resume with campaign planning, messaging tests and lifecycle work. Explore Creative and download free.",
+  when:"Use this fictional role example when creative execution, campaign coordination and measurement all matter to your application and your portfolio can support the written account.",
+  rationale:"Creative separates supporting skills from an experience narrative. Drew's sample describes a cross-channel launch, a controlled headline test and an onboarding email sequence, showing purpose as well as channels.",
+  steps:["Name the campaign objective and the channels you personally coordinated or created.","Connect a test or content decision to a meaningful outcome with the baseline and conditions.","Link to permitted campaign work and distinguish reach from qualified leads or user actions."],
+  caution:"Keep campaign figures truthful and comparable; no percentage from this fictional example is evidence of your performance. Choose a neutral style for portals that struggle with visual columns."
+ },
+ "executive-operations-leader":{
+  title:"Operations Director Resume Example | Resume AI",
+  description:"A fictional thirteen-year operations leader resume with regional delivery, workforce planning and governance. Explore Executive and download free.",
+  when:"This example helps an experienced operations leader explain progression, team scope and accountable cross-functional changes, rather than relying on broad leadership adjectives.",
+  rationale:"Executive uses a restrained primary reading column with clear leadership chronology. Avery's fictional sample separates service delivery roles from transformation initiatives such as regional readiness, operating review rhythms and process standardization.",
+  steps:["Identify the teams, regions and service commitments that were genuinely in your remit.","Explain your decision authority, operational measures and trade-offs with finance or product partners.","Separate major transformation initiatives from routine delivery and describe the evidence of sustained change."],
+  caution:"A senior title or large team size is not a score. Replace fictional numbers and regions with your actual remit, and avoid claiming ownership of outcomes delivered by others."
  }
 };
-export function relatedTemplateSlugs<T extends {slug:string;types:readonly string[];stages:readonly string[];layout:string;style:string}>(current:T,all:readonly T[]):string[]{
- return all.filter(t=>t.slug!==current.slug).map(t=>({slug:t.slug,score:3*t.types.filter(v=>current.types.includes(v)).length+2*t.stages.filter(v=>current.stages.includes(v)).length+(t.layout===current.layout?1:0)+(t.style===current.style?1:0)})).filter(t=>t.score>0).sort((a,b)=>b.score-a.score||a.slug.localeCompare(b.slug)).slice(0,3).map(t=>t.slug);
+export function relatedTemplateSlugs<T extends {slug:string;types:readonly string[];stages:readonly string[];layout:string;style:string;exampleOf?:string}>(current:T,all:readonly T[]):string[]{
+ return all.filter(t=>t.slug!==current.slug).map(t=>({slug:t.slug,score:(t.slug===current.exampleOf||t.exampleOf===current.slug?100:0)+3*t.types.filter(v=>current.types.includes(v)).length+2*t.stages.filter(v=>current.stages.includes(v)).length+(t.layout===current.layout?1:0)+(t.style===current.style?1:0)})).filter(t=>t.score>0).sort((a,b)=>b.score-a.score||a.slug.localeCompare(b.slug)).slice(0,3).map(t=>t.slug);
 }

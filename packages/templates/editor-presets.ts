@@ -1,6 +1,6 @@
 import { layouts } from "./index.ts";
 import { presets } from "../../server/seed.ts";
-import { publicTemplateCandidates, templateFacets, type PublicTemplateCandidate } from "./public-catalog.ts";
+import { publicTemplateStyles, filterPublicTemplates, templateFacets, type PublicTemplateCandidate } from "./public-catalog.ts";
 import type { PublishedTemplate } from "./published-catalog.ts";
 import editorPreviewAssets from "./editor-preview-assets.json" with { type: "json" };
 
@@ -19,7 +19,7 @@ type EditorPreview = EditorPresetFamily["preview"];
 const editorOnly = editorPreviewAssets as Record<string,EditorPreview>;
 export function editorPresetFamilies(published: readonly PublishedTemplate[]): EditorPresetFamily[] {
   const bySlug=new Map(published.map(t=>[t.slug,t]));
-  return publicTemplateCandidates.map(c=>{
+  return publicTemplateStyles.map(c=>{
     const layout=c.design.layout;
     if(!layout||!layouts[layout])throw Error("Unknown editor preset family "+c.slug);
     const family=layouts[layout].family;
@@ -48,4 +48,14 @@ export function filterEditorPresetFamilies(items:readonly EditorPresetFamily[],q
         const vals=Array.isArray(t[f.key])?t[f.key]:[t[f.key]];
         return !active.length||active.some(v=>(vals as readonly string[]).includes(v));
       }));
+}
+
+export type VerifiedCollection="all"|"styles"|"examples";
+export function filterVerifiedDownloads(templates:readonly PublishedTemplate[],families:readonly EditorPresetFamily[],query:string,selected:readonly string[],collection:VerifiedCollection="all"):PublishedTemplate[]{
+  // Style searches retain every role/color alias of their grouped editor
+  // presets. Fictional role examples have their own authored content and
+  // metadata, never multiply existing structural preset families.
+  const styles=new Set(filterEditorPresetFamilies(families,query,selected,true).map(f=>f.slug));
+  const examples=new Set(filterPublicTemplates(templates.filter(t=>!!t.exampleOf),query,selected).map(t=>t.slug));
+  return templates.filter(t=>t.exampleOf?collection!=="styles"&&examples.has(t.slug):collection!=="examples"&&styles.has(t.slug));
 }
