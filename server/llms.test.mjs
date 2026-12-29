@@ -39,7 +39,7 @@ test("llms discovery does not change private crawl rules or sitemap contents", a
   const sitemap = await asset("sitemap.xml");
   assert.match(robots, /^User-agent: \*$/m);
   assert.match(robots, /^Allow: \/$/m);
-  for (const route of ["/resumes", "/templates", "/knowledge", "/connect", "/authorize", "/api/", "/oauth/", "/mcp", "/r/"]) {
+  for (const route of ["/resumes", "/knowledge", "/connect", "/authorize", "/api/", "/oauth/", "/mcp", "/r/"]) {
     assert.ok(robots.split(/\r?\n/).includes("Disallow: " + route), route);
   }
   assert.match(robots, /^Sitemap: https:\/\/resumes\.ikr\.one\/sitemap\.xml$/m);

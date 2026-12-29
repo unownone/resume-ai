@@ -37,6 +37,7 @@ import { createEditorStore } from "./workspace-redux.ts";
 import { preferredScheme } from "./appearance.ts";
 import { captureAnalyticsEvent } from "./analytics.ts";
 import { getPublishedLearnSample } from "./learn-samples.ts";
+import { publishedTemplate } from "../packages/templates/published-catalog.ts";
 import Logo from "./Logo.tsx";
 type WorkspaceProps = {
   state: Workspace;
@@ -274,7 +275,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     writePreference("resume-density", next.density);
   }
   const [modal, setModal] = useState<WorkspaceModal | null>(
-    entry.kind === "workspace" && entry.create && !entry.sample ? { kind: "New draft" } : null
+    entry.kind === "workspace" && entry.create && !entry.sample && !entry.template ? { kind: "New draft" } : null
   ),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
@@ -514,9 +515,10 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   const sampleHandled = useRef(false);
   useEffect(() => {
     if (sampleHandled.current) return;
-    if (entry.kind !== "workspace" || !entry.create || !entry.sample) return;
+    if (entry.kind !== "workspace" || !entry.create || !(entry.sample || entry.template)) return;
     sampleHandled.current = true;
-    const sample = getPublishedLearnSample(entry.sample);
+    const published = publishedTemplate(entry.template);
+    const sample = published ? { ...published, status: "published" as const, careerStage: published.stages.join(", ") } : getPublishedLearnSample(entry.sample);
     if (!sample) {
       toast("That example is unavailable.");
       setModal({ kind: "New draft" });
@@ -1503,6 +1505,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               <Plus size={16} />
               New fact
             </Button>
+          )}
+          {page === "Templates" && (
+            <Button asChild variant="outline"><a href="/templates/">Browse public templates</a></Button>
           )}
           {page === "Templates" && (
             <Button

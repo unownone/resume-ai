@@ -37,3 +37,22 @@ export async function learnAssetResponse(
     headers: { "Content-Type": "text/plain; charset=utf-8", "X-Robots-Tag": "noindex, nofollow" },
   });
 }
+
+
+export function isTemplatePath(pathname:string):boolean {
+  return pathname === "/templates" || pathname.startsWith("/templates/");
+}
+export async function templatePageResponse(req:Request,assets:AssetFetcher):Promise<Response|null>{
+  const url=new URL(req.url);
+  if(!isTemplatePath(url.pathname))return null;
+  if(req.method!=="GET"&&req.method!=="HEAD")return new Response(null,{status:405,headers:{Allow:"GET, HEAD"}});
+  if(!url.pathname.endsWith("/"))return Response.redirect(new URL(url.pathname+"/"+url.search,url),308);
+  const response=await assets.fetch(req);
+  if(response.status!==404 && url.pathname!=="/templates/404/"){
+    const headers=new Headers(response.headers);
+    if(url.search)headers.set("X-Robots-Tag","noindex, follow");
+    return new Response(req.method==="HEAD"?null:response.body,{status:response.status,headers});
+  }
+  const fallback=await assets.fetch(new Request(new URL("/templates/404/",url)));
+  return new Response(req.method==="HEAD"?null:fallback.ok?fallback.body:"Not found",{status:404,headers:{"Content-Type":"text/html; charset=utf-8","X-Robots-Tag":"noindex, nofollow","Content-Security-Policy":"frame-ancestors 'none'","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"}});
+}

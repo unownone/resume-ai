@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import react from "@astrojs/react";
 import { defineConfig } from "astro/config";
 import { loadEnv } from "vite";
 
@@ -12,6 +13,7 @@ const env = { ...loadEnv(mode, process.cwd(), ["VITE_", "PUBLIC_"]), ...process.
 
 export default defineConfig({
   output: "static",
+  integrations: [react()],
   outDir: "./.astro-learn-output",
   trailingSlash: "always",
   site: env.SITE_URL || "https://resumes.ikr.one",

@@ -31,7 +31,7 @@ export function getSiteSection(pathname: string): SiteSection {
   if (path === "/resumes") return "dashboard";
   if (path === "/resumes/new" || editorPath.test(path)) return "editor";
   if (revisionPath.test(path)) return "preview";
-  if (path === "/templates") return "templates";
+  if (path === "/templates" || path.startsWith("/templates/") || path === "/resumes/templates") return "templates";
   if (path === "/knowledge") return "knowledge";
   if (path === "/learn" || path.startsWith("/learn/")) return "learn";
   if (path === "/connect") return "connect";

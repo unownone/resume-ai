@@ -1,5 +1,6 @@
 import { sitePage } from "./pages.ts";
-import { learnAssetResponse } from "./learn-route.ts";
+import { learnAssetResponse, templatePageResponse } from "./learn-route.ts";
+import { templateDownloadResponse } from "./template-download.ts";
 import { siteRoute } from "../web/routes.ts";
 import { handle } from "./worker.ts";
 import { runReviewMaintenance } from "./review-maintenance.ts";
@@ -48,6 +49,10 @@ export default {
     }
     const learn = await learnAssetResponse(req, env.ASSETS);
     if (learn) return learn;
+    const publicTemplate=await templatePageResponse(req,env.ASSETS);
+    if(publicTemplate)return publicTemplate;
+    const templateAsset=await templateDownloadResponse(req,env.ASSETS);
+    if(templateAsset)return templateAsset;
     const route = siteRoute(url);
     if (route.kind === "missing" && /\.[A-Za-z0-9]+$/u.test(url.pathname) && url.pathname !== "/index.html") {
       return env.ASSETS.fetch(req);

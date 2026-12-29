@@ -1,0 +1,26 @@
+---
+import { publishedTemplates, type PublishedTemplate } from "../../packages/templates/published-catalog.ts";
+import { templateEditorial, relatedTemplateSlugs } from "../../content/templates/editorial.ts";
+const {template:t}=Astro.props as {template:PublishedTemplate};
+const copy=templateEditorial[t.slug];
+if(!copy)throw Error("Published template needs differentiated editorial content: "+t.slug);
+const available=publishedTemplates();
+const related=relatedTemplateSlugs(t,available).map(slug=>available.find(v=>v.slug===slug)!);
+---
+<section class="tpl-editorial" aria-labelledby="template-guide">
+ <div class="tpl-editorial-main">
+  <h2 id="template-guide">Is this resume template right for you?</h2>
+  <p>{copy.when}</p>
+  <h3>How the layout works</h3>
+  <p>{copy.rationale}</p>
+  <h3>Make it yours</h3>
+  <ol>{copy.steps.map(step=><li>{step}</li>)}</ol>
+  <p><a href="/learn/write-strong-resume-bullets/">Learn how to write stronger, honest resume bullets.</a></p>
+  <h3>Download and edit</h3>
+  <p>The verified PDF is ready to view and share. {t.variants.docx&&"The Word file can be edited in a compatible word processor. "}{t.variants.tex&&"The standalone TeX source requires its documented fonts and LuaLaTeX. "}{Object.keys(t.variants).some(k=>k.startsWith("zip"))&&"The LaTeX ZIP includes source and required project assets; follow its README."} You can also open a fresh guest draft to change the content and inspect the live page.</p>
+  <h3>What to watch for</h3>
+  <p>{copy.caution}</p>
+  <p>The sample is fictional, created for Resume AI under Apache-2.0. Replace all sample content with your own accurate information before submitting.</p>
+ </div>
+ {related.length>0&&<aside class="tpl-related" aria-label="Related templates"><h2>Related templates</h2>{related.map(item=><a href={"/templates/"+item.slug+"/"}><strong>{item.title}</strong><span>{item.description}</span></a>)}</aside>}
+</section>

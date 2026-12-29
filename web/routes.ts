@@ -5,7 +5,7 @@ const publicPath = /^\/r\/([a-z0-9-]{1,60})$/u;
 const id = new RegExp("^" + part + "$");
 export type Page = "Resumes" | "Editor" | "Templates" | "Knowledge base" | "Agent access";
 export type SiteRoute =
-  | { kind: "workspace"; page: Page; draft?: string; create?: boolean; sample?: string; from?: string }
+  | { kind: "workspace"; page: Page; draft?: string; create?: boolean; sample?: string; template?: string; from?: string }
   | { kind: "revision"; draft: string; revision: number }
   | ({ kind: "public"; slug: string } & PublicRevisionGuard)
   | { kind: "authorize" }
@@ -54,18 +54,20 @@ export function siteRoute(url: Pick<URL, "pathname" | "search">): SiteRoute {
     const query = new URLSearchParams(url.search);
     const sampleSlug = query.get("sample");
     const fromSlug = query.get("from");
+    const templateSlug = query.get("template");
     const slugOk = (v: string | null): v is string => !!v && /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(v);
     return {
       kind: "workspace",
       page: "Resumes",
       create: true,
-      ...(slugOk(sampleSlug) ? { sample: sampleSlug } : {}),
+      ...(slugOk(sampleSlug) && !templateSlug ? { sample: sampleSlug } : {}),
+      ...(slugOk(templateSlug) && !sampleSlug ? { template: templateSlug } : {}),
       ...(slugOk(fromSlug) ? { from: fromSlug } : {}),
     };
   }
+  if (pathname === "/resumes/templates") return { kind: "workspace", page: "Templates" };
   const editor = editorPath.exec(pathname);
   if (editor) return { kind: "workspace", page: "Editor", draft: editor[1] };
-  if (pathname === "/templates") return { kind: "workspace", page: "Templates" };
   if (pathname === "/knowledge") return { kind: "workspace", page: "Knowledge base" };
   if (pathname === "/connect") return { kind: "workspace", page: "Agent access" };
   if (pathname === "/" || pathname === "/resumes") {
@@ -83,7 +85,7 @@ export function siteRoute(url: Pick<URL, "pathname" | "search">): SiteRoute {
 
 export function workspacePath(page: Page, draft?: string): string {
   if (page === "Editor" && draft && id.test(draft)) return "/resumes/" + draft;
-  if (page === "Templates") return "/templates";
+  if (page === "Templates") return "/resumes/templates";
   if (page === "Knowledge base") return "/knowledge";
   if (page === "Agent access") return "/connect";
   return "/";
