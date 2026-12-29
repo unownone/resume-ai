@@ -116,6 +116,15 @@ export function hostedReviewAvailable(env: HostedEnv): boolean {
     hostedReviewPolicy.maxPaidUsdMicros === 0 &&
     env.TYPESAFE_API_KEY && env.HOSTED_REVIEW_ENABLED === "true");
 }
+// Public, data-free feature capability: no DB statement, credentials, user
+// state, cookie, quota, or provider invocation. The actual start path remains
+// independently authoritative; this only tells the editor whether to offer it.
+export function hostedReviewCapability(req:Request,env:HostedEnv,local=false):Response {
+  if(req.method!=="GET")return response({error:"METHOD_NOT_ALLOWED"},405);
+  if(new URL(req.url).search)return response({error:"INVALID_INPUT"},400);
+  const account=hostedReviewAvailable(env)&&typeof env.DB.batch==="function";
+  return response({account});
+}
 function configuredAllowance(): FreeAllowance {
   return {id: hostedReviewPolicy.freeAllowanceId!, maxCalls: hostedReviewPolicy.maxProviderCalls, maxInputTokens: hostedReviewPolicy.maxFreeInputTokens};
 }

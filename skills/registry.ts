@@ -20,7 +20,7 @@ interface SkillEntry {
 const entries: SkillEntry[] = [
   {
     name: "resume-ai",
-    version: "1.5.0",
+    version: "1.6.0",
     path: "skills/resume-ai/SKILL.md",
     title: "Review, tailor and share Resume AI drafts",
     scopes: ["read"],
@@ -37,7 +37,7 @@ const entries: SkillEntry[] = [
   },
   {
     name: "resume-ai-review",
-    version: "1.0.0",
+    version: "2.0.0",
     path: "skills/resume-ai-review/SKILL.md",
     title: "Evidence-backed quality and job-match review",
     scopes: ["read"],

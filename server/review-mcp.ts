@@ -3,7 +3,7 @@ import { reviewAccountRequest, reviewAccountStart, reviewJobRef, reviewHistoryRe
 
 export const REVIEW_SCOPE = "review";
 export const reviewMcpTools = {
-  review_quote: { path:"quote", description:"Quote an exact saved revision for hosted Jev review with explicit consent; no model call.", schema:reviewAccountRequest },
+  review_quote: { path:"quote", description:"Quote an exact saved revision for hosted Jev quality review, or quality plus optional confirmed job match, with explicit consent; no model call. Omit job for quality only.", schema:reviewAccountRequest },
   review_start: { path:"start", description:"Run the quoted exact revision with explicit consent. May transmit its visible redacted evidence to Jev and spend one hosted credit.", schema:reviewAccountStart },
   review_status: { path:"status", description:"Read your private hosted review status and verified result.", schema:reviewJobRef },
   review_cancel: { path:"cancel", description:"Cancel your pending hosted review and release its reservation if not committed.", schema:reviewJobRef },

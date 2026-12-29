@@ -52,6 +52,9 @@ type WorkspaceProps = {
   guest?: {
     save: (draft: ResumeDraft) => void;
     signIn: () => void;
+    review: (draft: ResumeDraft) => void;
+    reviewSignedIn: boolean;
+    reviewSaving: boolean;
     signInReady: boolean;
     signInPending: boolean;
     signInError?: string;
@@ -423,6 +426,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   }
   function openReview(target: ResumeDraft) {
     if(reviewing) return;
+    if(guest){if(guest.signInReady&&!guest.signInPending&&!guest.reviewSaving){close();guest.review(target);}return;}
     if(page!=="Editor"||draftId!==target.id){
       if(dirty){toast("Save or discard your edits before leaving.");return;}
       open(target);
@@ -1118,8 +1122,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               </Label>
               {save()}</>}
               <Button variant="ghost" type="button" className="link"
-                onClick={() => openReview(d)}>
-                Review against a job…
+                disabled={!!guest&&(!guest.signInReady||guest.signInPending||guest.reviewSaving)} onClick={() => openReview(d)}>
+                {guest?guest.reviewSignedIn?"Save draft to review":"Sign in to review":"Review résumé…"}
               </Button>
               <Button
                 variant="outline"
@@ -1790,7 +1794,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           ...(draft.slug&&!guest?[{label:"Copy public link",icon:Link2,onSelect:()=>copy(location.origin+"/r/"+draft.slug)}]:[]),
           ...(!guest?[{label:"Published versions",icon:History,onSelect:()=>{setTab("History");setMobilePreview(false);}}]:[]),
         ]:[]}
-        reviewAction={editor&&!reviewing?<Button ref={reviewTrigger} type="button" size="sm" variant="ghost" className="resume-review-trigger" aria-label="Review" aria-expanded={panelOpen} title="Review" onClick={()=>panelOpen?closeReview():openReview(draft)}><ClipboardCheck size={17} aria-hidden="true"/><span className="workspace-action-label">Review</span></Button>:undefined}
+        reviewAction={editor&&!reviewing?<Button ref={reviewTrigger} type="button" size="sm" variant="ghost" className="resume-review-trigger" aria-label={guest?guest.reviewSignedIn?"Save draft to review":"Sign in to review":"Review"} aria-expanded={guest?undefined:panelOpen} title={guest?guest.reviewSignedIn?"Save draft to review":"Sign in to review":"Review"} disabled={!!guest&&(!guest.signInReady||guest.signInPending||guest.reviewSaving)} onClick={()=>panelOpen?closeReview():openReview(draft)}><ClipboardCheck size={17} aria-hidden="true"/><span className="workspace-action-label">{guest?guest.reviewSaving?"Saving…":guest.reviewSignedIn?"Save draft to review":"Sign in to review":"Review"}</span></Button>:undefined}
         secondaryAction={editor&&dirty&&!reviewing?<EditorSaveButton status={saving?"saving":"dirty"} label="Save draft" disabled={fullyLocked||dragging||busy} onSave={()=>void saveDraft()}/>:page==="Templates"?<Button type="button" variant="ghost" size="icon-sm" className="template-header-theme" aria-label="Toggle color theme" onClick={()=>changeAppearance({...appearance,mode:dark?"light":"dark"})}>{dark?<Sun size={19} aria-hidden="true"/>:<Moon size={19} aria-hidden="true"/>}</Button>:undefined}
         primaryAction={editor?<DestinyPortalProvider value={shell??undefined}><ResumeExportOptions key={draft.id+":"+(reviewing?.revision??"working")} draft={reviewing??draft} dirty={!reviewing&&dirty} variant={!reviewing&&dirty?"outline":"default"} onSaveBeforeExport={!reviewing&&!guest&&!fullyLocked?saveDraft:undefined} saving={!reviewing&&saving}/></DestinyPortalProvider>:page==="Templates"?<Button type="button" className="template-header-create" aria-label="New resume" disabled={dirty||busy||!folder} onClick={createDraft}><Plus size={16} aria-hidden="true"/><span className="workspace-action-label">New resume</span></Button>:undefined}/>
       {guest?.signInError && <Alert variant="destructive" className="row wrap snippet">
@@ -1894,8 +1898,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               />
             </motion.div>
             {tab==="Content"&&lockMode==="unlocked"&&<div className="context-style-host" ref={setStyleHost}/>}
-            {!reviewing&&<div className="review-dock-host" data-open={panelOpen||undefined} inert={!panelOpen&&!reviewPhone?true:undefined} aria-hidden={!panelOpen&&!reviewPhone?true:undefined}>{reviewPanel?.draftId===draft.id&&<DestinyPortalProvider value={shell??undefined}>
-              <JobReview key={draft.id} draft={draft} dirty={dirty} open={panelPresented} onOpenChange={open=>open?openReview(draft):closeReview()} returnFocusRef={reviewTrigger} selectBlock={viewReviewEvidence} owner={owner} transport={reviewTransport} signIn={guest?.signIn}/>
+            {!reviewing&&!guest&&<div className="review-dock-host" data-open={panelOpen||undefined} inert={!panelOpen&&!reviewPhone?true:undefined} aria-hidden={!panelOpen&&!reviewPhone?true:undefined}>{reviewPanel?.draftId===draft.id&&<DestinyPortalProvider value={shell??undefined}>
+              <JobReview key={(owner??"guest")+":"+draft.id} draft={draft} dirty={dirty} open={panelPresented} onOpenChange={open=>open?openReview(draft):closeReview()} returnFocusRef={reviewTrigger} selectBlock={viewReviewEvidence} owner={owner} transport={reviewTransport}/>
             </DestinyPortalProvider>}</div>}
           </main>
         ) : (
