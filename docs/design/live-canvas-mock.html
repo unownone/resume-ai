@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Resume canvas · interaction study</title>
+<style>
+:root{color-scheme:dark;--bg:#18191e;--panel:#202127;--line:#373941;--muted:#a9abb7;--ink:#f4f5f8;--blue:#91aaff;--blue2:#718eff;--paper:#fff;--paperink:#26333b;--soft:#f2f5ff;--shadow:0 18px 48px #090a0f70;font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink)}button{font:inherit;color:inherit}.top{height:62px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 22px;background:#191a20;position:sticky;top:0;z-index:4}.brand{font-weight:750;letter-spacing:-.03em}.brand b{color:var(--blue);font-size:19px;margin-right:8px}.crumb{color:var(--muted);margin-left:28px}.top-right{display:flex;align-items:center;gap:12px}.pill{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:transparent}.export{background:var(--blue);color:#101525;border:0;font-weight:750;padding:9px 14px;border-radius:7px}.layout{display:grid;grid-template-columns:230px minmax(390px,1fr);min-height:calc(100vh - 62px)}.nav{border-right:1px solid var(--line);padding:20px 13px;display:flex;flex-direction:column;gap:7px;color:#d0d1d8}.nav .item{padding:10px 12px;border-radius:7px}.item.selected{background:#292d39;color:var(--blue);font-weight:700}.nav .section-label{font-size:11px;color:#858894;letter-spacing:.1em;margin:26px 12px 5px}.nav .bottom{margin-top:auto;border-top:1px solid var(--line);padding-top:15px}.work{min-width:0;position:relative}.bar{height:54px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 18px;background:#1d1e24;position:sticky;top:62px;z-index:3}.bar button{background:transparent;border:0;padding:8px 11px;border-radius:6px;font-weight:650;cursor:pointer}.bar button:hover{background:#30313a}.bar .fields-open{background:#292d39;color:var(--blue)}.bar .bar-spacer{flex:1}.state{color:var(--muted);font-size:12px;margin-right:10px}.stage{position:relative;min-height:calc(100vh - 116px);overflow:auto;padding:28px 34px 90px;display:flex;justify-content:center;background:radial-gradient(ellipse at 50% 20%,#2b2c33 0,#24252b 49%,#202127 100%)}.paper-wrap{width:min(790px,100%);position:relative;padding:26px 48px 60px}.paper{background:var(--paper);color:var(--paperink);min-height:1000px;padding:62px 70px 90px;box-shadow:var(--shadow);position:relative}.paper-head{text-align:center;border-bottom:1px solid #dce0e5;padding-bottom:23px;margin-bottom:28px}.name{font-size:31px;line-height:1.15;letter-spacing:-.04em;font-weight:780;color:#1e303a}.contact{color:#66737a;font-size:12px;margin-top:8px}.subtitle{font-size:15px;font-weight:650;color:#547486;margin-top:5px}.resume-section{margin:25px 0 0;position:relative;transition:transform .18s cubic-bezier(.2,.8,.2,1),opacity .16s}.section-title{font-size:15px;text-transform:uppercase;letter-spacing:.07em;color:#446f8b;border-bottom:1px solid #9ab0bd;padding-bottom:5px;margin:0 0 13px;position:relative}.editable{outline:0;border-radius:3px;cursor:text}.editable:focus{box-shadow:0 0 0 2px #7893ff85}.role{margin:15px 0 0}.role-head{display:flex;justify-content:space-between;gap:12px;font-weight:700}.date{font-size:12px;color:#748087;font-weight:500;font-style:italic;white-space:nowrap}.org{font-size:12px;color:#66737a;margin-top:3px}.bullets{margin:9px 0 0;padding:0 0 0 19px}.bullets li{padding:3px 5px 3px 1px;margin:2px 0;line-height:1.48;position:relative;border-radius:4px;transition:transform .18s cubic-bezier(.2,.8,.2,1),background .12s}.bullets li::marker{color:#5287aa}.block-tools{position:absolute;left:-37px;top:0;display:flex;align-items:center;gap:4px;opacity:0;transition:opacity .14s}.draggable:hover>.block-tools,.draggable:focus-within>.block-tools,.draggable.is-selected>.block-tools{opacity:1}.grip{border:0;background:#edf1f6;color:#627483;width:24px;height:25px;border-radius:5px;cursor:grab;line-height:1;letter-spacing:-2px}.grip:active{cursor:grabbing}.plus{border:0;background:#edf1f6;color:#516e80;width:23px;height:25px;border-radius:5px;cursor:pointer;font-size:17px;line-height:1}.drop-before{box-shadow:inset 0 3px #708cff!important}.drop-after{box-shadow:inset 0 -3px #708cff!important}.nest-target{background:#eef2ff!important;box-shadow:0 0 0 2px #7994ff!important}.dragging{opacity:.42}.ghost{position:fixed;z-index:8;pointer-events:none;padding:9px 13px;border-radius:8px;background:#222630;color:white;border:1px solid #8ca3ff;box-shadow:0 10px 30px #0005;transform:translate(14px,14px);font-size:13px;max-width:260px}.placeholder{height:34px;border:1px dashed #8599ef;border-radius:5px;background:#eaf0ff;margin:7px 0}.stage-note{position:fixed;z-index:2;right:18px;bottom:18px;border:1px solid #40424d;background:#202127eF;backdrop-filter:blur(10px);color:#c9cad2;padding:10px 13px;border-radius:9px;font-size:12px;max-width:260px}.edge-toggle{position:fixed;top:50%;left:229px;z-index:5;transform:translateY(-50%);border:1px solid #454955;border-left:0;border-radius:0 8px 8px 0;background:#292b34;color:#cbd5ff;padding:12px 8px;cursor:pointer;writing-mode:vertical-rl;letter-spacing:.04em;box-shadow:4px 0 18px #0002}.fields{position:fixed;z-index:5;left:230px;top:116px;bottom:0;width:310px;background:#202127;border-right:1px solid #41434c;box-shadow:12px 0 35px #0002;padding:18px;overflow:auto;transform:translateX(-110%);transition:transform .22s cubic-bezier(.2,.8,.2,1)}.fields.open{transform:translateX(0)}.fields h2{font-size:14px;margin:0 0 6px}.fields .hint{color:var(--muted);font-size:12px;margin:0 0 16px}.field{border:1px solid #494b55;border-radius:6px;padding:10px;margin:8px 0;color:#e7e8ee;background:#1c1d22}.field small{display:block;color:#979aa6;margin-bottom:3px}.field.add{border-style:dashed;color:#b7c4ff;text-align:center}.format{position:fixed;z-index:10;display:flex;align-items:center;gap:2px;padding:4px;background:#fff;color:#34424a;border:1px solid #dce1e7;border-radius:8px;box-shadow:0 7px 22px #18212a24;opacity:0;transform:translate(-50%,-110%) scale(.97);pointer-events:none;transition:opacity .12s,transform .12s}.format.show{opacity:1;transform:translate(-50%,-115%) scale(1);pointer-events:auto}.dragging-now .format{opacity:0;pointer-events:none}.format button{border:0;background:transparent;border-radius:5px;min-width:28px;height:28px;cursor:pointer;font-weight:700}.format button:hover,.format button.active{background:#edf1f8;color:#445e8f}.format .divider{height:18px;border-left:1px solid #d5d9e0;margin:0 3px}.format .tiny{font-size:12px;color:#777f89}.format .swatch{width:18px;height:18px;background:#82b3cd;border-radius:50%;margin:auto}.nest-tip{position:fixed;z-index:9;pointer-events:none;background:#1f2634;color:#e8ecff;border:1px solid #8297ff;border-radius:7px;padding:8px 11px;font-size:12px;box-shadow:0 8px 26px #0004;display:none}.nest-tip.show{display:block}.toast{position:fixed;z-index:11;left:50%;bottom:22px;transform:translate(-50%,16px);opacity:0;transition:.2s;background:#2d3545;border:1px solid #7288db;color:#f5f6ff;padding:9px 13px;border-radius:8px;pointer-events:none}.toast.show{opacity:1;transform:translate(-50%,0)}.mobile-hint{display:none}
+@media(max-width:900px){.layout{grid-template-columns:66px minmax(0,1fr)}.nav{padding:18px 8px}.nav .item{font-size:0;text-align:center;padding:12px 4px}.nav .item::first-letter{font-size:15px}.nav .section-label,.nav .bottom .item:not(:first-child){display:none}.edge-toggle{left:65px}.fields{left:66px;width:min(320px,calc(100vw - 66px))}.bar{padding:0 10px;gap:1px}.bar button{padding:7px 8px}.stage{padding:18px 14px 60px}.paper-wrap{padding:18px 18px 40px}.paper{padding:42px 35px 65px;min-height:930px}.name{font-size:27px}.state{display:none}}
+@media(max-width:560px){.top{height:54px;padding:0 12px}.crumb{margin-left:12px;font-size:12px}.top-right .pill{display:none}.layout{grid-template-columns:48px minmax(0,1fr);min-height:calc(100vh - 54px)}.nav{padding:12px 4px}.nav .item{padding:10px 2px}.bar{height:50px;top:54px;overflow-x:auto;white-space:nowrap}.bar button{font-size:12px}.bar .bar-spacer{min-width:2px}.stage{min-height:calc(100vh - 104px);padding:8px 4px 46px}.paper-wrap{padding:16px 8px 28px}.paper{padding:30px 23px 50px;min-height:820px}.name{font-size:24px}.contact{font-size:11px}.role-head{font-size:13px}.edge-toggle{left:47px;font-size:11px;padding:10px 6px}.fields{left:48px;top:104px;width:min(310px,calc(100vw - 48px))}.block-tools{left:-27px;transform:scale(.9);transform-origin:left center}.stage-note{display:none}.mobile-hint{display:block;position:fixed;right:8px;bottom:9px;background:#252730d9;border:1px solid #454853;border-radius:6px;color:#c4c5ce;padding:6px 8px;font-size:10px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<header class="top"><div><span class="brand"><b>▣</b>resume.ai</span><span class="crumb">Resumes　›　Canvas study</span></div><div class="top-right"><button class="pill">Review</button><button class="pill">Share</button><button class="export">Export</button></div></header>
+<div class="layout"><aside class="nav"><div class="item selected">▤　Resumes</div><div class="item">▱　Knowledge base</div><div class="item">▦　Templates</div><div class="item">◇　Agent access</div><div class="section-label">WORKSPACE</div><div class="item">▸　Main</div><div class="bottom"><div class="item">⚙　Settings</div></div></aside>
+<main class="work"><div class="bar"><button id="addAction">＋　Add</button><button id="bulletAction">•　Bullet</button><button id="undoAction">↶　Undo</button><button id="redoAction">↷　Redo</button><span class="bar-spacer"></span><span class="state" id="status">Saved · canvas editing</span><button class="pill">−</button><button class="pill">72%</button><button class="pill">＋</button></div>
+<button class="edge-toggle" id="edgeToggle">Show fields　›</button><aside class="fields" id="fields"><h2>Content fields</h2><p class="hint">Fields stay available while the page remains the editing canvas.</p><div class="field"><small>Full name</small>Alex Morgan</div><div class="field"><small>Contact</small>City, Country · name@example.com · Portfolio</div><div class="field"><small>Profile</small>Built reliable services with clear operational visibility.</div><div class="field"><small>Experience · Alder Studio</small>Software engineer · 2022–Present</div><div class="field"><small>Education</small>Bachelor’s degree · Northbridge University</div><div class="field add">＋ Add item</div></aside>
+<section class="stage" id="stage" aria-label="Resume page canvas"><div class="paper-wrap"><article class="paper" id="paper"><header class="paper-head draggable" data-id="identity" data-label="Name and contact"><div class="block-tools"><button class="grip" aria-label="Move name and contact" title="Drag to move">⠿</button><button class="plus" aria-label="Add after name">+</button></div><div class="name editable" contenteditable="true" spellcheck="false">Alex Morgan</div><div class="subtitle editable" contenteditable="true" spellcheck="false">Software engineer</div><div class="contact editable" contenteditable="true" spellcheck="false">City, Country · name@example.com · <u>Portfolio</u></div></header>
+<section class="resume-section draggable" data-id="profile" data-label="Profile"><div class="block-tools"><button class="grip" aria-label="Move Profile" title="Drag to move">⠿</button><button class="plus" aria-label="Add after Profile">+</button></div><h2 class="section-title editable" contenteditable="true" spellcheck="false">Profile</h2><div class="editable" contenteditable="true" spellcheck="false">Built reliable services with clear operational visibility.</div></section>
+<section class="resume-section draggable" data-id="experience" data-label="Experience"><div class="block-tools"><button class="grip" aria-label="Move Experience and all children" title="Drag to move">⠿</button><button class="plus" aria-label="Add to Experience">+</button></div><h2 class="section-title editable" contenteditable="true" spellcheck="false">Experience</h2>
+ <div class="role draggable" data-id="alder" data-label="Alder Studio role"><div class="block-tools"><button class="grip" aria-label="Move Alder role and bullets">⠿</button><button class="plus" aria-label="Add to Alder role">+</button></div><div class="role-head"><span class="editable" contenteditable="true" spellcheck="false">Software engineer · Alder Studio</span><span class="date editable" contenteditable="true" spellcheck="false">2022 – Present</span></div><div class="org editable" contenteditable="true" spellcheck="false">Remote · Portland, OR</div><ul class="bullets droplist" data-id="alder-list" data-label="Alder bullet list"><li class="draggable editable" contenteditable="true" spellcheck="false" data-id="alder-b1" data-label="Latency improvement bullet"><div class="block-tools"><button class="grip" aria-label="Move latency bullet">⠿</button></div>Improved API response time by 18% after profiling redundant queries.</li><li class="draggable editable" contenteditable="true" spellcheck="false" data-id="alder-b2" data-label="Runbooks bullet"><div class="block-tools"><button class="grip" aria-label="Move runbooks bullet">⠿</button></div>Documented service runbooks and automated regression checks across three workflows.</li></ul></div>
+ <div class="role draggable" data-id="wren" data-label="Wren Co. role"><div class="block-tools"><button class="grip" aria-label="Move Wren role and bullets">⠿</button><button class="plus" aria-label="Add to Wren role">+</button></div><div class="role-head"><span class="editable" contenteditable="true" spellcheck="false">Associate · Wren Co.</span><span class="date editable" contenteditable="true" spellcheck="false">2019 – 2022</span></div><div class="org editable" contenteditable="true" spellcheck="false">Remote · United States</div><ul class="bullets droplist" data-id="wren-list" data-label="Wren bullet list"><li class="draggable editable" contenteditable="true" spellcheck="false" data-id="wren-b1" data-label="Project coordination bullet"><div class="block-tools"><button class="grip" aria-label="Move project bullet">⠿</button></div>Coordinated project tasks, recorded decisions and presented progress to a small team.</li></ul></div>
+</section>
+<section class="resume-section draggable" data-id="education" data-label="Education"><div class="block-tools"><button class="grip" aria-label="Move Education and all children" title="Drag to move">⠿</button><button class="plus" aria-label="Add to Education">+</button></div><h2 class="section-title editable" contenteditable="true" spellcheck="false">Education</h2><div class="role-head"><span class="editable" contenteditable="true" spellcheck="false">Bachelor’s degree</span><span class="date editable" contenteditable="true" spellcheck="false">2015 – 2019</span></div><div class="org editable" contenteditable="true" spellcheck="false">Northbridge University</div></section>
+<section class="resume-section draggable" data-id="skills" data-label="Skills"><div class="block-tools"><button class="grip" aria-label="Move Skills" title="Drag to move">⠿</button><button class="plus" aria-label="Add to Skills">+</button></div><h2 class="section-title editable" contenteditable="true" spellcheck="false">Skills</h2><div class="editable" contenteditable="true" spellcheck="false">APIs · Testing · Observability · SQL · Documentation</div></section>
+</article></div></section></main></div>
+<div class="format" id="format" role="toolbar" aria-label="Text formatting"><button data-format="bold" aria-label="Bold"><b>B</b></button><button data-format="italic" aria-label="Italic"><i>I</i></button><button data-format="underline" aria-label="Underline"><u>U</u></button><button data-format="strikeThrough" aria-label="Strikethrough"><s>S</s></button><span class="divider"></span><button data-format="createLink" aria-label="Add link">↗</button><button data-format="foreColor" aria-label="Text color"><span class="swatch"></span></button><button class="tiny" id="moreFormat" aria-label="More formatting">···</button></div><div class="nest-tip" id="nestTip"></div><div class="toast" id="toast"></div><div class="stage-note">Try dragging the section grip. Hover over a bullet list to preview nesting.</div><div class="mobile-hint">Drag by ⠿ · tap text to edit</div>
+<script>
+const fields = document.querySelector('#fields');
+const edge = document.querySelector('#edgeToggle');
+const paper = document.querySelector('#paper');
+const format = document.querySelector('#format');
+const tip = document.querySelector('#nestTip');
+const status = document.querySelector('#status');
+const toast = document.querySelector('#toast');
+let selected = null;
+let drag = null;
+let holdTimer = null;
+let nestCandidate = null;
+let nestReady = false;
+let undoStack = [];
+let redoStack = [];
+function fieldsToggle() {
+  const open = fields.classList.toggle('open');
+  edge.textContent = open ? '‹　Hide fields' : 'Show fields　›';
+}
+edge.onclick = fieldsToggle;
+function showToast(message) {
+  toast.textContent = message;
+  toast.classList.add('show');
+  setTimeout(() => toast.classList.remove('show'), 1800);
+}
+function remember() {
+  undoStack.push(paper.innerHTML);
+  if (undoStack.length > 20) undoStack.shift();
+  redoStack = [];
+}
+function clearNest() {
+  clearTimeout(holdTimer);
+  holdTimer = null;
+  if (nestCandidate) nestCandidate.classList.remove('nest-target');
+  nestCandidate = null;
+  nestReady = false;
+  tip.classList.remove('show');
+}
+function isNestAllowed(source, target) {
+  return source.matches('li[data-id]') && target.matches('ul.droplist') && target !== source.parentElement && !source.contains(target);
+}
+function siblingAtPoint(source, pointTarget) {
+  let target = pointTarget?.closest('[data-id]');
+  while (target && target.parentElement !== source.parentElement) {
+    const parent = target.parentElement;
+    target = parent?.closest('[data-id]') ?? null;
+  }
+  return target;
+}
+function beginDrag(event, handle) {
+  const source = handle.closest('[data-id]');
+  if (!source) return;
+  event.preventDefault();
+  drag = {
+    source,
+    label: source.dataset.label || source.innerText.trim().slice(0, 55),
+    originParent: source.parentElement,
+    originNext: source.nextElementSibling,
+    startX: event.clientX,
+    startY: event.clientY,
+    active: false,
+  };
+  handle.setPointerCapture(event.pointerId);
+  window.addEventListener('pointermove', moveWithPointer);
+  window.addEventListener('pointerup', endDrag, { once: true });
+  window.addEventListener('pointercancel', cancelDrag, { once: true });
+}
+function activateDrag() {
+  if (!drag || drag.active) return;
+  drag.active = true;
+  remember();
+  drag.source.classList.add('dragging', 'is-selected');
+  document.body.classList.add('dragging-now');
+  const ghost = document.createElement('div');
+  ghost.className = 'ghost';
+  ghost.id = 'ghost';
+  ghost.textContent = '⠿  ' + drag.label;
+  document.body.append(ghost);
+}
+function moveDrag(event) {
+  if (!drag) return;
+  const distance = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY);
+  if (!drag.active && distance > 5) activateDrag();
+  if (!drag.active) return;
+  const ghost = document.querySelector('#ghost');
+  ghost.style.left = event.clientX + 'px';
+  ghost.style.top = event.clientY + 'px';
+  const hit = document.elementFromPoint(event.clientX, event.clientY);
+  const list = hit?.closest('ul.droplist');
+  if (list && isNestAllowed(drag.source, list)) {
+    if (nestCandidate !== list) {
+      clearNest();
+      nestCandidate = list;
+      nestCandidate.classList.add('nest-target');
+      tip.textContent = 'Hold to move into ' + list.dataset.label;
+      tip.style.left = Math.min(innerWidth - 220, event.clientX + 17) + 'px';
+      tip.style.top = Math.min(innerHeight - 48, event.clientY + 18) + 'px';
+      tip.classList.add('show');
+      holdTimer = setTimeout(() => {
+        if (drag && nestCandidate === list) {
+          nestReady = true;
+          tip.textContent = 'Release to move into ' + list.dataset.label;
+        }
+      }, 480);
+    } else {
+      tip.style.left = Math.min(innerWidth - 220, event.clientX + 17) + 'px';
+      tip.style.top = Math.min(innerHeight - 48, event.clientY + 18) + 'px';
+    }
+    return;
+  }
+  clearNest();
+  const target = siblingAtPoint(drag.source, hit);
+  if (!target || target === drag.source) return;
+  target.classList.remove('drop-before', 'drop-after');
+  const rect = target.getBoundingClientRect();
+  const after = event.clientY >= rect.top + rect.height / 2;
+  target.classList.add(after ? 'drop-after' : 'drop-before');
+  const insertBefore = after ? target.nextElementSibling : target;
+  if (insertBefore !== drag.source) drag.source.parentElement.insertBefore(drag.source, insertBefore);
+}
+function finishDrag(cancelled = false) {
+  if (!drag) return;
+  const acceptedList = nestCandidate;
+  const acceptedNest = nestReady;
+  clearNest();
+  const current = drag;
+  if (cancelled && current.active) {
+    current.originParent.insertBefore(current.source, current.originNext);
+    undoStack.pop();
+    status.textContent = 'Move cancelled';
+  } else if (current.active && acceptedNest && acceptedList && isNestAllowed(current.source, acceptedList)) {
+    acceptedList.appendChild(current.source);
+    showToast('Moved bullet into ' + acceptedList.dataset.label);
+  } else if (current.active) {
+    showToast('Moved ' + current.label + ' with its contents');
+  } else {
+    status.textContent = 'Saved · canvas editing';
+  }
+  current.source.classList.remove('dragging', 'is-selected');
+  document.querySelectorAll('.drop-before,.drop-after').forEach(node => node.classList.remove('drop-before', 'drop-after'));
+  document.querySelector('#ghost')?.remove();
+  document.body.classList.remove('dragging-now');
+  drag = null;
+  if (!cancelled) status.textContent = 'Saved · canvas editing';
+}
+function moveWithPointer(event) { moveDrag(event); }
+function endDrag() { finishDrag(false); }
+function cancelDrag() { finishDrag(true); }
+paper.addEventListener('pointerdown', event => {
+  const handle = event.target.closest('.grip');
+  if (handle) beginDrag(event, handle);
+});
+// Pointer capture keeps the grip active while the pointer crosses the page.
+function placeFormat(element) {
+  if (!element) return;
+  const selection = window.getSelection();
+  const rect = selection?.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : element.getBoundingClientRect();
+  format.style.left = Math.max(165, Math.min(innerWidth - 165, rect.left + rect.width / 2)) + 'px';
+  format.style.top = Math.max(62, rect.top) + 'px';
+  format.classList.add('show');
+}
+document.addEventListener('focusin', event => {
+  const element = event.target.closest('.editable');
+  if (element) { selected = element; placeFormat(element); }
+});
+document.addEventListener('keyup', event => {
+  const element = event.target.closest('.editable');
+  if (element && !event.ctrlKey && !event.metaKey) placeFormat(element);
+});
+document.addEventListener('mouseup', event => {
+  const element = event.target.closest('.editable');
+  if (element) { selected = element; placeFormat(element); }
+});
+document.addEventListener('input', event => {
+  if (event.target.closest('.editable')) status.textContent = 'Unsaved · editing text';
+});
+document.addEventListener('focusout', event => {
+  if (event.target.closest('.editable')) setTimeout(() => {
+    if (!format.matches(':hover')) format.classList.remove('show');
+  }, 240);
+});
+format.addEventListener('mousedown', event => event.preventDefault());
+format.querySelectorAll('[data-format]').forEach(button => {
+  button.onclick = () => {
+    selected?.focus();
+    const command = button.dataset.format;
+    if (command === 'createLink') {
+      const url = prompt('Link URL', 'https://');
+      if (url) document.execCommand(command, false, url);
+    } else if (command === 'foreColor') document.execCommand(command, false, '#4c819f');
+    else document.execCommand(command, false, null);
+    status.textContent = 'Unsaved · formatting changed';
+    placeFormat(selected);
+  };
+});
+document.querySelector('#addAction').onclick = () => showToast('Choose a section or item to add');
+document.querySelector('#bulletAction').onclick = () => showToast('Bullet added at the selected position');
+document.querySelector('#undoAction').onclick = () => {
+  if (!undoStack.length) return showToast('Nothing to undo');
+  redoStack.push(paper.innerHTML);
+  paper.innerHTML = undoStack.pop();
+  status.textContent = 'Undo · unsaved';
+};
+document.querySelector('#redoAction').onclick = () => {
+  if (!redoStack.length) return showToast('Nothing to redo');
+  undoStack.push(paper.innerHTML);
+  paper.innerHTML = redoStack.pop();
+  status.textContent = 'Redo · unsaved';
+};
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && drag) cancelDrag();
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+    event.preventDefault();
+    document.querySelector(event.shiftKey ? '#redoAction' : '#undoAction').click();
+  }
+});
+</script>
+</body></html>

@@ -1,28 +1,22 @@
 import { flushSync } from "react-dom";
 import { useLayoutEffect, useRef } from "react";
-import type { ResumeNode, InlineMark } from "../packages/domain/types.ts";
+import type { ResumeNode, RichTextRun } from "../packages/domain/types.ts";
 import {
   richTextForNode,
   plainInlineText,
 } from "../packages/domain/rich-text.ts";
 import { itemLabel } from "./editor-tree.ts";
 
-export function offsets(el: HTMLElement) {
-  const selection = window.getSelection();
-  if (!selection?.rangeCount) return;
-  const r = selection.getRangeAt(0);
-  if (!el.contains(r.commonAncestorContainer)) return;
-  const prefix = r.cloneRange();
-  prefix.selectNodeContents(el);
-  prefix.setEnd(r.startContainer, r.startOffset);
-  const start = prefix.toString().length;
-  return [start, start + r.toString().length] as const;
-}
-export function surface(id: string) {
-  return document.querySelector<HTMLElement>(
-    '.preview-frame [data-write-id="' + CSS.escape(id) + '"]',
-  );
-}
+import {
+  FormattingToolbar,
+  writeSurface as surface,
+  offsets,
+  restore,
+  type InlineStyle,
+  type PendingStyle,
+} from "./formatting-toolbar.tsx";
+export { surface, offsets };
+
 export function focusWriting(id: string) {
   requestAnimationFrame(() => {
     const el = surface(id);
@@ -30,37 +24,13 @@ export function focusWriting(id: string) {
     el?.scrollIntoView({ block: "nearest" });
   });
 }
-function restore(el: HTMLElement, start: number, end: number) {
-  const locate = (offset: number): [Node, number] => {
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    while (walker.nextNode()) {
-      const n = walker.currentNode,
-        len = n.textContent?.length ?? 0;
-      if (offset <= len) return [n, offset];
-      offset -= len;
-    }
-    return [el, el.childNodes.length];
-  };
-  el.focus({ preventScroll: true });
-  const r = document.createRange();
-  r.setStart(...locate(start));
-  r.setEnd(...locate(end));
-  const s = window.getSelection();
-  s?.removeAllRanges();
-  s?.addRange(r);
-}
-
 type Actions = {
   nodes: ResumeNode[];
-  change: (id: string, value: string, pos: number) => void;
+  change: (id: string, value: string, pos: number, style?: InlineStyle) => void;
   enter: (id: string, start: number, end: number) => void;
-  mark: (id: string, m: InlineMark) => void;
-
+  format: (id: string, runs: RichTextRun[]) => void;
   undo?: () => void;
   redo?: () => void;
-  drag: () => string;
-  accepts: (id: string, target: string) => boolean;
-  move: (id: string, target: string, after: boolean) => void;
 };
 
 // Attach only to visible, complete text runs. Never touch measurement sheets,
@@ -68,12 +38,14 @@ type Actions = {
 export function usePageEditing(actions: Actions) {
   const bar = useRef<HTMLDivElement>(null);
   const latest = useRef(actions);
+  const typingStyle = useRef<PendingStyle | null>(null);
+  const composing = useRef(false);
   useLayoutEffect(() => {
     latest.current = actions;
   });
   useLayoutEffect(() => {
     const root = bar.current!.parentElement!;
-    let composing = false;
+    let insertionStyle: InlineStyle | undefined;
     let editing: HTMLElement | null = null;
     const selector = ".preview-frame .sheet-block[data-block-id]";
     const editor = (e: Event) =>
@@ -101,7 +73,7 @@ export function usePageEditing(actions: Actions) {
           !span.textContent ||
           span.textContent !== plainInlineText(richTextForNode(n))
         ) {
-          if (span.dataset.writeId && !composing) {
+          if (span.dataset.writeId && !composing.current) {
             delete span.dataset.writeId;
             span.removeAttribute("contenteditable");
             span.removeAttribute("aria-label");
@@ -131,7 +103,7 @@ export function usePageEditing(actions: Actions) {
     });
     function input(e: Event) {
       const el = editor(e);
-      if (!el || composing) return;
+      if (!el || composing.current) return;
       const id = el.dataset.writeId!,
         value = el.innerText.replace(/\n$/, ""),
         pos = offsets(el)?.[0] ?? value.length;
@@ -152,7 +124,11 @@ export function usePageEditing(actions: Actions) {
       }
       mutations.disconnect();
       editing = null;
-      flushSync(() => latest.current.change(id, value, pos));
+      if (insertionStyle && typingStyle.current?.id === id) {
+        typingStyle.current.offset = pos;
+      }
+      flushSync(() => latest.current.change(id, value, pos, insertionStyle));
+      insertionStyle = undefined;
       refresh();
       {
         const next = surface(id);
@@ -181,6 +157,20 @@ export function usePageEditing(actions: Actions) {
           : latest.current.redo)?.();
         return;
       }
+      const selection = offsets(el);
+      const pending = typingStyle.current;
+      if (!composing.current || !insertionStyle) {
+        insertionStyle =
+          kind?.startsWith("insert") &&
+          pending &&
+          pending.id === el.dataset.writeId &&
+          selection &&
+          selection[0] === pending.offset &&
+          selection[1] === pending.offset
+            ? pending.style
+            : undefined;
+      }
+      if (!insertionStyle && !composing.current) typingStyle.current = null;
       editing = el;
       mutations.observe(el, {
         subtree: true,
@@ -196,23 +186,15 @@ export function usePageEditing(actions: Actions) {
     function key(e: KeyboardEvent) {
       const el = editor(e);
       if (!el || e.isComposing) return;
-      const id = el.dataset.writeId!;
       if (e.key === "Enter") {
         e.preventDefault();
+        typingStyle.current = null;
         enter(el);
       }
-      if (e.metaKey || e.ctrlKey) {
-        const m = ({ b: "bold", i: "italic", u: "underline" } as const)[
-          e.key.toLowerCase() as "b" | "i" | "u"
-        ];
-        if (m) {
-          e.preventDefault();
-          latest.current.mark(id, m);
-        }
-        if (e.key.toLowerCase() === "z") {
-          e.preventDefault();
-          (e.shiftKey ? latest.current.redo : latest.current.undo)?.();
-        }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        typingStyle.current = null;
+        (e.shiftKey ? latest.current.redo : latest.current.undo)?.();
       }
     }
     function click(e: MouseEvent) {
@@ -228,32 +210,11 @@ export function usePageEditing(actions: Actions) {
         restore(target, len, len);
       }
     }
-    function drag(e: DragEvent) {
-      const id = latest.current.drag();
-      if (!id) return;
-      e.preventDefault();
-      const block = (e.target as HTMLElement).closest<HTMLElement>(selector);
-      root
-        .querySelectorAll("[data-write-drop]")
-        .forEach((x) => x.removeAttribute("data-write-drop"));
-      const target = block?.dataset.blockId;
-      if (!block || !target || !latest.current.accepts(id, target)) {
-        if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
-        return;
-      }
-      const rect = block.getBoundingClientRect(),
-        after = e.clientY > rect.top + rect.height / 2;
-      if (e.type === "drop") latest.current.move(id, target, after);
-      else {
-        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-        block.dataset.writeDrop = after ? "after" : "before";
-      }
-    }
     const start = () => {
-        composing = true;
+        composing.current = true;
       },
       end = (e: Event) => {
-        composing = false;
+        composing.current = false;
         input(e);
       };
     const listeners = {
@@ -263,8 +224,6 @@ export function usePageEditing(actions: Actions) {
       compositionend: end,
       keydown: key,
       click,
-      dragover: drag,
-      drop: drag,
     };
     for (const [type, fn] of Object.entries(listeners))
       root.addEventListener(type, fn as EventListener, true);
@@ -279,5 +238,15 @@ export function usePageEditing(actions: Actions) {
       });
     };
   }, []);
-  return bar;
+  return {
+    bar,
+    formattingToolbar: (
+      <FormattingToolbar
+        bar={bar}
+        actions={latest}
+        pending={typingStyle}
+        composing={composing}
+      />
+    ),
+  };
 }
