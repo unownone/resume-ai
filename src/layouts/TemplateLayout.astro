@@ -21,5 +21,17 @@ const metadata = learnMetadataTags({title,description,url:LEARN_ORIGIN+path,imag
    <main class="tpl-wrap" id="main-content"><slot/></main>
    <footer class="tpl-wrap tpl-footer"><span>Resume AI · Free and open source</span><nav aria-label="Footer"><a href="/learn/">Resume guides</a> · <a href="/resumes/templates">My templates</a> · <a href="https://github.com/unownone/resume-ai">GitHub</a></nav></footer>
  </PublicWorkspaceShell>
+ <script>
+   import { captureAnalyticsEvent, initAnalytics } from "../../web/analytics.ts";
+   initAnalytics({ pageview: { site_section: "templates" } });
+   document.addEventListener("click", (event) => {
+     const link = event.target instanceof Element ? event.target.closest("a[download]") : null;
+     if (!(link instanceof HTMLAnchorElement)) return;
+     const href = link.getAttribute("href") || "";
+     const slug = location.pathname.split("/").filter(Boolean)[1];
+     const format = href.endsWith(".pdf") ? "pdf" : href.endsWith(".docx") ? "docx" : href.endsWith(".tex") ? "tex" : href.endsWith(".zip") ? "zip" : undefined;
+     captureAnalyticsEvent("template_downloaded", { ...(slug && { slug }), ...(format && { format }) });
+   });
+ </script>
 </body>
 </html>

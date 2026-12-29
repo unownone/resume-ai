@@ -1,6 +1,7 @@
 import { isRecord } from "./contracts.ts";
 import { hostedReviewPolicy } from "./review-usage.ts";
 import type { ResumeDatabase } from "./contracts.ts";
+import { captureServerEvent, mcpClientLabel, type ServerAnalyticsContext } from "./analytics.ts";
 
 type FormFields = Partial<Record<string, string>>;
 interface ClientRow {
@@ -10,6 +11,7 @@ interface ClientRow {
   allows_refresh: 0 | 1;
 }
 interface TokenGrantRow {
+  uid: string;
   scope: string;
   expires_at: number;
 }
@@ -243,7 +245,12 @@ async function authorize(req: Request, db: ResumeDatabase, uid: string | undefin
   return json({ redirect_uri: redirect.href });
 }
 
-async function token(req: Request, db: ResumeDatabase, resource: string): Promise<Response> {
+async function token(
+  req: Request,
+  db: ResumeDatabase,
+  resource: string,
+  analytics?: ServerAnalyticsContext,
+): Promise<Response> {
   const p = await body(req, "application/x-www-form-urlencoded");
   requireValue((p.resource ?? resource) === resource, "invalid_target");
   requireValue(
@@ -277,7 +284,7 @@ async function token(req: Request, db: ResumeDatabase, resource: string): Promis
         `UPDATE oauth_grants SET access_hash=?,access_expires_at=?,
       refresh_hash=?,code_hash=NULL,expires_at=?
       WHERE code_hash=? AND client_id=? AND redirect_uri=? AND resource=? AND challenge=?
-      AND expires_at>? RETURNING scope,expires_at`,
+      AND expires_at>? RETURNING uid,scope,expires_at`,
       )
       .bind(
         ...hashes,
@@ -297,7 +304,7 @@ async function token(req: Request, db: ResumeDatabase, resource: string): Promis
       .prepare(
         `UPDATE oauth_grants SET access_hash=?,access_expires_at=?,
       refresh_hash=? WHERE refresh_hash=? AND client_id=? AND resource=? AND expires_at>?
-      AND (? IS NULL OR scope=?) RETURNING scope,expires_at`,
+      AND (? IS NULL OR scope=?) RETURNING uid,scope,expires_at`,
       )
       .bind(
         ...hashes,
@@ -323,6 +330,11 @@ async function token(req: Request, db: ResumeDatabase, resource: string): Promis
     throw new OAuthError("unsupported_grant_type");
   }
   requireValue(grant, "invalid_grant");
+  if (analytics && p.grant_type === "authorization_code" && grant.uid) {
+    captureServerEvent(analytics, grant.uid, "mcp_oauth_connected", {
+      client: mcpClientLabel(client.name),
+    });
+  }
   return json({
     access_token: access,
     token_type: "Bearer",
@@ -330,6 +342,21 @@ async function token(req: Request, db: ResumeDatabase, resource: string): Promis
     expires_in: Math.min(grant.expires_at, accessExpiry) - time,
     ...(refresh && { refresh_token: refresh }),
   });
+}
+
+export async function oauthClientName(req: Request, db: ResumeDatabase): Promise<string | undefined> {
+  const value = req.headers
+    .get("authorization")
+    ?.match(/^Bearer ([\w-]{43})$/i)?.[1];
+  if (!value) return undefined;
+  const row = await db
+    .prepare(
+      `SELECT c.name AS name FROM oauth_grants g JOIN oauth_clients c ON c.id=g.client_id
+       WHERE g.access_hash=?`,
+    )
+    .bind(await digest(value))
+    .first<{ name: string }>();
+  return row?.name;
 }
 
 export async function authenticate(req: Request, db: ResumeDatabase): Promise<{ uid: string; scopes: string[] } | null> {
@@ -356,7 +383,13 @@ export function challenge(req: Request): Response {
   });
 }
 
-export async function oauth(req: Request, db: ResumeDatabase, uid?: string, label?: string): Promise<Response> {
+export async function oauth(
+  req: Request,
+  db: ResumeDatabase,
+  uid?: string,
+  label?: string,
+  analytics?: ServerAnalyticsContext,
+): Promise<Response> {
   const url = new URL(req.url);
   const { pathname: path, origin } = url;
   const resource = origin + "/mcp";
@@ -392,11 +425,18 @@ export async function oauth(req: Request, db: ResumeDatabase, uid?: string, labe
       });
     }
     if (post && path === "/oauth/register") return await register(req, db);
-    if (post && path === "/oauth/token") return await token(req, db, resource);
+    if (post && path === "/oauth/token") return await token(req, db, resource, analytics);
     if (post && path === "/oauth/revoke") {
       const p = await body(req, "application/x-www-form-urlencoded");
       requireValue(p.token && p.client_id);
       const hash = await digest(p.token);
+      const existing = await db
+        .prepare(
+          `SELECT uid FROM oauth_grants WHERE client_id=? AND resource=? AND
+        (access_hash=? OR refresh_hash=?)`,
+        )
+        .bind(p.client_id, resource, hash, hash)
+        .first<{ uid: string }>();
       await db
         .prepare(
           `DELETE FROM oauth_grants WHERE client_id=? AND resource=? AND
@@ -404,6 +444,9 @@ export async function oauth(req: Request, db: ResumeDatabase, uid?: string, labe
         )
         .bind(p.client_id, resource, hash, hash)
         .run();
+      if (analytics && existing?.uid) {
+        captureServerEvent(analytics, existing.uid, "mcp_oauth_disconnected", { reason: "revoke" });
+      }
       return json({});
     }
     if (post || req.method === "DELETE") {
@@ -445,6 +488,9 @@ export async function oauth(req: Request, db: ResumeDatabase, uid?: string, labe
           )
           .bind(uid, resource, id)
           .first();
+        if (analytics && uid && removed) {
+          captureServerEvent(analytics, uid, "mcp_oauth_disconnected", { reason: "owner" });
+        }
         return json({ revoked: Boolean(removed) });
       }
     }

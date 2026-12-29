@@ -122,7 +122,7 @@ npx wrangler deploy --dry-run
 npm run deploy
 ```
 
-For configuration details, see [Firebase auth](docs/firebase-auth.md), [security](SECURITY.md), and [engineering plan](docs/engineering/plan.md). Optional PostHog analytics use `VITE_POSTHOG_KEY` and `VITE_POSTHOG_HOST`; see [environment example](.env.example) and the Worker variables. Configure your analytics token and host for your own deployment, or explicitly disable analytics. Session recording is off; resume text, email and phone numbers must never be sent to analytics. Review rate limits for registration and OAuth token endpoints.
+For configuration details, see [Firebase auth](docs/firebase-auth.md), [security](SECURITY.md), and [engineering plan](docs/engineering/plan.md). Optional PostHog analytics use `VITE_POSTHOG_KEY` and `VITE_POSTHOG_HOST`; see [environment example](.env.example), the Worker variables, and the [analytics event catalog](docs/engineering/analytics.md). Configure your analytics token and host for your own deployment, or explicitly disable analytics. Session recording is off; resume text, email and phone numbers must never be sent to analytics. Review rate limits for registration and OAuth token endpoints.
 
 </details>
 

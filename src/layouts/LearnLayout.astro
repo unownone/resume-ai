@@ -77,53 +77,24 @@ const metadata = learnMetadataTags({
   </footer>
   </PublicWorkspaceShell>
   <script>
-    import posthog from "posthog-js";
-    const key = import.meta.env.VITE_POSTHOG_KEY;
-    const host = import.meta.env.VITE_POSTHOG_HOST;
-    if (key && host) {
-      const slug = document.body.dataset.learnSlug || undefined;
-      const category = document.body.dataset.learnCategory || undefined;
-      const env = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(location.hostname)
-        ? "development"
-        : location.hostname === "resumes.ikr.one"
-          ? "production"
-          : "preview";
-      posthog.init(key, {
-        api_host: host,
-        defaults: "2026-08-30",
-        cross_subdomain_cookie: true,
-        person_profiles: "identified_only",
-        capture_pageview: false,
-        capture_pageleave: true,
-        disable_session_recording: true,
-        mask_all_text: true,
-        autocapture: false,
-        loaded(client) {
-          client.register({
-            product: "resume-ai",
-            product_name: "Resume AI",
-            app_domain: "resumes.ikr.one",
-            environment: env,
-            site_section: "learn",
-          });
-        },
+    import { captureAnalyticsEvent, initAnalytics } from "../../web/analytics.ts";
+    const slug = document.body.dataset.learnSlug || undefined;
+    const category = document.body.dataset.learnCategory || undefined;
+    initAnalytics({
+      autocapture: false,
+      pageview: { site_section: "learn", ...(slug && { slug }), ...(category && { category }) },
+    });
+    if (slug) captureAnalyticsEvent("learn_article_viewed", { slug, ...(category && { category }) });
+    document.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target.closest("[data-learn-cta]") : null;
+      if (!target) return;
+      const sampleSlug = target.getAttribute("data-sample-slug") || undefined;
+      const articleSlug = target.getAttribute("data-article-slug") || slug;
+      captureAnalyticsEvent("learn_example_opened", {
+        ...(articleSlug && { slug: articleSlug }),
+        ...(sampleSlug && { sample_slug: sampleSlug }),
       });
-      posthog.capture("$pageview", { site_section: "learn", ...(slug && { slug }), ...(category && { category }) });
-      if (slug) {
-        posthog.capture("learn_article_viewed", { slug, ...(category && { category }) });
-      }
-      document.addEventListener("click", (event) => {
-        const target = event.target instanceof Element ? event.target.closest("[data-learn-cta]") : null;
-        if (!target) return;
-        const sampleSlug = target.getAttribute("data-sample-slug") || undefined;
-        const articleSlug = target.getAttribute("data-article-slug") || slug;
-        posthog.capture("learn_example_opened", {
-          ...(articleSlug && { slug: articleSlug }),
-          ...(sampleSlug && { sample_slug: sampleSlug }),
-          target: "editor",
-        });
-      });
-    }
+    });
   </script>
 </body>
 </html>

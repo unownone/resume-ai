@@ -34,6 +34,10 @@ test("classifies analytics environment from the hostname", () => {
   assert.equal(getAnalyticsEnvironment("abc.resumes-preview.ikr.one"), "preview");
 });
 
+test("keeps the direct referrer token intact", () => {
+  assert.equal(sanitizeAnalyticsUrl("$direct"), "$direct");
+});
+
 test("strips hashes, authorize queries, emails and phone numbers from URLs", () => {
   assert.equal(
     sanitizeAnalyticsUrl("https://resumes.ikr.one/authorize?client_id=abc&redirect_uri=https://app.example/cb#frag"),

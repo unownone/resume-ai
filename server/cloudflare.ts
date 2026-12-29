@@ -10,6 +10,7 @@ import { firebaseAuthHelper } from "./firebase-auth-helper.ts";
 import workspace from "./schema.sql";
 import oauth from "./oauth.sql";
 import type { WorkerDatabase, WorkerEnvironment } from "./contracts.ts";
+import { isPosthogProxyPath, posthogProxyResponse } from "./posthog-proxy.ts";
 
 // Each top-level CREATE starts a statement. Keep trigger bodies intact.
 const statements = [workspace, oauth].flatMap(source =>
@@ -44,6 +45,7 @@ export default {
     const auth = await firebaseAuthHelper(req, env.FIREBASE_PROJECT);
     if (auth) return auth;
     const url = new URL(req.url);
+    if (isPosthogProxyPath(url.pathname)) return posthogProxyResponse(req);
     // Capability cannot initialize schema, read DB or invoke a provider.
     if(url.pathname==="/api/reviews/capability")return hostedReviewCapability(req,env);
     if(url.pathname.startsWith("/api/reviews/guest/"))return handle(req,env,false);
@@ -62,7 +64,10 @@ export default {
     if (/^\/(?:api(?:\/|$)|oauth\/|\.well-known\/|mcp$)/u.test(url.pathname)) {
       if (!ready) await initialize(env.DB);
       const cache = (globalThis.caches as (CacheStorage & { default?: Cache }) | undefined)?.default;
-      return handle(req, env, false, cache ? { cache, waitUntil: ctx && (promise => ctx.waitUntil(promise)) } : undefined);
+      return handle(req, env, false, {
+        cache: cache ?? { match: async () => undefined, put: async () => undefined },
+        waitUntil: ctx && (promise => ctx.waitUntil(promise)),
+      });
     }
     const learn = await learnAssetResponse(req, env.ASSETS);
     if (learn) return learn;

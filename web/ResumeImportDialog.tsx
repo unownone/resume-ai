@@ -1,3 +1,4 @@
+import { captureAnalyticsEvent } from "./analytics.ts";
 import {reviewTexNativeAdoptedAdvances} from "./tex-native-adopted-advance-review.ts";
 import {reviewPdfNativeAdvances} from "./pdf-native-advance-review.ts";
 import {canonicalWideResource,measurePinnedVersionedWords,measurePinnedHistoricalWords} from "./measure-pinned-historical-words.ts";
@@ -174,6 +175,8 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
   }
   async function read(){
     if(!file||busy||outcomeUnknown)return;active.current?.abort();const controller=new AbortController();active.current=controller;
+    const format=/\.pdf$/iu.test(file.name)?"pdf":/\.zip$/iu.test(file.name)?"zip":/\.tex$/iu.test(file.name)?"tex":"json";
+    captureAnalyticsEvent("import_started",{format});
     setBusy(true);setError("");setStage(1);setCandidate(null);setAccept(false);setConfirmReplace(false);setPdfSource(null);setTexSource(null);clearTexReview();clearPdfReview();
     const signal=controller.signal;
     try{
@@ -227,7 +230,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
         }
       }
       setCandidate({evidence:reviewed,provenance:reviewedResult.provenance,children:reviewedResult.children,design:nextDesign,warnings:reviewedResult.warnings,detail,paperBasis});setStage(3);
-    }catch(e){if(!signal.aborted)setError(e instanceof Error?e.message:"Unable to read this file.");}
+    }catch(e){if(!signal.aborted){captureAnalyticsEvent("import_failed",{reason:"read"});setError(e instanceof Error?e.message:"Unable to read this file.");}}
     finally{if(!signal.aborted)setBusy(false);}
   }
   function correct(correction:ReviewCorrection){
@@ -1088,7 +1091,7 @@ export function ResumeImportDialog({folderId,folderName,design,close,apply,dark,
     const outChildren=autoPdf?.children??spacingChildren!;
     const outDesign=autoPdf?.design??spacingDesign!;
     try{await apply({name:replace?replacement!.name:name.trim(),folderId:replace?replacement!.folderId:folderId,children:outChildren,design:outDesign},replace?replacement!:undefined);}
-    catch(e){if(e instanceof ImportOutcomeUnknown)setOutcomeUnknown(true);setError(e instanceof Error?e.message:"Could not create resume.");setBusy(false);}
+    catch(e){if(e instanceof ImportOutcomeUnknown)setOutcomeUnknown(true);captureAnalyticsEvent("import_failed",{reason:"save"});setError(e instanceof Error?e.message:"Could not create resume.");setBusy(false);}
     finally{committing.current=false;}
   }
   const state=busy||applyingAll?"loading":outcomeUnknown?"blocked":error?"retry":candidate?(!accept?"warning":"success"):file?"selected":"empty";

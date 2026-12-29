@@ -141,7 +141,7 @@ Every published Learn HTML page returns HTTP `200` with:
 ### Privacy-preserving analytics
 
 - `web/site-section.ts`: extend `SiteSection` union with `"learn"`. Map `/learn` and `/learn/*` to `"learn"` in `getSiteSection(pathname)`.
-- Learn static pages initialize PostHog using the same public config (`VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST`, `disable_session_recording: true`, `mask_all_text: true`, `person_profiles: "identified_only"`, URL redaction). If absent, analytics cleanly no-ops.
+- Learn and template static pages initialize the shared scrubbed PostHog setup from `web/analytics.ts`. Production builds fall back to Wrangler `VITE_POSTHOG_KEY` and `VITE_POSTHOG_HOST`. If those values are absent, or the host is not production, analytics cleanly no-ops. See [analytics](analytics.md).
 - Tracked events (extending `web/analytics.ts`):
   - `$pageview` (with `site_section: "learn"` and article `slug` / `category`).
   - `learn_article_viewed` (`{ slug, category }`).

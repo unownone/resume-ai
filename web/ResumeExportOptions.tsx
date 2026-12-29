@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, ChoiceCards, Collapsible, CollapsibleContent, CollapsibleTrigger, CompactField, FieldLegend, FieldSet, Input, Label, NativeSelect, NativeSelectOption, ResponsiveActionDialog } from "@unownone/destiny";
 import { ChevronRight, FileCode, FileDown, FileText, FileType, SlidersHorizontal } from "lucide-react";
 import { layouts } from "../packages/templates/index.ts";
@@ -10,6 +10,7 @@ import { requestedPortableFamilies, portableReferencedFamilies } from "../packag
 import { selectResumeExport } from "../packages/domain/export-selection.ts";
 import Preview, { capturePrintPages } from "./Preview.tsx";
 import ResumePdfExport from "./ResumePdfExport.tsx";
+import { captureAnalyticsEvent } from "./analytics.ts";
 import "./resume-export-ui.css";
 
 const choices = [
@@ -67,6 +68,7 @@ export function ResumeExportOptions({
   const [saveFailure, setSaveFailure] = useState(false);
   const [actionTarget, setActionTarget] = useState<HTMLDivElement | null>(null);
   const [viewTarget, setViewTarget] = useState<HTMLDivElement | null>(null);
+  const exportBody = useRef<HTMLDivElement | null>(null);
   const canIncludeLatexPortrait = Boolean(draft.photo && draft.design.layout && layouts[draft.design.layout]?.photo);
   const [filename, setFilename] = useState("");
   const [paper, setPaper] = useState<PaperSize | undefined>();
@@ -93,6 +95,20 @@ export function ResumeExportOptions({
   const paperLabel = snapshot.draft.design.paper === "Letter" ? "Letter" : "A4";
 
   useEffect(() => {
+    if (!open || !exportBody.current) return;
+    const root = exportBody.current;
+    const seen = new WeakSet<Element>();
+    const observer = new MutationObserver(() => {
+      for (const alert of root.querySelectorAll("[role=alert]")) {
+        if (seen.has(alert) || alert.textContent?.includes("Could not save the draft")) continue;
+        seen.add(alert);
+        captureAnalyticsEvent("export_failed", { format: format === "docx" ? "word" : format, actor: "owner", reason: "prepare" });
+      }
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [open, format]);
+  useEffect(() => {
     if (!open || snapshot.empty) return;
     let live = true;
     // Measurement mounts a temporary React root with flushSync; start outside this effect.
@@ -108,6 +124,7 @@ export function ResumeExportOptions({
   function changeOpen(next: boolean) {
     if (!next && waitingToSave) return;
     setOpen(next);
+    if (next) captureAnalyticsEvent("export_opened", { actor: "owner" });
     if (!next) {
       // Format-specific resource opt-ins never carry over to a new dialog.
       setLatexImages(false);
@@ -150,7 +167,7 @@ export function ResumeExportOptions({
       </div>
     </>}
   >
-    {open && <div className="resume-export-body">
+    {open && <div className="resume-export-body" ref={exportBody}>
       {dirty && onSaveBeforeExport && <div className="resume-export-save">
         <div><strong>Unsaved changes</strong><p>Save first, or download your current private working copy.</p></div>
         <Button type="button" variant="outline" size="sm" disabled={waitingToSave} onClick={() => void saveFirst()}>{waitingToSave ? "Saving…" : "Save draft first"}</Button>

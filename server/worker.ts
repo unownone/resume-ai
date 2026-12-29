@@ -5,7 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport as Transport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import stagingFirebase from "../web/firebase-staging.json" with { type: "json" };
-import { oauth, authenticate, challenge } from "./oauth.ts";
+import { oauth, authenticate, challenge, oauthClientName } from "./oauth.ts";
 import { currentPublication, maxPublishedPdfBase64, publicPdf, warmPublishedPdf } from "./published-pdf.ts";
 import type { PdfEdge } from "./published-pdf.ts";
 import { isPortableFontAsset, type PortableFontFetcher } from "../packages/latex/portable-fonts.ts";
@@ -20,6 +20,7 @@ import { localReviewRoute } from "./review-local-results.ts";
 import { calibrationPreflight, calibrationStart, calibrationOperator, calibrationOperatorDigest, calibrationReadId, CALIBRATION_RUN_ID, STAGING_D1_BINDING_ID } from "./review-calibration.ts";
 import { publicRevisionGuard, publicRevisionMatches } from "../web/routes.ts";
 import type { ResumeDatabase, WorkerEnvironment, WorkerDatabase } from "./contracts.ts";
+import { captureServerEvent, mcpClientLabel, type ServerAnalyticsContext } from "./analytics.ts";
 
 const keys = createRemoteJWKSet(
   new URL(
@@ -124,13 +125,60 @@ function queuePdfWarm(edge: PdfEdge | undefined, db: ResumeDatabase, origin: str
   edge.waitUntil(warmPublishedPdf(db, origin, input.slug, edge).catch(() => {}));
 }
 
-async function mcp(req: Request, db: ResumeDatabase, origin: string, local: boolean, edge?: PdfEdge,fontAssets?:PortableFontFetcher, reviewEnv?: WorkerEnvironment<WorkerDatabase>): Promise<Response> {
+async function mcpClientName(req: Request, db: ResumeDatabase): Promise<string | undefined> {
+  return mcpClientLabel(await oauthClientName(req, db));
+}
+
+function trackMcpTool(
+  analytics: ServerAnalyticsContext | undefined,
+  uid: string,
+  tool: string,
+  client: string | undefined,
+  started: number,
+  success: boolean,
+): void {
+  if (!analytics) return;
+  captureServerEvent(analytics, uid, "mcp_tool_called", {
+    tool,
+    client,
+    success,
+    duration_ms: Math.max(0, Date.now() - started),
+    channel: "mcp",
+  });
+}
+
+function trackMcpMutation(
+  analytics: ServerAnalyticsContext | undefined,
+  uid: string,
+  tool: string,
+  args: unknown,
+): void {
+  if (!analytics) return;
+  if (tool === "draft_save" && isRecord(args) && typeof args.id !== "string") {
+    captureServerEvent(analytics, uid, "resume_created", { channel: "mcp", source: "blank" });
+  } else if (tool === "draft_fork") {
+    captureServerEvent(analytics, uid, "resume_forked", { channel: "mcp" });
+  } else if (tool === "export_latex" || tool === "export_latex_zip" || tool === "export_docx") {
+    captureServerEvent(analytics, uid, "resume_exported", {
+      channel: "mcp",
+      format: tool === "export_docx" ? "word" : "latex",
+      actor: "owner",
+    });
+  } else if (tool === "publish") {
+    captureServerEvent(analytics, uid, "resume_published", { channel: "mcp" });
+  } else if (tool === "review_start") {
+    captureServerEvent(analytics, uid, "review_started", { channel: "mcp" });
+  }
+}
+
+async function mcp(req: Request, db: ResumeDatabase, origin: string, local: boolean, edge?: PdfEdge,fontAssets?:PortableFontFetcher, reviewEnv?: WorkerEnvironment<WorkerDatabase>, analytics?: ServerAnalyticsContext): Promise<Response> {
   if (req.headers.has("origin") && req.headers.get("origin") !== origin)
     return json({ error: "Invalid origin" }, 403);
   const auth = await authenticate(req, db);
   if (!auth) return challenge(req);
   if (req.method !== "POST")
     return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  const client = await mcpClientName(req, db);
   const server = new McpServer({ name: "resume-ai", version: "0.1.0" });
   const call = operations(db, auth.uid, origin, local,false,fontAssets);
   for (const [key, { scope, ...config }] of Object.entries(catalog)) {
@@ -152,10 +200,18 @@ async function mcp(req: Request, db: ResumeDatabase, origin: string, local: bool
         },
       },
       async (args) => {
-        const result: unknown = await call(key, args);
-        queuePdfWarm(edge, db, origin, key, args);
-        const output = mcpResult(key, args, result);
-        return { content: [{ type: "text", text: JSON.stringify(output) }] };
+        const started = Date.now();
+        try {
+          const result: unknown = await call(key, args);
+          queuePdfWarm(edge, db, origin, key, args);
+          const output = mcpResult(key, args, result);
+          trackMcpTool(analytics, auth.uid, key, client, started, true);
+          trackMcpMutation(analytics, auth.uid, key, args);
+          return { content: [{ type: "text", text: JSON.stringify(output) }] };
+        } catch (error) {
+          trackMcpTool(analytics, auth.uid, key, client, started, false);
+          throw error;
+        }
       },
     );
   }
@@ -166,8 +222,16 @@ async function mcp(req: Request, db: ResumeDatabase, origin: string, local: bool
         description: config.description, inputSchema: config.schema.shape,
         annotations: { readOnlyHint: name === "review_status" || name === "review_history", openWorldHint: name === "review_start" },
       }, async (args: unknown) => {
-        const result = await invokeReviewMcp(auth, name as keyof typeof reviewMcpTools, args, origin, handler);
-        return { content:[{type:"text" as const,text: JSON.stringify(await result.json())}], isError:!result.ok };
+        const started = Date.now();
+        try {
+          const result = await invokeReviewMcp(auth, name as keyof typeof reviewMcpTools, args, origin, handler);
+          trackMcpTool(analytics, auth.uid, name, client, started, result.ok);
+          if (result.ok) trackMcpMutation(analytics, auth.uid, name, args);
+          return { content:[{type:"text" as const,text: JSON.stringify(await result.json())}], isError:!result.ok };
+        } catch (error) {
+          trackMcpTool(analytics, auth.uid, name, client, started, false);
+          throw error;
+        }
       });
     }
   }
@@ -208,7 +272,13 @@ export async function handle(
   req: Request, env: WorkerEnvironment, local = false,
   edge?: PdfEdge,
 ): Promise<Response> {
-  const { pathname: path, origin, searchParams } = new URL(req.url), db = env.DB;
+  const { pathname: path, origin, searchParams, hostname } = new URL(req.url), db = env.DB;
+  const analytics: ServerAnalyticsContext = {
+    hostname,
+    key: env.VITE_POSTHOG_KEY,
+    host: env.VITE_POSTHOG_HOST,
+    waitUntil: edge?.waitUntil,
+  };
   if(path==="/api/reviews/capability")return hostedReviewCapability(req,{...env,DB:db as WorkerDatabase},local);
   if (path === "/api/google-font") return serveGoogleFont(req);
   if (path === "/api/auth-config") {
@@ -221,7 +291,7 @@ export async function handle(
     if(!isPortableFontAsset(path)&&!isHistoricalFontAsset(path))throw Error("Unknown licensed font asset");
     return env.ASSETS!.fetch(new Request(new URL(path,origin),{method:"GET",signal:init?.signal}));
   }:undefined;
-  if (path === "/mcp") return mcp(req, db, origin, local, edge,fontAssets, "batch" in db && typeof db.batch === "function" ? { ...env, DB: db as WorkerDatabase } : undefined);
+  if (path === "/mcp") return mcp(req, db, origin, local, edge,fontAssets, "batch" in db && typeof db.batch === "function" ? { ...env, DB: db as WorkerDatabase } : undefined, analytics);
   if (path.startsWith("/api/__resume-pdf-edge/")) return json({ error: "Not found" }, 404);
   if (path.startsWith("/api/public/")) {
     if (req.method !== "GET" && req.method !== "HEAD")
@@ -252,7 +322,7 @@ export async function handle(
     path.startsWith("/.well-known/") ||
     path === "/api/grants"
   )
-    return oauth(req, db, account?.uid, account?.label);
+    return oauth(req, db, account?.uid, account?.label, analytics);
   if (path === "/api/__review-calibration") {
     if (local || !("batch" in db) || typeof db.batch !== "function") return json({error:"NOT_FOUND"},404);
     return calibrationOperator(req,{...env,DB:db as WorkerDatabase},account?.uid??"");
@@ -274,7 +344,11 @@ export async function handle(
   if (path.startsWith("/api/reviews/")) {
     if (!account) return json({ error: "AUTH_REQUIRED" }, 401);
     if (!("batch" in db) || typeof db.batch !== "function") return json({ error: "HOSTED_REVIEW_DISABLED", enabled: false }, 503);
-    return hostedReviewRoute({ ...env, DB: db as WorkerDatabase })(req, account.uid);
+    const reviewed = await hostedReviewRoute({ ...env, DB: db as WorkerDatabase })(req, account.uid);
+    if (path === "/api/reviews/start" && reviewed.ok) {
+      captureServerEvent(analytics, account.uid, "review_started", { channel: "web" });
+    }
+    return reviewed;
   }
   if (!account) return json({ error: "Sign in required" }, 401);
   const { uid } = account;
