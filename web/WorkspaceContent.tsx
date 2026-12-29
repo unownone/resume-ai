@@ -24,6 +24,8 @@ import type { ResumeDraft, ResumeNode, ResumeNodeType, TrailingDetailTypography 
 import GoogleFontPicker from "./GoogleFontPicker.tsx";
 import { InlineField, StyleOverrideFields, inlineMarks, selectionHasMark, type InlineSelection, type Mark } from "./EditorFields.tsx";
 import { allowedEditorChildren, itemLabel, moveSibling, nodePath } from "./editor-tree.ts";
+import { EditorNodeGrounding } from "./EditorGrounding.tsx";
+import type { KnowledgeFact } from "../packages/knowledge/index.ts";
 import Portrait from "./Portrait.tsx";
 
 import { Block } from "./WorkspaceUI.tsx";
@@ -48,11 +50,19 @@ interface ContentProps {
   addNode: (parentId: string, type: ResumeNodeType) => void;
   copyBlock: (id: string) => void;
   toast: (message: string) => void;
+  facts?: readonly KnowledgeFact[];
+  groundingBusy?: boolean;
+  onVerifyFact?: (factId: string) => Promise<void> | void;
+  onPromoteFact?: (node: ResumeNode, sectionTitle?: string) => Promise<KnowledgeFact | undefined>;
+  onInspectFact?: (factId: string) => void;
+  onExtractResume?: () => void;
+  onOpenDerive?: () => void;
 }
 
 export function WorkspaceContent({
   draft, section, selected, dirty, toolbarHost, styleHost, mobilePreview, reviewOpen, collapsedGroups, setCollapsedGroups, setSelected,
   setDragging, show, edit, move, addNode, copyBlock, toast,
+  facts, groundingBusy, onVerifyFact, onPromoteFact, onInspectFact, onExtractResume, onOpenDerive,
 }: ContentProps) {
   const [selection,setSelection]=useState<InlineSelection|null>(null);
   const [markPrompt,setMarkPrompt]=useState<{mark:Mark;snapshot:InlineSelection;value:string}|null>(null);
@@ -197,6 +207,23 @@ export function WorkspaceContent({
             </div></details>}
           </>
         )}
+        {facts && ["bullet", "paragraph", "role", "experience"].includes(n.type) && (
+          <EditorNodeGrounding
+            node={n}
+            sectionTitle={s.type === "section" ? s.text : undefined}
+            facts={facts}
+            busy={groundingBusy}
+            onUpdateNode={(mutate) =>
+              edit((d) => {
+                const target = find(d, n.id);
+                if (target) mutate(target);
+              }, n.id + ":grounding")
+            }
+            onVerifyFact={onVerifyFact}
+            onPromoteFact={onPromoteFact}
+            onInspectFact={onInspectFact}
+          />
+        )}
       </div>
     );
   }
@@ -276,6 +303,37 @@ export function WorkspaceContent({
       <>
         {toolbarHost?createPortal(toolbar,toolbarHost):toolbar}
         {styleHost?createPortal(inspector,styleHost):inspector}
+        {(onExtractResume || onOpenDerive) && (
+          <div className="eg-knowledge-bar">
+            <span className="eg-knowledge-bar-lead">
+              Knowledge grounding
+            </span>
+            <div className="eg-knowledge-bar-actions">
+              {onExtractResume && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={dirty || groundingBusy}
+                  onClick={onExtractResume}
+                >
+                  Extract to Graph
+                </Button>
+              )}
+              {onOpenDerive && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!facts?.length || groundingBusy}
+                  onClick={onOpenDerive}
+                >
+                  Derive from Graph
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
         <Collapsible className="context-portrait stack">
           <div className="row between">
             <span className="muted">Portrait</span>

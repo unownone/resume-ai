@@ -43,6 +43,8 @@ import { editorPresetFamilies } from "../packages/templates/editor-presets.ts";
 import { TemplateCatalog } from "../src/components/TemplateCatalog.tsx";
 import "../src/styles/templates.css";
 import { KnowledgeWorkspace } from "./KnowledgeWorkspace.tsx";
+import { DeriveFromGraphDialog } from "./EditorGrounding.tsx";
+import { classifyClaimCategory } from "../packages/knowledge/index.ts";
 import Logo from "./Logo.tsx";
 type WorkspaceProps = {
   state: Workspace;
@@ -308,6 +310,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     [dragging, setDragging] = useState(false);
   const [undo, setUndo] = useState<ResumeDraft[]>([]);
   const [redo, setRedo] = useState<ResumeDraft[]>([]);
+  const [inspectFactId, setInspectFactId] = useState<string | null>(null);
+  const [deriveOpen, setDeriveOpen] = useState(false);
   const saveLock = useRef(false);
   const current = drafts.find((d) => d.id === draftId);
   const draft = pending || current;
@@ -1422,7 +1426,75 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         collapsedGroups={collapsedGroups} setCollapsedGroups={setCollapsedGroups}
         setSelected={(id) => setSelected(id ?? undefined)} setDragging={setDragging} show={show}
         edit={edit} move={move} addNode={addNode} copyBlock={copyBlock} toast={toast}
-      /></DestinyPortalProvider>
+        facts={facts} groundingBusy={busy}
+        onVerifyFact={async (factId) => {
+          try {
+            await call("fact_verify", { id: factId, status: "verified", confidence: 100 });
+            toast("Fact confirmed.");
+          } catch (e) {
+            toast(errorText(e));
+          }
+        }}
+        onPromoteFact={async (targetNode, sectionTitle) => {
+          try {
+            const text = targetNode.text.trim();
+            if (!text) return undefined;
+            const category = classifyClaimCategory(text, { sectionTitle, nodeType: targetNode.type });
+            const res = await call("fact_save", {
+              category,
+              text,
+              status: "verified",
+              sourceKind: "manual",
+            });
+            const created =
+              res.facts.find((f) => f.text === text && f.category === category) ?? res.facts.at(-1);
+            toast("Fact saved to Knowledge Graph.");
+            return created;
+          } catch (e) {
+            toast(errorText(e));
+            return undefined;
+          }
+        }}
+        onInspectFact={(factId) => {
+          setInspectFactId(factId);
+          go("Knowledge base");
+        }}
+        onExtractResume={() => {
+          if (dirty) {
+            toast("Save or discard edits before extracting facts.");
+            return;
+          }
+          void call("resume_extract_facts", {
+            id: draft.id,
+            revision: draft.revision,
+            markUnverified: true,
+          })
+            .then((res) => {
+              toast(
+                `Extracted ${res.createdCount} new ${res.createdCount === 1 ? "fact" : "facts"} and linked ${res.linkedCount} claims.`,
+              );
+            })
+            .catch((e) => toast(errorText(e)));
+        }}
+        onOpenDerive={() => setDeriveOpen(true)}
+      />
+      {deriveOpen && folder && (
+        <DeriveFromGraphDialog
+          open={deriveOpen}
+          onOpenChange={setDeriveOpen}
+          facts={facts}
+          folderId={folder.id}
+          baseDraftId={draft.id}
+          busy={busy}
+          onDerive={async (input) => {
+            const res = await call("resume_derive", input);
+            const created = res.drafts.find((d) => d.name === input.name) ?? res.drafts.at(-1);
+            toast("Derived grounded resume draft.");
+            if (created) open(created);
+          }}
+        />
+      )}
+      </DestinyPortalProvider>
     );
   }
   function historyPane(draft: ResumeDraft) {
@@ -1535,6 +1607,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               facts={facts}
               edges={state.edges ?? []}
               drafts={drafts}
+              folderId={folder?.id}
+              initialSelectedFactId={inspectFactId}
               call={call}
               busy={busy}
               onToast={toast}

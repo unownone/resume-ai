@@ -53,6 +53,7 @@ import {
   CheckCircle2,
   ExternalLink,
   FileUp,
+  GitBranch,
   GitMerge,
   Layers,
   Link2,
@@ -83,6 +84,7 @@ import {
   type GraphLayers,
   type SelectedGraphItem,
 } from "./KnowledgeGraphCanvas.tsx";
+import { DeriveFromGraphDialog } from "./EditorGrounding.tsx";
 import "./knowledge-workspace.css";
 
 const DEFAULT_CATEGORIES = [
@@ -185,6 +187,8 @@ export interface KnowledgeWorkspaceProps {
   facts: KnowledgeFact[];
   edges: KnowledgeEdge[];
   drafts: ResumeDraft[];
+  folderId?: string;
+  initialSelectedFactId?: string | null;
   call: WorkspaceCall;
   busy: boolean;
   onToast: (message: string) => void;
@@ -195,6 +199,8 @@ export function KnowledgeWorkspace({
   facts,
   edges,
   drafts,
+  folderId,
+  initialSelectedFactId,
   call,
   busy,
   onToast,
@@ -216,8 +222,17 @@ export function KnowledgeWorkspace({
   });
   const [mobileLayersOpen, setMobileLayersOpen] = useState(false);
   const [fitSignal, setFitSignal] = useState(0);
-  const [selected, setSelected] = useState<SelectedGraphItem>(null);
+  const [selected, setSelected] = useState<SelectedGraphItem>(() =>
+    initialSelectedFactId ? { kind: "fact", id: initialSelectedFactId } : null,
+  );
   const [working, setWorking] = useState(false);
+  const [deriveOpen, setDeriveOpen] = useState(false);
+
+  useEffect(() => {
+    if (initialSelectedFactId && facts.some((f) => f.id === initialSelectedFactId)) {
+      setSelected({ kind: "fact", id: initialSelectedFactId });
+    }
+  }, [initialSelectedFactId, facts]);
 
   // Command palette state
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -659,6 +674,18 @@ export function KnowledgeWorkspace({
           )}
         </div>
         <div className="kg-topbar-actions">
+          {folderId && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="line"
+              disabled={!facts.length || isDisabled}
+              onClick={() => setDeriveOpen(true)}
+            >
+              <GitBranch size={14} aria-hidden="true" />
+              Derive resume
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -1662,6 +1689,22 @@ export function KnowledgeWorkspace({
           </Field>
         </div>
       </ResponsiveActionDialog>
+
+      {folderId && (
+        <DeriveFromGraphDialog
+          open={deriveOpen}
+          onOpenChange={setDeriveOpen}
+          facts={facts}
+          folderId={folderId}
+          busy={isDisabled}
+          onDerive={async (input) => {
+            const res = await call("resume_derive", input);
+            const created = res.drafts.find((d) => d.name === input.name) ?? res.drafts.at(-1);
+            onToast("Derived grounded resume draft.");
+            if (created) onOpenDraft(created);
+          }}
+        />
+      )}
     </div>
   );
 }
