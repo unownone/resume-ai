@@ -319,6 +319,136 @@
         }
       }
     },
+    "creative": {
+      "candidateSha256": "a2d57a8bbd9f8d36e8fbd7ad5a34a2810e446bd6091b62cbd318116d6ed47399",
+      "preview": [
+        {
+          "url": "/template-assets/creative/bb41a89d71fa0c4b74937402380a791e9d2a88c9ce4680ed16afb6c685bc440e-creative-page-1.png",
+          "sha256": "bb41a89d71fa0c4b74937402380a791e9d2a88c9ce4680ed16afb6c685bc440e",
+          "bytes": 78759,
+          "width": 794,
+          "height": 1123
+        }
+      ],
+      "variants": {
+        "pdf": {
+          "url": "/template-assets/creative/c0a529712c84212f4e430b3046dc8b4ce8980731f9b5acb4962b509ce11ec366-creative.pdf",
+          "sha256": "c0a529712c84212f4e430b3046dc8b4ce8980731f9b5acb4962b509ce11ec366",
+          "bytes": 16457,
+          "mime": "application/pdf",
+          "filename": "creative.pdf",
+          "pageCount": 1,
+          "visual": {
+            "live": 3.349026873411674,
+            "printed": 0
+          }
+        }
+      }
+    },
+    "stylish": {
+      "candidateSha256": "c62b784bd25da3258e8fe46584cbffda43664ee5d26bc9f1c78e5bacf69eb963",
+      "preview": [
+        {
+          "url": "/template-assets/stylish/54dd31e8b844dcd48c2c83bd35b8a8592b5863c2d6fb1a7f598d2661f4f83db2-stylish-page-1.png",
+          "sha256": "54dd31e8b844dcd48c2c83bd35b8a8592b5863c2d6fb1a7f598d2661f4f83db2",
+          "bytes": 75012,
+          "width": 794,
+          "height": 1123
+        }
+      ],
+      "variants": {
+        "pdf": {
+          "url": "/template-assets/stylish/d86f32ff5c2de8fa49bd475890207da6b24e20f1f925fe5d3be20f0a6ba68950-stylish.pdf",
+          "sha256": "d86f32ff5c2de8fa49bd475890207da6b24e20f1f925fe5d3be20f0a6ba68950",
+          "bytes": 15970,
+          "mime": "application/pdf",
+          "filename": "stylish.pdf",
+          "pageCount": 1,
+          "visual": {
+            "live": 3.149848260888094,
+            "printed": 0
+          }
+        }
+      }
+    },
+    "modern": {
+      "candidateSha256": "4ffd646e3a2968131efffecdfcdf732257e8ee7cf3295cf3c2258965103d2e48",
+      "preview": [
+        {
+          "url": "/template-assets/modern/ae55b6cadcd87ea90a8c90ae257569dfb95196ed632c15bd4cfd102c6b983c24-modern-page-1.png",
+          "sha256": "ae55b6cadcd87ea90a8c90ae257569dfb95196ed632c15bd4cfd102c6b983c24",
+          "bytes": 76607,
+          "width": 794,
+          "height": 1123
+        }
+      ],
+      "variants": {
+        "pdf": {
+          "url": "/template-assets/modern/05d694d7f05eb5aa4d38c65db2721a0368ee6beb1e29c45ee9ed35e9c7809323-modern.pdf",
+          "sha256": "05d694d7f05eb5aa4d38c65db2721a0368ee6beb1e29c45ee9ed35e9c7809323",
+          "bytes": 16849,
+          "mime": "application/pdf",
+          "filename": "modern.pdf",
+          "pageCount": 1,
+          "visual": {
+            "live": 3.1191191281001096,
+            "printed": 0
+          }
+        }
+      }
+    },
+    "contemporary": {
+      "candidateSha256": "23d72434fa11bf6a6292f112a7484bfcfaa6319dfacf2d2ff8da007cd10f33c6",
+      "preview": [
+        {
+          "url": "/template-assets/contemporary/3dfe2a044b15db93b5710a27d8b1187b73050d7bf037336c1d8d5d2c4e88086f-contemporary-page-1.png",
+          "sha256": "3dfe2a044b15db93b5710a27d8b1187b73050d7bf037336c1d8d5d2c4e88086f",
+          "bytes": 77438,
+          "width": 794,
+          "height": 1123
+        }
+      ],
+      "variants": {
+        "pdf": {
+          "url": "/template-assets/contemporary/d7d37ccf39bf92d3844a50c681a9a22a06528ee112b7bb924fc0471b06c6c254-contemporary.pdf",
+          "sha256": "d7d37ccf39bf92d3844a50c681a9a22a06528ee112b7bb924fc0471b06c6c254",
+          "bytes": 16208,
+          "mime": "application/pdf",
+          "filename": "contemporary.pdf",
+          "pageCount": 1,
+          "visual": {
+            "live": 3.498635133043687,
+            "printed": 0
+          }
+        }
+      }
+    },
+    "ivy-photo": {
+      "candidateSha256": "1ec7765b300fdb4330a2bad20632dcec2b7ee0325409a628e6d49265af72bf95",
+      "preview": [
+        {
+          "url": "/template-assets/ivy-photo/c2fc1936797b1ee9535a57aca5eeb18c51b151dbaa60d9ae94a8cd67e9626427-ivy-photo-page-1.png",
+          "sha256": "c2fc1936797b1ee9535a57aca5eeb18c51b151dbaa60d9ae94a8cd67e9626427",
+          "bytes": 79827,
+          "width": 794,
+          "height": 1123
+        }
+      ],
+      "variants": {
+        "pdf": {
+          "url": "/template-assets/ivy-photo/5adeda094bfb08b49bdd9347e8ef0e2c00cd88278889b72c6128d8d1e54c171b-ivy-photo.pdf",
+          "sha256": "5adeda094bfb08b49bdd9347e8ef0e2c00cd88278889b72c6128d8d1e54c171b",
+          "bytes": 19486,
+          "mime": "application/pdf",
+          "filename": "ivy-photo.pdf",
+          "pageCount": 1,
+          "visual": {
+            "live": 3.703757701909468,
+            "printed": 0
+          }
+        }
+      }
+    },
     "ivy-logos": {
       "candidateSha256": "0e2657b9b58b690401ef00a7626e4696228f8cf01e7ef856ec5e674a8e1a70a9",
       "preview": [
@@ -340,6 +470,32 @@
           "pageCount": 1,
           "visual": {
             "live": 3.8468612546009586,
+            "printed": 0
+          }
+        }
+      }
+    },
+    "single-photo": {
+      "candidateSha256": "ec604632c46cc64d82d119140af2742bbf9d38d9d9e9596d941243f68193fc3c",
+      "preview": [
+        {
+          "url": "/template-assets/single-photo/4cca01d82598f3383cbcd9fab46a1f5bd882f9f90daa78fe74e0b8140e29e0e2-single-photo-page-1.png",
+          "sha256": "4cca01d82598f3383cbcd9fab46a1f5bd882f9f90daa78fe74e0b8140e29e0e2",
+          "bytes": 76024,
+          "width": 794,
+          "height": 1123
+        }
+      ],
+      "variants": {
+        "pdf": {
+          "url": "/template-assets/single-photo/51dfa5b57cca42c5e8163515c03422d45a4a8740b057e19e6eff9faf6b4561cb-single-photo.pdf",
+          "sha256": "51dfa5b57cca42c5e8163515c03422d45a4a8740b057e19e6eff9faf6b4561cb",
+          "bytes": 18900,
+          "mime": "application/pdf",
+          "filename": "single-photo.pdf",
+          "pageCount": 1,
+          "visual": {
+            "live": 3.64958919411167,
             "printed": 0
           }
         }
@@ -397,6 +553,58 @@
         }
       }
     },
+    "compact": {
+      "candidateSha256": "19695da2f1d2f34e121ac7b99bdc3540b58b1bb3823a4c292b1c7b83b97d4b39",
+      "preview": [
+        {
+          "url": "/template-assets/compact/563ede98c9b6060411cdefe41a3e36ed57cdcb3bfd74377bda2c4b1b1c9c65d1-compact-page-1.png",
+          "sha256": "563ede98c9b6060411cdefe41a3e36ed57cdcb3bfd74377bda2c4b1b1c9c65d1",
+          "bytes": 65231,
+          "width": 794,
+          "height": 1123
+        }
+      ],
+      "variants": {
+        "pdf": {
+          "url": "/template-assets/compact/c9504d7b1e82cc5cf184d4d7adae8e9c04c5caf8918a817a5ea6dc75059c6964-compact.pdf",
+          "sha256": "c9504d7b1e82cc5cf184d4d7adae8e9c04c5caf8918a817a5ea6dc75059c6964",
+          "bytes": 16297,
+          "mime": "application/pdf",
+          "filename": "compact.pdf",
+          "pageCount": 1,
+          "visual": {
+            "live": 3.0399411436172,
+            "printed": 0
+          }
+        }
+      }
+    },
+    "timeline-logos": {
+      "candidateSha256": "7f4efe3a21d7d7bcf494bd05153bda69f44ef0149559d05976c7cff6ed768703",
+      "preview": [
+        {
+          "url": "/template-assets/timeline-logos/9f1ad5f3e6bb55802f782eba68c98d8bb7f9a81ed9b70a4f86a0a175fc8099de-timeline-logos-page-1.png",
+          "sha256": "9f1ad5f3e6bb55802f782eba68c98d8bb7f9a81ed9b70a4f86a0a175fc8099de",
+          "bytes": 77489,
+          "width": 794,
+          "height": 1123
+        }
+      ],
+      "variants": {
+        "pdf": {
+          "url": "/template-assets/timeline-logos/441b6a45fba6fe48fc6c491baa8d5a830d6caf3176e9d61abd78ef94c9468250-timeline-logos.pdf",
+          "sha256": "441b6a45fba6fe48fc6c491baa8d5a830d6caf3176e9d61abd78ef94c9468250",
+          "bytes": 19394,
+          "mime": "application/pdf",
+          "filename": "timeline-logos.pdf",
+          "pageCount": 1,
+          "visual": {
+            "live": 3.764543066767452,
+            "printed": 0
+          }
+        }
+      }
+    },
     "high-performer": {
       "candidateSha256": "620ae2e3a58c5d1b2b0df61b669e189fb9aa2311986c13aa1bb37514ad483d6b",
       "preview": [
@@ -418,6 +626,32 @@
           "pageCount": 1,
           "visual": {
             "live": 3.046782300916715,
+            "printed": 0
+          }
+        }
+      }
+    },
+    "minimal": {
+      "candidateSha256": "3c54fd6987e88a72a3e6f9042cd6b50323ec33d03ec2e62a7da2ffcb20713e67",
+      "preview": [
+        {
+          "url": "/template-assets/minimal/c85d72feb36b98896133870b401ab6e1cc5b68afbcb8dcf06b61149d5665a417-minimal-page-1.png",
+          "sha256": "c85d72feb36b98896133870b401ab6e1cc5b68afbcb8dcf06b61149d5665a417",
+          "bytes": 74256,
+          "width": 794,
+          "height": 1123
+        }
+      ],
+      "variants": {
+        "pdf": {
+          "url": "/template-assets/minimal/7639ed30499542857626694c819828bd158c0955c98b4d0b82ec2924ec4e3af6-minimal.pdf",
+          "sha256": "7639ed30499542857626694c819828bd158c0955c98b4d0b82ec2924ec4e3af6",
+          "bytes": 15925,
+          "mime": "application/pdf",
+          "filename": "minimal.pdf",
+          "pageCount": 1,
+          "visual": {
+            "live": 3.103978861945446,
             "printed": 0
           }
         }
@@ -470,6 +704,32 @@
           "pageCount": 1,
           "visual": {
             "live": 3.3574381323864873,
+            "printed": 0
+          }
+        }
+      }
+    },
+    "left-photo": {
+      "candidateSha256": "1f0ed31b00074c9a29ffa66a777bb76056494a22a4d018972f00fc643a26a1e3",
+      "preview": [
+        {
+          "url": "/template-assets/left-photo/92ff994a9a9dc80f1b15dccc12b930d30145dcd9fc9190b86d38d36cb8da9614-left-photo-page-1.png",
+          "sha256": "92ff994a9a9dc80f1b15dccc12b930d30145dcd9fc9190b86d38d36cb8da9614",
+          "bytes": 78926,
+          "width": 794,
+          "height": 1123
+        }
+      ],
+      "variants": {
+        "pdf": {
+          "url": "/template-assets/left-photo/a62ff97e1964e116e731c1335fb2fbc36e52246c4f0bfcc2442a1b807d018e52-left-photo.pdf",
+          "sha256": "a62ff97e1964e116e731c1335fb2fbc36e52246c4f0bfcc2442a1b807d018e52",
+          "bytes": 16328,
+          "mime": "application/pdf",
+          "filename": "left-photo.pdf",
+          "pageCount": 1,
+          "visual": {
+            "live": 3.296877067767831,
             "printed": 0
           }
         }

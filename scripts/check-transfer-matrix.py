@@ -16,6 +16,7 @@ import fitz
 from fidelity_gate import compare_documents, DPI, RGB_TOLERANCE, STRICT_PERCENT
 from fidelity_printed_native import compare_printed_native
 from fidelity_styles import family as canonical_face
+from fidelity_static_fonts import registered as registered_static_face, verified_page_styles
 from fidelity_word_sizes import native_word_size_pages
 from fidelity_native_reconciliation import reconcile_native_comparisons
 from fidelity_word_literal_reconciliation import reconcile_word_comparisons
@@ -111,12 +112,29 @@ def pdf_pages(path, dest, label):
             def proven_face(name):
                 try:return statuses.get(canonical_face(name))=={True}
                 except ValueError:return False
+            static_styles=verified_page_styles(page,doc)
+            def observed_style(s):
+                face=s['font'];proved=proven_face(face)
+                bold,italic=bool(s['flags']&16),bool(s['flags']&2)
+                evidence=None
+                if registered_static_face(face):
+                    evidence=static_styles.get(canonical_face(face))
+                    proved=proved and evidence is not None
+                    if evidence is not None:
+                        bold,italic=evidence['bold'],evidence['italic']
+                # PDF color is already sRGB uint8 in MuPDF's observed span.
+                # Its alpha is independent; do not flatten a translucent
+                # or unverified span into an apparently opaque color.
+                ink=f"#{s['color']:06x}" if s.get('alpha')==255 else None
+                return dict(text=s['text'],color=ink,family=face,fontVerified=proved,
+                    bold=bold,italic=italic,sizePt=s['size'],rects=[list(s['bbox'])],
+                    **({'staticFaceEvidence':evidence} if evidence is not None else {}))
             out = dest / f"{label}-{i}.png"
             page.get_pixmap(matrix=fitz.Matrix(DPI/72,DPI/72), alpha=False).save(out)
             pages.append(dict(raster=out, text=page.get_text(), literalHyphenWraps=pdf_literal_hyphen_wraps(page), size=[page.rect.width,page.rect.height],
                 links=[l["uri"] for l in page.get_links() if "uri" in l], images=len(page.get_image_info()),
                 linkRects=[dict(target=l["uri"],rect=list(l["from"])) for l in page.get_links() if "uri" in l],
-                styleRuns=[dict(text=s["text"],color=f"#{s['color']:06x}",family=s["font"],fontVerified=proven_face(s["font"]),bold=bool(s["flags"]&16),italic=bool(s["flags"]&2),sizePt=s["size"],rects=[list(s["bbox"])]) for b in page.get_text("dict")["blocks"] for l in b.get("lines",[]) for s in l["spans"]]))
+                styleRuns=[observed_style(s) for b in page.get_text("dict")["blocks"] for l in b.get("lines",[]) for s in l["spans"]]))
     return pages
 
 
