@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { useState, useRef, useLayoutEffect } from "react";
-import { Button, Input } from "@unownone/destiny";
+import { Button, Input, NativeSelect, NativeSelectOption } from "@unownone/destiny";
 import { ArrowDown, ArrowUp, Plus, GripVertical } from "lucide-react";
 import type { ResumeNode, ResumeDraft } from "../packages/domain/types.ts";
 import {
@@ -452,7 +452,7 @@ export function DocumentWriter({
             </Button>
           )}
           {destinations.length > 0 && (
-            <select
+            <NativeSelect
               aria-label="Move into"
               value=""
               onChange={(e) => {
@@ -460,13 +460,13 @@ export function DocumentWriter({
                 if (id) edit((d) => nest(d.children, n.id, id));
               }}
             >
-              <option value="">Move into…</option>
+              <NativeSelectOption value="">Move into…</NativeSelectOption>
               {destinations.map((dest) => (
-                <option key={dest.id} value={dest.id}>
+                <NativeSelectOption key={dest.id} value={dest.id}>
                   {destinationLabel(dest)}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           )}
           {allowedEditorChildren(n).map((t) => (
             <Button
