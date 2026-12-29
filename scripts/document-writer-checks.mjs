@@ -42,45 +42,60 @@ try {
   await create.getByRole("button", { name: "Create draft" }).click();
   await page.waitForURL(/\/resumes\/[a-f0-9-]+$/u);
   await page.getByText("Guest draft", { exact: true }).waitFor();
-  const write = page.getByRole("button", { name: "Write", exact: true });
-  await write.click();
-  const field = (name) =>
-    page.locator('.writing-field[aria-label="' + name + '"]').first();
-  await field("Full name").fill("Alex Morgan");
-  await field("Employer").fill("Studio North");
-  await page.keyboard.press("Enter");
-  await field("Role title").fill("Engineer");
-  await page.locator(".writing-dates").fill("2024");
-  await field("Bullet").click();
-  await page.keyboard.type("Reduced waiting time");
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const sheet = page.locator(".preview-frame .resume-sheet").first();
+  const layout = () =>
+    sheet.evaluate((el) =>
+      Array.from(el.querySelectorAll(".sheet-block")).map((x) => [
+        x.offsetTop,
+        x.offsetLeft,
+        x.offsetWidth,
+        x.offsetHeight,
+        getComputedStyle(x).fontFamily,
+        getComputedStyle(x).textAlign,
+      ]),
+    );
+  await sheet.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const before = await layout();
+  await button("Hide fields").click();
+  await button("Show fields").waitFor();
+  assert.deepEqual(await layout(), before);
+  await page
+    .locator(".write-options")
+    .getByText("Full name", { exact: true })
+    .click();
+  const input = page.locator("#write-entry");
+  await input.fill("Alex Morgan");
+  await button("Done").click();
+  const name = sheet.locator('[data-write-id][aria-label="Full name"]');
+  await name.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Smith");
+  assert.equal(await name.textContent(), "Alex Morgan Smith");
+  await capture(page, "write-desktop");
+  await button("Show fields").click();
+  await button("Hide fields").waitFor();
+  await name.click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("Jordan Taylor");
+  assert.equal(await name.textContent(), "Jordan Taylor");
   await page.keyboard.press("Control+a");
   await page.keyboard.press("Control+b");
+  await name.locator("strong").waitFor();
+  await button("Review").click();
+  await name.click();
   await page.keyboard.press("End");
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("Launched a service");
-  assert.equal(
-    await page.locator('.writing-field[aria-label="Bullet"]').count(),
-    2,
-  );
-  await capture(page, "write-desktop");
-  await page.getByRole("button", { name: "Review", exact: true }).click();
-  await field("Employer").fill("Studio East");
+  await page.keyboard.type(" Lee");
+  assert.equal(await name.textContent(), "Jordan Taylor Lee");
   await capture(page, "write-review");
-  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await button("Review").click();
   await page.setViewportSize({ width: 390, height: 820 });
+  await button("Preview").click();
+  await name.waitFor();
   await capture(page, "write-mobile");
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
-  await page
-    .locator(".resume-sheet")
-    .first()
-    .getByText("Studio East")
-    .waitFor();
-  await page
-    .locator(".resume-sheet")
-    .first()
-    .locator("strong")
-    .filter({ hasText: "Reduced waiting time" })
-    .waitFor();
+  await button("Show fields").click();
+  await page.locator(".pane").first().waitFor();
   assert.deepEqual(writes, []);
 } finally {
   await browser.close();

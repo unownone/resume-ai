@@ -177,6 +177,6 @@ Where hosted review is enabled, guests must consent to a trial cookie and sharin
 
 ### Writing directly on the resume (IKR-100)
 
-The approved direction combines guided entry, direct editing and side-by-side review. Choose **Write** on an unlocked draft for a continuous writing surface. Use **Sections** to jump or add, the handle for block actions, and **Fields** for hidden content, advanced formatting, portraits and design. Use **Preview** to check exact pagination, imported positioning and paper geometry. The creation dialog still offers matching saved knowledge. The assistant is outside this change.
+In unlocked drafts, click text on the paginated page to edit it. **Hide fields** and **Show fields** change the space available to the page. Use **Add** for empty entries and new sections. Select a block to move it with the grip or its move buttons. Keep the fields panel for advanced styling, dates, hidden content and imported or split text that has no single editable span.
 
-The next milestone is parity for complex imported layouts, rich clipboard transfers and mobile review before making Write the default. See [editor decisions](docs/design/document-workspace.md).
+The approved direction is one document with optional fields and side-by-side review. The next milestone is direct editing for split paragraphs and imported vector text. See [editor decisions](docs/design/document-workspace.md).

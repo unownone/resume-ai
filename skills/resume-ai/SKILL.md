@@ -59,4 +59,4 @@ In the editor, **Skills and targets** separates owner-approved cited mentions fr
 
 ## Direct document editing
 
-Write and Fields edit the same revision and block IDs. Placeholder hints are UI only. Before proposing edits, read the latest saved draft and retain formatting runs and nested children. Respect locks and revision conflicts. Use the existing draft and block tools. A local review can become stale after a change. Do not run hosted review or publish as a side effect of editing.
+The paginated page and the optional fields panel edit the same revision and block IDs. Placeholder hints are UI only. Before proposing edits, read the latest saved draft and retain formatting runs and nested children. Respect locks and revision conflicts. Use the existing draft and block tools. A local review can become stale after a change. Do not run hosted review or publish as a side effect of editing.
