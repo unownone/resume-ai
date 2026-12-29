@@ -83,6 +83,20 @@ try {
   const grip = page.locator(".page-grip");
   await grip.waitFor({ timeout: 5000 });
   await capture(page, "write-desktop");
+  const gripRect = await grip.boundingBox();
+  const targetRect = await profile.boundingBox();
+  await page.mouse.move(gripRect.x + 10, gripRect.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(targetRect.x + 10, targetRect.y + 2, { steps: 6 });
+  const firstHeading = sheet.locator(".sheet-section").first();
+  await firstHeading
+    .filter({ hasText: "Experience" })
+    .waitFor({ timeout: 5000 });
+  await capture(page, "reorder-before-release");
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await firstHeading.filter({ hasText: "Profile" }).waitFor({ timeout: 5000 });
+  await experience.hover();
   await grip.dragTo(profile, {
     targetPosition: { x: 10, y: 2 },
     timeout: 6000,
@@ -101,6 +115,44 @@ try {
     await sheet.locator(".sheet-section").first().textContent(),
     "Profile",
   );
+  // Add real content and move it into a different section without opening Fields.
+  await profile.hover();
+  await grip.click();
+  await page
+    .locator(".write-options")
+    .getByRole("button", { name: "Paragraph", exact: true })
+    .click();
+  await input.fill("Built reliable software.");
+  await button("Done").click();
+  const paragraph = sheet
+    .getByText("Built reliable software.", { exact: true })
+    .first();
+  const education = sheet
+    .locator(".sheet-section")
+    .filter({ hasText: "Education" });
+  await paragraph.hover();
+  const from = await grip.boundingBox();
+  const to = await education.boundingBox();
+  await page.mouse.move(from.x + 12, from.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 40, to.y + to.height / 2, { steps: 6 });
+  await page
+    .locator('.writer-ghost[data-state="ready"]')
+    .filter({ hasText: "inside Education" })
+    .waitFor({ timeout: 3000 });
+  await page.mouse.up();
+  assert((await paragraph.boundingBox()).y > (await education.boundingBox()).y);
+  await paragraph.click();
+  await page.keyboard.press("Control+z");
+  await page.waitForFunction(
+    () =>
+      document.querySelector(".sheet-paragraph")?.getBoundingClientRect().top <
+      Array.from(document.querySelectorAll(".sheet-section"))
+        .find((el) => el.textContent === "Education")
+        ?.getBoundingClientRect().top,
+    undefined,
+    { timeout: 5000 },
+  );
   await button("Show fields").click();
   await button("Hide fields").waitFor();
   await capture(page, "fields-expanded");
@@ -117,6 +169,35 @@ try {
   await page.keyboard.type(" Lee");
   assert.equal(await name.textContent(), "Jordan Taylor Lee");
 
+  const toolbar = page.getByRole("group", { name: "Format resume text" });
+  await toolbar.waitFor({ timeout: 5000 });
+  await page.keyboard.press("Control+a");
+  await toolbar.getByRole("button", { name: "Underline", exact: true }).click();
+  await name.locator("u").waitFor({ timeout: 5000 });
+  assert.equal(await name.locator("u").textContent(), "Jordan Taylor Lee");
+  assert.equal(
+    await page.evaluate(() => getSelection().toString()),
+    "Jordan Taylor Lee",
+  );
+  await toolbar.getByRole("button", { name: "Link", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "Link", exact: true })
+    .fill("https://example.com");
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  assert.equal(
+    await name.locator("a").getAttribute("href"),
+    "https://example.com",
+  );
+  await page.keyboard.press("End");
+  await toolbar.getByRole("button", { name: "Italic", exact: true }).click();
+  await page.keyboard.type(" IV");
+  assert.equal(await name.locator("em").textContent(), " IV");
+  assert.equal(await name.textContent(), "Jordan Taylor Lee IV");
+  await page.keyboard.press("Escape");
+  await toolbar.waitFor({ state: "hidden", timeout: 5000 });
+  await page.keyboard.type("!");
+  assert.equal(await name.textContent(), "Jordan Taylor Lee IV!");
+  await toolbar.waitFor({ timeout: 5000 });
   await page.setViewportSize({ width: 390, height: 820 });
   await button("Preview").click();
   await name.waitFor();
@@ -128,21 +209,33 @@ try {
   // Review requires an account. Use the local dev workspace in a fresh context.
   const response = await fetch(new URL("/api/workspace", origin), {
     method: "POST",
-    headers: { Authorization: "Bearer dev", "Content-Type": "application/json", Origin: origin.origin },
+    headers: {
+      Authorization: "Bearer dev",
+      "Content-Type": "application/json",
+      Origin: origin.origin,
+    },
     body: "{}",
   });
   assert(response.ok);
   const draft = (await response.json()).drafts[0];
-  const owner = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
-  owner.on("request", r => {
-    if (new URL(r.url()).pathname.startsWith("/api/reviews/") && r.method() !== "GET")
+  const owner = await browser.newPage({
+    viewport: { width: 1280, height: 900 },
+    reducedMotion: "reduce",
+  });
+  owner.on("request", (r) => {
+    if (
+      new URL(r.url()).pathname.startsWith("/api/reviews/") &&
+      r.method() !== "GET"
+    )
       writes.push(r.url());
   });
   await owner.goto(new URL("/resumes/" + draft.id, origin).href);
   await owner.getByRole("button", { name: "Review", exact: true }).click();
   const inspector = owner.getByRole("complementary", { name: "Resume review" });
   await inspector.waitFor();
-  const fullName = owner.locator('.preview-frame [data-write-id][aria-label="Full name"]').first();
+  const fullName = owner
+    .locator('.preview-frame [data-write-id][aria-label="Full name"]')
+    .first();
   await fullName.click();
   await owner.keyboard.press("Control+a");
   await owner.keyboard.type("Jordan Taylor Lee");

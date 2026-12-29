@@ -1,0 +1,66 @@
+.page-formatting {
+  position: fixed;
+  z-index: 8;
+  visibility: hidden;
+  box-sizing: border-box;
+  width: max-content;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 3px 12px rgb(0 0 0 / 14%);
+}
+.page-formatting[data-idle="true"]:not(:hover, :focus-within) {
+  opacity: 0.62;
+}
+.page-formatting-actions,
+.page-formatting-properties {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+.page-formatting-actions
+  + :is(.page-formatting-actions, .page-formatting-properties) {
+  padding: 3px 1px 1px;
+  border-top: 1px solid var(--border);
+}
+.page-formatting-actions button[aria-label] {
+  width: 28px;
+  min-width: 28px;
+  min-height: 26px;
+  height: 26px;
+  padding: 0;
+}
+.page-formatting-actions button svg {
+  width: 15px;
+  height: 15px;
+}
+.page-formatting-actions button[aria-pressed="true"],
+.page-formatting-actions button[aria-pressed="mixed"],
+.page-formatting-actions button[aria-expanded="true"] {
+  background: var(--secondary);
+  color: var(--primary);
+}
+.page-formatting-properties input {
+  min-width: 104px;
+  width: 124px;
+  max-width: 100%;
+  flex: 1;
+}
+body.writer-dragging .page-formatting {
+  display: none;
+}
+@media (pointer: coarse) {
+  .page-formatting-actions button[aria-label] {
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media print {
+  .page-formatting {
+    display: none;
+  }
+}

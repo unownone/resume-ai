@@ -177,6 +177,6 @@ All new hosted review is account-only. The temporary editor directs a person to 
 
 ### Writing directly on the resume (IKR-100)
 
-In unlocked drafts, click text on the paginated page to edit it. **Hide fields** and **Show fields** change the space available to the page. Use **Add** for empty entries and new sections. Hover over or focus a block to reveal its grip. Drag to another block of the same type, or click the grip for move buttons. A section or employer moves with its children. Keep the fields panel for advanced styling, dates, hidden content and imported or split text that has no single editable span.
+In unlocked drafts, click text on the paginated page to edit it. **Hide fields** and **Show fields** change the space available to the page. Use **Add** for empty entries and new sections. Hover over or focus a block to reveal its grip. Drag across a sibling to preview the new order. Hold over the middle of a compatible parent until the destination is named, then release to nest. Escape cancels. Click the grip for move buttons and **Move into**. Use the floating formatting bar when writing. A section or employer moves with its children. Keep the fields panel for advanced styling, dates, hidden content and imported or split text that has no single editable span.
 
 The approved direction is one document with optional fields and side-by-side review. The next milestone is direct editing for split paragraphs and imported vector text. See [editor decisions](docs/design/document-workspace.md).

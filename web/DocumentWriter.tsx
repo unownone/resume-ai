@@ -1,12 +1,8 @@
 import { createPortal } from "react-dom";
 import { useState, useRef, useLayoutEffect } from "react";
-import { Button, Input } from "@unownone/destiny";
+import { Button, Input, NativeSelect, NativeSelectOption } from "@unownone/destiny";
 import { ArrowDown, ArrowUp, Plus, GripVertical } from "lucide-react";
-import type {
-  ResumeNode,
-  ResumeDraft,
-  InlineMark,
-} from "../packages/domain/types.ts";
+import type { ResumeNode, ResumeDraft } from "../packages/domain/types.ts";
 import {
   richTextForNode,
   sliceInlineRuns,
@@ -19,25 +15,17 @@ import {
   allowedEditorChildren,
 } from "./editor-tree.ts";
 import { field } from "./workspace-content.ts";
-import {
-  surface,
-  offsets,
-  focusWriting,
-  usePageEditing,
-} from "./WritingField.tsx";
+import { surface, focusWriting, usePageEditing } from "./WritingField.tsx";
 export { focusWriting } from "./WritingField.tsx";
-import {
-  canRelocate,
-  decorate,
-  replaceText,
-  relocate,
-  putRuns,
-} from "./document-edit.ts";
+import { canNest, nest, replaceText, putRuns } from "./document-edit.ts";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { startCanvasDrag, type CanvasProjection } from "./canvas-drag.ts";
 import "./writer.css";
 
 export function DocumentWriter({
   draft,
+  revision,
+  project,
   edit,
   hidden,
   toggle,
@@ -48,6 +36,8 @@ export function DocumentWriter({
   redo,
 }: {
   draft: ResumeDraft;
+  revision?: number;
+  project: (value?: CanvasProjection) => void;
   edit: (fn: (d: ResumeDraft) => void, key?: string) => void;
   active: string;
   select: (id: string) => void;
@@ -72,6 +62,17 @@ export function DocumentWriter({
       !nodePath(draft.children, x.id).some((a) => a.hidden),
   );
   const entryNode = visible.find((x) => x.id === entry);
+  const destinations =
+    menu && n
+      ? all.filter((dest) => canNest(draft.children, n.id, dest.id))
+      : [];
+  function destinationLabel(dest: ResumeNode) {
+    if (dest.type !== "list") return dest.text || itemLabel(dest.type);
+    const parent = nodePath(draft.children, dest.id).at(-2);
+    const index =
+      parent?.children?.filter((c) => c.type === "list").indexOf(dest) ?? 0;
+    return (parent?.text || "") + " · Bullet list " + (index + 1);
+  }
   const blank = visible.filter((x) => !x.text.trim());
   function jump(id: string) {
     setOutline(false);
@@ -86,12 +87,6 @@ export function DocumentWriter({
         document.getElementById("write-entry")?.focus(),
       );
     }
-  }
-  function mark(id: string, m: InlineMark) {
-    const el = surface(id),
-      range = el && offsets(el);
-    if (range && range[0] < range[1])
-      edit((d) => decorate(get(d, id), range[0], range[1], m));
   }
   function insert(
     parent: ResumeNode | undefined,
@@ -182,18 +177,20 @@ export function DocumentWriter({
     if (following) jump(following.id);
     else setOutline(true);
   }
-  const bar = usePageEditing({
+  const cancel = useRef<(() => void) | undefined>(undefined);
+  const skipClick = useRef(false);
+  useLayoutEffect(
+    () => () => cancel.current?.(),
+    [draft, revision, hidden, review],
+  );
+  const { bar, formattingToolbar } = usePageEditing({
     nodes: all,
     undo,
     redo,
     enter,
-    mark,
-    drag: () => drag.current,
-    accepts: (id, target) => canRelocate(draft.children, id, target),
-    move: (id, target, after) =>
-      edit((d) => relocate(d.children, id, target, after)),
-    change: (id, value, pos) => {
-      edit((d) => replaceText(get(d, id), value, pos), id);
+    format: (id, runs) => edit((d) => putRuns(get(d, id), runs)),
+    change: (id, value, pos, style) => {
+      edit((d) => replaceText(get(d, id), value, pos, style), id);
       if (!value.trim()) jumpEmpty(id);
     },
   });
@@ -268,6 +265,7 @@ export function DocumentWriter({
         }
       }}
     >
+      {formattingToolbar}
       <Button
         className="fields-edge"
         size="icon-sm"
@@ -321,23 +319,34 @@ export function DocumentWriter({
               itemLabel(source.type).toLowerCase() +
               " actions"
             }
-            draggable
-            onDragStart={(e) => {
+            onPointerDown={(e) => {
+              if (e.button !== 0 || !e.isPrimary) return;
+              skipClick.current = false;
               drag.current = source.id;
-              e.dataTransfer.effectAllowed = "move";
-              e.dataTransfer.setData("application/x-resume-block", source.id);
-              setMenu(false);
-              setOutline(false);
-              setEntry("");
+              cancel.current = startCanvasDrag(
+                e.nativeEvent,
+                e.currentTarget,
+                draft,
+                source,
+                project,
+                (move) => {
+                  edit(move);
+                  select(source.id);
+                  focusWriting(source.id);
+                  setMenu(false);
+                  setOutline(false);
+                  setEntry("");
+                },
+                (moved) => {
+                  drag.current = "";
+                  cancel.current = undefined;
+                  skipClick.current = moved;
+                  if (moved) setHover(null);
+                },
+              );
             }}
-            onDragEnd={() => {
-              drag.current = "";
-              setHover(null);
-              document
-                .querySelectorAll("[data-write-drop]")
-                .forEach((el) => el.removeAttribute("data-write-drop"));
-            }}
-            onClick={() => {
+            onClick={(event) => {
+              if (skipClick.current && event.detail) return;
               select(source.id);
               setMenu(!menu || active !== source.id);
               setOutline(false);
@@ -433,6 +442,32 @@ export function DocumentWriter({
               {delta < 0 ? <ArrowUp /> : <ArrowDown />}
             </Button>
           ))}
+          {path.length > 1 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => select(path.at(-2)!.id)}
+            >
+              Select {itemLabel(path.at(-2)!.type)}
+            </Button>
+          )}
+          {destinations.length > 0 && (
+            <NativeSelect
+              aria-label="Move into"
+              value=""
+              onChange={(e) => {
+                const id = e.currentTarget.value;
+                if (id) edit((d) => nest(d.children, n.id, id));
+              }}
+            >
+              <NativeSelectOption value="">Move into…</NativeSelectOption>
+              {destinations.map((dest) => (
+                <NativeSelectOption key={dest.id} value={dest.id}>
+                  {destinationLabel(dest)}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          )}
           {allowedEditorChildren(n).map((t) => (
             <Button
               variant="ghost"

@@ -333,6 +333,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     messages = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const dirty = !!pending || saving;
   const publication = useVerifiedPublication(tab === "History" && editor && !guest ? current : undefined);
+  const [projection,setProjection]=useState<import("./canvas-drag.ts").CanvasProjection>();
   const [hiddenFieldsId,setHiddenFieldsId]=useState<string>();
   const fieldsHidden=Boolean(editor&&hiddenFieldsId===draftId&&lockMode==="unlocked"&&!reviewPhone);
   const reviewing = tab === "History" && current && historySnapshot?.id === current.id ? historySnapshot : null;
@@ -1910,11 +1911,11 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               initial={false}
             >
               {reviewing&&current&&<WorkspaceHistoryPreviewBar snapshot={reviewing} current={current} publication={publication} onBack={stopHistoryReview} onRestore={item=>show("Restore revision",{item,draft:current})} restoreDisabled={restoreDisabled}/>}
-              {!reviewing&&lockMode==="unlocked"&&<DocumentWriter draft={draft} edit={edit} review={panelOpen}
+              {!reviewing&&lockMode==="unlocked"&&<DocumentWriter revision={current?.revision} project={setProjection} draft={draft} edit={edit} review={panelOpen}
                 active={selected??""} hidden={fieldsHidden||reviewPhone}
                 toggle={()=>{if(panelOpen)closeReview();if(reviewPhone){setTab("Content");setMobilePreview(false)}else setHiddenFieldsId(fieldsHidden||panelOpen?undefined:draft.id)}}
                 select={setSelected} undo={!saving&&undo.length?()=>stepHistory("undo"):undefined} redo={!saving&&redo.length?()=>stepHistory("redo"):undefined}/>}
-              <Preview draft={reviewing??draft} readonly={Boolean(reviewing)} zoomOverride={zoom} onZoomChange={(next) => editorStore.change("zoom", next)}
+              <Preview draft={reviewing??(projection&&projection.base===draft?projection.preview:draft)} readonly={Boolean(reviewing)} zoomOverride={zoom} onZoomChange={(next) => editorStore.change("zoom", next)}
                 onCopyBlock={guest||reviewing ? undefined : copyBlock}
                 selectedId={reviewing?undefined:selected}
                 onSelect={reviewing?undefined:fieldsHidden||panelOpen||reviewPhone&&lockMode==="unlocked"?setSelected:select}

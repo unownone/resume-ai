@@ -110,3 +110,57 @@
     display: none;
   }
 }
+.shell .preview-frame .page-grip {
+  touch-action: none;
+}
+.writer-dragging,
+.writer-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+.writer-ghost {
+  position: fixed;
+  pointer-events: none;
+  z-index: 1000;
+  max-width: min(320px, 90vw);
+  padding: 7px 11px;
+  border: 1px solid var(--border, #bac6dc);
+  border-radius: 7px;
+  background: var(--background, #fff);
+  color: var(--foreground, #22314b);
+  font: 500 13px/1.4 var(--ui-face, system-ui);
+  box-shadow: 0 3px 12px #1112;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.writer-ghost[data-state="waiting"]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--primary, #365fc5);
+  animation: writer-hold 400ms linear forwards;
+}
+.writer-ghost[data-state="ready"] {
+  border-color: var(--primary, #365fc5);
+}
+@keyframes writer-hold {
+  from {
+    width: 0;
+  }
+  to {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .writer-ghost[data-state="waiting"]::after {
+    animation: none;
+  }
+}
+@media print {
+  .writer-ghost {
+    display: none;
+  }
+}
