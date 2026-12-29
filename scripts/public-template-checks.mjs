@@ -4,6 +4,7 @@ import {createHash} from "node:crypto";
 import {mkdirSync,readFileSync} from "node:fs";
 import {join} from "node:path";
 import {chromium} from "playwright-core";
+import {assertCompactTemplateCards} from "./compact-template-card-assertions.mjs";
 import {publishedTemplates} from "../packages/templates/published-catalog.ts";
 import {editorPresetFamilies,filterEditorPresetFamilies} from "../packages/templates/editor-presets.ts";
 const origin=new URL(process.env.BASE_URL);
@@ -59,6 +60,7 @@ try{
   await page.locator(".tpl-card").first().waitFor();
   await page.waitForFunction(()=>[...document.querySelectorAll(".tpl-thumbnail")].filter(i=>i.getBoundingClientRect().top<innerHeight).every(i=>i.complete&&i.naturalWidth>0));
   assert.equal(await page.locator(".tpl-card").count(),templates.length);
+  console.log("Public light compact cards",await assertCompactTemplateCards(page));
   if(screenDir)await page.screenshot({timeout:90000,path:join(screenDir,"gallery-"+width+".png")});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth&&document.documentElement.scrollWidth<=innerWidth),"No horizontal overflow");
   const search=page.getByRole("searchbox",{name:"Search templates"});
@@ -81,7 +83,8 @@ try{
   assert.equal(await page.locator(".tpl-card").count(),families.length);
   assert.match(await page.locator(".tpl-count").innerText(),/127 presets total/u);
   assert.equal(await page.locator(".tpl-format-chips").count(),0,"Editor presets must not claim verified files");
-  await page.getByRole("button",{name:"Browse variants",exact:false}).first().click();
+  console.log("Public preset compact cards",await assertCompactTemplateCards(page,{presets:true}));
+  const variantCard=page.getByRole("button",{name:/^Browse .+ variants$/u}).first();await variantCard.focus();await page.keyboard.press("Enter");
   const variants=page.getByRole("dialog",{name:/variants/});
   await variants.waitFor();
   assert.equal(await variants.locator(".tpl-variant-row").count(),families[0].variants.length);
@@ -107,6 +110,8 @@ try{
   }
   await page.getByRole("button",{name:"Toggle color theme",exact:true}).click();
   assert(await page.evaluate(()=>document.documentElement.classList.contains("dark")));
+  console.log("Public dark compact cards",await assertCompactTemplateCards(page));
+  if(screenDir)await page.screenshot({timeout:90000,path:join(screenDir,"gallery-dark-"+width+".png")});
   await page.goto(url("/learn/"));
   await page.getByRole("heading",{name:"Learn",exact:true}).waitFor();
   assert(await page.evaluate(()=>document.documentElement.classList.contains("dark")),"Theme persisted before Learn hydration");
@@ -116,7 +121,8 @@ try{
   assert(await page.evaluate(()=>document.documentElement.classList.contains("dark")),"Theme persisted before gallery hydration");
   await page.getByRole("button",{name:"Toggle color theme",exact:true}).click();
   assert(await page.evaluate(()=>document.documentElement.classList.contains("light")));
-  await page.getByRole("link",{name:"Preview "+t.title,exact:true}).click();
+  const detailCard=page.getByRole("link",{name:"Open "+t.title+" template details",exact:true});
+  await detailCard.focus();await page.keyboard.press("Enter");
   await page.waitForURL("**/templates/"+t.slug+"/");await page.getByRole("heading",{name:t.title,exact:true}).waitFor();
   await page.waitForFunction(()=>document.querySelector(".tpl-detail-paper")?.complete&&document.querySelector(".tpl-detail-paper")?.naturalWidth>0);
   if(screenDir)await page.screenshot({timeout:90000,path:join(screenDir,"detail-"+width+".png"),fullPage:width!==1440});

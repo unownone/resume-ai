@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
-import { ArrowUpRight, ChevronDown, ChevronRight, Download, Folder, PanelsTopLeft, Search, SlidersHorizontal, X } from "lucide-react";
+import { ArrowUpRight, Download, Folder, PanelsTopLeft, Search, SlidersHorizontal, X } from "lucide-react";
 import { Badge, Button, Card, Checkbox, Input, Label, Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, DestinyPortalProvider } from "@unownone/destiny";
 import { templateFacets } from "../../packages/templates/public-catalog.ts";
 import { editorPresetHref, filterEditorPresetFamilies, type EditorPresetFamily } from "../../packages/templates/editor-presets.ts";
@@ -54,17 +54,31 @@ export function TemplateCatalog({templates,families,onMyTemplates,onUseTemplate,
   const verified=templates.find(v=>v.slug===t.slug);
   const detailHref="/templates/"+t.slug+"/";
   const labels=verified?[...new Set((Object.keys(verified.variants) as PublicFormat[]).map(f=>formatLabels[f]))]:[];
-  const paper=<><img className="tpl-thumbnail" src={t.preview.url} width={t.preview.width} height={t.preview.height} alt={t.title+" fictional resume preview"} loading="lazy" decoding="async"/><span className="tpl-preview-legend">{mode==="downloads"?"A4 · Sample":t.variants.length+" editor presets"}</span></>;
+  const Frame=mode==="downloads"?"div":"span";
+  const content=<>
+   <Frame className="tpl-preview-link">
+    <img className="tpl-thumbnail" src={t.preview.url} width={t.preview.width} height={t.preview.height} alt={t.title+" fictional resume preview"} loading="lazy" decoding="async"/>
+    {mode==="presets"&&<span className="tpl-variant-count">{t.variants.length} presets</span>}
+   </Frame>
+   <Frame className="tpl-card-body">
+    <Frame className="tpl-card-heading">
+     {mode==="downloads"?<h2>{t.title}</h2>:<span role="heading" aria-level={2} className="tpl-card-preset-heading">{t.title}</span>}
+     {mode==="downloads"&&<Frame className="tpl-format-chips" aria-label="Verified formats">{labels.map(f=><Badge variant="outline" key={f}>{f}</Badge>)}</Frame>}
+    </Frame>
+    <Frame className="tpl-card-description">{t.description}</Frame>
+    <Frame className="tpl-tags"><Badge variant="secondary">{t.stages[0]}</Badge><Badge variant="outline">{t.layout}</Badge><Badge variant="outline">{t.types[0]}</Badge></Frame>
+   </Frame>
+  </>;
   return <Card className="tpl-card" key={t.slug}>
-    {mode==="downloads"?<a className="tpl-preview-link" href={detailHref} target={onPreview?"_blank":undefined} rel={onPreview?"noopener":undefined} onClick={event=>follow(event,onPreview?()=>onPreview(t.slug):undefined)} aria-label={"Preview "+t.title}>{paper}</a>:<Button type="button" variant="ghost" className="tpl-preview-link tpl-preset-preview" onClick={()=>setVariantSlug(t.slug)} aria-label={"Preview "+t.title+" editor presets"}>{paper}</Button>}
-    <div className="tpl-card-body">
-     <div className="tpl-card-heading"><h2>{mode==="downloads"?<a href={detailHref} target={onPreview?"_blank":undefined} rel={onPreview?"noopener":undefined} onClick={event=>follow(event,onPreview?()=>onPreview(t.slug):undefined)}>{t.title}</a>:t.title}</h2>{mode==="downloads"&&<div className="tpl-format-chips" aria-label="Verified formats">{labels.map(f=><Badge variant="outline" key={f}>{f}</Badge>)}</div>}</div>
-     <p>{t.description}</p><div className="tpl-tags"><Badge variant="secondary">{t.stages[0]}</Badge><Badge variant="outline">{t.layout}</Badge><Badge variant="outline">{t.types[0]}</Badge></div>
-     <div className="tpl-card-actions">
-      {mode==="downloads"?
-       <><Button asChild variant="outline" size="sm" className="tpl-card-preview"><a href={detailHref} target={onPreview?"_blank":undefined} rel={onPreview?"noopener":undefined} onClick={event=>follow(event,onPreview?()=>onPreview(t.slug):undefined)}>Preview <ChevronRight size={15} aria-hidden="true"/></a></Button><Button asChild variant="ghost" size="icon-sm"><a href={"/resumes/new?template="+t.slug} onClick={event=>follow(event,onUseTemplate?()=>onUseTemplate(t.slug):undefined)} aria-label={"Use "+t.title+" in editor"} title={"Use "+t.title+" in editor"}><ArrowUpRight size={17} aria-hidden="true"/></a></Button></>:
-       <><Button variant="outline" size="sm" className="tpl-card-preview" onClick={()=>setVariantSlug(t.slug)}>Browse variants <ChevronDown size={15} aria-hidden="true"/></Button><Button asChild variant="ghost" size="icon-sm"><a href={editorPresetHref(t.representativeId)} onClick={event=>follow(event,onUsePreset?()=>onUsePreset(t.representativeId):undefined)} aria-label={"Use "+t.title+" editor preset"} title={"Use "+t.title+" editor preset"}><ArrowUpRight size={17} aria-hidden="true"/></a></Button></>}
-     </div>
+    {mode==="downloads"?
+     <a className="tpl-card-main" href={detailHref} target={onPreview?"_blank":undefined} rel={onPreview?"noopener":undefined} onClick={event=>follow(event,onPreview?()=>onPreview(t.slug):undefined)} aria-label={"Open "+t.title+" template details"}>{content}</a>:
+     <Button type="button" variant="ghost" className="tpl-card-main tpl-preset-preview" onClick={()=>setVariantSlug(t.slug)} aria-label={"Browse "+t.title+" variants"}>{content}</Button>}
+    <div className="tpl-use-row">
+     <Button asChild variant="ghost" size="sm" className="tpl-use-template">
+      <a href={mode==="downloads"?"/resumes/new?template="+t.slug:editorPresetHref(t.representativeId)}
+       onClick={event=>follow(event,mode==="downloads"?(onUseTemplate?()=>onUseTemplate(t.slug):undefined):(onUsePreset?()=>onUsePreset(t.representativeId):undefined))}
+       aria-label={"Use template: "+t.title} title={"Use template: "+t.title}>Use template <ArrowUpRight size={15} aria-hidden="true"/></a>
+     </Button>
     </div>
    </Card>;
  };
