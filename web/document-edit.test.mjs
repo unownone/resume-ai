@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { decorate, replaceText, relocate } from "./document-edit.ts";
+import {
+  decorate,
+  replaceText,
+  relocate,
+  canRelocate,
+} from "./document-edit.ts";
 test("typing, replacement and marks retain neighbouring styles", () => {
   const n = {
     text: "aabb",
@@ -38,4 +43,28 @@ test("moving preserves children and rejects incompatible destinations", () => {
     n[0].children.map((x) => x.id),
     ["b2", "b1"],
   );
+});
+
+test("drop indicators reject incompatible blocks and moves retain descendants", () => {
+  const nodes = [
+    {
+      id: "s",
+      type: "section",
+      text: "Experience",
+      kind: "experience",
+      children: [
+        {
+          id: "a",
+          type: "experience",
+          children: [{ id: "role", type: "role", text: "Lead" }],
+        },
+        { id: "b", type: "experience" },
+      ],
+    },
+  ];
+  assert.equal(canRelocate(nodes, "role", "b"), false);
+  assert.equal(canRelocate(nodes, "a", "a"), false);
+  assert.ok(canRelocate(nodes, "a", "b"));
+  assert.ok(relocate(nodes, "a", "b", true));
+  assert.equal(nodes[0].children[1].children[0].id, "role");
 });

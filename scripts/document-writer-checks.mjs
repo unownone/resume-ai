@@ -73,9 +73,37 @@ try {
   await page.keyboard.press("End");
   await page.keyboard.type(" Smith");
   assert.equal(await name.textContent(), "Alex Morgan Smith");
+  const profile = sheet
+    .locator(".sheet-section")
+    .filter({ hasText: "Profile" });
+  const experience = sheet
+    .locator(".sheet-section")
+    .filter({ hasText: "Experience" });
+  await experience.hover();
+  const grip = page.locator(".page-grip");
+  await grip.waitFor({ timeout: 5000 });
   await capture(page, "write-desktop");
+  await grip.dragTo(profile, {
+    targetPosition: { x: 10, y: 2 },
+    timeout: 6000,
+  });
+  assert.equal(
+    await sheet.locator(".sheet-section").first().textContent(),
+    "Experience",
+  );
+  await experience.hover();
+  await grip.click({ timeout: 5000 });
+  await page
+    .locator(".write-options")
+    .getByRole("button", { name: "Move down" })
+    .click({ timeout: 5000 });
+  assert.equal(
+    await sheet.locator(".sheet-section").first().textContent(),
+    "Profile",
+  );
   await button("Show fields").click();
   await button("Hide fields").waitFor();
+  await capture(page, "fields-expanded");
   await name.click();
   await page.keyboard.press("Control+a");
   await page.keyboard.type("Jordan Taylor");

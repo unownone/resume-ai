@@ -59,6 +59,7 @@ type Actions = {
   undo?: () => void;
   redo?: () => void;
   drag: () => string;
+  accepts: (id: string, target: string) => boolean;
   move: (id: string, target: string, after: boolean) => void;
 };
 
@@ -228,21 +229,25 @@ export function usePageEditing(actions: Actions) {
       }
     }
     function drag(e: DragEvent) {
-      const id = latest.current.drag(),
-        b = (e.target as HTMLElement).closest<HTMLElement>(selector);
-      if (!b || !id) return;
+      const id = latest.current.drag();
+      if (!id) return;
       e.preventDefault();
-      const rect = b.getBoundingClientRect(),
-        after = e.clientY > rect.top + rect.height / 2;
+      const block = (e.target as HTMLElement).closest<HTMLElement>(selector);
       root
         .querySelectorAll("[data-write-drop]")
         .forEach((x) => x.removeAttribute("data-write-drop"));
-      if (e.type === "drop") latest.current.move(id, b.dataset.blockId!, after);
-      else if (
-        latest.current.nodes.find((n) => n.id === id)?.type ===
-        latest.current.nodes.find((n) => n.id === b.dataset.blockId)?.type
-      )
-        b.dataset.writeDrop = after ? "after" : "before";
+      const target = block?.dataset.blockId;
+      if (!block || !target || !latest.current.accepts(id, target)) {
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+        return;
+      }
+      const rect = block.getBoundingClientRect(),
+        after = e.clientY > rect.top + rect.height / 2;
+      if (e.type === "drop") latest.current.move(id, target, after);
+      else {
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        block.dataset.writeDrop = after ? "after" : "before";
+      }
     }
     const start = () => {
         composing = true;

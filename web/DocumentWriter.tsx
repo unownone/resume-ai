@@ -1,4 +1,5 @@
-import { useState, useRef } from "react";
+import { createPortal } from "react-dom";
+import { useState, useRef, useLayoutEffect } from "react";
 import { Button, Input } from "@unownone/destiny";
 import { ArrowDown, ArrowUp, Plus, GripVertical } from "lucide-react";
 import type {
@@ -25,7 +26,13 @@ import {
   usePageEditing,
 } from "./WritingField.tsx";
 export { focusWriting } from "./WritingField.tsx";
-import { decorate, replaceText, relocate, putRuns } from "./document-edit.ts";
+import {
+  canRelocate,
+  decorate,
+  replaceText,
+  relocate,
+  putRuns,
+} from "./document-edit.ts";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import "./writer.css";
 
@@ -33,7 +40,6 @@ export function DocumentWriter({
   draft,
   edit,
   hidden,
-  phone,
   toggle,
   active,
   select,
@@ -46,7 +52,6 @@ export function DocumentWriter({
   active: string;
   select: (id: string) => void;
   hidden: boolean;
-  phone: boolean;
   toggle: () => void;
   review: boolean;
   undo?: () => void;
@@ -184,6 +189,7 @@ export function DocumentWriter({
     enter,
     mark,
     drag: () => drag.current,
+    accepts: (id, target) => canRelocate(draft.children, id, target),
     move: (id, target, after) =>
       edit((d) => relocate(d.children, id, target, after)),
     change: (id, value, pos) => {
@@ -191,6 +197,55 @@ export function DocumentWriter({
       if (!value.trim()) jumpEmpty(id);
     },
   });
+  const [hover, setHover] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const canvas = bar.current!.parentElement!;
+    function point(e: Event) {
+      if (
+        drag.current ||
+        !(e.target instanceof Element) ||
+        e.target.closest(".page-grip")
+      )
+        return;
+      setHover(
+        e.target.closest<HTMLElement>(
+          ".preview-frame .sheet-block[data-block-id]",
+        ),
+      );
+    }
+    function clear() {
+      if (!drag.current) setHover(null);
+    }
+    function dismiss(e: Event) {
+      if (
+        e.target instanceof Element &&
+        !e.target.closest(".write-tools,.page-grip")
+      ) {
+        setOutline(false);
+        setMenu(false);
+        setEntry("");
+      }
+    }
+    canvas.addEventListener("pointerover", point);
+    canvas.addEventListener("focusin", point);
+    canvas.addEventListener("pointerleave", clear);
+
+    window.addEventListener("resize", clear);
+    document.addEventListener("pointerdown", dismiss);
+    return () => {
+      canvas.removeEventListener("pointerover", point);
+      canvas.removeEventListener("focusin", point);
+      canvas.removeEventListener("pointerleave", clear);
+
+      window.removeEventListener("resize", clear);
+      document.removeEventListener("pointerdown", dismiss);
+    };
+  }, [bar]);
+  const frame = hover?.closest<HTMLElement>(".preview-frame");
+  const source = visible.find((x) => x.id === hover?.dataset.blockId);
+  const rect = hover?.getBoundingClientRect(),
+    paper = frame?.getBoundingClientRect();
+  const closed = hidden || review;
   function jumpEmpty(id: string) {
     setEntry(id);
     requestAnimationFrame(() =>
@@ -202,20 +257,40 @@ export function DocumentWriter({
       ? nodePath(draft.children, x.id).at(-2)?.text || "Paragraph"
       : itemLabel(x.type);
   return (
-    <div ref={bar} className="write-tools">
-      <div className="write-bar">
+    <div
+      ref={bar}
+      className="write-tools"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          setOutline(false);
+          setMenu(false);
+          setEntry("");
+        }
+      }}
+    >
+      <Button
+        className="fields-edge"
+        size="icon-sm"
+        variant="ghost"
+        onClick={() => {
+          setMenu(false);
+          setEntry("");
+          setOutline(false);
+          toggle();
+        }}
+        title={closed ? "Show fields" : "Hide fields"}
+        aria-label={closed ? "Show fields" : "Hide fields"}
+        aria-expanded={!closed}
+      >
+        {closed ? <PanelLeftOpen /> : <PanelLeftClose />}
+      </Button>
+      {closed && (
         <Button
-          size="sm"
+          size="icon-sm"
           variant="ghost"
-          onClick={toggle}
-          aria-expanded={!hidden && !review}
-        >
-          {hidden || review ? <PanelLeftOpen /> : <PanelLeftClose />}
-          {hidden || review ? "Show fields" : "Hide fields"}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
+          className="fields-add"
+          title="Add content"
+          aria-label="Add content"
           aria-expanded={outline}
           onClick={() => {
             setOutline(!outline);
@@ -224,46 +299,55 @@ export function DocumentWriter({
           }}
         >
           <Plus />
-          Add
         </Button>
-        {n && visible.includes(n) && (
+      )}
+      {frame &&
+        frame.isConnected &&
+        source &&
+        rect &&
+        paper &&
+        createPortal(
           <Button
-            size="sm"
+            className="page-grip"
+            size="icon-sm"
             variant="ghost"
-            title="Drag onto a matching block or click for actions"
+            style={{
+              left: Math.max(0, rect.left - paper.left - 26),
+              top: Math.max(0, rect.top - paper.top - 3),
+            }}
+            aria-label={"Move or edit " + itemLabel(source.type)}
+            title={
+              "Drag to reorder or click for " +
+              itemLabel(source.type).toLowerCase() +
+              " actions"
+            }
             draggable
             onDragStart={(e) => {
-              drag.current = active;
-              e.dataTransfer.setData("application/x-resume-block", active);
+              drag.current = source.id;
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("application/x-resume-block", source.id);
+              setMenu(false);
+              setOutline(false);
+              setEntry("");
             }}
             onDragEnd={() => {
               drag.current = "";
+              setHover(null);
               document
                 .querySelectorAll("[data-write-drop]")
                 .forEach((el) => el.removeAttribute("data-write-drop"));
             }}
-            aria-expanded={menu}
             onClick={() => {
-              setMenu(!menu);
+              select(source.id);
+              setMenu(!menu || active !== source.id);
               setOutline(false);
               setEntry("");
             }}
           >
             <GripVertical />
-            {itemLabel(n.type)}
-          </Button>
+          </Button>,
+          frame,
         )}
-        {hidden && !phone && (
-          <>
-            <Button variant="ghost" size="sm" disabled={!undo} onClick={undo}>
-              Undo
-            </Button>
-            <Button variant="ghost" size="sm" disabled={!redo} onClick={redo}>
-              Redo
-            </Button>
-          </>
-        )}
-      </div>
       {entryNode ? (
         <div className="write-options">
           <Input
@@ -334,6 +418,7 @@ export function DocumentWriter({
         </div>
       ) : menu && n ? (
         <div className="write-options">
+          <strong>{itemLabel(n.type)}</strong>
           {[-1, 1].map((delta) => (
             <Button
               key={delta}

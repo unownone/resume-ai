@@ -1896,7 +1896,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
             >
               {reviewing&&current&&<WorkspaceHistoryPreviewBar snapshot={reviewing} current={current} publication={publication} onBack={stopHistoryReview} onRestore={item=>show("Restore revision",{item,draft:current})} restoreDisabled={restoreDisabled}/>}
               {!reviewing&&lockMode==="unlocked"&&<DocumentWriter draft={draft} edit={edit} review={panelOpen}
-                active={selected??""} hidden={fieldsHidden||reviewPhone} phone={reviewPhone}
+                active={selected??""} hidden={fieldsHidden||reviewPhone}
                 toggle={()=>{if(panelOpen)closeReview();if(reviewPhone){setTab("Content");setMobilePreview(false)}else setHiddenFieldsId(fieldsHidden||panelOpen?undefined:draft.id)}}
                 select={setSelected} undo={!saving&&undo.length?()=>stepHistory("undo"):undefined} redo={!saving&&redo.length?()=>stepHistory("redo"):undefined}/>}
               <Preview draft={reviewing??draft} readonly={Boolean(reviewing)} zoomOverride={zoom} onZoomChange={(next) => editorStore.change("zoom", next)}

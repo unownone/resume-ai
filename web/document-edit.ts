@@ -65,12 +65,7 @@ export function decorate(
   ]);
 }
 
-export function relocate(
-  nodes: ResumeNode[],
-  id: string,
-  target: string,
-  after: boolean,
-) {
+function destination(nodes: ResumeNode[], id: string, target: string) {
   const from = nodePath(nodes, id),
     to = nodePath(nodes, target);
   const source = from.at(-1),
@@ -89,6 +84,20 @@ export function relocate(
   if (!parent && source.type !== "section") return false;
   const a = from.at(-2)?.children ?? nodes,
     b = parent?.children ?? nodes;
+  return { a, b, source, dest };
+}
+export function canRelocate(nodes: ResumeNode[], id: string, target: string) {
+  return !!destination(nodes, id, target);
+}
+export function relocate(
+  nodes: ResumeNode[],
+  id: string,
+  target: string,
+  after: boolean,
+) {
+  const move = destination(nodes, id, target);
+  if (!move) return false;
+  const { a, b, source, dest } = move;
   a.splice(a.indexOf(source), 1);
   b.splice(b.indexOf(dest) + Number(after), 0, source);
   return true;
