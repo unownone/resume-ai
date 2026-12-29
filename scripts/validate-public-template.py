@@ -81,7 +81,10 @@ def compare_group(kind, rendered):
         return pages
     printed=raster_bound([dict(p) for p in pdf_pages],'reference')
     if kind=='pdf':
-        live=compare_documents(preview,printed,work/'diff','live-pdf',require_styles=True)
+        # The direct browser PDF shares the saved DOM layout. Reuse the same
+        # independently witnessed literal-wrap gate as the transfer matrix;
+        # native Word/TeX paths below still require their separate exact proof.
+        live=compare_documents(preview,printed,work/'diff','live-pdf',require_styles=True,allow_verified_dom_wraps=True)
         return {'passed':live['passed'],'live':live,'printed':'identical direct download bytes; no independent native artifact','pageCount':len(printed)}
     actual=raster_bound(matrix.pdf_pages(rendered,work,kind+'-structural'),'docx' if kind=='docx' else 'latex-zip')
     sizes=native_word_size_pages(files['docx'],actual) if kind=='docx' else None

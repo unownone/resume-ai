@@ -1,5 +1,6 @@
 import { layoutPresets, layouts } from "./index.ts";
 import type { ResumeDesign, ResumeNode } from "../domain/types.ts";
+import approvedExamples from "./rich-examples.json" with { type: "json" };
 
 export const templateStages = ["Student", "Early career", "Mid-career", "Experienced", "Leadership"] as const;
 export const templateTypes = ["General", "Technology", "Product & design", "Finance & operations", "Academic"] as const;
@@ -84,8 +85,10 @@ function sampleNodes(c: Candidate): ResumeNode[] {
 }
 export type PublicTemplateCandidate = {
   slug: string; title:string; description:string; stages:readonly Stage[]; types:readonly Use[]; layout:typeof templateLayouts[number]; style:Style; design:ResumeDesign; children:ResumeNode[]; roleLabel:string; draftName:string; provenance:string; rights:string;
+  /** Authored role example of an existing style or editor preset, not a new family. */
+  exampleOf?:string; expectedPages?:number;
 };
-export const publicTemplateCandidates: PublicTemplateCandidate[] = candidates.map(c=>{
+export const publicTemplateStyles: PublicTemplateCandidate[] = candidates.map(c=>{
   const preset=layoutPresets.find(p=>p.id==="preset-"+c.id);
   if(!preset) throw new Error("Unknown public template preset "+c.id);
   return {
@@ -95,6 +98,16 @@ export const publicTemplateCandidates: PublicTemplateCandidate[] = candidates.ma
     provenance:"Fictional example authored for Resume AI; no private resume data.",rights:"Apache-2.0 synthetic example",
   };
 });
+type ApprovedExample=Omit<PublicTemplateCandidate,"layout"|"draftName"|"exampleOf">&{parentStyle:string;expectedPages:number};
+// Owner-approved fictional content is held independently from the 25 original
+// structural samples. Their object identity and digests remain unchanged.
+export const publicTemplateExamples:PublicTemplateCandidate[]=(approvedExamples as unknown as ApprovedExample[]).map(({parentStyle,...example})=>{
+  const layout=example.design.layout;
+  if(!layout||!layouts[layout]||!Number.isInteger(example.expectedPages)||example.expectedPages<1||!publicTemplateStyles.some(c=>c.slug===parentStyle)&&!layoutPresets.some(p=>p.id==="preset-"+parentStyle))
+    throw Error("Invalid approved fictional template example "+example.slug);
+  return {...example,exampleOf:parentStyle,layout:layouts[layout].side?"Two columns":"One column",draftName:example.title+" (fictional example)"};
+});
+export const publicTemplateCandidates=[...publicTemplateStyles,...publicTemplateExamples];
 export function candidateForSlug(slug:string|undefined) { return publicTemplateCandidates.find(c=>c.slug===slug); }
 export const templateFacets = [
   {key:"stages",label:"Experience",values:templateStages},

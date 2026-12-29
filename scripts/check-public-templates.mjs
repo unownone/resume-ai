@@ -31,6 +31,8 @@ assert(index.includes('rel="canonical" href="https://resumes.ikr.one/templates/"
 assert(sitemap.includes("<loc>https://resumes.ikr.one/templates/</loc>"));
 assert(llms.includes("https://resumes.ikr.one/templates/"));
 const known=new Set(templates.map(t=>t.slug));
+assert.equal(families.filter(f=>f.verified).length,templates.filter(t=>!t.exampleOf).length);
+if(templates.some(t=>t.exampleOf))assert(index.includes("Role examples")&&/richer examples?/u.test(index));
 for(const c of publicTemplateCandidates){
  const e=templateEditorial[c.slug];assert(e,"Editorial required for "+c.slug);
  for(const [field,value] of Object.entries(e)){
@@ -55,7 +57,16 @@ for(const t of templates){
  const schemaMatch=html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/u);
  assert(schemaMatch,"Missing structured metadata");
  const graph=JSON.parse(schemaMatch[1])["@graph"];
- assert(graph.some(n=>n["@type"]==="CreativeWork"&&n.url===canonical&&n.isAccessibleForFree===true));
+ const creativeWork=graph.find(n=>n["@type"]==="CreativeWork"&&n.url===canonical&&n.isAccessibleForFree===true);assert(creativeWork);
+ if(t.exampleOf){
+  assert.equal(t.preview.length,t.expectedPages,"Approved role example page count");
+  assert(html.includes("Fictional role example"));
+  if(known.has(t.exampleOf)){
+   const parent="/templates/"+t.exampleOf+"/";assert(html.includes('href="'+parent+'"'));assert.equal(creativeWork.isBasedOn,"https://resumes.ikr.one"+parent);
+  }else{
+   assert.equal(t.exampleOf,"executive");assert(html.includes('href="/resumes/new?preset=preset-executive"'));assert(!creativeWork.isBasedOn);
+  }
+ }
  assert(graph.some(n=>n["@type"]==="BreadcrumbList"));
  assert(sitemap.includes("<loc>"+canonical+"</loc>")&&index.includes('href="'+path+'"'));
  assert(llms.includes("]("+canonical+")"),"Missing verified template in llms.txt: "+t.slug);

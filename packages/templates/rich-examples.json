@@ -1,0 +1,1324 @@
+[
+  {
+    "slug": "modern-product-designer",
+    "parentStyle": "modern",
+    "title": "Modern · Product Designer",
+    "description": "Five-year product design example with research, interaction design and component-system evidence.",
+    "stages": [
+      "Mid-career"
+    ],
+    "types": [
+      "Product & design"
+    ],
+    "style": "Visual",
+    "roleLabel": "Morgan James · Product designer",
+    "design": {
+      "layout": "modern",
+      "font": "Instrument Sans",
+      "size": 11,
+      "gap": 14,
+      "margin": 15,
+      "color": "#255c99",
+      "align": "left",
+      "paper": "A4"
+    },
+    "children": [
+      {
+        "id": "header",
+        "type": "header",
+        "text": "Morgan James",
+        "children": [
+          {
+            "id": "subtitle",
+            "type": "subtitle",
+            "text": "Product Designer · 5 years",
+            "children": []
+          },
+          {
+            "id": "contact",
+            "type": "contact",
+            "text": "Fictional sample · Portfolio example",
+            "richText": [
+              {
+                "text": "Fictional sample · "
+              },
+              {
+                "text": "Portfolio example",
+                "href": "https://example.com/portfolio"
+              }
+            ],
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "profile",
+        "type": "section",
+        "text": "Profile",
+        "children": [
+          {
+            "id": "p1",
+            "type": "paragraph",
+            "text": "Product designer focused on complex B2B workflows, accessible interaction patterns and research-led product decisions.",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "experience",
+        "type": "section",
+        "text": "Experience",
+        "children": [
+          {
+            "id": "r1",
+            "type": "role",
+            "text": "Product Designer · Alderline Studio",
+            "dates": "2023 – 2026",
+            "children": []
+          },
+          {
+            "id": "b1",
+            "type": "bullet",
+            "text": "Redesigned subscription management from interviews to prototype, reducing median task steps from seven to four.",
+            "children": []
+          },
+          {
+            "id": "b2",
+            "type": "bullet",
+            "text": "Tested with 12 fictional participants; grouped issues by task severity and prioritized two recurring navigation problems.",
+            "children": []
+          },
+          {
+            "id": "b3",
+            "type": "bullet",
+            "text": "Documented focus, loading and error states for reusable settings components; reviewed implementation with engineering.",
+            "children": []
+          },
+          {
+            "id": "r2",
+            "type": "role",
+            "text": "Associate UX Designer · Wrenfield Labs",
+            "dates": "2021 – 2023",
+            "children": []
+          },
+          {
+            "id": "b5",
+            "type": "bullet",
+            "text": "Mapped analytics onboarding and designed a guided first-run experience with clear recovery paths.",
+            "children": []
+          },
+          {
+            "id": "b6",
+            "type": "bullet",
+            "text": "Maintained reusable forms, table filters and responsive navigation; tested at desktop and mobile sizes.",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "skills",
+        "type": "section",
+        "text": "Skills",
+        "children": [
+          {
+            "id": "s1",
+            "type": "paragraph",
+            "text": "Research · Interviews · Usability testing · Prototyping",
+            "children": []
+          },
+          {
+            "id": "s2",
+            "type": "paragraph",
+            "text": "Figma · Interaction design · Design systems · Accessibility",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "education",
+        "type": "section",
+        "text": "Education",
+        "children": [
+          {
+            "id": "degree",
+            "type": "role",
+            "text": "BA, Interaction Design",
+            "dates": "2017 – 2021",
+            "children": []
+          },
+          {
+            "id": "school",
+            "type": "paragraph",
+            "text": "Northbridge School of Design (fictional)",
+            "children": []
+          }
+        ]
+      }
+    ],
+    "expectedPages": 1,
+    "provenance": "Original fictional example authored for Resume AI; no private resume data.",
+    "rights": "Apache-2.0 synthetic example"
+  },
+  {
+    "slug": "compact-backend-engineer",
+    "parentStyle": "compact",
+    "title": "Compact · Backend Engineer",
+    "description": "Eight-year backend engineering example with three roles, systems evidence and grouped technical skills.",
+    "stages": [
+      "Experienced"
+    ],
+    "types": [
+      "Technology"
+    ],
+    "style": "Modern",
+    "roleLabel": "Maya Chen · Backend engineer",
+    "design": {
+      "layout": "compact",
+      "font": "Inter",
+      "size": 10,
+      "gap": 9,
+      "margin": 12,
+      "color": "#356795",
+      "align": "left",
+      "paper": "A4"
+    },
+    "children": [
+      {
+        "id": "header",
+        "type": "header",
+        "text": "Maya Chen",
+        "children": [
+          {
+            "id": "subtitle",
+            "type": "subtitle",
+            "text": "Backend Engineer · 8 years",
+            "children": []
+          },
+          {
+            "id": "contact",
+            "type": "contact",
+            "text": "Fictional sample · Portfolio example",
+            "richText": [
+              {
+                "text": "Fictional sample · "
+              },
+              {
+                "text": "Portfolio example",
+                "href": "https://example.com/portfolio"
+              }
+            ],
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "profile",
+        "type": "section",
+        "text": "Profile",
+        "children": [
+          {
+            "id": "p1",
+            "type": "paragraph",
+            "text": "Backend engineer focused on dependable distributed services, payments and operational tooling. Experienced in designing service boundaries, improving latency and delivering measurable reliability through testing and observability.",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "experience",
+        "type": "section",
+        "text": "Experience",
+        "children": [
+          {
+            "id": "r1",
+            "type": "role",
+            "text": "Senior Backend Engineer · Alderline Systems",
+            "dates": "2022 – 2026",
+            "children": []
+          },
+          {
+            "id": "b1",
+            "type": "bullet",
+            "text": "Designed invoice reconciliation services with idempotent writes and explicit retry states; lowered median exception-resolution time from 32 to 18 minutes in the fictional workload.",
+            "children": []
+          },
+          {
+            "id": "b2",
+            "type": "bullet",
+            "text": "Reduced P95 invoice API latency from 420 ms to 260 ms by batching lookups and indexing the most common query path.",
+            "children": []
+          },
+          {
+            "id": "b3",
+            "type": "bullet",
+            "text": "Built Kafka consumers with replay, dead-letter routing and bounded retries; documented recovery steps and verified failure scenarios with integration tests.",
+            "children": []
+          },
+          {
+            "id": "b4",
+            "type": "bullet",
+            "text": "Introduced service-level dashboards and alert thresholds for queue lag, error rates and dependency latency; ran a staged rollback drill.",
+            "children": []
+          },
+          {
+            "id": "r2",
+            "type": "role",
+            "text": "Software Engineer · Wrenfield Services",
+            "dates": "2020 – 2022",
+            "children": []
+          },
+          {
+            "id": "b5",
+            "type": "bullet",
+            "text": "Implemented REST endpoints and webhook delivery, including request validation, token authentication and delivery status.",
+            "children": []
+          },
+          {
+            "id": "b6",
+            "type": "bullet",
+            "text": "Refactored a reporting worker to process partitioned batches, reducing duplicate work and providing a deterministic checkpoint.",
+            "children": []
+          },
+          {
+            "id": "b7",
+            "type": "bullet",
+            "text": "Added integration coverage for transaction rollback and concurrent requests; paired with support to investigate recurring production reports.",
+            "children": []
+          },
+          {
+            "id": "r3",
+            "type": "role",
+            "text": "Associate Engineer · Cedargrid Labs",
+            "dates": "2018 – 2020",
+            "children": []
+          },
+          {
+            "id": "b8",
+            "type": "bullet",
+            "text": "Developed internal service APIs and SQL data migrations with code review, automated tests and safe deployment runbooks.",
+            "children": []
+          },
+          {
+            "id": "b9",
+            "type": "bullet",
+            "text": "Built a small operational CLI for inspecting job status and retrying eligible entries with audit logging.",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "skills",
+        "type": "section",
+        "text": "Technical skills",
+        "children": [
+          {
+            "id": "s1",
+            "type": "paragraph",
+            "text": "Languages: Go · TypeScript · Python",
+            "children": []
+          },
+          {
+            "id": "s2",
+            "type": "paragraph",
+            "text": "Data: PostgreSQL · Redis · Kafka",
+            "children": []
+          },
+          {
+            "id": "s3",
+            "type": "paragraph",
+            "text": "Infrastructure: Docker · Kubernetes · CI/CD",
+            "children": []
+          },
+          {
+            "id": "s4",
+            "type": "paragraph",
+            "text": "Practices: REST · Observability · Integration tests · Incident response",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "projects",
+        "type": "section",
+        "text": "Selected project",
+        "children": [
+          {
+            "id": "project1",
+            "type": "role",
+            "text": "Service replay sandbox",
+            "dates": "2026",
+            "children": []
+          },
+          {
+            "id": "pr1",
+            "type": "paragraph",
+            "text": "Fictional load and failure tests with reproducible configuration, replay controls and a recovery checklist.",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "education",
+        "type": "section",
+        "text": "Education",
+        "children": [
+          {
+            "id": "degree",
+            "type": "role",
+            "text": "BSc, Computer Engineering",
+            "dates": "2014 – 2018",
+            "children": []
+          },
+          {
+            "id": "school",
+            "type": "paragraph",
+            "text": "Northbridge Institute of Technology (fictional)",
+            "children": []
+          }
+        ]
+      }
+    ],
+    "expectedPages": 1,
+    "provenance": "Original fictional example authored for Resume AI; no private resume data.",
+    "rights": "Apache-2.0 synthetic example"
+  },
+  {
+    "slug": "classic-finance-manager",
+    "parentStyle": "classic",
+    "title": "Classic · Finance Manager",
+    "description": "Ten-year finance leadership example spanning reporting, planning, controls and governance on two pages.",
+    "stages": [
+      "Experienced",
+      "Leadership"
+    ],
+    "types": [
+      "Finance & operations"
+    ],
+    "style": "Traditional",
+    "roleLabel": "Taylor Brooks · Finance manager",
+    "design": {
+      "layout": "classic",
+      "font": "Source Serif 4",
+      "size": 10,
+      "gap": 9,
+      "margin": 12,
+      "color": "#303238",
+      "align": "left",
+      "paper": "A4"
+    },
+    "children": [
+      {
+        "id": "header",
+        "type": "header",
+        "text": "Taylor Brooks",
+        "children": [
+          {
+            "id": "subtitle",
+            "type": "subtitle",
+            "text": "Finance Manager · 10 years",
+            "children": []
+          },
+          {
+            "id": "contact",
+            "type": "contact",
+            "text": "Fictional sample · Portfolio example",
+            "richText": [
+              {
+                "text": "Fictional sample · "
+              },
+              {
+                "text": "Portfolio example",
+                "href": "https://example.com/portfolio"
+              }
+            ],
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "profile",
+        "type": "section",
+        "text": "Profile",
+        "children": [
+          {
+            "id": "p1",
+            "type": "paragraph",
+            "text": "Finance manager with a decade of fictional planning, reporting and controls experience. Brings a structured approach to operating reviews, forecast variance analysis and accountable cross-functional decision-making.",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "experience",
+        "type": "section",
+        "text": "Professional experience",
+        "children": [
+          {
+            "id": "r1",
+            "type": "role",
+            "text": "Finance Manager · Alderline Group",
+            "dates": "2022 – 2026",
+            "children": []
+          },
+          {
+            "id": "b1",
+            "type": "bullet",
+            "text": "Coordinated monthly reporting for six fictional operating units; standardized variance commentary and reduced manual reconciliation from eight to four hours.",
+            "children": []
+          },
+          {
+            "id": "b2",
+            "type": "bullet",
+            "text": "Owned quarterly planning alongside department leads, tracking forecast assumptions, dependencies and approval responsibility for budget exceptions.",
+            "children": []
+          },
+          {
+            "id": "b3",
+            "type": "bullet",
+            "text": "Introduced a working-capital review pack with consistent definitions for payment terms, ageing and cash forecast variance.",
+            "children": []
+          },
+          {
+            "id": "b4",
+            "type": "bullet",
+            "text": "Partnered with operations to identify recurring overhead adjustments, documented supporting evidence and incorporated findings into the next planning cycle.",
+            "children": []
+          },
+          {
+            "id": "b5",
+            "type": "bullet",
+            "text": "Developed a monthly sign-off checklist and evidence retention process; reviewed exceptions with control owners and tracked resolution.",
+            "children": []
+          },
+          {
+            "id": "r2",
+            "type": "role",
+            "text": "Senior Finance Analyst · Wrenfield Industries",
+            "dates": "2019 – 2022",
+            "children": []
+          },
+          {
+            "id": "b6",
+            "type": "bullet",
+            "text": "Prepared management reporting and profitability analysis for three fictional product groups, explaining material variances against plan.",
+            "children": []
+          },
+          {
+            "id": "b7",
+            "type": "bullet",
+            "text": "Built a scenario model for revenue sensitivity and fixed-cost changes; documented assumptions and shared a practical range of outcomes.",
+            "children": []
+          },
+          {
+            "id": "b8",
+            "type": "bullet",
+            "text": "Reconciled forecast inputs with source ledgers and investigated discrepancies before presenting the monthly operating review.",
+            "children": []
+          },
+          {
+            "id": "b9",
+            "type": "bullet",
+            "text": "Automated recurring workbook consolidation, preserving review comments and source references to support traceability.",
+            "children": []
+          },
+          {
+            "id": "r3",
+            "type": "role",
+            "text": "Finance Analyst · Cedargrid Services",
+            "dates": "2016 – 2019",
+            "children": []
+          },
+          {
+            "id": "b10",
+            "type": "bullet",
+            "text": "Supported month-end close, account reconciliations and cost-centre reporting using a consistent evidence checklist.",
+            "children": []
+          },
+          {
+            "id": "b11",
+            "type": "bullet",
+            "text": "Maintained a rolling performance tracker, corrected classification issues and escalated unexplained variances to the reporting lead.",
+            "children": []
+          },
+          {
+            "id": "b12",
+            "type": "bullet",
+            "text": "Prepared concise budget summaries for department owners and recorded follow-up actions ahead of quarterly planning.",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "initiatives",
+        "type": "section",
+        "text": "Selected initiatives",
+        "children": [
+          {
+            "id": "project1",
+            "type": "role",
+            "text": "Forecast governance refresh",
+            "dates": "2025",
+            "children": []
+          },
+          {
+            "id": "pr1",
+            "type": "paragraph",
+            "text": "Designed a common quarterly forecast workflow across fictional business units, with traceable assumptions, review checkpoints and versioned scenario inputs.",
+            "children": []
+          },
+          {
+            "id": "init1",
+            "type": "bullet",
+            "text": "Defined revenue, headcount and operating-expense drivers; mapped each input to a named owner and a source reference.",
+            "children": []
+          },
+          {
+            "id": "init2",
+            "type": "bullet",
+            "text": "Added sensitivity cases for delayed customer renewals and capacity changes; showed effect on operating contribution and cash timing separately.",
+            "children": []
+          },
+          {
+            "id": "init3",
+            "type": "bullet",
+            "text": "Facilitated variance reviews with department leads, recording challenged assumptions and agreed next steps rather than overwriting previous forecasts.",
+            "children": []
+          },
+          {
+            "id": "project2",
+            "type": "role",
+            "text": "Controls evidence tracker",
+            "dates": "2023",
+            "children": []
+          },
+          {
+            "id": "pr2",
+            "type": "paragraph",
+            "text": "Designed a consistent review process for recurring reporting controls, with a single exception register and traceable evidence of completion.",
+            "children": []
+          },
+          {
+            "id": "init4",
+            "type": "bullet",
+            "text": "Mapped recurring checks to source ledgers, reconciliations, reviewer ownership and sign-off deadlines.",
+            "children": []
+          },
+          {
+            "id": "init5",
+            "type": "bullet",
+            "text": "Separated unresolved exceptions from accepted timing differences and required an explicit explanation before a record could be closed.",
+            "children": []
+          },
+          {
+            "id": "init6",
+            "type": "bullet",
+            "text": "Introduced an escalation view to identify overdue reviews and repeated control gaps, supporting targeted remediation.",
+            "children": []
+          },
+          {
+            "id": "project3",
+            "type": "role",
+            "text": "Working-capital review pack",
+            "dates": "2022",
+            "children": []
+          },
+          {
+            "id": "init7",
+            "type": "bullet",
+            "text": "Standardized receivables ageing, supplier payment terms and cash-forecast definitions; documented the source and refresh frequency of each measure.",
+            "children": []
+          },
+          {
+            "id": "init8",
+            "type": "bullet",
+            "text": "Presented a short monthly cash-risk summary identifying timing differences, disputed balances and decisions with accountable owners.",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "skills",
+        "type": "section",
+        "text": "Capabilities",
+        "children": [
+          {
+            "id": "s1",
+            "type": "paragraph",
+            "text": "FP&A · Budgeting · Forecasting · Variance analysis · Management reporting",
+            "children": []
+          },
+          {
+            "id": "s2",
+            "type": "paragraph",
+            "text": "Financial controls · Reconciliation · Working capital · Stakeholder reviews",
+            "children": []
+          },
+          {
+            "id": "s3",
+            "type": "paragraph",
+            "text": "Spreadsheet modelling · Data validation · Process documentation",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "education",
+        "type": "section",
+        "text": "Education",
+        "children": [
+          {
+            "id": "degree",
+            "type": "role",
+            "text": "BCom, Finance and Accounting",
+            "dates": "2012 – 2016",
+            "children": []
+          },
+          {
+            "id": "school",
+            "type": "paragraph",
+            "text": "Northbridge Business School (fictional)",
+            "children": []
+          }
+        ]
+      }
+    ],
+    "expectedPages": 2,
+    "provenance": "Original fictional example authored for Resume AI; no private resume data.",
+    "rights": "Apache-2.0 synthetic example"
+  },
+  {
+    "slug": "ivy-graduate-researcher",
+    "parentStyle": "ivy",
+    "title": "Ivy League · Graduate Researcher",
+    "description": "Education-first research example with quantitative methods, capstone evidence and academic project work.",
+    "stages": [
+      "Student",
+      "Early career"
+    ],
+    "types": [
+      "Academic"
+    ],
+    "style": "Traditional",
+    "roleLabel": "Jordan Lee · Graduate researcher",
+    "design": {
+      "layout": "ivy",
+      "font": "Source Serif 4",
+      "size": 11,
+      "gap": 14,
+      "margin": 15,
+      "color": "#2a2c30",
+      "align": "center",
+      "paper": "A4"
+    },
+    "children": [
+      {
+        "id": "header",
+        "type": "header",
+        "text": "Jordan Lee",
+        "children": [
+          {
+            "id": "subtitle",
+            "type": "subtitle",
+            "text": "Economics Graduate · Research & Analysis",
+            "children": []
+          },
+          {
+            "id": "contact",
+            "type": "contact",
+            "text": "Fictional sample · Research notebook",
+            "richText": [
+              {
+                "text": "Fictional sample · "
+              },
+              {
+                "text": "Research notebook",
+                "href": "https://example.com/project"
+              }
+            ],
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "education",
+        "type": "section",
+        "text": "Education",
+        "children": [
+          {
+            "id": "degree",
+            "type": "role",
+            "text": "BA, Economics · Northbridge University (fictional)",
+            "dates": "2022 – 2026",
+            "children": []
+          },
+          {
+            "id": "edu1",
+            "type": "paragraph",
+            "text": "Capstone: Household spending patterns and changes in local transport costs.",
+            "children": []
+          },
+          {
+            "id": "edu2",
+            "type": "paragraph",
+            "text": "Relevant coursework: Econometrics · Statistics · Public economics · Data visualization",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "projects",
+        "type": "section",
+        "text": "Research & projects",
+        "children": [
+          {
+            "id": "r1",
+            "type": "role",
+            "text": "Capstone research project",
+            "dates": "2025 – 2026",
+            "children": []
+          },
+          {
+            "id": "b1",
+            "type": "bullet",
+            "text": "Cleaned and joined a synthetic 1,800-record household expenditure dataset; documented missing-data assumptions and variable definitions.",
+            "children": []
+          },
+          {
+            "id": "b2",
+            "type": "bullet",
+            "text": "Compared two regression specifications and checked residual patterns; summarized associations, uncertainty and confounding limitations.",
+            "children": []
+          },
+          {
+            "id": "b3",
+            "type": "bullet",
+            "text": "Presented reproducible analysis and visualizations to a fictional faculty panel; revised the notebook after structured feedback.",
+            "children": []
+          },
+          {
+            "id": "r2",
+            "type": "role",
+            "text": "Research assistant · Alderline Policy Workshop",
+            "dates": "2024 – 2025",
+            "children": []
+          },
+          {
+            "id": "b4",
+            "type": "bullet",
+            "text": "Reviewed published transport-policy summaries, organized source notes and prepared comparative tables for a research discussion.",
+            "children": []
+          },
+          {
+            "id": "b5",
+            "type": "bullet",
+            "text": "Built a simple survey data dictionary and validated recurring entries with documented checks.",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "activities",
+        "type": "section",
+        "text": "Activities",
+        "children": [
+          {
+            "id": "r3",
+            "type": "role",
+            "text": "Peer mentor · Economics society",
+            "dates": "2023 – 2024",
+            "children": []
+          },
+          {
+            "id": "a1",
+            "type": "paragraph",
+            "text": "Facilitated introductory statistics sessions and created practice exercises with worked explanations.",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "skills",
+        "type": "section",
+        "text": "Methods & tools",
+        "children": [
+          {
+            "id": "s1",
+            "type": "paragraph",
+            "text": "Regression · Data cleaning · Literature review · Reproducible analysis",
+            "children": []
+          },
+          {
+            "id": "s2",
+            "type": "paragraph",
+            "text": "Python · pandas · SQL · Spreadsheets · Data visualization",
+            "children": []
+          }
+        ]
+      }
+    ],
+    "expectedPages": 1,
+    "provenance": "Original fictional example authored for Resume AI; no private resume data.",
+    "rights": "Apache-2.0 synthetic example"
+  },
+  {
+    "slug": "creative-marketing-specialist",
+    "parentStyle": "creative",
+    "title": "Creative · Marketing Specialist",
+    "description": "Four-year marketing example with campaign execution, measured messaging tests and editorial planning.",
+    "stages": [
+      "Mid-career"
+    ],
+    "types": [
+      "Product & design"
+    ],
+    "style": "Visual",
+    "roleLabel": "Drew Ellis · Marketing specialist",
+    "design": {
+      "layout": "creative",
+      "font": "Instrument Sans",
+      "size": 11,
+      "gap": 12,
+      "margin": 15,
+      "color": "#82465c",
+      "align": "left",
+      "paper": "A4"
+    },
+    "children": [
+      {
+        "id": "header",
+        "type": "header",
+        "text": "Drew Ellis",
+        "children": [
+          {
+            "id": "subtitle",
+            "type": "subtitle",
+            "text": "Marketing Specialist · 4 years",
+            "children": []
+          },
+          {
+            "id": "contact",
+            "type": "contact",
+            "text": "Fictional sample · Campaign portfolio",
+            "richText": [
+              {
+                "text": "Fictional sample · "
+              },
+              {
+                "text": "Campaign portfolio",
+                "href": "https://example.com/project"
+              }
+            ],
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "profile",
+        "type": "section",
+        "text": "Profile",
+        "children": [
+          {
+            "id": "p1",
+            "type": "paragraph",
+            "text": "Marketing specialist who combines campaign execution, editorial planning and audience research. Builds clear creative briefs, tests messaging and measures performance against a defined objective.",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "experience",
+        "type": "section",
+        "text": "Experience",
+        "children": [
+          {
+            "id": "r1",
+            "type": "role",
+            "text": "Marketing Specialist · Alderline Creative",
+            "dates": "2024 – 2026",
+            "children": []
+          },
+          {
+            "id": "b1",
+            "type": "bullet",
+            "text": "Planned a fictional product launch across email, landing pages and organic social, coordinating copy, creative assets and a shared release calendar.",
+            "children": []
+          },
+          {
+            "id": "b2",
+            "type": "bullet",
+            "text": "Tested two landing-page headlines with the same traffic mix and documented a 14% relative uplift in CTA clicks in the sample campaign.",
+            "children": []
+          },
+          {
+            "id": "b3",
+            "type": "bullet",
+            "text": "Created a reporting dashboard for acquisition and conversion signals; separated reach metrics from qualified leads.",
+            "children": []
+          },
+          {
+            "id": "r2",
+            "type": "role",
+            "text": "Content Coordinator · Wrenfield Studio",
+            "dates": "2022 – 2024",
+            "children": []
+          },
+          {
+            "id": "b4",
+            "type": "bullet",
+            "text": "Coordinated a fortnightly editorial calendar, briefs and review deadlines; packaged recurring article formats into reusable templates.",
+            "children": []
+          },
+          {
+            "id": "b5",
+            "type": "bullet",
+            "text": "Reviewed search intent and customer questions before drafting campaign copy, then reported content-to-signup behavior.",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "projects",
+        "type": "section",
+        "text": "Selected campaign",
+        "children": [
+          {
+            "id": "pr",
+            "type": "role",
+            "text": "Onboarding campaign · Fictional SaaS product",
+            "dates": "2025",
+            "children": []
+          },
+          {
+            "id": "pr1",
+            "type": "paragraph",
+            "text": "Developed a three-message lifecycle sequence, clarified the user action at each step and tested the timing of the first reminder.",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "skills",
+        "type": "section",
+        "text": "Skills",
+        "children": [
+          {
+            "id": "s1",
+            "type": "paragraph",
+            "text": "Campaign planning · Copywriting · Content strategy",
+            "children": []
+          },
+          {
+            "id": "s2",
+            "type": "paragraph",
+            "text": "Analytics · Experiment design · Email · SEO · Creative briefs",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "education",
+        "type": "section",
+        "text": "Education",
+        "children": [
+          {
+            "id": "degree",
+            "type": "role",
+            "text": "BA, Communications · Cedargrid College (fictional)",
+            "dates": "2018 – 2022",
+            "children": []
+          }
+        ]
+      }
+    ],
+    "expectedPages": 1,
+    "provenance": "Original fictional example authored for Resume AI; no private resume data.",
+    "rights": "Apache-2.0 synthetic example"
+  },
+  {
+    "slug": "executive-operations-leader",
+    "parentStyle": "executive",
+    "title": "Executive · Operations Leader",
+    "description": "Thirteen-year leadership example with four progressive roles, delivery governance and transformation initiatives.",
+    "stages": [
+      "Leadership"
+    ],
+    "types": [
+      "Finance & operations",
+      "General"
+    ],
+    "style": "Modern",
+    "roleLabel": "Avery Wilson · Operations leader",
+    "design": {
+      "layout": "executive",
+      "font": "Inter",
+      "size": 11,
+      "gap": 14,
+      "margin": 15,
+      "color": "#345331",
+      "align": "left",
+      "paper": "A4"
+    },
+    "children": [
+      {
+        "id": "header",
+        "type": "header",
+        "text": "Avery Wilson",
+        "children": [
+          {
+            "id": "subtitle",
+            "type": "subtitle",
+            "text": "Operations Director · 13 years",
+            "children": []
+          },
+          {
+            "id": "contact",
+            "type": "contact",
+            "text": "Fictional sample · Leadership portfolio",
+            "richText": [
+              {
+                "text": "Fictional sample · "
+              },
+              {
+                "text": "Leadership portfolio",
+                "href": "https://example.com/project"
+              }
+            ],
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "profile",
+        "type": "section",
+        "text": "Executive summary",
+        "children": [
+          {
+            "id": "p1",
+            "type": "paragraph",
+            "text": "Operations leader with 13 years of fictional experience across service delivery, regional scale-up and cross-functional governance. Brings operational discipline to capacity planning, customer escalation, process redesign and team development.",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "experience",
+        "type": "section",
+        "text": "Leadership experience",
+        "children": [
+          {
+            "id": "r1",
+            "type": "role",
+            "text": "Director, Operations · Alderline Group",
+            "dates": "2022 – 2026",
+            "children": []
+          },
+          {
+            "id": "b1",
+            "type": "bullet",
+            "text": "Led service delivery across four fictional regions with 64 team members; established weekly capacity, quality and backlog reviews with regional leads.",
+            "children": []
+          },
+          {
+            "id": "b2",
+            "type": "bullet",
+            "text": "Improved the fictional on-time delivery measure from 83% to 94% by aligning intake forecasts with staffing plans and escalation ownership.",
+            "children": []
+          },
+          {
+            "id": "b3",
+            "type": "bullet",
+            "text": "Introduced a common operating review with clear definitions for service commitments, capacity constraints and customer-impacting exceptions.",
+            "children": []
+          },
+          {
+            "id": "b4",
+            "type": "bullet",
+            "text": "Partnered with finance to build a quarterly capacity and investment model; documented staffing, technology and vendor cost assumptions.",
+            "children": []
+          },
+          {
+            "id": "b5",
+            "type": "bullet",
+            "text": "Established a leadership development process for team leads, including coaching plans, decision responsibilities and structured feedback.",
+            "children": []
+          },
+          {
+            "id": "r2",
+            "type": "role",
+            "text": "Senior Operations Manager · Wrenfield Services",
+            "dates": "2018 – 2022",
+            "children": []
+          },
+          {
+            "id": "b6",
+            "type": "bullet",
+            "text": "Managed a fictional 30-person service team across two sites; standardized handoffs and training for recurring operational workflows.",
+            "children": []
+          },
+          {
+            "id": "b7",
+            "type": "bullet",
+            "text": "Redesigned escalation triage, separating urgent customer incidents from routine requests and clarifying response accountability.",
+            "children": []
+          },
+          {
+            "id": "b8",
+            "type": "bullet",
+            "text": "Coordinated the rollout of a service quality review with sampled cases, root-cause categories and recurring improvement actions.",
+            "children": []
+          },
+          {
+            "id": "b9",
+            "type": "bullet",
+            "text": "Worked with product and support to translate process bottlenecks into prioritized workflow improvements; tracked implementation and outcomes.",
+            "children": []
+          },
+          {
+            "id": "r3",
+            "type": "role",
+            "text": "Operations Lead · Cedargrid Services",
+            "dates": "2015 – 2018",
+            "children": []
+          },
+          {
+            "id": "b10",
+            "type": "bullet",
+            "text": "Led daily planning for a 12-person fictional support team, coordinating workload, incident handovers and onboarding.",
+            "children": []
+          },
+          {
+            "id": "b11",
+            "type": "bullet",
+            "text": "Built a recurring issue log and used trend reviews to identify training gaps and repetitive manual work.",
+            "children": []
+          },
+          {
+            "id": "r4",
+            "type": "role",
+            "text": "Operations Associate · Cedargrid Services",
+            "dates": "2013 – 2015",
+            "children": []
+          },
+          {
+            "id": "b12",
+            "type": "bullet",
+            "text": "Supported service requests and documented recurring cases with source evidence and clear follow-up actions.",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "initiatives",
+        "type": "section",
+        "text": "Selected transformation initiatives",
+        "children": [
+          {
+            "id": "project1",
+            "type": "role",
+            "text": "Operating rhythm redesign",
+            "dates": "2025",
+            "children": []
+          },
+          {
+            "id": "init1",
+            "type": "bullet",
+            "text": "Defined consistent service-level measures and daily, weekly and monthly review purposes; established clear decision ownership for capacity changes.",
+            "children": []
+          },
+          {
+            "id": "init2",
+            "type": "bullet",
+            "text": "Created a regional scorecard with throughput, rework and escalation measures, preserving the context behind each variance.",
+            "children": []
+          },
+          {
+            "id": "project2",
+            "type": "role",
+            "text": "Regional expansion readiness",
+            "dates": "2023",
+            "children": []
+          },
+          {
+            "id": "init3",
+            "type": "bullet",
+            "text": "Led a readiness review covering workforce planning, training completion, service continuity and incident handling before onboarding a new fictional region.",
+            "children": []
+          },
+          {
+            "id": "init4",
+            "type": "bullet",
+            "text": "Established a staged transition plan with pilot milestones, fallback conditions and post-launch review criteria.",
+            "children": []
+          },
+          {
+            "id": "project3",
+            "type": "role",
+            "text": "Control and process standardization",
+            "dates": "2020",
+            "children": []
+          },
+          {
+            "id": "init5",
+            "type": "bullet",
+            "text": "Mapped duplicate handoffs and approval steps, defined a standard workflow, piloted updated guidance and reviewed feedback before wider adoption.",
+            "children": []
+          },
+          {
+            "id": "init6",
+            "type": "bullet",
+            "text": "Set up versioned process documentation and a named owner for every critical workflow.",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "skills",
+        "type": "section",
+        "text": "Leadership capabilities",
+        "children": [
+          {
+            "id": "s1",
+            "type": "paragraph",
+            "text": "Operating strategy · Service delivery · Capacity planning · Budget partnership",
+            "children": []
+          },
+          {
+            "id": "s2",
+            "type": "paragraph",
+            "text": "Process improvement · Risk & controls · Customer escalation · Change management",
+            "children": []
+          },
+          {
+            "id": "s3",
+            "type": "paragraph",
+            "text": "Team development · Cross-functional governance · Executive reporting",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "education",
+        "type": "section",
+        "text": "Education & professional development",
+        "children": [
+          {
+            "id": "degree",
+            "type": "role",
+            "text": "BBA, Operations Management · Northbridge University (fictional)",
+            "dates": "2009 – 2013",
+            "children": []
+          },
+          {
+            "id": "edu1",
+            "type": "paragraph",
+            "text": "Professional development: Lean process improvement · Coaching and facilitation · Financial planning fundamentals",
+            "children": []
+          }
+        ]
+      }
+    ],
+    "expectedPages": 2,
+    "provenance": "Original fictional example authored for Resume AI; no private resume data.",
+    "rights": "Apache-2.0 synthetic example"
+  }
+]

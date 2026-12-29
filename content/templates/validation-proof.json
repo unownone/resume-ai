@@ -1093,6 +1093,111 @@
           }
         }
       }
+    },
+    "modern-product-designer": {
+      "candidateSha256": "36856555d2b235e845bcde6fc6ccb12897e78201597450c477ca138a93c9c6bc",
+      "browser": "158.0.8127.0",
+      "browserExecutableSha256": "78af8b346e62fd075f14f898754c867a217302095cac0efb5560f9307aff3121",
+      "fixtureSha256": "854134c208d4b6fb57ec42a2e7257f33057cc01d2b9e8898c00dc258f15a522d",
+      "previewSha256": "f756ab78c488e6be0924c539fc1cdc6abddb640fe2beaf74d3c635f83cd8c081",
+      "previewRasterSha256": [
+        "3d9cf9259ecfea302549502dc098c6c4af86e4c5ede24b7af8ccb050438e83df"
+      ],
+      "validationSha256": "09c68e8033838a539383465784a1916e13a72b5c9038200750795994b84579d5",
+      "variants": {
+        "pdf": {
+          "sha256": "644ea86bb7203a3fce95dc107c3cac0823a4f538bef0497a6d51787f5f50b3a1",
+          "bytes": 16957,
+          "renderedPdfSha256": "644ea86bb7203a3fce95dc107c3cac0823a4f538bef0497a6d51787f5f50b3a1",
+          "rendererVersion": "Chromium 158.0.8127.0",
+          "live": [
+            {
+              "page": 1,
+              "dimensions": [
+                794,
+                1123
+              ],
+              "changedPercent": 5.479654846791721,
+              "structurePassed": true,
+              "stylePassed": true
+            }
+          ],
+          "printed": {
+            "identity": "Reference equals exact downloaded PDF",
+            "changedPercent": 0
+          }
+        }
+      }
+    },
+    "ivy-graduate-researcher": {
+      "candidateSha256": "009746f870b4514b906d3e76898170c7bab99fdd286c550004035f7fe46ab24a",
+      "browser": "158.0.8127.0",
+      "browserExecutableSha256": "78af8b346e62fd075f14f898754c867a217302095cac0efb5560f9307aff3121",
+      "fixtureSha256": "5abf1818ac6e9f1def49026929a97d18a954afc1cfaf75745b3c2e0a14571ed9",
+      "previewSha256": "2bd489d1cc8742611c934ea050eca60d8cbd5b31b56ebb2c41366b238ceb1dae",
+      "previewRasterSha256": [
+        "48a522b5a1ea245a75695aadb7f4d2829af33455d5dda6d1e7ab86b5f8b34b03"
+      ],
+      "validationSha256": "9ca96a011b340b4b187eb55cfc2baee9129b67f2f6513ff6d70639f93f48cbf7",
+      "variants": {
+        "pdf": {
+          "sha256": "64c6891422afb6ff1045f1b72d773590dfb5542d5a0a390167970cb7756a60e2",
+          "bytes": 20480,
+          "renderedPdfSha256": "64c6891422afb6ff1045f1b72d773590dfb5542d5a0a390167970cb7756a60e2",
+          "rendererVersion": "Chromium 158.0.8127.0",
+          "live": [
+            {
+              "page": 1,
+              "dimensions": [
+                794,
+                1123
+              ],
+              "changedPercent": 7.854097180321691,
+              "structurePassed": true,
+              "stylePassed": true
+            }
+          ],
+          "printed": {
+            "identity": "Reference equals exact downloaded PDF",
+            "changedPercent": 0
+          }
+        }
+      }
+    },
+    "creative-marketing-specialist": {
+      "candidateSha256": "6b4eb8ff437735a69eacb41ad3d6bc5b4c7392188a51bc3364d177fb4e77775f",
+      "browser": "158.0.8127.0",
+      "browserExecutableSha256": "78af8b346e62fd075f14f898754c867a217302095cac0efb5560f9307aff3121",
+      "fixtureSha256": "f2ea118a03d9456c7e933eb5b3de28b3ebf1b3ccbc7cb7e093cfa82c1c90b53a",
+      "previewSha256": "ebe3bca38d9aff3dee4fee648be415a5fedfe816fad507ba2162538b05decc7b",
+      "previewRasterSha256": [
+        "ffb8d05c530a74153e4ef42112c0a88e51874b7a3b6110dcc1f0442501880093"
+      ],
+      "validationSha256": "1391fbf73c28b414b9b24b75b7475043702456d132689d9f031dddce0fef5593",
+      "variants": {
+        "pdf": {
+          "sha256": "8997cf93def6b074bd268b330b0578af566f6c3b13fd03e24db43c20213a630e",
+          "bytes": 18182,
+          "renderedPdfSha256": "8997cf93def6b074bd268b330b0578af566f6c3b13fd03e24db43c20213a630e",
+          "rendererVersion": "Chromium 158.0.8127.0",
+          "live": [
+            {
+              "page": 1,
+              "dimensions": [
+                794,
+                1123
+              ],
+              "changedPercent": 7.489384991173786,
+              "structurePassed": true,
+              "stylePassed": true
+            }
+          ],
+          "printed": {
+            "identity": "Reference equals exact downloaded PDF",
+            "changedPercent": 0
+          }
+        }
+      }
     }
   }
 }

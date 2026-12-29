@@ -29,6 +29,7 @@ export function publishedTemplates(source:Manifest=templateManifest):PublishedTe
   return publicTemplateCandidates.flatMap(c=>{
     const e=source.entries[c.slug];
     if(!e||!digest.test(e.candidateSha256)||!Array.isArray(e.preview)||!e.preview.length)return [];
+    if(c.expectedPages!==undefined&&e.preview.length!==c.expectedPages)return [];
     if(!e.preview.every(p=>safePath.test(p.url)&&p.url.split("/").at(-1)?.startsWith(p.sha256+"-")&&p.url.endsWith(".png")&&digest.test(p.sha256)&&p.bytes>0&&p.bytes<=5_000_000&&p.width>0&&p.height>0))return [];
     const variants=Object.fromEntries(publicFormats.flatMap(f=>{
       const a=e.variants[f];return a&&verifiedArtifactSafe(a,f)&&a.pageCount===e.preview.length?[[f,a]]:[];

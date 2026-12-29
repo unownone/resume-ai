@@ -6,7 +6,7 @@ import {join} from "node:path";
 import {chromium} from "playwright-core";
 import {assertCompactTemplateCards} from "./compact-template-card-assertions.mjs";
 import {publishedTemplates} from "../packages/templates/published-catalog.ts";
-import {editorPresetFamilies,filterEditorPresetFamilies} from "../packages/templates/editor-presets.ts";
+import {editorPresetFamilies,filterVerifiedDownloads} from "../packages/templates/editor-presets.ts";
 import {historicalReleases,historicalTemplates} from "../packages/templates/historical-catalog.ts";
 const origin=new URL(process.env.BASE_URL);
 assert(["127.0.0.1","localhost","[::1]"].includes(origin.hostname));
@@ -81,7 +81,7 @@ try{
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth&&document.documentElement.scrollWidth<=innerWidth),"No horizontal overflow");
   const search=page.getByRole("searchbox",{name:"Search templates"});
   await search.fill(t.title);
-  await page.waitForFunction(count=>document.querySelectorAll(".tpl-card").length===count,filterEditorPresetFamilies(families,t.title,[],true).length);
+  await page.waitForFunction(count=>document.querySelectorAll(".tpl-card").length===count,filterVerifiedDownloads(templates,families,t.title,[]).length);
   await search.fill("not-a-real-template-zzzz");
   await page.getByText("No templates found",{exact:true}).waitFor();
   await page.getByRole("button",{name:"Clear search and filters",exact:true}).click();
@@ -89,12 +89,26 @@ try{
     await page.getByRole("button",{name:"Filters",exact:true}).click();
     const sheet=page.getByRole("dialog",{name:"Filter templates"});
     await sheet.waitFor();await sheet.getByText(t.types[0],{exact:true}).click();
-    const filtered=filterEditorPresetFamilies(families,"",[t.types[0]],true).length;
+    const filtered=filterVerifiedDownloads(templates,families,"",[t.types[0]]).length;
     await sheet.getByRole("button",{name:"Show "+filtered+" templates"}).click();
     await page.locator(".tpl-chips").waitFor();
     assert.equal(await page.locator(".tpl-card").count(),filtered);
     await page.getByRole("button",{name:"Remove "+t.types[0]+" filter",exact:true}).click();
   }
+  const examples=templates.filter(p=>p.exampleOf);
+  await page.getByRole("button",{name:"Role examples",exact:true}).click();
+  assert.equal(await page.locator(".tpl-card").count(),examples.length);
+  if(examples.length){
+    assert(await page.getByRole("heading",{name:"Role examples",exact:true}).isVisible());
+    const ex=examples[0];
+    await search.fill(ex.title);
+    await page.waitForFunction(count=>document.querySelectorAll(".tpl-card").length===count,filterVerifiedDownloads(templates,families,ex.title,[],"examples").length);
+    await search.fill("");
+    console.log("Role example compact cards",await assertCompactTemplateCards(page));
+  }
+  await page.getByRole("button",{name:"Template styles",exact:true}).click();
+  assert.equal(await page.locator(".tpl-card").count(),templates.filter(p=>!p.exampleOf).length);
+  await page.getByRole("button",{name:"All",exact:true}).click();
   await page.getByRole("button",{name:"Editor presets",exact:true}).click();
   assert.equal(await page.locator(".tpl-card").count(),families.length);
   assert.match(await page.locator(".tpl-count").innerText(),/127 presets total/u);
@@ -195,15 +209,38 @@ try{
   }
   console.log("Verified additional native downloads",p.slug,width);
  }
+ // All newly verified richer examples retain exact page controls and real direct downloads.
+ for(const [i,example] of templates.filter(p=>p.exampleOf).entries()){
+  const width=i%2===0?1440:390;
+  await page.setViewportSize({width,height:width===390?844:1000});
+  await page.goto(url("/templates/"+example.slug+"/"),{waitUntil:"domcontentloaded",timeout:90000});
+  await page.getByRole("heading",{name:example.title,exact:true}).waitFor();
+  assert.equal(example.preview.length,example.expectedPages);
+  await page.getByText("Fictional role example",{exact:true}).waitFor();
+  if(example.exampleOf==="executive")assert.equal(await page.getByRole("link",{name:"Executive editor preset",exact:true}).getAttribute("href"),"/resumes/new?preset=preset-executive");
+  else assert.equal(await page.locator(".tpl-example-origin a").getAttribute("href"),"/templates/"+example.exampleOf+"/");
+  for(let n=0;n<example.preview.length;n++){
+    if(n>0)await page.getByRole("button",{name:"Next page",exact:true}).click();
+    assert.equal(await page.locator(".tpl-detail-paper").getAttribute("src"),example.preview[n].url);
+    await page.waitForFunction(()=>document.querySelector(".tpl-detail-paper")?.complete&&document.querySelector(".tpl-detail-paper")?.naturalWidth>0);
+  }
+  if(example.preview.length>1){assert(await page.getByRole("button",{name:"Next page",exact:true}).isDisabled());await page.getByRole("button",{name:"Previous page",exact:true}).click();assert.equal(await page.locator(".tpl-detail-paper").getAttribute("src"),example.preview[0].url);}
+  const [download]=await Promise.all([page.waitForEvent("download"),page.getByRole("link",{name:"Download PDF",exact:true}).click()]);
+  assert.equal(download.suggestedFilename(),example.variants.pdf.filename);
+  assert.equal(hash(readFileSync(await download.path())),example.variants.pdf.sha256);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));
+  if(screenDir)await page.screenshot({timeout:90000,path:join(screenDir,"example-"+example.slug+"-"+width+".png"),fullPage:width!==1440});
+ }
  await page.setViewportSize({width:320,height:844});
- await page.goto(url("/templates/"+t.slug+"/"),{waitUntil:"domcontentloaded",timeout:90000});
+ const clone=templates.find(p=>p.exampleOf&&p.expectedPages===2)??templates.find(p=>p.exampleOf)??t;
+ await page.goto(url("/templates/"+clone.slug+"/"),{waitUntil:"domcontentloaded",timeout:90000});
  assert.deepEqual(writes,[],"Public search, preview and downloads must never touch API or mutate anything");
  assert.deepEqual(errors,[]);
  // Explicitly opening a template creates only a local guest draft.
  await page.getByRole("link",{name:"Use in editor"}).click();
  await page.getByText("Guest draft",{exact:true}).waitFor({timeout:90000});
  await page.getByRole("button",{name:"Preview",exact:true}).click();
- await page.locator(".preview-frame").first().getByText(t.children[0].text,{exact:true}).waitFor({timeout:90000});
+ await page.locator(".preview-frame").first().getByText(clone.children[0].text,{exact:true}).waitFor({timeout:90000});
  assert(!writes.some(v=>/draft_save|publish|review/u.test(v)));
  console.log("Verified public template gallery:",templates.length,"templates, immutable artifacts, 1440/390/320, private guest clone.");
 }finally{await browser.close();}
