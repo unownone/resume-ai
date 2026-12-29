@@ -8,17 +8,21 @@ import { systemOneJudge, SYSTEM_ONE_PROMPT } from "./review-system-one.ts";
 import { createJevTransport, HOSTED_REVIEW_MODEL, JevTransportUnavailable } from "./review-hosted-provider.ts";
 import { reserveFreeProviderDispatch, MAX_SYSTEM_ONE_INPUT_TOKENS } from "./review-usage.ts";
 
-export const CALIBRATION_RUN_ID = "resume-ai-jev-calibration-2026-12-28-v1";
+export const CALIBRATION_V1_ID = "resume-ai-jev-calibration-2026-12-28-v1";
+export const CALIBRATION_RUN_ID = "resume-ai-jev-calibration-2026-12-29-v2";
+export function calibrationReadId(value:string|undefined) {
+  return value===CALIBRATION_V1_ID||value===CALIBRATION_RUN_ID ? value : undefined;
+}
 export const STAGING_FIREBASE_PROJECT = "jobos-staging";
 export const STAGING_D1_BINDING_ID = "6defa5f4-1ab4-43ff-94e6-467c2c951cf6";
 export const CALIBRATION_ALLOWANCE = Object.freeze({
   id: CALIBRATION_RUN_ID, maxCalls: 8, maxInputTokens: 8 * MAX_SYSTEM_ONE_INPUT_TOKENS
 });
 const STANDARD_MAX_USD_MICROS = Math.ceil(CALIBRATION_ALLOWANCE.maxInputTokens * 0.042);
-const APPROVAL_WINDOW_MS = 30 * 60_000;
+const APPROVAL_WINDOW_MS = 15 * 60_000;
 const action = z.discriminatedUnion("action", [
-  z.strictObject({action:z.literal("preflight"),runId:z.literal(CALIBRATION_RUN_ID)}),
-  z.strictObject({action:z.literal("run"),runId:z.literal(CALIBRATION_RUN_ID),confirm:z.literal("RUN_SYNTHETIC_PROMO_ONLY")}),
+  z.strictObject({action:z.literal("preflight"),runId:z.enum([CALIBRATION_V1_ID,CALIBRATION_RUN_ID])}),
+  z.strictObject({action:z.literal("run"),runId:z.literal(CALIBRATION_RUN_ID),expiresAt:z.number().int().positive(),confirm:z.literal("RUN_SYNTHETIC_PROMO_ONLY")}),
 ]);
 const response = (body:unknown,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
 const digest = async (value:string)=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,"0")).join("");
@@ -158,30 +162,32 @@ async function runFixedCalibration(db:WorkerDatabase, key:string, signal:AbortSi
 }
 
 async function readCalibration(env:CalibrationEnv,uid:string) {
+    const runId=calibrationReadId(env.REVIEW_CALIBRATION_RUN_ID);
+    if(!runId)return null;
     const operator=await calibrationOperatorDigest(uid);
     const row=await env.DB.prepare(`SELECT state,expires_at,report_json FROM review_calibration_runs
-      WHERE id=? AND operator_digest=? AND binding_id=?`).bind(CALIBRATION_RUN_ID,operator,STAGING_D1_BINDING_ID).first<CalibrationRow>();
+      WHERE id=? AND operator_digest=? AND binding_id=?`).bind(runId,operator,STAGING_D1_BINDING_ID).first<CalibrationRow>();
     if(!row)return null;
     // Read-only proof that the actual isolated D1 has the allowance table
     // and no previous reservation for this immutable run. Do not expose
     // other budget rows or their state. An absent table fails closed.
     const budget=await env.DB.prepare("SELECT max_calls,max_tokens,reserved_calls,reserved_tokens FROM review_provider_allowances WHERE id=?")
-      .bind(CALIBRATION_ALLOWANCE.id).first<{max_calls:number;max_tokens:number;reserved_calls:number;reserved_tokens:number}>();
-    const appAllowanceReady=!budget||(budget.max_calls===CALIBRATION_ALLOWANCE.maxCalls&&
-      budget.max_tokens===CALIBRATION_ALLOWANCE.maxInputTokens&&budget.reserved_calls===0&&budget.reserved_tokens===0);
-    return {row,operator,appAllowanceReady};
+      .bind(runId).first<{max_calls:number;max_tokens:number;reserved_calls:number;reserved_tokens:number}>();
+    const appAllowanceReady=runId===CALIBRATION_RUN_ID&&(!budget||(budget.max_calls===CALIBRATION_ALLOWANCE.maxCalls&&
+      budget.max_tokens===CALIBRATION_ALLOWANCE.maxInputTokens&&budget.reserved_calls===0&&budget.reserved_tokens===0));
+    return {row,operator,appAllowanceReady,runId};
 }
 
 // Called only after staging gates and verified Firebase auth. No request
 // body, caller-controlled action, reservation, or transport in this path.
 export async function calibrationPreflight(env:CalibrationEnv,uid:string) {
-  if(env.FIREBASE_PROJECT!==STAGING_FIREBASE_PROJECT||env.REVIEW_CALIBRATION_RUN_ID!==CALIBRATION_RUN_ID||
+  if(env.FIREBASE_PROJECT!==STAGING_FIREBASE_PROJECT||!calibrationReadId(env.REVIEW_CALIBRATION_RUN_ID)||
      env.REVIEW_CALIBRATION_BINDING_ID!==STAGING_D1_BINDING_ID) return response({error:"NOT_FOUND"},404);
   if(!uid)return response({error:"AUTH_REQUIRED"},401);
   const checked=await readCalibration(env,uid);
   if(!checked)return response({error:"OPERATOR_UNAVAILABLE"},404);
-  const {row,appAllowanceReady}=checked;
-  return response({runId:CALIBRATION_RUN_ID,model:HOSTED_REVIEW_MODEL,appAllowanceReady,
+  const {row,appAllowanceReady,runId}=checked;
+  return response({runId,model:HOSTED_REVIEW_MODEL,appAllowanceReady,
       keyPresent:Boolean(env.TYPESAFE_API_KEY?.trim()),state:row.state,expiresAt:row.expires_at,
       maxCalls:CALIBRATION_ALLOWANCE.maxCalls,maxReservedInputTokens:CALIBRATION_ALLOWANCE.maxInputTokens,
       standardMaxUsdMicros:STANDARD_MAX_USD_MICROS,...(row.report_json&&{report:JSON.parse(row.report_json)})});
@@ -191,7 +197,7 @@ export async function calibrationPreflight(env:CalibrationEnv,uid:string) {
 // The D1 row is a one-shot operator authorization provisioned ONLY on preview
 // after explicit approval; not a secret or browser activation flag.
 export async function calibrationOperator(req:Request,env:CalibrationEnv,uid:string,fetcher?:typeof fetch) {
-  if(env.FIREBASE_PROJECT!==STAGING_FIREBASE_PROJECT||env.REVIEW_CALIBRATION_RUN_ID!==CALIBRATION_RUN_ID||
+  if(env.FIREBASE_PROJECT!==STAGING_FIREBASE_PROJECT||!calibrationReadId(env.REVIEW_CALIBRATION_RUN_ID)||
      env.REVIEW_CALIBRATION_BINDING_ID!==STAGING_D1_BINDING_ID) return response({error:"NOT_FOUND"},404);
   if(!uid) return response({error:"AUTH_REQUIRED"},401);
   if(req.method!=="POST") return response({error:"METHOD_NOT_ALLOWED"},405);
@@ -204,8 +210,9 @@ export async function calibrationOperator(req:Request,env:CalibrationEnv,uid:str
       text+=decoder.decode(part.value,{stream:true});}text+=decoder.decode();}
     finally {await reader.cancel().catch(()=>{});reader.releaseLock();}
     const args=action.parse(JSON.parse(text));
+    if(args.runId!==env.REVIEW_CALIBRATION_RUN_ID)return response({error:"NOT_FOUND"},404);
     if(args.action==="preflight") return await calibrationPreflight(env,uid);
-    return await calibrationStart(env,uid,req.signal,fetcher);
+    return await calibrationStart(env,uid,req.signal,args.expiresAt,fetcher);
   } catch(error) {
     if(error instanceof z.ZodError||error instanceof SyntaxError)return response({error:"INVALID_INPUT"},400);
     return response({error:"CALIBRATION_CHECK_UNAVAILABLE"},503);
@@ -213,7 +220,7 @@ export async function calibrationOperator(req:Request,env:CalibrationEnv,uid:str
 }
 
 // Both authorized transports converge on the same atomic one-shot claim.
-export async function calibrationStart(env:CalibrationEnv,uid:string,signal:AbortSignal,fetcher?:typeof fetch) {
+export async function calibrationStart(env:CalibrationEnv,uid:string,signal:AbortSignal,expectedExpiry:number,fetcher?:typeof fetch) {
   if(env.FIREBASE_PROJECT!==STAGING_FIREBASE_PROJECT||env.REVIEW_CALIBRATION_RUN_ID!==CALIBRATION_RUN_ID||
      env.REVIEW_CALIBRATION_BINDING_ID!==STAGING_D1_BINDING_ID) return response({error:"NOT_FOUND"},404);
   if(!uid)return response({error:"AUTH_REQUIRED"},401);
@@ -223,7 +230,7 @@ export async function calibrationStart(env:CalibrationEnv,uid:string,signal:Abor
     const checked=await readCalibration(env,uid);
     if(!checked)return response({error:"NOT_FOUND"},404);
     const {row,operator}=checked;
-    if(!env.TYPESAFE_API_KEY?.trim()||row.expires_at<=now||row.expires_at>now+APPROVAL_WINDOW_MS)
+    if(!env.TYPESAFE_API_KEY?.trim()||row.expires_at!==expectedExpiry||row.expires_at<=now||row.expires_at>now+APPROVAL_WINDOW_MS)
       return response({error:"CALIBRATION_NOT_AUTHORIZED"},403);
     // Atomic one-shot claim AND first full-context reservation in one D1
     // batch. Unique claim nonce fences concurrent starts. A lost request
@@ -233,10 +240,10 @@ export async function calibrationStart(env:CalibrationEnv,uid:string,signal:Abor
     phase="claim";
     const claimed=await env.DB.batch([
       env.DB.prepare(`UPDATE review_calibration_runs SET state='running',claim_id=?,started_at=?,updated_at=?
-        WHERE id=? AND operator_digest=? AND binding_id=? AND state='ready' AND expires_at>? AND expires_at<=?
+        WHERE id=? AND operator_digest=? AND binding_id=? AND state='ready' AND expires_at=? AND expires_at>? AND expires_at<=?
         AND (NOT EXISTS(SELECT 1 FROM review_provider_allowances WHERE id=?) OR EXISTS(
           SELECT 1 FROM review_provider_allowances WHERE id=? AND max_calls=? AND max_tokens=? AND reserved_calls=0 AND reserved_tokens=0))`)
-        .bind(claimId,now,now,CALIBRATION_RUN_ID,operator,STAGING_D1_BINDING_ID,now,now+APPROVAL_WINDOW_MS,
+        .bind(claimId,now,now,CALIBRATION_RUN_ID,operator,STAGING_D1_BINDING_ID,expectedExpiry,now,now+APPROVAL_WINDOW_MS,
           CALIBRATION_ALLOWANCE.id,CALIBRATION_ALLOWANCE.id,CALIBRATION_ALLOWANCE.maxCalls,CALIBRATION_ALLOWANCE.maxInputTokens),
       env.DB.prepare(`INSERT INTO review_provider_allowances(id,max_calls,max_tokens)
         SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM review_calibration_runs WHERE id=? AND claim_id=? AND state='running')

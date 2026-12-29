@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { build } from "vite";
 import { chromium } from "playwright-core";
 const origin = "https://fixture.resumes-preview.ikr.one";
-const runId = "resume-ai-jev-calibration-2026-12-28-v1";
+const runId = "resume-ai-jev-calibration-2026-12-29-v2";
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 try {
   for (const signed of [false, true]) {
@@ -25,7 +25,7 @@ try {
  export const getAuth=()=>({}), signOut=async()=>{},getRedirectResult=async()=>null,
  signInWithRedirect=async()=>{},signInWithPopup=async()=>{};
  export class GoogleAuthProvider {}
- export function onAuthStateChanged(_,cb){cb({uid:"fixture",getIdToken:async()=>"fictional"});return ()=>{}}
+ export function onAuthStateChanged(_,cb){cb({uid:sessionStorage.getItem("fixtureAccount")||"fixture",getIdToken:async()=>"fictional"});return ()=>{}}
  `;
               },
             },
@@ -49,6 +49,12 @@ try {
       page.on("pageerror", (e) => errors.push(e.message));
       let probes = 0;
       let mode = "expired";
+      let lastExpiry=0;
+      const metadata=()=>({
+        state:"ready",expiresAt:(lastExpiry=Date.now()+(mode==="expired"?-1000:600000)),
+        runId,model:"jev-1.16.0",maxCalls:8,maxReservedInputTokens:512000,
+        standardMaxUsdMicros:21504,keyPresent:true,appAllowanceReady:mode!=="spent",
+      });
       await page.route("**/*", (route) => {
         const req = route.request(),
           u = new URL(req.url()),
@@ -89,9 +95,11 @@ try {
               requests.push({ action:"transport", runId });
               if (mode === "lost") return route.abort();
               if (mismatch) return miss();
-              return route.fulfill({json:{code:"TRANSPORT_OK"}});
+              return route.fulfill({json:{code:"TRANSPORT_OK",approval:metadata()}});
             }
             assert.equal(req.headers()["x-calibration-confirmation"], "RUN_SYNTHETIC_PROMO_ONLY");
+            assert.equal(req.headers()["x-calibration-run-id"],runId);
+            assert.equal(req.headers()["x-calibration-expires-at"],String(lastExpiry));
           }
           const body = reading
             ? { action: "preflight", runId }
@@ -128,17 +136,7 @@ try {
           if (mode === "denied")
             return route.fulfill({ status: 403, json: { error: "DENIED" } });
           return route.fulfill({
-            json: { code:"DIAGNOSTIC_OK", approval:{
-              state: "ready",
-              expiresAt: Date.now() + (mode === "expired" ? -1000 : 600000),
-              runId,
-              model: "jev-1.16.0",
-              maxCalls: 8,
-              maxReservedInputTokens: 512000,
-              standardMaxUsdMicros: 21504,
-              keyPresent: true,
-              appAllowanceReady: mode !== "spent",
-            }},
+            json: { code:"DIAGNOSTIC_OK", approval:metadata() },
           });
         }
         const html = p === "/__review-calibration";
@@ -235,6 +233,47 @@ try {
         assert.equal(await run.isEnabled(),false);
         await button("Check run transport (no dispatch)").click();
         await page.getByText("200 TRANSPORT_OK · No provider call.").waitFor();
+        assert.equal(await run.isEnabled(),false); // probe revokes previous consent
+        const proofKey="resume-ai:calibration-proof:v2";
+        const readProof=()=>page.evaluate(k=>JSON.parse(sessionStorage.getItem(k)||"null"),proofKey);
+        const proof=await readProof();
+        assert.equal(proof.approval.runId,runId);
+        assert.equal(proof.approval.expiresAt,lastExpiry);
+        assert.equal(proof.uid,"fixture");
+        assert.deepEqual(Object.keys(proof).sort(),["approval","build","checkedAt","uid"]);
+        assert.doesNotMatch(JSON.stringify(proof),/fictional|confirmed|confirm|authorization/i);
+        // Normal reload restores only the proof, never consent or a POST.
+        await page.getByRole("checkbox").click();
+        assert.equal(await run.isEnabled(),true);
+        const beforeReload=requests.length;
+        await page.reload();
+        await run.waitFor();
+        assert.equal(requests.length,beforeReload);
+        assert.equal(await run.isEnabled(),false);
+        assert.equal(await page.getByRole("checkbox").isChecked(),false);
+        if(width===1440) {
+          // A different authenticated account cannot restore the old proof.
+          await page.evaluate(()=>sessionStorage.setItem("fixtureAccount","other"));
+          await page.reload();
+          await button("Check approval").waitFor();
+          assert.equal(await readProof(),null);
+          assert.equal(await run.count(),0);
+          await page.evaluate(()=>sessionStorage.removeItem("fixtureAccount"));
+          await page.reload();
+          await button("Check approval").waitFor();
+          await button("Check run transport (no dispatch)").click();
+          await run.waitFor();
+          // An expired or other-build proof is rejected on reload.
+          await page.evaluate(k=>{const x=JSON.parse(sessionStorage.getItem(k));x.approval.expiresAt=Date.now()-1;sessionStorage.setItem(k,JSON.stringify(x))},proofKey);
+          await page.reload();await button("Check approval").waitFor();
+          assert.equal(await readProof(),null);
+          await button("Check run transport (no dispatch)").click();await run.waitFor();
+          await page.evaluate(k=>{const x=JSON.parse(sessionStorage.getItem(k));x.build="other-build";sessionStorage.setItem(k,JSON.stringify(x))},proofKey);
+          await page.reload();await button("Check approval").waitFor();
+          assert.equal(await readProof(),null);
+          await button("Check run transport (no dispatch)").click();await run.waitFor();
+        }
+        await page.getByRole("checkbox").click();
         assert.equal(await run.isEnabled(),true);
         await run.evaluate((b) => {
           b.click();
@@ -256,9 +295,16 @@ try {
           { action: "transport", runId },
           ...Array(6).fill({ action: "preflight", runId }),
           { action: "transport", runId },
+          ...(width===1440?Array(3).fill({action:"transport",runId}):[]),
           { action: "run", runId, confirm: "RUN_SYNTHETIC_PROMO_ONLY" },
         ]);
+        assert.equal(await readProof(),null);
         assert.equal(await button("Check approval").isEnabled(), false);
+        const afterRun=requests.length;
+        await page.reload();
+        await button("Check approval").waitFor();
+        assert.equal(requests.length,afterRun);
+        assert.equal(await run.count(),0);
       }
       assert.deepEqual(errors, []);
       console.log(

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { database } from "./local-db.ts";
 import { handle } from "./worker.ts";
-import { calibrationOperator, calibrationOperatorDigest, CALIBRATION_RUN_ID, CALIBRATION_ALLOWANCE, STAGING_D1_BINDING_ID, STAGING_FIREBASE_PROJECT } from "./review-calibration.ts";
+import { calibrationOperator, calibrationOperatorDigest, CALIBRATION_RUN_ID, CALIBRATION_V1_ID, CALIBRATION_ALLOWANCE, STAGING_D1_BINDING_ID, STAGING_FIREBASE_PROJECT } from "./review-calibration.ts";
 import { HOSTED_REVIEW_MODEL, HOSTED_REVIEW_ENDPOINT } from "./review-hosted-provider.ts";
 
 const origin="https://synthetic-staging.test", uid="synthetic-operator";
@@ -12,8 +12,9 @@ const envFor=db=>({DB:db,FIREBASE_PROJECT:STAGING_FIREBASE_PROJECT,REVIEW_CALIBR
   REVIEW_CALIBRATION_BINDING_ID:STAGING_D1_BINDING_ID,TYPESAFE_API_KEY:"fixture-only-key"});
 const request=(body,patch={})=>new Request(origin+"/api/__review-calibration",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify(body),...patch});
 const preflight={action:"preflight",runId:CALIBRATION_RUN_ID};
-const start={action:"run",runId:CALIBRATION_RUN_ID,confirm:"RUN_SYNTHETIC_PROMO_ONLY"};
-async function setUp(db=database(),expiresAt=Date.now()+15*60_000) {
+const fixtureExpiry=Date.now()+15*60_000;
+const start={action:"run",runId:CALIBRATION_RUN_ID,expiresAt:fixtureExpiry,confirm:"RUN_SYNTHETIC_PROMO_ONLY"};
+async function setUp(db=database(),expiresAt=fixtureExpiry) {
   const sql=readFileSync(new URL("../scripts/review-calibration-staging.sql",import.meta.url),"utf8").replace(/^--.*$/gm,"").trim();
   await db.prepare(sql).run();
   await db.prepare("INSERT INTO review_calibration_runs(id,operator_digest,binding_id,expires_at,state,updated_at) VALUES(?,?,?,?,'ready',?)")
@@ -151,4 +152,28 @@ test("claim failure returns only a bounded pre-dispatch code, no retry",async()=
   assert.deepEqual(await res.json(),{error:"CALIBRATION_CLAIM_UNCONFIRMED"});
   assert.equal(batches,1);
   assert.equal(counter.calls,0);
+});
+
+test("v1 ready row is permanently read-only; v2 uses independent allowance and exact expiry",async()=>{
+  const db=await setUp(),counter={calls:0},env=envFor(db),fetcher=mocked(counter,"402");
+  await db.prepare("INSERT INTO review_calibration_runs(id,operator_digest,binding_id,expires_at,state,updated_at) VALUES(?,?,?,?,'ready',?)")
+    .bind(CALIBRATION_V1_ID,await calibrationOperatorDigest(uid),STAGING_D1_BINDING_ID,fixtureExpiry,Date.now()).run();
+  await db.prepare("INSERT INTO review_provider_allowances(id,max_calls,max_tokens,reserved_calls,reserved_tokens) VALUES(?,?,?,?,?)")
+    .bind(CALIBRATION_V1_ID,8,512000,1,64000).run();
+  const oldEnv={...env,REVIEW_CALIBRATION_RUN_ID:CALIBRATION_V1_ID};
+  const oldRecord=await db.prepare("SELECT * FROM review_calibration_runs WHERE id=?").bind(CALIBRATION_V1_ID).first();
+  const oldBudget=await db.prepare("SELECT * FROM review_provider_allowances WHERE id=?").bind(CALIBRATION_V1_ID).first();
+  const history=await (await calibrationOperator(request({...preflight,runId:CALIBRATION_V1_ID}),oldEnv,uid,fetcher)).json();
+  assert.equal(history.runId,CALIBRATION_V1_ID);assert.equal(history.appAllowanceReady,false);
+  assert.equal((await calibrationOperator(request({...start,runId:CALIBRATION_V1_ID}),oldEnv,uid,fetcher)).status,400);
+  assert.equal((await calibrationOperator(request(start),oldEnv,uid,fetcher)).status,404);
+  assert.equal((await calibrationOperator(request({...start,expiresAt:fixtureExpiry-1}),env,uid,fetcher)).status,403);
+  assert.equal(counter.calls,0);
+  const result=await calibrationOperator(request(start),env,uid,fetcher);
+  assert.equal(result.status,200);assert.equal((await result.json()).runId,CALIBRATION_RUN_ID);
+  assert.equal(counter.calls,1);
+  assert.deepEqual(await db.prepare("SELECT * FROM review_calibration_runs WHERE id=?").bind(CALIBRATION_V1_ID).first(),oldRecord);
+  assert.deepEqual(await db.prepare("SELECT * FROM review_provider_allowances WHERE id=?").bind(CALIBRATION_V1_ID).first(),oldBudget);
+  assert.equal((await calibrationOperator(request(start),env,uid,fetcher)).status,409);
+  assert.equal(counter.calls,1);
 });

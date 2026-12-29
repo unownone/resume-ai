@@ -2,15 +2,19 @@ import { Button, Checkbox, Label } from "@unownone/destiny";
 import { useState, useRef, useEffect } from "react";
 import { z } from "zod";
 
-const runId = "resume-ai-jev-calibration-2026-12-28-v1";
+const runId = "resume-ai-jev-calibration-2026-12-29-v2";
+const priorRun = "resume-ai-jev-calibration-2026-12-28-v1";
+const proofKey = "resume-ai:calibration-proof:v2";
+const buildId = import.meta.url; // hashed production module URL; changes with build
 const limits = z.object({
-  runId: z.literal(runId),
+  runId: z.enum([priorRun,runId]),
   model: z.literal("jev-1.16.0"),
   maxCalls: z.literal(8),
   standardMaxUsdMicros: z.literal(21504),
 });
 const ready = limits
   .extend({
+    runId: z.literal(runId),
     state: z.literal("ready"),
     keyPresent: z.literal(true),
     appAllowanceReady: z.literal(true),
@@ -19,6 +23,7 @@ const ready = limits
   })
   .strict();
 const report = limits.extend({
+  runId:z.literal(runId),
   status: z.enum(["completed", "failed"]),
   reservedCalls: z.number().int().min(0).max(8),
   meteredInputTokens: z.number().int().nonnegative(),
@@ -29,6 +34,33 @@ const report = limits.extend({
 function valid(deadline: number) {
   const remaining = deadline - Date.now();
   return remaining > 0 && remaining <= 900000;
+}
+
+const cachedProof=z.strictObject({
+  uid:z.string().min(1), build:z.literal(buildId), checkedAt:z.number().int(),
+  approval:ready,
+});
+function clearProof() { try { sessionStorage.removeItem(proofKey); } catch {} }
+function loadProof(uid:string) {
+  try {
+    const value=cachedProof.safeParse(JSON.parse(sessionStorage.getItem(proofKey)??"null"));
+    const now=Date.now();
+    if(value.success && value.data.uid===uid && value.data.checkedAt<=now &&
+       now-value.data.checkedAt<=900000 && valid(value.data.approval.expiresAt))
+      return value.data.approval;
+  } catch {}
+  clearProof(); return null;
+}
+function saveProof(uid:string,approval:z.infer<typeof ready>) {
+  try { sessionStorage.setItem(proofKey,JSON.stringify({uid,build:buildId,checkedAt:Date.now(),approval})); } catch {}
+}
+function inspectApproval(approval:unknown) {
+  const expiry=limits.extend({expiresAt:z.number().int()}).safeParse(approval);
+  if(expiry.success && expiry.data.expiresAt<=Date.now())return {message:"Approval unavailable (200 EXPIRED)."};
+  const check=ready.safeParse(approval);
+  if(!check.success)return {message:"Approval unavailable (200 NOT_READY)."};
+  if(!valid(check.data.expiresAt))return {message:"Approval unavailable (200 INVALID_WINDOW)."};
+  return {approval:check.data,message:"200 READY · Key present · allowance ready"};
 }
 
 // Never render arbitrary Worker, Access, or SDK error text.
@@ -92,16 +124,19 @@ export default function Calibration({
   runOnce,
   diagnose,
   checkRunTransport,
+  uid,
 }: {
+  uid:string;
   diagnose: () => Promise<unknown>;
   checkRunTransport: () => Promise<unknown>;
-  runOnce: () => Promise<unknown>;
+  runOnce: (expiresAt:number) => Promise<unknown>;
 }) {
-  const [deadline, setDeadline] = useState(0);
+  const [initial] = useState(()=>loadProof(uid));
+  const [deadline, setDeadline] = useState(initial?.expiresAt??0);
   const [routeNotice, setRouteNotice] = useState("");
-  const [notice, setNotice] = useState("");
-  const [transportNotice, setTransportNotice] = useState("");
-  const [transportReady, setTransportReady] = useState(false);
+  const [notice, setNotice] = useState(initial?"Ready proof restored. Confirm again before running.":"");
+  const [transportNotice, setTransportNotice] = useState(initial?"200 TRANSPORT_OK · Previously checked; no provider call.":"");
+  const [transportReady, setTransportReady] = useState(Boolean(initial));
   const [busy, setBusy] = useState(false);
   const [confirmed, confirm] = useState(false);
   const locked = useRef(false);
@@ -110,6 +145,8 @@ export default function Calibration({
     const timer = setTimeout(
       () => {
         setDeadline(0);
+        clearProof();
+        setTransportReady(false);
         confirm(false);
         setNotice("Approval expired.");
       },
@@ -144,14 +181,25 @@ export default function Calibration({
     locked.current = true;
     setBusy(true);
     setTransportReady(false);
+    setDeadline(0);
+    confirm(false);
+    clearProof();
     setTransportNotice("Checking run transport…");
     try {
-      const checked = z.strictObject({ code: z.literal("TRANSPORT_OK") })
+      const checked = z.strictObject({ code: z.literal("TRANSPORT_OK"),approval:z.unknown() })
         .safeParse(await checkRunTransport());
-      setTransportReady(checked.success);
       setTransportNotice(checked.success
         ? "200 TRANSPORT_OK · No provider call."
         : "Transport check failed (200 INVALID_RESPONSE).");
+      if(checked.success) {
+        const result=inspectApproval(checked.data.approval);
+        setNotice(result.message);
+        if(result.approval) {
+          setDeadline(result.approval.expiresAt);
+          setTransportReady(true);
+          saveProof(uid,result.approval);
+        }
+      }
     } catch (error) {
       setTransportNotice(failureNotice(error, false, true).replace("Diagnostic failed", "Transport check failed"));
     } finally {
@@ -167,29 +215,19 @@ export default function Calibration({
     setDeadline(0);
     confirm(false);
     setNotice(run ? "Running synthetic cases…" : "Checking approval…");
+    clearProof(); // Consume before any request. Unknown outcome can never replay after reload.
+    setTransportReady(false);
     try {
       if (!run) {
         const response = z.object({ code: z.literal("DIAGNOSTIC_OK"), approval: z.unknown() })
           .safeParse(await diagnose());
         const approval = response.success ? response.data.approval : null;
-        const expired = limits.extend({ expiresAt: z.number().int() }).safeParse(approval);
-        if (expired.success && expired.data.expiresAt <= Date.now())
-          return setNotice("Approval unavailable (200 EXPIRED).");
-        const check = ready.safeParse(approval);
-        if (!check.success)
-          return setNotice("Approval unavailable (200 NOT_READY).");
-        const result = check.data;
-        if (!valid(result.expiresAt))
-          return setNotice(
-            result.expiresAt <= Date.now()
-              ? "Approval unavailable (200 EXPIRED)."
-              : "Approval unavailable (200 INVALID_WINDOW).",
-          );
-        setDeadline(result.expiresAt);
-        setNotice("200 READY · Key present · allowance ready");
+        const result=inspectApproval(approval);
+        setNotice(result.message);
+        if(result.approval)setDeadline(result.approval.expiresAt);
       } else {
         const result = report.parse(
-          await runOnce(),
+          await runOnce(deadline),
         );
         setNotice(
           `Run ${result.status}. ${result.reservedCalls} calls reserved, ${result.unmeteredCalls} unmetered. ${result.meteredInputTokens} metered input tokens. List estimate ${result.observedListRateEstimateUsdMicros} µUSD. Billing unknown.`,
@@ -228,6 +266,7 @@ export default function Calibration({
             tokens. List ceiling $0.021504.
           </p>
           <p>Expires {new Date(deadline).toISOString()}</p>
+          {transportReady && <p>Refresh normally if Access interrupts. Confirm again before running.</p>}
           <Label className="job-review-criterion">
             <Checkbox
               checked={confirmed}

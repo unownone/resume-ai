@@ -1,6 +1,6 @@
 import { isCloudflareResumePreview } from "../web/auth-flow.ts";
 import {
-  CALIBRATION_RUN_ID,
+  calibrationReadId,
   STAGING_D1_BINDING_ID,
   STAGING_FIREBASE_PROJECT,
 } from "./review-calibration.ts";
@@ -15,7 +15,7 @@ export function calibrationPreview(
     !url.port &&
     isCloudflareResumePreview(url.hostname) &&
     env.FIREBASE_PROJECT === STAGING_FIREBASE_PROJECT &&
-    env.REVIEW_CALIBRATION_RUN_ID === CALIBRATION_RUN_ID &&
+    Boolean(calibrationReadId(env.REVIEW_CALIBRATION_RUN_ID)) &&
     env.REVIEW_CALIBRATION_BINDING_ID === STAGING_D1_BINDING_ID
   );
 }
