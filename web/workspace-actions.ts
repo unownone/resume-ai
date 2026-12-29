@@ -59,7 +59,7 @@ type Inputs = MutationInputs & {
   draft_compare: Fork;
   knowledge_graph: { category?: string; status?: FactStatus };
   knowledge_search: { query?: string; category?: string; status?: FactStatus; tag?: string; entity?: string; limit?: number };
-  knowledge_match: { text: string; sectionTitle?: string; nodeType?: ResumeNodeType; limit?: number };
+  knowledge_match: { text: string; sectionTitle?: string; nodeType?: ResumeNodeType; limit?: number; useAi?: boolean };
   resume_extract_facts: { id: string; revision?: number; markUnverified?: boolean };
   grants: undefined;
   revoke: { id: string };
@@ -91,6 +91,8 @@ export type KnowledgeMatchPayload = {
   suggestedTags: string[];
   suggestedEntities: string[];
   matches: FactMatchCandidate[];
+  tier?: "deterministic" | "workers_ai";
+  fallbackReason?: string;
 };
 export type ResumeExtractPayload = {
   workspace: Workspace;
