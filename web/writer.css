@@ -1,0 +1,155 @@
+.shell .writer {
+  background: var(--stage);
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  container-type: inline-size;
+}
+.write-tools,
+.write-actions,
+.write-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  background: var(--background);
+  color: var(--foreground);
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.write-options {
+  max-height: 35%;
+  overflow: auto;
+}
+.write-tools {
+  justify-content: center;
+}
+.write-tools > div {
+  color: var(--primary);
+}
+.write-scroll {
+  overflow: auto;
+  flex: 1;
+}
+.write-page {
+  margin: 24px auto;
+  width: min(794px, 96%);
+  min-height: 1050px;
+  padding: 48px 6%;
+  background: white;
+  color: #191a1d;
+  line-height: 1.35;
+  --background: white;
+  --foreground: #191a1d;
+  --primary: #184de7;
+  --accent: #e4edff;
+  --accent-foreground: #191a1d;
+  --muted-foreground: #53545a;
+  color-scheme: light;
+}
+.write-row {
+  position: relative;
+  margin-block: 7px;
+}
+.write-row[data-kind="section"] {
+  margin-top: 24px;
+  border-bottom: 1px solid #ccd2da;
+}
+.write-handle {
+  position: absolute;
+  left: -35px;
+  top: -4px;
+  opacity: 0;
+}
+.write-row:hover .write-handle,
+.write-row:focus-within .write-handle,
+.write-handle[aria-expanded="true"] {
+  opacity: 1;
+}
+.write-group:has(> .write-row > .write-handle:hover) {
+  outline: 1px solid #8faeff;
+  outline-offset: 3px;
+}
+.write-line {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+.writing-field {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  cursor: text;
+  min-height: 1.35em;
+  scroll-margin: 48px;
+}
+.writing-field:empty::before {
+  content: attr(data-hint);
+  color: #626b7b;
+  pointer-events: none;
+}
+.writing-field:focus {
+  outline: 2px solid #184de7;
+  outline-offset: 2px;
+}
+.write-page .writing-dates {
+  width: 30%;
+  text-align: right;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+  padding: 0;
+  height: auto;
+}
+.write-row[data-drop="before"] {
+  box-shadow: 0 -2px #184de7;
+}
+.write-row[data-drop="after"] {
+  box-shadow: 0 2px #184de7;
+}
+.write-page #write-add {
+  color: #184de7;
+  margin-top: 24px;
+}
+.shell .editor.writing > .inspector,
+.shell .editor.writing > .mobile-tabs {
+  display: none;
+}
+@container (max-width:680px) {
+  .write-page {
+    width: 100%;
+    padding: 24px 16px 80px 46px;
+    margin: 0;
+    min-height: 100%;
+  }
+  .write-line {
+    font-size: max(16px, 1em);
+    flex-wrap: wrap;
+  }
+  .write-line .writing-field {
+    font-size: max(16px, 1em);
+  }
+  .write-page .writing-dates {
+    width: 100%;
+    text-align: left;
+  }
+  .write-row {
+    margin-block: 16px;
+  }
+  .write-handle {
+    opacity: 0.75;
+  }
+  .write-tools button {
+    min-height: 40px;
+    padding-inline: 6px;
+  }
+}
+@media (pointer: coarse) {
+  .write-handle {
+    opacity: 0.8;
+  }
+}

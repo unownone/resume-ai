@@ -56,3 +56,7 @@ When hosted review is enabled and the account has explicitly authorized review a
 The editor’s Suggestions accordion selects existing evidence for up to two deterministic review prompts. Only the owner can dismiss or restore saved suggestions in the editor. No MCP action is added. Dismissal does not authorize an edit, change a score or ignore evidence.
 
 In the editor, **Skills and targets** separates owner-approved cited mentions from private **My targets**. Approval does not establish proficiency or authorize an edit. Only the owner manages these labels in the editor. No MCP tag tool or new permission is provided.
+
+## Direct document editing
+
+Write and Fields edit the same revision and block IDs. Placeholder hints are UI only. Before proposing edits, read the latest saved draft and retain formatting runs and nested children. Respect locks and revision conflicts. Use the existing draft and block tools. A local review can become stale after a change. Do not run hosted review or publish as a side effect of editing.

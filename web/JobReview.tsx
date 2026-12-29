@@ -70,6 +70,7 @@ export default function JobReview({ draft, dirty, open, onOpenChange, returnFocu
             {(["expected","good_to_have"] as const).map(category=>{const skills=visibleCriteria.filter(s=>s.expectation===category),title=category==="expected"?"Requirements":"Nice to have";return skills.length>0&&<AccordionItem value={category} key={category}><AccordionTrigger>{title} · {skills.length}</AccordionTrigger><AccordionContent><div role="group" aria-label={title} className="job-review-criteria">{skills.map(({id,name})=><Label key={id} className="job-review-criterion"><Checkbox type="button" aria-label={name} checked={confirmed.has(name)} onCheckedChange={checked=>setConfirmed(previous=>{const next=new Set(previous);if(checked===true)next.add(name);else next.delete(name);return next;})}/><span>{name}</span></Label>)}</div></AccordionContent></AccordionItem>})}
           </Accordion></div>:<p role="status">No clear skill terms found. Try pasting the requirements section.</p>)}
         </div>}
+        {review&&!results&&current&&<p role="status">This check is out of date. Check the selected evidence again.</p>}
         {results&&!criteriaExpanded&&<section className="job-review-result" aria-label="Review results">
           <div className="job-review-section-heading"><strong>{results.findings.length} criteria checked</strong><Button type="button" variant="ghost" size="sm" onClick={()=>setCriteriaExpanded(true)}>Change</Button></div>
           <p role="status" className="job-review-note">A missing mention doesn’t mean you lack the skill.</p>

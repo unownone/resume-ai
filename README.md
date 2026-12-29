@@ -174,3 +174,9 @@ Review opens the free local evidence checker. **Import local result** previews a
 The owner approved the compact matched-import, evidence suggestion and separate proposed/declared tag designs. Matched imports, deterministic suggestions and [private skills and targets](docs/engineering/review-tags.md) are implemented. Approve or dismiss cited skills separately from **My targets**. Saving requires migration 0008. Open **Suggestions** on a current review to inspect up to two prompts. **View evidence** selects the exact cited passage. Dismissing a saved suggestion leaves the evidence, score and resume unchanged.
 
 Where hosted review is enabled, guests must consent to a trial cookie and sharing the visible draft before requesting a quote. Starting is a separate action and uses at most one trial. Signed-in owners can open **History** to inspect, compare or explicitly delete private results. Only compatible contexts produce deltas. Hosted activation still requires independent validation and a verified staging run.
+
+### Writing directly on the resume (IKR-100)
+
+The approved direction combines guided entry, direct editing and side-by-side review. Choose **Write** on an unlocked draft for a continuous writing surface. Use **Sections** to jump or add, the handle for block actions, and **Fields** for hidden content, advanced formatting, portraits and design. Use **Preview** to check exact pagination, imported positioning and paper geometry. The creation dialog still offers matching saved knowledge. The assistant is outside this change.
+
+The next milestone is parity for complex imported layouts, rich clipboard transfers and mobile review before making Write the default. See [editor decisions](docs/design/document-workspace.md).

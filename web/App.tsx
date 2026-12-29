@@ -104,6 +104,7 @@ import { WorkspaceHistory, WorkspaceHistoryPreviewBar, useVerifiedPublication } 
 import type { RevisionTimestamp } from "./workspace-actions.ts";
 import { ResumeImportDialog } from "./ResumeImportDialog.tsx";
 import "./app.css";
+import { DocumentWriter, focusWriting } from "./DocumentWriter.tsx";
 import {
   afterWorkspaceSave, readPreference, readWorkspaceSession, restoreWorkspaceSession, writePreference,
   writeWorkspaceSession,
@@ -311,6 +312,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     messages = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const dirty = !!pending || saving;
   const publication = useVerifiedPublication(tab === "History" && editor && !guest ? current : undefined);
+  const [writerId,setWriterId]=useState<string>();
+  const writing=Boolean(editor&&writerId===draftId&&lockMode==="unlocked"&&tab==="Content");
+  function write(){setHistorySnapshot(null);setTab("Content");setWriterId(draftId);setMobilePreview(false)}
   const reviewing = tab === "History" && current && historySnapshot?.id === current.id ? historySnapshot : null;
   const restoreDisabled = dirty || busy || saving || lockMode !== "unlocked";
   function stopHistoryReview() { setHistorySnapshot(null); setMobilePreview(false); }
@@ -417,6 +421,10 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   }
   function viewReviewEvidence(id:string) {
     if(!draft||!nodePath(draft.children,id).length)return;
+    if(writing&&find(draft,id)?.type!=="list"){
+      if(reviewPhone)closeReview();
+      setSelected(id);setTimeout(()=>focusWriting(id),reviewPhone?350:0);return;
+    }
     closeReview();
     select(id);
     if(fullyLocked)setMobilePreview(true);
@@ -662,6 +670,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     };
   }, [page]);
   function select(id: string) {
+    setWriterId(undefined);
     setTab("Content");
     setSelected(id);
     const ancestors = nodePath(draft?.children, id).map((node) => node.id);
@@ -832,6 +841,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           (s) => {
             captureAnalyticsEvent("resume_created", { source: "blank" });
             open(s.drafts.at(-1));
+            if(data.has("writeDirect"))setWriterId(s.drafts.at(-1)?.id);
           },
           result.applied.length ? "Applied: " + result.applied.map(f => f.category + ": " + f.text).join("; ") : "Draft created",
         );
@@ -1012,6 +1022,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               />
               {facts.length > 0 && <Label className="row"><Checkbox name="applyFacts" defaultChecked /> Apply matching saved knowledge to this draft</Label>}
               {facts.length > 0 && <details><summary>Knowledge available for this draft ({contentFromFacts(facts).applied.length})</summary><ul>{contentFromFacts(facts).applied.map(f => <li key={f.id}><strong>{f.category}</strong>: {f.text}</li>)}</ul><small>Only entries that match a section are applied. Other entries remain in your knowledge base.</small></details>}
+              <Label className="row"><Checkbox name="writeDirect" /> Open in Write to edit directly on the page</Label>
               {save("Create draft")}
             </>
           );
@@ -1454,7 +1465,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     identity:user.name||user.email||"Workspace",onSignIn:guest?.signIn,signInDisabled:!!guest&&!guest.signInReady,signInPending:guest?.signInPending,
     onSignOut:logout,signOutDisabled:dirty,
   };
-  const sidebar=<WorkspaceSidebar state={navigation} collapsed={railCollapsed} onCollapsedChange={value=>{setRailCollapsed(value);writePreference("resume-sidebar",value?"collapsed":"expanded");}}/>;
+  const [writeRail,setWriteRail]=useState(true);
+  const sidebar=<WorkspaceSidebar state={navigation} collapsed={writing?writeRail:railCollapsed} onCollapsedChange={value=>{if(writing){setWriteRail(value);return}setRailCollapsed(value);writePreference("resume-sidebar",value?"collapsed":"expanded");}}/>;
   function manager() {
     const resumes = page === "Resumes" || page === "Editor",
       knowledge = page === "Knowledge base";
@@ -1771,7 +1783,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           } else toast("Import saved, but this revision could not be verified. Inspect the saved resume before retrying.");
         }}/></DestinyPortalProvider>}
       <WorkspaceToolbar portal={shell} folderName={page==="Resumes"&&allFolders?"Resumes":folder?.name||"Resumes"} onHome={()=>go("Resumes")} onFolder={()=>go("Resumes",page==="Resumes"&&allFolders?undefined:folder?.id)}
-        collapsed={railCollapsed} leading={<WorkspaceMobileNavigation state={navigation}/>}
+        collapsed={writing?writeRail:railCollapsed} leading={<WorkspaceMobileNavigation state={navigation}/>}
         document={editor?{name:draft.name,lock:<ResumeLockIcon mode={lockMode}/>,status:reviewing?"Revision "+reviewing.revision+" · Read only":saving?"Saving…":pending?"Unsaved changes":guest?"Guest draft":"Saved · Rev "+draft.revision,statusError:!reviewing&&!!saveError,
           actions:reviewing?[{label:"Back to history",icon:History,onSelect:stopHistoryReview}]:[
             {label:"Resume settings",icon:Settings,onSelect:()=>show("Resume settings",{draft}),disabled:dirty||busy},
@@ -1831,15 +1843,17 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           <main
             ref={mainRef}
             tabIndex={-1}
-            className={"editor " + (mobilePreview ? "viewing" : "editing")}
+            className={"editor " + (writing?"writing ":mobilePreview ? "viewing" : "editing")}
             key={draft.id}
           >
             <div className="phone mobile-tabs workspace-mobile-tabs">
+              {lockMode==="unlocked"&&<Button size="sm" variant="ghost" onClick={write}>Write</Button>}
               {(["Content","Design","History"] as const).map(k=><Toggle key={k} pressed={!mobilePreview&&tab===k} className={!mobilePreview&&tab===k?"active":""} onPressedChange={()=>{setTab(k);stopHistoryReview();}}>{k}</Toggle>)}
               <Toggle pressed={mobilePreview} className={mobilePreview?"active":""} onPressedChange={()=>{setHistorySnapshot(null);setMobilePreview(true);}}>Preview</Toggle>
             </div>
             <div className="inspector" inert={panelOpen&&!reviewPhone?true:undefined} aria-hidden={panelOpen&&!reviewPhone?true:undefined}>
               <div className="tabs row">
+                {lockMode==="unlocked"&&<Button size="sm" variant="ghost" onClick={write}>Write</Button>}
                 {(["Content", "Design", "History"] as const).map((k) => (
                   <Toggle
                     key={k}
@@ -1877,7 +1891,12 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                     : historyPane(draft)}
               </motion.div>
             </div>
-            <motion.div
+            {writing?<DocumentWriter draft={draft} edit={edit} review={panelOpen}
+              exit={id=>{setWriterId(undefined);setMobilePreview(false);if(id)select(id)}}
+              preview={()=>{setWriterId(undefined);setMobilePreview(true)}}
+              undo={!saving&&undo.length?()=>stepHistory("undo"):undefined}
+              redo={!saving&&redo.length?()=>stepHistory("redo"):undefined}
+            />:<motion.div
               className={"canvas"+(reviewing?" history-review":"")}
               initial={false}
             >
@@ -1887,7 +1906,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 selectedId={reviewing?undefined:selected}
                 onSelect={reviewing?undefined:select}
               />
-            </motion.div>
+            </motion.div>}
             {tab==="Content"&&lockMode==="unlocked"&&<div className="context-style-host" ref={setStyleHost}/>}
             {!reviewing&&<div className="review-dock-host" data-open={panelOpen||undefined} inert={!panelOpen&&!reviewPhone?true:undefined} aria-hidden={!panelOpen&&!reviewPhone?true:undefined}>{reviewPanel?.draftId===draft.id&&<DestinyPortalProvider value={shell??undefined}>
               <JobReview key={draft.id} draft={draft} dirty={dirty} open={panelPresented} onOpenChange={open=>open?openReview(draft):closeReview()} returnFocusRef={reviewTrigger} selectBlock={viewReviewEvidence} owner={owner} transport={reviewTransport} signIn={guest?.signIn}/>
