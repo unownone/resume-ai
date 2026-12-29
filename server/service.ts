@@ -23,12 +23,19 @@ import {
 } from "../packages/domain/index.ts";
 import {
   canonicalEdgeId,
+  classifyClaimCategory,
   draftReferencesFact,
+  extractClaimMetadata,
+  extractFactsFromDraft,
+  factBacklinks,
+  graphSummary,
+  groundDraftClaims,
+  matchClaimToFacts,
   mergeFactsInWorkspace,
   removeFactReferences,
   validateKnowledgeEdge,
 } from "../packages/knowledge/index.ts";
-import { syncKnowledgeIndex } from "./knowledge-index.ts";
+import { searchKnowledgeIndex, syncKnowledgeIndex } from "./knowledge-index.ts";
 import {
   parseReference,
   blockReference,
@@ -161,6 +168,7 @@ export const catalog = {
         .nullable()
         .optional(),
       design: style,
+      autoGround: z.boolean().optional(),
     },
   ),
   draft_fork: schema("Fork a private resume from a specific revision.", {
@@ -204,6 +212,29 @@ export const catalog = {
   fact_merge: schema("Merge a duplicate source fact into a target fact, remapping edges and draft grounding links.", {
     sourceId: id,
     targetId: id,
+  }),
+  knowledge_graph: schema("Return the private knowledge graph nodes, edges, backlinks per fact, and summary counts.", {
+    category: z.string().trim().min(1).max(150).optional(),
+    status: z.enum(["verified", "unverified"]).optional(),
+  }, "read"),
+  knowledge_search: schema("Search knowledge facts using weighted prefix token matching with optional category, status, tag, and entity filters.", {
+    query: z.string().max(200).optional(),
+    category: z.string().trim().min(1).max(150).optional(),
+    status: z.enum(["verified", "unverified"]).optional(),
+    tag: z.string().trim().min(1).max(80).optional(),
+    entity: z.string().trim().min(1).max(80).optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+  }, "read"),
+  knowledge_match: schema("Score existing knowledge facts for a resume claim and suggest category, tags, and entities before writing.", {
+    text: z.string().trim().min(1).max(4000),
+    sectionTitle: z.string().trim().max(150).optional(),
+    nodeType: z.enum(["header", "section", "subtitle", "contact", "paragraph", "experience", "role", "list", "bullet", "entry"]).optional(),
+    limit: z.number().int().min(1).max(20).optional(),
+  }, "read"),
+  resume_extract_facts: schema("Extract reusable categorized facts, typed relationships, and grounding links from a resume draft revision.", {
+    id,
+    revision: revision.optional(),
+    markUnverified: z.boolean().optional(),
   }),
   template_save: schema("Create or edit a template.", {
     ...edit,
@@ -472,6 +503,7 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
       list.splice(list.indexOf(find(list, id)), 1);
     let stagedPdf: { id: string; draft: string; revision: number; bytes: Uint8Array } | undefined;
     let previousPdfId: string | null | undefined;
+    let extractSummary: { createdCount: number; linkedCount: number; edgeCount: number } | undefined;
     switch (command.key) {
       case "draft_lock": {
         const { mode, ...anchor } = command.args;
@@ -616,6 +648,83 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
         s.drafts = merged.drafts;
         break;
       }
+      case "knowledge_graph": {
+        const { category, status } = command.args;
+        const facts = s.facts.filter((f) => {
+          if (category && f.category.toLowerCase() !== category.toLowerCase()) return false;
+          if (status && (f.status ?? "verified") !== status) return false;
+          return true;
+        });
+        const factIds = new Set(facts.map((f) => f.id));
+        const edges = (s.edges ?? []).filter((e) => factIds.has(e.from) && factIds.has(e.to));
+        const backlinksByFact = Object.fromEntries(
+          facts.map((f) => [f.id, factBacklinks(s.drafts, f.id, f.revision)]),
+        );
+        return {
+          facts,
+          edges,
+          backlinksByFact,
+          summary: graphSummary(s.facts, s.edges ?? [], s.drafts),
+        };
+      }
+      case "knowledge_search": {
+        const { query = "", category, status, tag, entity, limit = 50 } = command.args;
+        const rawHits = await searchKnowledgeIndex(
+          db,
+          uid,
+          query,
+          { category, status, limit: 200 },
+          s.facts,
+        );
+        const tagKey = tag?.trim().toLowerCase();
+        const entityKey = entity?.trim().toLowerCase();
+        const filtered = rawHits.filter((hit) => {
+          if (tagKey && !hit.tags.some((t) => t.toLowerCase() === tagKey)) return false;
+          if (entityKey && !hit.entities.some((e) => e.toLowerCase() === entityKey)) return false;
+          return true;
+        });
+        return {
+          results: filtered.slice(0, limit).map((hit) => {
+            const links = factBacklinks(s.drafts, hit.id, hit.revision);
+            return {
+              ...hit,
+              backlinkCount: links.length,
+              staleCount: links.filter((l) => l.stale).length,
+            };
+          }),
+          total: filtered.length,
+        };
+      }
+      case "knowledge_match": {
+        const { text, sectionTitle, nodeType, limit } = command.args;
+        const suggestedCategory = classifyClaimCategory(text, { sectionTitle, nodeType });
+        const { tags: suggestedTags, entities: suggestedEntities } = extractClaimMetadata(text, { sectionTitle });
+        const matches = matchClaimToFacts(text, s.facts, { sectionTitle, nodeType, limit });
+        return { suggestedCategory, suggestedTags, suggestedEntities, matches };
+      }
+      case "resume_extract_facts": {
+        const a = command.args;
+        const d = a.revision !== undefined ? current({ id: a.id, revision: a.revision }) : get(a.id);
+        assertResumeWritable(d);
+        const extracted = extractFactsFromDraft(d, s.facts, s.edges ?? [], {
+          markUnverified: a.markUnverified,
+        });
+        s.facts = extracted.facts;
+        s.edges = extracted.edges;
+        if (extracted.draftChanged) {
+          replace(d, {
+            ...extracted.draft,
+            revision: d.revision + 1,
+            parents: [{ draftId: d.id, revision: d.revision }],
+          });
+        }
+        extractSummary = {
+          createdCount: extracted.createdCount,
+          linkedCount: extracted.linkedCount,
+          edgeCount: extracted.edgeCount,
+        };
+        break;
+      }
       case "draft_save": {
         const a = command.args;
         find(s.folders, a.folderId);
@@ -674,7 +783,15 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
           if(!signedInEditor)throw Error("New styled PDF lexical witnesses require the owner’s explicit source review in the editor.");
           if(!applicableNativeStyledBlanks({children:a.children,design,photo}))throw Error("Reviewed styled PDF lexical witness does not match complete editable source projection.");
         }
-        const data = createDraft({ ...a, design, photo, id: a.id || uuid() });
+        let data = createDraft({ ...a, design, photo, id: a.id || uuid() });
+        if (a.autoGround) {
+          const grounded = groundDraftClaims(data, s.facts, s.edges ?? [], {
+            origin: signedInEditor ? "auto" : "mcp",
+          });
+          s.facts = grounded.facts;
+          s.edges = grounded.edges;
+          data = grounded.draft;
+        }
         if (!d) s.drafts.push(data);
         else {
           replace(d, {
@@ -898,6 +1015,8 @@ export function operations(db: ResumeDatabase, uid: string, origin: string, demo
     }
     if (previousPdfId) await discard(previousPdfId);
     await syncKnowledgeIndex(db, uid, s);
-    return { ...s, version: row.version + 1 };
+    const nextWorkspace = { ...s, version: row.version + 1 };
+    if (extractSummary) return { workspace: nextWorkspace, ...extractSummary };
+    return nextWorkspace;
   };
 }
