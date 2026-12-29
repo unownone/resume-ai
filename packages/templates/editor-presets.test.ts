@@ -39,7 +39,15 @@ test("only verified download families have manifest previews; editor-only assets
 test("search searches actual variant names and IDs, filters combine, no hidden unverified downloads",()=>{
   assert(filterEditorPresetFamilies(families,"Senior Web Developer",[]).some(f=>f.variants.some(v=>v.id==="preset-senior-web-developer")));
   assert(filterEditorPresetFamilies(families,"preset-esthetician",[]).some(f=>f.slug==="left-photo"));
-  assert.equal(filterEditorPresetFamilies(families,"preset-esthetician",[],true).length,0);
+  // The published library now contains all 25 families. Model a withheld
+  // verification entry explicitly, rather than assuming a specific family
+  // will remain unverified forever. Both the real positive and negative
+  // remain tied to an actual preset and the exact catalog filtering path.
+  assert.deepEqual(filterEditorPresetFamilies(families,"preset-esthetician",[],true).map(f=>f.slug),["left-photo"]);
+  const withheld=editorPresetFamilies(published.filter(p=>p.slug!=="left-photo"));
+  assert(withheld.some(f=>f.slug==="left-photo"&&!f.verified&&f.preview.url.startsWith("/editor-preset-previews/")));
+  assert(filterEditorPresetFamilies(withheld,"preset-esthetician",[]).some(f=>f.slug==="left-photo"));
+  assert.equal(filterEditorPresetFamilies(withheld,"preset-esthetician",[],true).length,0);
   const matches=filterEditorPresetFamilies(families,"",["Student","Academic","One column"]);
   assert(matches.length>0);
   assert(matches.every(f=>f.stages.includes("Student")&&f.types.includes("Academic")&&f.layout==="One column"));

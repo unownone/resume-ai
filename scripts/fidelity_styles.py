@@ -1,12 +1,42 @@
 """Verified per-character style evidence; no CSS-requested or unembedded face guesses."""
 import math,re,unicodedata
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
 SIZE_PT_TOLERANCE=.15
+
+# https://www.w3.org/TR/css-color-4/#color-function and #serializing-color-function:
+# CSS Color Level 4: color(srgb ...) uses the same
+# nonlinear sRGB space as hex/rgb. Our PDF evidence stores an eight-bit
+# integer for each component. Quantize to exactly that representation,
+# not a per-channel tolerance; never clip/gamut-map or discard alpha.
+_CSS_NUMBER=r'[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?%?'
+_SRGB=re.compile(r'color\(srgb\s+('+_CSS_NUMBER+r')\s+('+_CSS_NUMBER+r')\s+('+_CSS_NUMBER+r')(?:\s*/\s*('+_CSS_NUMBER+r'))?\s*\)')
+def _normalized_component(token):
+    if len(token)>32:raise ValueError('Unverified text color')
+    try:
+        value=Decimal(token.rstrip('%'))
+        if not value.is_finite() or abs(value.as_tuple().exponent)>128:raise ValueError('Unverified text color')
+        if token.endswith('%'):value/=100
+        if not 0<=value<=1:raise ValueError('Unverified text color')
+        return value
+    except (InvalidOperation,OverflowError):raise ValueError('Unverified text color') from None
+
+def _opaque_srgb(value):
+    if len(value)>160:return None
+    match=_SRGB.fullmatch(value)
+    if not match:return None
+    with localcontext() as ctx:
+        ctx.prec=80
+        red,green,blue=(_normalized_component(v) for v in match.groups()[:3])
+        if match[4] is not None and _normalized_component(match[4])!=1:raise ValueError('Unverified text color')
+        return '#'+''.join(f'{int((v*255).to_integral_value(rounding=ROUND_HALF_UP)):02x}' for v in (red,green,blue))
 
 def color(value):
     if isinstance(value,str):
         if re.fullmatch(r'#[0-9a-fA-F]{6}',value): return value.lower()
         m=re.fullmatch(r'rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)',value)
         if m and all(0<=int(x)<=255 for x in m.groups()): return '#'+''.join(f'{int(x):02x}' for x in m.groups())
+        srgb=_opaque_srgb(value)
+        if srgb is not None:return srgb
     raise ValueError('Unverified text color')
 
 def family(value):

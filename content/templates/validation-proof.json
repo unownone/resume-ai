@@ -18,7 +18,7 @@
       "previewRasterSha256": [
         "890166df2393149218a33e289869b1ec6c06cb669be34d588bf8ecaba139e32d"
       ],
-      "validationSha256": "c80827b0a042f393ac8563f8f0d4f6f8bed229d720b37700b4b01fa4e53edf76",
+      "validationSha256": "d17eec404b7bad41016758725a49b072f662a56e5cc156ee8ef038503e883e47",
       "variants": {
         "pdf": {
           "sha256": "23b560baf7b21cc93ca40161e5c154f0562a7c5fcc2b832157558585c73c319e",
@@ -113,7 +113,7 @@
       "previewRasterSha256": [
         "57349a2f466ce3abe027f98036850734cb8cbb7dcf074a1365bf946825b051d0"
       ],
-      "validationSha256": "9c6d1271262d4280748beb6ff97dc2de309d8fa2f4557cef5c17a13c519695dd",
+      "validationSha256": "ed7059fc249383bcc3e1e9b681b55cf9820ff80d7f93de1844c125d1cb4e6baf",
       "variants": {
         "pdf": {
           "sha256": "958857ba193970a7f88df3b2899ae278ce789898fba19edcc66c4c2c943fe2e1",
@@ -178,7 +178,7 @@
       "previewRasterSha256": [
         "22b048adf7fb09c671518ecc0038b50abd9e9dc88216cc5897f39c06084e9673"
       ],
-      "validationSha256": "e1b57c4f2c66522f64802c76d8aaf2fe03271611dd80ee5abec3b6174edf4630",
+      "validationSha256": "32de3737b8c09b35ae05d2beebfa3c5778272702687de263a882a2a34a3f556c",
       "variants": {
         "pdf": {
           "sha256": "e94d5b0c3740246455c5d3fa8d32659206aee7fa0bc9d2b2b52397d6b51c17bc",
@@ -278,7 +278,7 @@
       "previewRasterSha256": [
         "3ce36b6d13aa84568e2f4fe4266f41922b23722b72f8508bfb9bde56de1d43a0"
       ],
-      "validationSha256": "8b2084d22e3f37207bd03c036c6d6089b80f38928e5ca4b003a0ee8339c97541",
+      "validationSha256": "912b1367e0aa98eac4809b670a49227d3004571a5b8b791ba3b0c394a4a555a3",
       "variants": {
         "pdf": {
           "sha256": "4cf9a55714aee3e5f28530f4acdac0a59472045e3f78a9ffa7815ac2bd14a156",
@@ -343,7 +343,7 @@
       "previewRasterSha256": [
         "e8b4ef3ab74a608e1a0762c4aee3375cac7ac1876e81d9a7b0dde6086fc9d911"
       ],
-      "validationSha256": "76390c395f25d39032bbb0e015bdc60f16a31c28402d7822fdc84a2500cb10b8",
+      "validationSha256": "3784409b07dac25e33cac0867041fafa9fb102dbf35acd0cefc9606989658df1",
       "variants": {
         "pdf": {
           "sha256": "2c3fc0212a896ecf0e58cee1864637584e9aeeb66aa3932dcab687cd252429c2",
@@ -534,6 +534,181 @@
         }
       }
     },
+    "creative": {
+      "candidateSha256": "a2d57a8bbd9f8d36e8fbd7ad5a34a2810e446bd6091b62cbd318116d6ed47399",
+      "browser": "158.0.8127.0",
+      "browserExecutableSha256": "78af8b346e62fd075f14f898754c867a217302095cac0efb5560f9307aff3121",
+      "fixtureSha256": "004d6510cef0be8d7546f924d8a94410302d25296e2b723ae351b16c9d0151f8",
+      "previewSha256": "2eb3feb1a9e230c365816978e2788ac3fda55d57735f11ead3ed224a41587819",
+      "previewRasterSha256": [
+        "bb41a89d71fa0c4b74937402380a791e9d2a88c9ce4680ed16afb6c685bc440e"
+      ],
+      "validationSha256": "acb73485a51032c74669a9df258a2ec5f0ccfd5dc399069dd5f34e8a23e8e013",
+      "variants": {
+        "pdf": {
+          "sha256": "c0a529712c84212f4e430b3046dc8b4ce8980731f9b5acb4962b509ce11ec366",
+          "bytes": 16457,
+          "renderedPdfSha256": "c0a529712c84212f4e430b3046dc8b4ce8980731f9b5acb4962b509ce11ec366",
+          "rendererVersion": "Chromium 158.0.8127.0",
+          "live": [
+            {
+              "page": 1,
+              "dimensions": [
+                794,
+                1123
+              ],
+              "changedPercent": 3.349026873411674,
+              "structurePassed": true,
+              "stylePassed": true
+            }
+          ],
+          "printed": {
+            "identity": "Reference equals exact downloaded PDF",
+            "changedPercent": 0
+          }
+        }
+      }
+    },
+    "stylish": {
+      "candidateSha256": "c62b784bd25da3258e8fe46584cbffda43664ee5d26bc9f1c78e5bacf69eb963",
+      "browser": "158.0.8127.0",
+      "browserExecutableSha256": "78af8b346e62fd075f14f898754c867a217302095cac0efb5560f9307aff3121",
+      "fixtureSha256": "9332e310e60baee15b77a628c3c1f9224c8f25e65657ecf378c86b1eb0cf5e15",
+      "previewSha256": "d2d8b121cd58f6fdd9e81e21f8a2e1ebd943e1bebc804df906f5e2418c287f40",
+      "previewRasterSha256": [
+        "54dd31e8b844dcd48c2c83bd35b8a8592b5863c2d6fb1a7f598d2661f4f83db2"
+      ],
+      "validationSha256": "64f63defac9653071c45b6fa4f7cc2b338ce1541ce92265f2c6bb71d7bf6f85c",
+      "variants": {
+        "pdf": {
+          "sha256": "d86f32ff5c2de8fa49bd475890207da6b24e20f1f925fe5d3be20f0a6ba68950",
+          "bytes": 15970,
+          "renderedPdfSha256": "d86f32ff5c2de8fa49bd475890207da6b24e20f1f925fe5d3be20f0a6ba68950",
+          "rendererVersion": "Chromium 158.0.8127.0",
+          "live": [
+            {
+              "page": 1,
+              "dimensions": [
+                794,
+                1123
+              ],
+              "changedPercent": 3.149848260888094,
+              "structurePassed": true,
+              "stylePassed": true
+            }
+          ],
+          "printed": {
+            "identity": "Reference equals exact downloaded PDF",
+            "changedPercent": 0
+          }
+        }
+      }
+    },
+    "modern": {
+      "candidateSha256": "4ffd646e3a2968131efffecdfcdf732257e8ee7cf3295cf3c2258965103d2e48",
+      "browser": "158.0.8127.0",
+      "browserExecutableSha256": "78af8b346e62fd075f14f898754c867a217302095cac0efb5560f9307aff3121",
+      "fixtureSha256": "dbf562e91e789c0fcfa2e4b5562a520e7ff0157dc26d0ed36d374314b564cdda",
+      "previewSha256": "8b2bf671e6e820859e90b5809a826269440499127623ad6bd109ed7ace25940b",
+      "previewRasterSha256": [
+        "ae55b6cadcd87ea90a8c90ae257569dfb95196ed632c15bd4cfd102c6b983c24"
+      ],
+      "validationSha256": "d3c5932f90957f045b28e955ca1c68c841513deed7769d967a7a5d37e533cd80",
+      "variants": {
+        "pdf": {
+          "sha256": "05d694d7f05eb5aa4d38c65db2721a0368ee6beb1e29c45ee9ed35e9c7809323",
+          "bytes": 16849,
+          "renderedPdfSha256": "05d694d7f05eb5aa4d38c65db2721a0368ee6beb1e29c45ee9ed35e9c7809323",
+          "rendererVersion": "Chromium 158.0.8127.0",
+          "live": [
+            {
+              "page": 1,
+              "dimensions": [
+                794,
+                1123
+              ],
+              "changedPercent": 3.1191191281001096,
+              "structurePassed": true,
+              "stylePassed": true
+            }
+          ],
+          "printed": {
+            "identity": "Reference equals exact downloaded PDF",
+            "changedPercent": 0
+          }
+        }
+      }
+    },
+    "contemporary": {
+      "candidateSha256": "23d72434fa11bf6a6292f112a7484bfcfaa6319dfacf2d2ff8da007cd10f33c6",
+      "browser": "158.0.8127.0",
+      "browserExecutableSha256": "78af8b346e62fd075f14f898754c867a217302095cac0efb5560f9307aff3121",
+      "fixtureSha256": "b3baaeb719e4f075cb744f156a867ed0422145f5b37e7103335ecc73de1bb788",
+      "previewSha256": "4f25554241bd8cafc78ba8a6e82e2bb657a4b797cf74b9b1847c3dd1bc1b9bc6",
+      "previewRasterSha256": [
+        "3dfe2a044b15db93b5710a27d8b1187b73050d7bf037336c1d8d5d2c4e88086f"
+      ],
+      "validationSha256": "dbad4461083fc0a6e8f6ee0a5670dac27d60c425fd9ffa3c07fc611d3e2229a0",
+      "variants": {
+        "pdf": {
+          "sha256": "d7d37ccf39bf92d3844a50c681a9a22a06528ee112b7bb924fc0471b06c6c254",
+          "bytes": 16208,
+          "renderedPdfSha256": "d7d37ccf39bf92d3844a50c681a9a22a06528ee112b7bb924fc0471b06c6c254",
+          "rendererVersion": "Chromium 158.0.8127.0",
+          "live": [
+            {
+              "page": 1,
+              "dimensions": [
+                794,
+                1123
+              ],
+              "changedPercent": 3.498635133043687,
+              "structurePassed": true,
+              "stylePassed": true
+            }
+          ],
+          "printed": {
+            "identity": "Reference equals exact downloaded PDF",
+            "changedPercent": 0
+          }
+        }
+      }
+    },
+    "ivy-photo": {
+      "candidateSha256": "1ec7765b300fdb4330a2bad20632dcec2b7ee0325409a628e6d49265af72bf95",
+      "browser": "158.0.8127.0",
+      "browserExecutableSha256": "78af8b346e62fd075f14f898754c867a217302095cac0efb5560f9307aff3121",
+      "fixtureSha256": "2917e2a3060329fa05c2ca9a55dacc5365821ce7c93caffd6308e6d3aa6d45c2",
+      "previewSha256": "36961b4b102d1483163d21b1dc6f8ece74ecf1d5330c7d1874a8175048261bf0",
+      "previewRasterSha256": [
+        "c2fc1936797b1ee9535a57aca5eeb18c51b151dbaa60d9ae94a8cd67e9626427"
+      ],
+      "validationSha256": "90998539ff04ec6310339817e8814641e00da9c569ea424ec98280a95962045d",
+      "variants": {
+        "pdf": {
+          "sha256": "5adeda094bfb08b49bdd9347e8ef0e2c00cd88278889b72c6128d8d1e54c171b",
+          "bytes": 19486,
+          "renderedPdfSha256": "5adeda094bfb08b49bdd9347e8ef0e2c00cd88278889b72c6128d8d1e54c171b",
+          "rendererVersion": "Chromium 158.0.8127.0",
+          "live": [
+            {
+              "page": 1,
+              "dimensions": [
+                794,
+                1123
+              ],
+              "changedPercent": 3.703757701909468,
+              "structurePassed": true,
+              "stylePassed": true
+            }
+          ],
+          "printed": {
+            "identity": "Reference equals exact downloaded PDF",
+            "changedPercent": 0
+          }
+        }
+      }
+    },
     "ivy-logos": {
       "candidateSha256": "0e2657b9b58b690401ef00a7626e4696228f8cf01e7ef856ec5e674a8e1a70a9",
       "browser": "158.0.8127.0",
@@ -558,6 +733,41 @@
                 1123
               ],
               "changedPercent": 3.8468612546009586,
+              "structurePassed": true,
+              "stylePassed": true
+            }
+          ],
+          "printed": {
+            "identity": "Reference equals exact downloaded PDF",
+            "changedPercent": 0
+          }
+        }
+      }
+    },
+    "single-photo": {
+      "candidateSha256": "ec604632c46cc64d82d119140af2742bbf9d38d9d9e9596d941243f68193fc3c",
+      "browser": "158.0.8127.0",
+      "browserExecutableSha256": "78af8b346e62fd075f14f898754c867a217302095cac0efb5560f9307aff3121",
+      "fixtureSha256": "7602c1cb34e40281a059801786ac174793ebcc875dca865d697eeba95245f34e",
+      "previewSha256": "a81c78f68c11457c4d8a779af335fcedab3be23fbe4754ac802855ff85ec13b6",
+      "previewRasterSha256": [
+        "4cca01d82598f3383cbcd9fab46a1f5bd882f9f90daa78fe74e0b8140e29e0e2"
+      ],
+      "validationSha256": "642c4f6d82c5ee0c701b01efae22029c0ff46ef38a942d4b6d9cb0963e591cab",
+      "variants": {
+        "pdf": {
+          "sha256": "51dfa5b57cca42c5e8163515c03422d45a4a8740b057e19e6eff9faf6b4561cb",
+          "bytes": 18900,
+          "renderedPdfSha256": "51dfa5b57cca42c5e8163515c03422d45a4a8740b057e19e6eff9faf6b4561cb",
+          "rendererVersion": "Chromium 158.0.8127.0",
+          "live": [
+            {
+              "page": 1,
+              "dimensions": [
+                794,
+                1123
+              ],
+              "changedPercent": 3.64958919411167,
               "structurePassed": true,
               "stylePassed": true
             }
@@ -639,6 +849,76 @@
         }
       }
     },
+    "compact": {
+      "candidateSha256": "19695da2f1d2f34e121ac7b99bdc3540b58b1bb3823a4c292b1c7b83b97d4b39",
+      "browser": "158.0.8127.0",
+      "browserExecutableSha256": "78af8b346e62fd075f14f898754c867a217302095cac0efb5560f9307aff3121",
+      "fixtureSha256": "5adeac93c24bfbce4413b923871f2b866d3d741b8447d97759abd435f615656b",
+      "previewSha256": "7fb0538e750b1124d14155fba7b4b56020f903592cfb3d91adfbf081b855fb27",
+      "previewRasterSha256": [
+        "563ede98c9b6060411cdefe41a3e36ed57cdcb3bfd74377bda2c4b1b1c9c65d1"
+      ],
+      "validationSha256": "3c6e5c6d94734c620c2524aa3c637e3735cdbea5d308e866e30d7eec18091547",
+      "variants": {
+        "pdf": {
+          "sha256": "c9504d7b1e82cc5cf184d4d7adae8e9c04c5caf8918a817a5ea6dc75059c6964",
+          "bytes": 16297,
+          "renderedPdfSha256": "c9504d7b1e82cc5cf184d4d7adae8e9c04c5caf8918a817a5ea6dc75059c6964",
+          "rendererVersion": "Chromium 158.0.8127.0",
+          "live": [
+            {
+              "page": 1,
+              "dimensions": [
+                794,
+                1123
+              ],
+              "changedPercent": 3.0399411436172,
+              "structurePassed": true,
+              "stylePassed": true
+            }
+          ],
+          "printed": {
+            "identity": "Reference equals exact downloaded PDF",
+            "changedPercent": 0
+          }
+        }
+      }
+    },
+    "timeline-logos": {
+      "candidateSha256": "7f4efe3a21d7d7bcf494bd05153bda69f44ef0149559d05976c7cff6ed768703",
+      "browser": "158.0.8127.0",
+      "browserExecutableSha256": "78af8b346e62fd075f14f898754c867a217302095cac0efb5560f9307aff3121",
+      "fixtureSha256": "d33aab5946d5d05eaa29bb4912afd5ae01738ecf916ae6d216647c8ab3e801fa",
+      "previewSha256": "a69d1260fe46d98af7c4cd49da0ebc80ba5841d6e5c79dc7ff29e3d490d78a79",
+      "previewRasterSha256": [
+        "9f1ad5f3e6bb55802f782eba68c98d8bb7f9a81ed9b70a4f86a0a175fc8099de"
+      ],
+      "validationSha256": "d2dba2a4eafc7989f945bd3bd33f78ff3091263e229fbb85a157c616e82ac93c",
+      "variants": {
+        "pdf": {
+          "sha256": "441b6a45fba6fe48fc6c491baa8d5a830d6caf3176e9d61abd78ef94c9468250",
+          "bytes": 19394,
+          "renderedPdfSha256": "441b6a45fba6fe48fc6c491baa8d5a830d6caf3176e9d61abd78ef94c9468250",
+          "rendererVersion": "Chromium 158.0.8127.0",
+          "live": [
+            {
+              "page": 1,
+              "dimensions": [
+                794,
+                1123
+              ],
+              "changedPercent": 3.764543066767452,
+              "structurePassed": true,
+              "stylePassed": true
+            }
+          ],
+          "printed": {
+            "identity": "Reference equals exact downloaded PDF",
+            "changedPercent": 0
+          }
+        }
+      }
+    },
     "high-performer": {
       "candidateSha256": "620ae2e3a58c5d1b2b0df61b669e189fb9aa2311986c13aa1bb37514ad483d6b",
       "browser": "158.0.8127.0",
@@ -663,6 +943,41 @@
                 1123
               ],
               "changedPercent": 3.046782300916715,
+              "structurePassed": true,
+              "stylePassed": true
+            }
+          ],
+          "printed": {
+            "identity": "Reference equals exact downloaded PDF",
+            "changedPercent": 0
+          }
+        }
+      }
+    },
+    "minimal": {
+      "candidateSha256": "3c54fd6987e88a72a3e6f9042cd6b50323ec33d03ec2e62a7da2ffcb20713e67",
+      "browser": "158.0.8127.0",
+      "browserExecutableSha256": "78af8b346e62fd075f14f898754c867a217302095cac0efb5560f9307aff3121",
+      "fixtureSha256": "5f865b7311e4086db585864ef8cab06ab88a823b09a9382077a82dd189724be4",
+      "previewSha256": "4743f58e27d926457c62a12b5d61ec5e788b677364de5821047ffb3ebc3de84e",
+      "previewRasterSha256": [
+        "c85d72feb36b98896133870b401ab6e1cc5b68afbcb8dcf06b61149d5665a417"
+      ],
+      "validationSha256": "a08ba129f291e3d0ade1f03b687b427f7ad967f5bdf227c8b544ec1e09042cab",
+      "variants": {
+        "pdf": {
+          "sha256": "7639ed30499542857626694c819828bd158c0955c98b4d0b82ec2924ec4e3af6",
+          "bytes": 15925,
+          "renderedPdfSha256": "7639ed30499542857626694c819828bd158c0955c98b4d0b82ec2924ec4e3af6",
+          "rendererVersion": "Chromium 158.0.8127.0",
+          "live": [
+            {
+              "page": 1,
+              "dimensions": [
+                794,
+                1123
+              ],
+              "changedPercent": 3.103978861945446,
               "structurePassed": true,
               "stylePassed": true
             }
@@ -733,6 +1048,41 @@
                 1123
               ],
               "changedPercent": 3.3574381323864873,
+              "structurePassed": true,
+              "stylePassed": true
+            }
+          ],
+          "printed": {
+            "identity": "Reference equals exact downloaded PDF",
+            "changedPercent": 0
+          }
+        }
+      }
+    },
+    "left-photo": {
+      "candidateSha256": "1f0ed31b00074c9a29ffa66a777bb76056494a22a4d018972f00fc643a26a1e3",
+      "browser": "158.0.8127.0",
+      "browserExecutableSha256": "78af8b346e62fd075f14f898754c867a217302095cac0efb5560f9307aff3121",
+      "fixtureSha256": "adf96fda7cd3f7fa8437ce12c650520f33b01edb3fea623919602b747aac8abe",
+      "previewSha256": "108e74f5bc4a00634bc3b452d4cb3733999e27ac1bc89c2709d595bf2f3b196a",
+      "previewRasterSha256": [
+        "92ff994a9a9dc80f1b15dccc12b930d30145dcd9fc9190b86d38d36cb8da9614"
+      ],
+      "validationSha256": "d5986ec7495782542d6108d4e564cb434545d79eb8bf1f2602aa549ddd2d3a48",
+      "variants": {
+        "pdf": {
+          "sha256": "a62ff97e1964e116e731c1335fb2fbc36e52246c4f0bfcc2442a1b807d018e52",
+          "bytes": 16328,
+          "renderedPdfSha256": "a62ff97e1964e116e731c1335fb2fbc36e52246c4f0bfcc2442a1b807d018e52",
+          "rendererVersion": "Chromium 158.0.8127.0",
+          "live": [
+            {
+              "page": 1,
+              "dimensions": [
+                794,
+                1123
+              ],
+              "changedPercent": 3.296877067767831,
               "structurePassed": true,
               "stylePassed": true
             }
