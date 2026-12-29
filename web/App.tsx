@@ -111,6 +111,7 @@ import { WorkspaceHistory, WorkspaceHistoryPreviewBar, useVerifiedPublication } 
 import type { RevisionTimestamp } from "./workspace-actions.ts";
 import { ResumeImportDialog } from "./ResumeImportDialog.tsx";
 import "./app.css";
+import { DocumentWriter, focusWriting } from "./DocumentWriter.tsx";
 import {
   afterWorkspaceSave, readPreference, readWorkspaceSession, restoreWorkspaceSession, writePreference,
   writeWorkspaceSession,
@@ -332,6 +333,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     messages = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const dirty = !!pending || saving;
   const publication = useVerifiedPublication(tab === "History" && editor && !guest ? current : undefined);
+  const [hiddenFieldsId,setHiddenFieldsId]=useState<string>();
+  const fieldsHidden=Boolean(editor&&hiddenFieldsId===draftId&&lockMode==="unlocked"&&!reviewPhone);
   const reviewing = tab === "History" && current && historySnapshot?.id === current.id ? historySnapshot : null;
   const restoreDisabled = dirty || busy || saving || lockMode !== "unlocked";
   function stopHistoryReview() { setHistorySnapshot(null); setMobilePreview(false); }
@@ -444,6 +447,10 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   }
   function viewReviewEvidence(id:string) {
     if(!draft||!nodePath(draft.children,id).length)return;
+    if(fieldsHidden&&find(draft,id)?.type!=="list"){
+      if(reviewPhone)closeReview();
+      setSelected(id);setTimeout(()=>focusWriting(id),reviewPhone?350:0);return;
+    }
     closeReview();
     select(id);
     if(fullyLocked)setMobilePreview(true);
@@ -704,6 +711,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     };
   }, [page]);
   function select(id: string) {
+    setHiddenFieldsId(undefined);
     setTab("Content");
     setSelected(id);
     const ancestors = nodePath(draft?.children, id).map((node) => node.id);
@@ -1850,7 +1858,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           <main
             ref={mainRef}
             tabIndex={-1}
-            className={"editor " + (mobilePreview ? "viewing" : "editing")}
+            className={"editor " + (fieldsHidden&&!reviewing?"fields-hidden ":mobilePreview ? "viewing" : "editing")}
             key={draft.id}
           >
             <div className="phone mobile-tabs workspace-mobile-tabs">
@@ -1902,10 +1910,14 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               initial={false}
             >
               {reviewing&&current&&<WorkspaceHistoryPreviewBar snapshot={reviewing} current={current} publication={publication} onBack={stopHistoryReview} onRestore={item=>show("Restore revision",{item,draft:current})} restoreDisabled={restoreDisabled}/>}
+              {!reviewing&&lockMode==="unlocked"&&<DocumentWriter draft={draft} edit={edit} review={panelOpen}
+                active={selected??""} hidden={fieldsHidden||reviewPhone}
+                toggle={()=>{if(panelOpen)closeReview();if(reviewPhone){setTab("Content");setMobilePreview(false)}else setHiddenFieldsId(fieldsHidden||panelOpen?undefined:draft.id)}}
+                select={setSelected} undo={!saving&&undo.length?()=>stepHistory("undo"):undefined} redo={!saving&&redo.length?()=>stepHistory("redo"):undefined}/>}
               <Preview draft={reviewing??draft} readonly={Boolean(reviewing)} zoomOverride={zoom} onZoomChange={(next) => editorStore.change("zoom", next)}
                 onCopyBlock={guest||reviewing ? undefined : copyBlock}
                 selectedId={reviewing?undefined:selected}
-                onSelect={reviewing?undefined:select}
+                onSelect={reviewing?undefined:fieldsHidden||panelOpen||reviewPhone&&lockMode==="unlocked"?setSelected:select}
               />
             </motion.div>
             {tab==="Content"&&lockMode==="unlocked"&&<div className="context-style-host" ref={setStyleHost}/>}

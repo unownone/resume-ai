@@ -174,3 +174,9 @@ For signed-in users, Review opens the hosted Jev inspector. An optional job desc
 The owner approved compact evidence suggestions and separate proposed/declared tag designs. Hosted verified results support deterministic suggestions and [private skills and targets](docs/engineering/review-tags.md). Approve or dismiss cited skills separately from **My targets**. Saving requires migration 0008. Open **Suggestions** on a current review to inspect up to two prompts. **View evidence** selects the exact cited passage. Dismissing a saved suggestion leaves the evidence, score and resume unchanged.
 
 All new hosted review is account-only. The temporary editor directs a person to sign in without sending draft data to Jev or creating a review cookie; saving the draft privately remains a separate explicit action. Signed-in owners can open **History** to inspect, compare or explicitly delete private results. Only compatible contexts produce deltas. Hosted activation still requires independent validation and a verified staging run.
+
+### Writing directly on the resume (IKR-100)
+
+In unlocked drafts, click text on the paginated page to edit it. **Hide fields** and **Show fields** change the space available to the page. Use **Add** for empty entries and new sections. Hover over or focus a block to reveal its grip. Drag to another block of the same type, or click the grip for move buttons. A section or employer moves with its children. Keep the fields panel for advanced styling, dates, hidden content and imported or split text that has no single editable span.
+
+The approved direction is one document with optional fields and side-by-side review. The next milestone is direct editing for split paragraphs and imported vector text. See [editor decisions](docs/design/document-workspace.md).
