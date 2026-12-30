@@ -45,6 +45,7 @@
   position: absolute;
   z-index: 4;
   width: 26px;
+  min-width: 0;
   height: 24px;
   min-height: 24px;
   cursor: grab;
@@ -97,8 +98,23 @@
   box-shadow: 0 3px #184de7;
 }
 @media (max-width: 767px) {
-  .shell .canvas:has(> .write-tools) .preview-bar {
-    padding-left: 32px;
+  /* Keep both touch targets in the preview bar, clear of the scrollable paper. */
+  .shell .write-tools .fields-edge[aria-expanded="false"],
+  .shell .write-tools .fields-add {
+    top: 6px;
+    width: 44px;
+    height: 44px;
+  }
+  .shell .write-tools .fields-edge[aria-expanded="false"] {
+    border-radius: 0;
+  }
+  .shell .write-tools .fields-add {
+    left: 44px;
+  }
+  .shell .canvas:has(> .write-tools .fields-add) .preview-bar {
+    margin-inline: 96px 8px;
+    width: calc(100% - 104px);
+    font-size: 13px;
   }
   .write-options button {
     min-height: 40px;
