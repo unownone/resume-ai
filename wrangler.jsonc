@@ -23,7 +23,6 @@
   ],
   "vars": {
     "FIREBASE_PROJECT": "jobos-509314",
-    // Production activation; false plus redeploy is the durable kill switch.
     "HOSTED_REVIEW_ENABLED": "true",
     "VITE_POSTHOG_HOST": "https://eu.i.posthog.com",
     "VITE_POSTHOG_KEY": "phc_qJzd4TAVtL9MVXPRuWkGfdZaiqHWfamNKaThhZToYsRG",
