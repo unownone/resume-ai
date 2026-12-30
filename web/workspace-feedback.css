@@ -11,12 +11,6 @@
   overflow: auto;
   color: var(--foreground);
 }
-.shell [data-slot="popover-content"].feedback-panel {
-  width: min(348px, 94vw);
-  box-shadow:
-    0 8px 28px #27210f1c,
-    0 2px 4px #27210f12;
-}
 .shell [data-slot="sheet-content"].feedback-panel {
   width: 100%;
   max-width: none;
@@ -31,7 +25,7 @@
   align-items: center;
   justify-content: space-between;
 }
-.feedback-row :is(strong, [data-slot="sheet-title"]) {
+.feedback-row [data-slot="sheet-title"] {
   font-size: 17px;
   letter-spacing: -0.025em;
 }
@@ -82,6 +76,10 @@
   min-height: 44px;
   font-size: 14px;
 }
+.shell .feedback-desktop .feedback-details label {
+  display: flex;
+  cursor: pointer;
+}
 .feedback-details small {
   display: block;
   font-size: 12px;
@@ -103,6 +101,7 @@
   opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
+  .shell .feedback-backdrop,
   .shell .feedback-panel,
   .shell .feedback-panel * {
     animation: none !important;
@@ -114,4 +113,42 @@
   max-width: 44px;
   min-height: 44px;
   margin-inline: -2px;
+}
+
+.shell [data-slot="sheet-content"].feedback-desktop {
+  inset: 0 0 0 auto;
+  width: min(400px, 100vw);
+  height: 100dvh;
+  max-height: 100dvh;
+  border: 0;
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: -5px 0 22px #191a1d0c;
+  animation-duration: 180ms;
+}
+.shell [data-slot="sheet-overlay"].feedback-backdrop {
+  background: rgb(25 26 29 / 17%);
+  animation-duration: 160ms;
+}
+.shell .feedback-desktop .feedback-body {
+  padding: 0 22px 24px;
+}
+.feedback-desktop .feedback-body > .feedback-row {
+  height: 64px;
+  margin: 0 -22px 14px;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--border);
+}
+.shell .feedback-desktop .feedback-form textarea {
+  margin: 20px 0 12px;
+  min-height: 112px;
+  line-height: 1.5;
+}
+.shell .feedback-desktop .feedback-form textarea:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+.shell .feedback-desktop .feedback-form .feedback-row {
+  margin-top: 6px;
 }

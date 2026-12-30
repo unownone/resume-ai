@@ -86,11 +86,26 @@ try {
     const help = button("Help & feedback");
     const hit = await help.boundingBox();
     assert(hit && hit.width >= 44 && hit.height >= 44, JSON.stringify(hit));
+    await help.hover();
+    assert.equal(await page.locator(".feedback-panel").count(), 0);
     await help.focus();
     await page.keyboard.press("Enter");
     const message = page.getByRole("textbox", { name: "Message", exact: true });
     await message.waitFor();
     await snap("help");
+    const panel = await page.locator(".feedback-panel").boundingBox();
+    const viewport = page.viewportSize();
+    assert(panel && viewport);
+    assert.equal(panel.x + panel.width, width);
+    assert.equal(panel.y + panel.height, viewport.height);
+    if (width >= 768) {
+      assert.equal(panel.y, 0);
+      assert.equal(panel.width, 400);
+      assert(await message.evaluate((el) => el === document.activeElement));
+    } else {
+      assert.equal(panel.width, width);
+      assert(panel.height < viewport.height / 2);
+    }
     for (const control of [
       button("Close feedback"),
       button("Send"),

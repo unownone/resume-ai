@@ -4,9 +4,6 @@ import {
   DestinyPortalProvider,
   Input,
   Label,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   Sheet,
   SheetContent,
   SheetTitle,
@@ -16,7 +13,7 @@ import {
   ToggleGroupItem,
 } from "@unownone/destiny";
 import { ArrowRight, MessageSquare, SlidersHorizontal, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import type { WorkspacePage } from "./workspace-state.ts";
 import "./workspace-feedback.css";
 
@@ -40,6 +37,7 @@ export function WorkspaceFeedback({
   phone?: boolean;
   toolbar?: boolean;
 }) {
+  const input = useRef<HTMLTextAreaElement>(null);
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<Kind>("feedback");
   const [message, setMessage] = useState("");
@@ -113,7 +111,7 @@ export function WorkspaceFeedback({
   const body = (
     <div className="feedback-body ph-no-capture ph-no-autocapture">
       <div className="feedback-row">
-        {phone ? <SheetTitle>{title}</SheetTitle> : <strong>{title}</strong>}
+        <SheetTitle>{title}</SheetTitle>
         <Button
           variant="ghost"
           type="button"
@@ -141,8 +139,9 @@ export function WorkspaceFeedback({
             <ToggleGroupItem value="support">Support</ToggleGroupItem>
           </ToggleGroup>
           <Textarea
+            ref={input}
             aria-label="Message"
-            rows={3}
+            rows={phone ? 3 : 5}
             maxLength={1500}
             required
             disabled={sending}
@@ -205,33 +204,26 @@ export function WorkspaceFeedback({
   );
   return (
     <DestinyPortalProvider value={portal ?? undefined}>
-      {phone ? (
-        <Sheet open={open} onOpenChange={changeOpen}>
-          <SheetTrigger asChild>{trigger}</SheetTrigger>
-          <SheetContent
-            className="feedback-panel"
-            side="bottom"
-            showCloseButton={false}
-            aria-describedby={undefined}
-          >
-            {body}
-          </SheetContent>
-        </Sheet>
-      ) : (
-        <Popover open={open} onOpenChange={changeOpen}>
-          <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-          <PopoverContent
-            className="feedback-panel"
-            side="top"
-            align="start"
-            aria-label={title}
-            sideOffset={9}
-            collisionPadding={12}
-          >
-            {body}
-          </PopoverContent>
-        </Popover>
-      )}
+      <Sheet open={open} onOpenChange={changeOpen}>
+        <SheetTrigger asChild>{trigger}</SheetTrigger>
+        <SheetContent
+          className={
+            phone ? "feedback-panel" : "feedback-panel feedback-desktop"
+          }
+          overlayClassName={phone ? undefined : "feedback-backdrop"}
+          side={phone ? "bottom" : "right"}
+          showCloseButton={false}
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            if (!phone && input.current) {
+              event.preventDefault();
+              input.current.focus();
+            }
+          }}
+        >
+          {body}
+        </SheetContent>
+      </Sheet>
     </DestinyPortalProvider>
   );
 }
