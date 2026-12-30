@@ -1,5 +1,6 @@
 import { generateKeyPair, exportJWK, SignJWT } from "jose";
 import { createHash } from "node:crypto";
+import { startupSchema } from "../server/startup-schema.generated.ts";
 import { readFileSync, readdirSync } from "node:fs";
 // Exercise Wrangler's actual ESM initialization order, including SQL imports.
 // Never bind a remote database, Firebase credentials or a provider.
@@ -61,7 +62,13 @@ try {
     assert.equal(res.status, 401, path);
     assert.equal((await res.json()).error, "AUTH_REQUIRED", path);
   }
-  console.log("Bundled Worker started and protected private review routes");
+  const startupDB = await mf.getD1Database("DB");
+  const schema = await startupDB.prepare("SELECT type,name FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'").all();
+  for (const expected of startupSchema) {
+    assert.ok(schema.results.some(row => row.name === expected.name && row.type === expected.type), expected.name);
+  }
+  assert.ok(!schema.results.some(row => row.name === "review_calibration_runs"));
+  console.log("Bundled Worker started, migrated its binding and protected private review routes");
 } finally {
   await mf.dispose();
 }
