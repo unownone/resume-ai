@@ -137,9 +137,11 @@ test("concurrency: 40 parallel reservations for one user cap strictly at 25 and 
   assert.equal(Number(globalRow.neurons), USER_DAILY_CALL_CAP * ESTIMATED_NEURONS_PER_CALL);
 });
 
-test("concurrency: multi-user burst caps strictly at 6,000 global neurons (50 calls) and falls back", async () => {
+test("concurrency: multi-user burst caps strictly at 6,000 global neurons (50 calls) and resets on the next UTC day", async (t) => {
   const db = database();
   const nowMs = Date.UTC(2026, 11, 29, 12, 0, 0);
+  // Reserve and classify against the same UTC bucket regardless of real CI date.
+  t.mock.timers.enable({ apis: ["Date"], now: nowMs });
   const maxGlobalCalls = GLOBAL_DAILY_NEURON_CAP / ESTIMATED_NEURONS_PER_CALL;
   assert.equal(maxGlobalCalls, 50);
 
@@ -151,24 +153,39 @@ test("concurrency: multi-user burst caps strictly at 6,000 global neurons (50 ca
   assert.equal(allowed.length, 50);
   assert.equal(denied.length, 20);
 
+  let aiCalls = 0;
   const env = {
     KNOWLEDGE_AI_ENABLED: "true",
     AI: {
       async run() {
-        throw new Error("Should never be called after global cap");
+        aiCalls++;
+        return { response: JSON.stringify({ category: "Projects" }) };
       },
     },
   };
-  const fallback = await classifyClaimWithOptionalAi({
+  const input = {
     env,
     db,
     uid: "late-user",
     text: "Built design token compiler",
     facts: [],
     allowAi: true,
-  });
+  };
+  const fallback = await classifyClaimWithOptionalAi(input);
   assert.equal(fallback.tier, "deterministic");
   assert.equal(fallback.fallbackReason, "global_daily_cap");
+  assert.equal(aiCalls, 0);
+
+  // A later UTC day legitimately has a fresh budget; no real provider is used.
+  t.mock.timers.setTime(Date.UTC(2026, 11, 30, 0, 0, 0));
+  const fresh = await classifyClaimWithOptionalAi(input);
+  assert.equal(fresh.tier, "workers_ai");
+  assert.equal(aiCalls, 1);
+  const nextDayStatus = await knowledgeAiQuotaStatus(env, db, "late-user");
+  assert.equal(nextDayStatus.remainingGlobalNeurons, GLOBAL_DAILY_NEURON_CAP - ESTIMATED_NEURONS_PER_CALL);
+  assert.equal(nextDayStatus.remainingUserCalls, USER_DAILY_CALL_CAP - 1);
+  const cappedDayStatus = await knowledgeAiQuotaStatus(env, db, "late-user", nowMs);
+  assert.equal(cappedDayStatus.remainingGlobalNeurons, 0);
 });
 
 test("malformed AI output and rejected AI promise fall back cleanly to Tier 1", async () => {
