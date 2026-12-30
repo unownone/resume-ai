@@ -1,13 +1,12 @@
-> Hosted-only editor (IKR-92): one explicit Review action authorizes the existing exact quote followed by a first start if the quote is valid and within the disclosed one-credit maximum. There is no separate consent checkbox, local matcher or BYOK import entry. A blank JD omits the job member and renders quality alone; a nonblank JD uses confirmed exact criteria for both scores. Guests sign in directly; the in-memory draft remains local until they explicitly save it privately to review. No guest review session, cookie or quote is available. The API/MCP quote/start contract, explicit consent, optional OAuth review scope, free allowance and production dark gate remain unchanged. Unconfirmed starts can only recover status using the same request identity, never automatically dispatch again.
+> Hosted-only editor (IKR-92): one explicit Review action authorizes the existing exact quote followed by a first start if the quote is valid and within the disclosed one-credit maximum. There is no separate consent checkbox, local matcher or BYOK import entry. A blank JD omits the job member and renders quality alone; a nonblank JD uses confirmed exact criteria for both scores. Guests sign in directly; the in-memory draft remains local until they explicitly save it privately to review. No guest review session, cookie or quote is available. The API/MCP quote/start contract, explicit consent, optional OAuth review scope, free allowance and production runtime gate remain unchanged. Unconfirmed starts can only recover status using the same request identity, never automatically dispatch again.
 
-# Hosted Jev review: dark server-side slice (IKR-83)
+# Hosted Jev review (IKR-83/84)
 
 See [authenticated MCP, provider allowance and legacy records](./review-guest-mcp.md) for narrow OAuth scope, private history and shared finite provider capacity.
 
 This implements an authenticated account path through the real TypeSafe
 System One HTTP contract and the existing IKR-81 evidence engine and IKR-82
-transactional ledger. **Not a launch-ready or enabled review feature.**
-No production review dispatch is currently authorized. The separate historical, isolated synthetic calibration is not evidence of public readiness.
+transactional ledger. Production activation is explicitly authorized on a finite prepaid allowance following V7 synthetic calibration and owner review. The production runtime flag remains the operator kill switch.
 
 ## Provider and spend gates
 
@@ -31,23 +30,33 @@ microunits) and hashed rate provenance. It does **not** infer the billed
 amount (null until independently reconciled). Unknown cost is not zero.
 The model docs and public API index provide no verified free-only cap
 or balance-check endpoint. A configured key does not prove spend safety.
-The operator must independently verify a provider-enforced prepaid-only
-allowance, no postpaid charge/auto top-up, and hard free-only global
-limit, then obtain owner approval for any synthetic live run. No real
-resume is sent for calibration. Review entitlement (5/day) is not a
-provider spend guard.
+The operator verified a prepaid promotional balance, absence of payment card
+and auto top-up, and a provider monthly ceiling before initial activation.
+This is not an API-level assurance of actual billed amounts or remaining
+promo credit. No real resume was sent for calibration. Review entitlement
+(5/day) is not a provider spend guard.
 
-`hostedReviewPolicy` is hard disabled (`enabled=false`,
-`providerFreeOnlyVerified=false`, empty allowlist, zero calls, no paid
-spend). Even if someone sets `HOSTED_REVIEW_ENABLED=true` and a valid key in
-Cloudflare, calls cannot run. A later reviewed change must verify the existing finite provider allowance, prove the actual account gate and complete independent human calibration. Flag alone cannot activate it. Do not change policy or secrets based on this document. All applicable migrations must be verified on isolated preview before activation.
+`hostedReviewPolicy` permits production only with the existing encrypted key,
+`HOSTED_REVIEW_ENABLED=true`, and the finite initial allowance: 1,000 calls,
+64 million reserved input tokens, $2.688 maximum at the current standard
+list rate. The allowance stops at 00:00 UTC on Jan 17, 2027 and never
+automatically renews. Before that time or capacity is reached, reconcile actual
+provider usage/billing; any new allowance needs fresh owner authorization.
+Do not extend or reset the existing ID. Preview identity, missing key, false
+or missing flag, or expired allowance deny review. No paid fallback. Set
+`HOSTED_REVIEW_ENABLED=false` in the live Worker to disable new calls and
+remove MCP review discovery immediately; persist the false value in
+`wrangler.jsonc` for subsequent deployments (the repository value is the
+source of truth). Preview explicitly sets false. Existing grants retain their explicitly consented scopes but
+cannot invoke review while off. Do not change staging or production secrets
+based on this document.
 
-## Authenticated web HTTP contract (dark)
+## Authenticated web HTTP contract
 
 Same-origin POST JSON, Firebase bearer authorization as existing editor
 routes. Authentication derives owner from signed account UID, never from a
 body field. All responses private, no-store. Route rejects missing/wrong
-Origin. For the current policy, valid authenticated requests return 503
+Origin. While disabled, valid authenticated requests return 503
 `{enabled:false,error:"HOSTED_REVIEW_DISABLED"}` with no ledger or provider
 side effects. Legacy guest routes reject before any session, quote or dispatch. MCP review tools remain absent while disabled. Never substitute fixtures in live requests. The public GET /api/reviews/capability is a data-free Boolean availability signal, not authorization or a quote; it cannot initialize schema, query DB, issue cookies or call a provider. The editor disables Review unless availability is true.
 
@@ -95,7 +104,7 @@ releases stale leases. A lost request does not cause a fresh automatic
 bill; a late worker cannot commit after release. Cancellation is
 authoritative for settlement; an in-flight provider may have received
 the request before cancellation. Do not promise remote provider cancellation.
-Finite provider capacity, private account history and narrow OAuth MCP tools are implemented but cannot grant provider permission while the hard policy is disabled. Legacy guest or local review is not an available workflow. Separate approval, independent calibration, provider billing evidence and operational maintenance remain release gates. No new paid resource is provisioned by this contract.
+Finite provider capacity, private account history and narrow OAuth MCP tools are implemented; they are gated by production identity, the runtime switch and allowance expiration. Legacy guest or local review is not an available workflow. Operator reconciliation and live account smoke remain operational verification tasks. No new paid resource is provisioned by this contract.
 
 Tests use a fabricated account and resume, no real resume or key.
 `node --test server/review-*.test.mjs`

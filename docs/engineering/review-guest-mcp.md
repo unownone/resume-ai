@@ -21,19 +21,21 @@ one call and the documented full 64k input-token context in an atomic D1 batch
 before sending evidence. No long-context or image expansion, automatic retry,
 paid fallback or speculative refund. The global cap is independent of the five
 daily user credits. Its ID cannot be expanded by editing configuration; any
-new allowance requires separate approved evidence of provider-enforced
-free-only prepaid access, without postpaid charges or auto-recharge.
+new allowance requires new approval and operator verification of prepaid
+access, without postpaid charges or auto-recharge.
 
-The immutable policy defaults to zero calls, zero input allowance, no allowance
-ID, an empty model allowlist and `providerFreeOnlyVerified:false`. A key or
-runtime flag cannot activate it. Actual reported input/output tokens, estimated
-standard list price and unknown billed amount remain separate.
+The initial immutable production allowance caps reservations at 1,000 calls
+and 64 million input tokens, $2.688 at standard list rate, and ends before
+Jan 17, 2027 UTC. Production identity, an unexpired authorization, runtime
+flag and key are mandatory. It is not a provider billing guarantee. Actual
+reported input/output tokens, estimated standard list price and unknown
+billed amount remain separate.
 
 ## MCP authorization and review
 
 The optional `review` scope must be separately granted alongside `read`.
 Existing read/write/publish/selection grants neither authorize review nor
-change. Hosted tools are absent from discovery while the hard policy is off.
+change. Hosted tools are absent from discovery while the runtime/production policy is off.
 Even when tools are available, the agent must obtain explicit confirmation of
 the exact private resume revision, optional confirmed JD, Jev destination and
 actual quoted cost. The same authenticated account service and daily ledger
@@ -61,7 +63,7 @@ debit and idempotency tombstones remain. There is no MCP deletion tool.
 
 Synthetic tests cover account/MCP scope isolation, shared quota, optional JD,
 one-shot reserve/commit/release, historical storage compatibility, and
-fail-closed legacy routes. No production review is enabled. The separate
-staging-only synthetic benchmark and independent human validation are required
-before an approved activation. Do not infer provider billing or spend safety
-from application credit counts.
+fail-closed legacy routes. Initial activation follows the V7 synthetic
+benchmark, independent human validation and explicit owner authorization.
+Verify live capability and account behavior separately; do not infer
+provider billing or spend safety from application credit counts.

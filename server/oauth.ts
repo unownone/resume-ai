@@ -1,5 +1,4 @@
 import { isRecord } from "./contracts.ts";
-import { hostedReviewPolicy } from "./review-usage.ts";
 import type { ResumeDatabase } from "./contracts.ts";
 import { captureServerEvent, mcpClientLabel, type ServerAnalyticsContext } from "./analytics.ts";
 
@@ -28,8 +27,7 @@ interface ListedGrantsRow {
 // New scope remains undiscoverable while hosted review is gated off. Existing
 // tokens and permissions are not widened. Consent UI must explicitly describe
 // hosted review transmission/credits before enabling the policy.
-const SCOPES = ["read", "write", "publish", "selection",
-  ...(hostedReviewPolicy.enabled && hostedReviewPolicy.providerFreeOnlyVerified ? ["review"] : [])];
+const baseScopes = ["read", "write", "publish", "selection"];
 const ACCESS_SECONDS = 3600;
 const REFRESH_SECONDS = 30 * 86400;
 const now = () => Math.floor(Date.now() / 1000);
@@ -166,7 +164,7 @@ async function register(req: Request, db: ResumeDatabase): Promise<Response> {
   );
 }
 
-async function authorize(req: Request, db: ResumeDatabase, uid: string | undefined, url: URL, label?: string): Promise<Response> {
+async function authorize(req: Request, db: ResumeDatabase, uid: string | undefined, url: URL, label: string | undefined, scopesSupported: readonly string[]): Promise<Response> {
   const p = parameters(url.searchParams);
   const client = await db
     .prepare("SELECT * FROM oauth_clients WHERE id=?")
@@ -184,7 +182,7 @@ async function authorize(req: Request, db: ResumeDatabase, uid: string | undefin
   requireValue((p.resource ?? resource) === resource, "invalid_target");
   const scopes = [...new Set((p.scope ?? "read").split(" "))];
   requireValue(
-    scopes.every((s) => SCOPES.includes(s)),
+    scopes.every((s) => scopesSupported.includes(s)) && (!scopes.includes("review") || scopes.includes("read")),
     "invalid_scope",
   );
   const scope = scopes.join(" ");
@@ -389,7 +387,9 @@ export async function oauth(
   uid?: string,
   label?: string,
   analytics?: ServerAnalyticsContext,
+  reviewAvailable = false,
 ): Promise<Response> {
+  const scopesSupported = reviewAvailable ? [...baseScopes, "review"] : baseScopes;
   const url = new URL(req.url);
   const { pathname: path, origin } = url;
   const resource = origin + "/mcp";
@@ -405,7 +405,7 @@ export async function oauth(
         resource,
         authorization_servers: [origin],
         bearer_methods_supported: ["header"],
-        scopes_supported: SCOPES,
+        scopes_supported: scopesSupported,
       });
     }
     if (get && path === "/.well-known/oauth-authorization-server") {
@@ -420,7 +420,7 @@ export async function oauth(
         token_endpoint_auth_methods_supported: ["none"],
         revocation_endpoint_auth_methods_supported: ["none"],
         code_challenge_methods_supported: ["S256"],
-        scopes_supported: SCOPES,
+        scopes_supported: scopesSupported,
         authorization_response_iss_parameter_supported: true,
       });
     }
@@ -460,7 +460,7 @@ export async function oauth(
       ((get || post) && path === "/oauth/authorize") ||
       (get && path === "/oauth/consent")
     ) {
-      return await authorize(req, db, uid, url, label);
+      return await authorize(req, db, uid, url, label, scopesSupported);
     }
     if (path === "/api/grants") {
       requireValue(uid, "access_denied", 401);

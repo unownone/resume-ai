@@ -106,10 +106,11 @@ async function projectJob(db: WorkerDatabase, owner: Owner, jobId: string) {
 }
 // Wire the same service to an authenticated HTTP entry point. No guest or
 // MCP activation until consent/rate-limit/scope gates have been verified.
-type HostedEnv = { DB: WorkerDatabase; TYPESAFE_API_KEY?: string; HOSTED_REVIEW_ENABLED?: string };
+type HostedEnv = { DB: WorkerDatabase; FIREBASE_PROJECT?: string; TYPESAFE_API_KEY?: string; HOSTED_REVIEW_ENABLED?: string };
 export function hostedReviewAvailable(env: HostedEnv): boolean {
-  // Hard free-only cap; key or flag alone cannot enable spending.
-  return Boolean(hostedReviewPolicy.enabled && hostedReviewPolicy.providerFreeOnlyVerified &&
+  // Production only, immutable finite prepaid allowance, runtime kill switch.
+  return Boolean(env.FIREBASE_PROJECT === "jobos-509314" && Date.now() < hostedReviewPolicy.expiresAt &&
+    hostedReviewPolicy.enabled && hostedReviewPolicy.providerFreeOnlyVerified &&
     hostedReviewPolicy.maxProviderCalls >= 1 && hostedReviewPolicy.freeAllowanceId &&
     hostedReviewPolicy.maxFreeInputTokens >= MAX_SYSTEM_ONE_INPUT_TOKENS &&
     (hostedReviewPolicy.allowedModels as readonly string[]).includes(HOSTED_REVIEW_MODEL) &&
@@ -126,7 +127,7 @@ export function hostedReviewCapability(req:Request,env:HostedEnv,local=false):Re
   return response({account});
 }
 function configuredAllowance(): FreeAllowance {
-  return {id: hostedReviewPolicy.freeAllowanceId!, maxCalls: hostedReviewPolicy.maxProviderCalls, maxInputTokens: hostedReviewPolicy.maxFreeInputTokens};
+  return {id: hostedReviewPolicy.freeAllowanceId!, maxCalls: hostedReviewPolicy.maxProviderCalls, maxInputTokens: hostedReviewPolicy.maxFreeInputTokens, expiresAt: hostedReviewPolicy.expiresAt};
 }
 function requestGuard(req: Request): Response | undefined {
   if (req.method !== "POST") return response({error: "METHOD_NOT_ALLOWED"},405);
@@ -240,6 +241,7 @@ export function createReviewHandler(db: WorkerDatabase, evaluate: ReturnType<typ
                 if (afterReserve.status !== "reserved" || afterReserve.lease_token !== lease.leaseToken || (afterReserve.lease_expires_at??0)<=Date.now() || signal.aborted) throw Error("LEASE_INVALID");
               }
               if(signal.aborted)throw Error("LEASE_INVALID");
+              if(allowance?.expiresAt !== undefined && Date.now() >= allowance.expiresAt){budgetExhausted=true;throw Error("PROVIDER_BUDGET_EXHAUSTED");}
               const began = Date.now();
               let usage: Awaited<ReturnType<typeof evaluate>>["usage"] | undefined;
               let status: "success" | "failed" | "cancelled" = "failed";

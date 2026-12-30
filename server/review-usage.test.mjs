@@ -6,6 +6,8 @@ import {
   recordReviewAttempt,
   reviewUsageByDay,
   hostedReviewPolicy,
+  reserveFreeProviderDispatch,
+  MAX_SYSTEM_ONE_INPUT_TOKENS,
 } from "./review-usage.ts";
 
 test("failed attempts survive release, deduplicate and preserve unknown spend without raw data", async () => {
@@ -55,6 +57,21 @@ test("failed attempts survive release, deduplicate and preserve unknown spend wi
   assert.equal(day.unknown_bills, 1);
   assert.equal(day.known_billed_usd_micros, null);
   assert.equal(day.succeeded, 0);
-  assert.equal(hostedReviewPolicy.enabled, false);
-  assert.equal(hostedReviewPolicy.maxProviderCalls, 0);
+});
+test("released production promo allowance is finite, bounded below $4 at base rate, signed-in only", async t=>{
+  assert.equal(hostedReviewPolicy.enabled,true);
+  assert.equal(hostedReviewPolicy.guestEnabled,false);
+  assert.equal(hostedReviewPolicy.maxPaidUsdMicros,0);
+  assert.equal(hostedReviewPolicy.retries,0);
+  assert.deepEqual(hostedReviewPolicy.allowedModels,["jev-1.16.0"]);
+  assert.equal(hostedReviewPolicy.maxProviderCalls*MAX_SYSTEM_ONE_INPUT_TOKENS,hostedReviewPolicy.maxFreeInputTokens);
+  assert.equal(hostedReviewPolicy.maxFreeInputTokens * 0.042 / 1_000_000,2.688);
+  const db=database();
+  const allowance={id:hostedReviewPolicy.freeAllowanceId,maxCalls:1,maxInputTokens:MAX_SYSTEM_ONE_INPUT_TOKENS,expiresAt:hostedReviewPolicy.expiresAt};
+  t.mock.method(Date,"now",()=>allowance.expiresAt-1);
+  await reserveFreeProviderDispatch(db,allowance);
+  await assert.rejects(reserveFreeProviderDispatch(db,allowance),/PROVIDER_BUDGET_EXHAUSTED/);
+  await assert.rejects(reserveFreeProviderDispatch(db,{...allowance,maxCalls:2,maxInputTokens:2*MAX_SYSTEM_ONE_INPUT_TOKENS}),/PROVIDER_BUDGET_EXHAUSTED/);
+  t.mock.method(Date,"now",()=>allowance.expiresAt);
+  await assert.rejects(reserveFreeProviderDispatch(db,{...allowance,id:"expired-test-allowance"}),/PROVIDER_BUDGET_EXHAUSTED/);
 });
