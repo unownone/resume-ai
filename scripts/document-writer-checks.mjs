@@ -21,6 +21,7 @@ async function capture(page, name) {
 try {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 900 },
+    hasTouch: true,
     reducedMotion: "reduce",
     colorScheme: "light",
   });
@@ -202,7 +203,36 @@ try {
   await button("Preview").click();
   await name.waitFor();
   await capture(page, "write-mobile");
-  await button("Show fields").click();
+  const add = button("Add content");
+  for (const width of [390, 360, 320]) {
+    await page.setViewportSize({ width, height: 820 });
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".preview-frame").getBoundingClientRect()
+          .width <= innerWidth,
+    );
+    const paper = await sheet.boundingBox();
+    for (const control of [button("Show fields"), add]) {
+      const box = await control.boundingBox();
+      assert(box.y + box.height <= paper.y, "Control covers paper at " + width);
+    }
+    await add.tap();
+    assert.equal(await add.getAttribute("aria-expanded"), "true");
+    await add.tap();
+    const rect = await name.boundingBox();
+    await page.touchscreen.tap(rect.x + 2, rect.y + rect.height / 2);
+    assert(
+      await name.evaluate(
+        (el) =>
+          document.activeElement === el &&
+          el.contains(window.getSelection()?.anchorNode),
+      ),
+      "First letter inaccessible at " + width,
+    );
+    assert.equal(await add.getAttribute("aria-expanded"), "false");
+    await capture(page, "name-tap-" + width);
+  }
+  await button("Show fields").tap();
   await page.locator(".pane").first().waitFor();
   assert.deepEqual(writes, []);
 

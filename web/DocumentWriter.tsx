@@ -310,7 +310,7 @@ export function DocumentWriter({
             size="icon-sm"
             variant="ghost"
             style={{
-              left: Math.max(0, rect.left - paper.left - 26),
+              left: Math.max(-10, rect.left - paper.left - 26),
               top: Math.max(0, rect.top - paper.top - 3),
             }}
             aria-label={"Move or edit " + itemLabel(source.type)}
