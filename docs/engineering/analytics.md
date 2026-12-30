@@ -4,6 +4,8 @@ Resume AI sends privacy-scrubbed PostHog events from the browser and from the Wo
 
 ## What is collected
 
+Explicit [workspace feedback](private-feedback.md) uses separate anonymous Worker requests. Only Send includes a short user-entered note and category. These requests never use browser analytics identity.
+
 Browser events go through the first-party `/ingest` proxy on `resumes.ikr.one` to PostHog EU. The proxy forwards only allowlisted PostHog paths, strips app cookies and non-PostHog `Authorization` headers, and rejects every other path.
 
 `product` and `environment` are attached on every event, including after identity changes. Signed-in identity is the raw Firebase UID, shared with jobOS and ikr.one through the `.ikr.one` cookie. Cookie identity wins on conflict. Resume AI does not reset analytics on a signed-out page load, because a person signed in only on another `.ikr.one` app may already own that cookie. Logout and account switches reset, then identify the new UID.

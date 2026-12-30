@@ -1,4 +1,5 @@
-import { ratingOptedOut } from "./analytics.ts";
+import { cleanFeedbackNote, NOTE_LIMIT } from "./feedback-note.ts";
+import { feedbackOptedOut } from "./analytics.ts";
 import {
   Button,
   Textarea,
@@ -54,6 +55,12 @@ export function WorkspaceFeedback({
   const event = useRef<{ id: string; rating: number; screen: string } | null>(
     null,
   );
+  const submission = useRef<{
+    id: string;
+    kind: string;
+    message: string;
+  } | null>(null);
+  const submitting = useRef(false);
   function close() {
     if (panel.current?.contains(document.activeElement))
       trigger.current?.focus({ preventScroll: true });
@@ -70,7 +77,9 @@ export function WorkspaceFeedback({
     setRating(value);
     setStatus("Sending…");
     expand(true);
-    const code = ratingOptedOut() ? 503 : await send("/rating", event.current);
+    const code = feedbackOptedOut()
+      ? 503
+      : await send("/rating", event.current);
     setStatus(
       code === 201
         ? "Thanks for rating!"
@@ -148,7 +157,7 @@ export function WorkspaceFeedback({
       </div>
       <div className="feedback-row">
         <small role="status">{status || "Anonymous · PostHog"}</small>
-        {status === "Rating not sent" ? (
+        {status.endsWith("not sent") ? (
           <Button variant="ghost" onClick={() => rate(rating, true)}>
             Retry
           </Button>
@@ -168,12 +177,38 @@ export function WorkspaceFeedback({
             className="feedback-form"
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!note.trim() || delivery === "pending") return;
+              if (submitting.current) return;
+              const message = cleanFeedbackNote(note);
+              if (!message) {
+                setDelivery("invalid");
+                return;
+              }
+              if (feedbackOptedOut()) {
+                setDelivery("off");
+                return;
+              }
+              if (
+                submission.current?.message !== message ||
+                submission.current.kind !== kind
+              )
+                submission.current = { id: crypto.randomUUID(), kind, message };
+              submitting.current = true;
               setDelivery("pending");
-              const ok =
-                (await send("", { kind, message: note.trim() })) === 201;
-              setDelivery(ok ? "sent" : "failed");
-              if (ok) write("");
+              const code = await send("", submission.current);
+              submitting.current = false;
+              setDelivery(
+                code === 201
+                  ? "sent"
+                  : code === 503
+                    ? "off"
+                    : code === 422
+                      ? "invalid"
+                      : "failed",
+              );
+              if (code === 201) {
+                write("");
+                submission.current = null;
+              }
             }}
           >
             <ToggleGroup
@@ -192,23 +227,34 @@ export function WorkspaceFeedback({
             <Textarea
               aria-label="Message"
               rows={2}
-              maxLength={1500}
-              placeholder="Add details (optional)"
+              maxLength={NOTE_LIMIT}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Optional note · Leave out personal details and resume text"
               value={note}
               readOnly={delivery === "pending"}
-              onChange={(e) => write(e.target.value)}
+              onChange={(e) => {
+                write(e.target.value);
+                setDelivery("");
+              }}
             />
             <div className="feedback-row">
               <small role="status">
-                {delivery === "failed"
-                  ? "Note not sent"
-                  : "Private · Resume AI"}
+                {delivery === "invalid"
+                  ? "Remove private details or links"
+                  : delivery === "off"
+                    ? "Analytics off · note not sent"
+                    : delivery === "failed"
+                      ? "Note not sent"
+                      : "PostHog · No personal details"}
               </small>
               <Button
                 type="submit"
                 disabled={!note.trim() || delivery === "pending"}
               >
-                {delivery === "failed" ? "Retry note" : "Send"}
+                {delivery === "failed" || delivery === "off"
+                  ? "Retry note"
+                  : "Send"}
               </Button>
             </div>
           </form>

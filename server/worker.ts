@@ -16,7 +16,7 @@ import { isRecord } from "./contracts.ts";
 import { hostedReviewRoute, hostedReviewAvailable, hostedReviewCapability } from "./review-hosted.ts";
 import { reviewMcpTools, hasReviewScope, invokeReviewMcp } from "./review-mcp.ts";
 import { reviewFeedbackRoute } from "./review-feedback.ts";
-import { privateFeedbackRoute, ratingRoute } from "./private-feedback.ts";
+import { privateFeedbackRoute } from "./private-feedback.ts";
 import { localReviewRoute } from "./review-local-results.ts";
 import { calibrationPreflight, calibrationStart, calibrationOperator, calibrationOperatorDigest, calibrationReadId, CALIBRATION_RUN_ID, STAGING_D1_BINDING_ID } from "./review-calibration.ts";
 import { publicRevisionGuard, publicRevisionMatches } from "../web/routes.ts";
@@ -302,8 +302,8 @@ export async function handle(
   };
   if(path==="/api/reviews/capability")return hostedReviewCapability(req,{...env,DB:db as WorkerDatabase},local);
   if (path === "/api/google-font") return serveGoogleFont(req);
-  if (path === "/api/feedback/rating") return ratingRoute(req, analytics);
-  if (path === "/api/feedback") return privateFeedbackRoute(req, db);
+  if (path === "/api/feedback/rating") return privateFeedbackRoute(req, analytics, "rating");
+  if (path === "/api/feedback") return privateFeedbackRoute(req, analytics, "note");
   if (path === "/api/auth-config") {
     if (env.FIREBASE_PROJECT !== stagingFirebase.projectId) return json({ error: "Not found" }, 404);
     if (req.method !== "GET") return json({ error: "GET required" }, 405);

@@ -19,7 +19,7 @@
 
 The approved contextual workspace keeps import, templates, blank creation and agent setup on the empty dashboard. **Try the demo** opens a disposable fictional example. Skip hides the guide on this browser. **Show guide** restores it. The next milestone is implementation review before rollout.
 
-**Help & feedback** offers an anonymous PostHog rating and an optional private note. See [delivery and triage](docs/engineering/private-feedback.md).
+**Help & feedback** offers an anonymous rating and an optional note, both delivered to PostHog. See [delivery and triage](docs/engineering/private-feedback.md).
 
 ## Why Resume AI?
 

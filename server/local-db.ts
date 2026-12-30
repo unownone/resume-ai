@@ -22,7 +22,6 @@ export function database(path = ":memory:"): LocalDatabase {
     "../migrations/0007_review_feedback_events",
     "../migrations/0008_review_tags",
     "../migrations/0009_knowledge_graph",
-    "../migrations/0010_private_feedback",
   ])
     db.exec(
       readFileSync(new URL("./" + file + ".sql", import.meta.url), "utf8"),

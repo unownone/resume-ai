@@ -120,6 +120,16 @@ try {
     const star = page.getByRole("radio", { name: "4 stars" });
     const size = await star.boundingBox();
     assert(size.width >= 44 && size.height >= 44);
+    const privacy = (flag) =>
+      page.evaluate(
+        (value) =>
+          Object.defineProperty(navigator, "globalPrivacyControl", {
+            configurable: true,
+            value,
+          }) && null,
+        flag,
+      );
+    if (width === 320) await privacy(true);
     if (width === 768) {
       await page.getByRole("radio", { name: "1 star", exact: true }).focus();
       await page.keyboard.press("ArrowLeft");
@@ -127,6 +137,13 @@ try {
       assert.equal(requests.length, 0);
       await page.keyboard.press("Space");
     } else await star.click();
+    if (width === 320) {
+      await page.getByText("Analytics off · rating not sent").waitFor();
+      assert.equal(requests.length, 0);
+      await privacy(false);
+      await button("Retry").click();
+      await page.getByText("Rating not sent", { exact: true }).waitFor();
+    }
     await button("Retry").click();
     await page.getByText("Thanks for rating!").waitFor();
     await star.evaluate((el) => el.click());
@@ -139,13 +156,25 @@ try {
     });
     const message = page.getByRole("textbox", { name: "Message", exact: true });
     await snap("options");
-    await message.fill("Synthetic test " + width);
-    await page.route(
-      "**/api/feedback",
-      (route) => route.fulfill({ status: 503, body: "{}" }),
-      { times: 1 },
-    );
+    const notes = [];
+    await page.route("**/api/feedback", (route) => {
+      notes.push(route.request().postDataJSON());
+      return route.fulfill({
+        status: notes.length === 1 ? 502 : 201,
+        body: "{}",
+      });
+    });
+    await message.fill("fictional@example.test");
     await button("Send").click();
+    await page.getByText("Remove private details or links").waitFor();
+    await message.fill("Synthetic test " + width);
+    await privacy(true);
+    await button("Send").click();
+    await page.getByText("Analytics off · note not sent").waitFor();
+    assert.equal(notes.length, 0);
+    await privacy(false);
+    await button("Retry note").click();
+    await page.getByText("Note not sent", { exact: true }).waitFor();
     await button("Retry note").waitFor();
     assert.equal(await message.inputValue(), "Synthetic test " + width);
     const result = page.waitForResponse(
@@ -154,7 +183,11 @@ try {
     await button("Retry note").click();
     const response = await result;
     assert.equal(response.status(), 201);
+    assert.equal(notes.length, 2);
+    assert.deepEqual(notes[0], notes[1]);
+    assert.notEqual(notes[0].id, requests[0].id);
     assert.deepEqual(response.request().postDataJSON(), {
+      id: notes[0].id,
       kind: "feedback",
       message: "Synthetic test " + width,
     });

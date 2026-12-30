@@ -1,154 +1,124 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handle } from "./worker.ts";
-import { database } from "./local-db.ts";
 
-const origin = "https://resumes.example";
-const make = (body, { ip, method = "POST", headers = {} } = {}) =>
-  new Request(origin + "/api/feedback", {
-    method,
-    headers: {
-      Origin: origin,
-      "Content-Type": "application/json",
-      ...(ip ? { "CF-Connecting-IP": ip } : {}),
-      ...headers,
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-const env = { DB: database() };
-
-test("accepts private guest feedback with only allowlisted diagnostics", async () => {
-  const response = await handle(
-    make({
-      kind: "bug",
-      message: "The editor button did not respond.",
-      email: "demo@example.test",
-      diagnostics: { screen: "editor", build: "workspace-v1" },
+const origin = "https://resumes.ikr.one";
+const env = { VITE_POSTHOG_KEY: "synthetic" };
+const sample = {
+  id: crypto.randomUUID(),
+  kind: "bug",
+  message: "The menu closes too quickly.",
+};
+const post = (body, headers = {}, config = env) =>
+  handle(
+    new Request(origin + "/api/feedback", {
+      method: "POST",
+      headers: {
+        Origin: origin,
+        "Content-Type": "application/json",
+        Cookie: "session=private",
+        Authorization: "private",
+        "CF-Connecting-IP": "192.0.2.2",
+        ...headers,
+      },
+      body: JSON.stringify(body),
     }),
-    env,
+    config,
   );
-  assert.equal(response.status, 201);
-  assert.deepEqual(await response.json(), { ok: true });
-  const row = await env.DB.prepare(
-    "SELECT kind,message,email,screen,build FROM private_feedback",
-  ).first();
-  assert.deepEqual(
-    { ...row },
-    {
-      kind: "bug",
-      message: "The editor button did not respond.",
-      email: "demo@example.test",
-      screen: "editor",
-      build: "workspace-v1",
-    },
-  );
-});
 
-test("rejects invalid origin, methods, fields, and unapproved diagnostic data", async () => {
-  const db = { DB: database() };
+test("notes reject unapproved fields and respect opt outs", async (t) => {
+  const sink = t.mock.method(globalThis, "fetch", async () => new Response());
+  for (const patch of [
+    { kind: "other" },
+    { id: "user" },
+    { email: "private" },
+    { diagnostics: {} },
+    { screen: "editor" },
+    { message: 3 },
+  ]) {
+    assert.equal((await post({ ...sample, ...patch })).status, 400);
+  }
+  assert.equal((await post({ ...sample, message: "  " })).status, 422);
+  for (const message of [
+    "test@example.test",
+    "https://example.test",
+    "Bearer abc",
+    "Resume.pdf",
+    "Work experience",
+    "123 456 7890",
+  ])
+    assert.equal((await post({ ...sample, message })).status, 422);
   assert.equal(
-    (
-      await handle(
-        make(
-          { kind: "feedback", message: "hello" },
-          { headers: { Origin: "https://other.example" } },
-        ),
-        db,
-      )
-    ).status,
-    403,
-  );
-  assert.equal(
-    (await handle(make(undefined, { method: "GET" }), db)).status,
-    405,
-  );
-  assert.equal(
-    (
-      await handle(
-        make({ kind: "feedback", message: "hello", resumeText: "private" }),
-        db,
-      )
-    ).status,
-    400,
-  );
-  assert.equal(
-    (
-      await handle(
-        make({
-          kind: "feedback",
-          message: "hello",
-          diagnostics: {
-            screen: "editor",
-            build: "workspace-v1",
-            userAgent: "secret",
-          },
-        }),
-        db,
-      )
-    ).status,
-    400,
-  );
-  assert.equal(
-    (await handle(make({ kind: "feedback", message: "  " }), db)).status,
-    400,
-  );
-  assert.equal(
-    (
-      await handle(
-        make(
-          { kind: "feedback", message: "hello" },
-          { headers: { "Content-Type": "application/jsonp" } },
-        ),
-        db,
-      )
-    ).status,
-    415,
-  );
-  assert.equal(
-    (await handle(make({ kind: "feedback", message: "x".repeat(1501) }), db))
-      .status,
-    400,
-  );
-  assert.equal(
-    (await db.DB.prepare("SELECT count(*) AS n FROM private_feedback").first())
-      .n,
-    0,
-  );
-});
-
-test("caps body size and applies a per-isolate rate limit without storing address", async () => {
-  const db = { DB: database() };
-  const oversized = "x".repeat(9000);
-  assert.equal(
-    (await handle(make({ kind: "feedback", message: oversized }), db)).status,
+    (await post({ ...sample, message: "a".repeat(8200) })).status,
     413,
   );
-  const ip = "198.51.100.222";
-  for (let i = 0; i < 5; i++) {
-    assert.equal(
-      (
-        await handle(
-          make({ kind: "support", message: "Please help" }, { ip }),
-          db,
-        )
-      ).status,
-      201,
-    );
-  }
+  for (const headers of [{ "Sec-GPC": "1" }, { DNT: "1" }])
+    assert.equal((await post(sample, headers)).status, 503);
+  assert.equal(
+    (await post(sample, { Origin: "https://other.example" })).status,
+    403,
+  );
+  assert.equal((await post(sample, {}, {})).status, 503);
   assert.equal(
     (
-      await handle(
-        make({ kind: "support", message: "Please help" }, { ip }),
-        db,
+      await post(
+        sample,
+        {},
+        { ...env, VITE_POSTHOG_HOST: "https://other.example" },
       )
     ).status,
-    429,
+    503,
   );
-  const columns = await db.DB.prepare(
-    "PRAGMA table_info(private_feedback)",
-  ).all();
-  assert.equal(
-    columns.results.some((row) => row.name === "ip" || row.name === "address"),
-    false,
+  assert.equal(sink.mock.callCount(), 0);
+});
+
+test("only intentional sanitized notes go to EU capture, retries deduplicate", async (t) => {
+  let fail = true;
+  const sink = t.mock.method(globalThis, "fetch", async () => {
+    if (fail) throw new Error("offline");
+    return new Response();
+  });
+  assert.equal((await post(sample)).status, 502);
+  fail = false;
+  for (const response of await Promise.all([post(sample), post(sample)]))
+    assert.equal(response.status, 201);
+  assert.equal((await post({ ...sample, kind: "feedback" })).status, 409);
+  assert.equal(sink.mock.callCount(), 2);
+  for (const call of sink.mock.calls) {
+    const [url, options] = call.arguments;
+    assert.equal(url, "https://eu.i.posthog.com/capture/");
+    assert.deepEqual(options.headers, { "Content-Type": "application/json" });
+    assert.equal(options.credentials, "omit");
+    assert.deepEqual(JSON.parse(options.body), {
+      api_key: "synthetic",
+      event: "resume_feedback_note",
+      uuid: sample.id,
+      distinct_id: sample.id,
+      properties: {
+        kind: sample.kind,
+        message: sample.message,
+        $process_person_profile: false,
+        $geoip_disable: true,
+        $ip: null,
+      },
+    });
+  }
+});
+test("rate limits new submissions even if delivery fails", async (t) => {
+  const sink = t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response(null, { status: 503 }),
   );
+  for (let n = 0; n < 6; n++)
+    assert.equal(
+      (
+        await post(
+          { ...sample, id: crypto.randomUUID() },
+          { "CF-Connecting-IP": "192.0.2.5" },
+        )
+      ).status,
+      n < 5 ? 502 : 429,
+    );
+  assert.equal(sink.mock.callCount(), 5);
 });
