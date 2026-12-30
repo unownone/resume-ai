@@ -30,7 +30,9 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Guard migration files and targets
-        run: python3 -m unittest discover -s scripts -p test_d1_migrate.py
+        run: |
+          python3 -m unittest discover -s scripts -p test_d1_migrate.py
+          python3 -m unittest discover -s scripts -p test_levelrail_preview_migrate.py
       - name: Audit Destiny components
         run: npm run audit:destiny
       - run: npm run typecheck

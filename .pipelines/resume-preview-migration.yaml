@@ -1,0 +1,80 @@
+# Save this reviewed file to a dedicated empty private Levelrail PROJECT.
+# No app, connected runtime, auto-deploy or automatic repository sync.
+version: 1
+name: resume-preview-migration
+on:
+  manual: {}
+parameters:
+  - name: commit_sha
+    type: string
+    required: true
+    description: "Exact green SHA-256 main commit (64 lowercase hex characters)"
+concurrency:
+  group: resume-ai-preview-d1-migrations
+  cancel_in_progress: false
+timeout: 45m
+jobs:
+  preflight:
+    image: python:3.12-bookworm
+    timeout: 5m
+    steps:
+      - run: |
+          set -eu
+          test -z "${RESUME_PREVIEW_D1_TOKEN:-}${CLOUDFLARE_API_TOKEN:-}${RESUME_PREVIEW_CF_ACCOUNT_ID:-}${CLOUDFLARE_ACCOUNT_ID:-}"
+          test "$PIPELINE_TRIGGER" = manual
+          sha="$PIPELINE_INPUT_COMMIT_SHA"
+          case "$sha" in ""|*[!0-9a-f]*) exit 1 ;; esac
+          test "${#sha}" -eq 64
+          export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+          git init --object-format=sha256 source
+          git -C source fetch --depth=1 https://github.com/unownone/resume-ai.git refs/heads/main
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse --show-object-format)" = sha256
+          test "$(git rev-parse HEAD)" = "$sha"
+          python3 scripts/levelrail_preview_migrate.py preflight
+          python3 -m unittest discover -s scripts -p 'test_d1_migrate.py'
+          python3 -m unittest discover -s scripts -p 'test_levelrail_preview_migrate.py'
+  approve_preview:
+    needs: [preflight]
+    if: needs.preflight.result == 'success'
+    steps:
+      - uses: approval
+        with:
+          message: "Approve migration of resume-ai-preview only for the verified current main revision. No Worker deployment or production writes."
+          approvers: root
+          timeout: 20m
+  migrate_preview:
+    needs: [approve_preview]
+    if: needs.approve_preview.result == 'success'
+    image: node:24-bookworm
+    timeout: 20m
+    env:
+      CI: "true"
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - run: |
+          set -eu
+          test -z "${RESUME_PREVIEW_D1_TOKEN:-}${CLOUDFLARE_API_TOKEN:-}${RESUME_PREVIEW_CF_ACCOUNT_ID:-}${CLOUDFLARE_ACCOUNT_ID:-}"
+          test "$PIPELINE_TRIGGER" = manual
+          sha="$PIPELINE_INPUT_COMMIT_SHA"
+          case "$sha" in ""|*[!0-9a-f]*) exit 1 ;; esac
+          test "${#sha}" -eq 64
+          export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+          git init --object-format=sha256 source
+          git -C source fetch --depth=1 https://github.com/unownone/resume-ai.git refs/heads/main
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse --show-object-format)" = sha256
+          test "$(git rev-parse HEAD)" = "$sha"
+          apt-get update -qq
+          apt-get install -y --no-install-recommends python3
+          python3 scripts/levelrail_preview_migrate.py preflight
+          npm ci
+          python3 scripts/levelrail_preview_migrate.py preflight
+      - run: |
+          set -eu
+          cd source
+          python3 scripts/levelrail_preview_migrate.py apply
+        secrets: [RESUME_PREVIEW_D1_TOKEN, RESUME_PREVIEW_CF_ACCOUNT_ID]
+        timeout: 10m
