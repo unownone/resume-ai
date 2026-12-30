@@ -5,12 +5,35 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/migrate-deploy.yml']
 permissions:
   contents: read
 concurrency:
   group: resume-ai-d1-rollout
   cancel-in-progress: false
 jobs:
+  checkout-guard:
+    # Reproduce the SHA-256 main checkout on PRs without deployment environments or secrets.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - name: Check exact current main and dry-run migration inventory
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          test "$(git rev-parse --show-object-format)" = sha256
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$EXPECTED_SHA"
+          python3 -m unittest discover -s scripts -p test_d1_migrate.py
+          python3 scripts/d1_migrate.py preview
   rollout:
     # No remote actions from PRs, forks, or until the owner has explicitly
     # configured cutover variables. Manual dispatch only migrates preview.
@@ -33,10 +56,13 @@ jobs:
         env:
           GIT_DEFAULT_HASH: sha256
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          # checkout@v4 misclassifies a 64-character SHA as a branch/tag pattern.
+          # Fetch the named branch, then fail closed unless its SHA is the expected event SHA.
+          ref: refs/heads/main
           persist-credentials: false
       - name: Check exact current main
         run: |
+          test "$(git rev-parse --show-object-format)" = sha256
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$EXPECTED_SHA"
       - uses: actions/setup-node@v4
