@@ -1,16 +1,22 @@
 import { z } from "zod";
 import type { ResumeDatabase } from "./contracts.ts";
 
-// Provider spend and user entitlements are independent. No live model/rate
-// has passed the non-billable gate. A key or a user credit cannot enable it.
+// Provider spend and user entitlements are independent. Owner-approved
+// production prepaid configuration was verified 2026-12-30. Reserve the
+// full 64k context at the standard list rate ($0.042/M input, output free):
+// 1,000 calls / 64M input = at most $2.688 at that documented rate. This
+// is a finite application allowance, not a claim about actual provider
+// billing. Expire before the observed Jan 17 promo expiration; never reset
+// this allowance with the five-credit daily entitlement.
 export const hostedReviewPolicy = Object.freeze({
-  enabled: false,
-  providerFreeOnlyVerified: false,
-  freeAllowanceId: null as string | null,
-  maxFreeInputTokens: 0,
+  enabled: true,
+  providerFreeOnlyVerified: true, // operator-verified prepaid account configuration
+  freeAllowanceId: "jev-production-promo-20261230",
+  expiresAt: Date.UTC(2027, 0, 17),
+  maxFreeInputTokens: 64_000_000,
   guestEnabled: false,
-  allowedModels: Object.freeze([]),
-  maxProviderCalls: 0,
+  allowedModels: Object.freeze(["jev-1.16.0"]),
+  maxProviderCalls: 1_000,
   maxPaidUsdMicros: 0,
   retries: 0,
 });
@@ -97,13 +103,15 @@ export interface FreeAllowance {
   id: string;
   maxCalls: number;
   maxInputTokens: number;
+  expiresAt?: number;
 }
 // Official normal context limit; never enable the Danger-Zone long context
 // header. Reserve the entire potential call, not a guessed token estimate.
 export const MAX_SYSTEM_ONE_INPUT_TOKENS = 64_000;
 export async function reserveFreeProviderDispatch(db: ResumeDatabase & Pick<import("./contracts.ts").WorkerDatabase, "batch">, allowance: FreeAllowance) {
-  const {id,maxCalls,maxInputTokens} = allowance;
-  if (!/^[a-zA-Z0-9_-]{16,100}$/.test(id) || !Number.isSafeInteger(maxCalls) || maxCalls < 1 ||
+  const {id,maxCalls,maxInputTokens,expiresAt} = allowance;
+  if ((expiresAt !== undefined && (!Number.isFinite(expiresAt) || Date.now() >= expiresAt)) ||
+      !/^[a-zA-Z0-9_-]{16,100}$/.test(id) || !Number.isSafeInteger(maxCalls) || maxCalls < 1 ||
       !Number.isSafeInteger(maxInputTokens) || maxInputTokens < MAX_SYSTEM_ONE_INPUT_TOKENS)
     throw Error("PROVIDER_BUDGET_EXHAUSTED");
   // Deliberately no daily reset: external free allowances are finite and

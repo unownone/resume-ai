@@ -538,6 +538,7 @@ function Root() {
                   write: "Create, edit or delete private items",
                   selection: "Read all pending selections and propose changes",
                   publish: "Publish or revoke public links",
+                  review: "Send explicitly selected résumé evidence and optional job text to Jev for review, using up to one daily credit per verified review",
                 } as Record<string, string>)[s]
               }
             </li>

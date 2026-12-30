@@ -342,7 +342,8 @@ export async function handle(
     path.startsWith("/.well-known/") ||
     path === "/api/grants"
   )
-    return oauth(req, db, account?.uid, account?.label, analytics);
+    return oauth(req, db, account?.uid, account?.label, analytics,
+      "batch" in db && typeof db.batch === "function" && hostedReviewAvailable({...env, DB:db as WorkerDatabase}));
   if (path === "/api/__review-calibration") {
     if (local || !("batch" in db) || typeof db.batch !== "function") return json({error:"NOT_FOUND"},404);
     return calibrationOperator(req,{...env,DB:db as WorkerDatabase},account?.uid??"");

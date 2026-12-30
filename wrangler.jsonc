@@ -23,11 +23,12 @@
   ],
   "vars": {
     "FIREBASE_PROJECT": "jobos-509314",
+    "HOSTED_REVIEW_ENABLED": "true",
     "VITE_POSTHOG_HOST": "https://eu.i.posthog.com",
     "VITE_POSTHOG_KEY": "phc_qJzd4TAVtL9MVXPRuWkGfdZaiqHWfamNKaThhZToYsRG",
   },
   "previews": {
-    "vars": { "FIREBASE_PROJECT": "jobos-staging" },
+    "vars": { "FIREBASE_PROJECT": "jobos-staging", "HOSTED_REVIEW_ENABLED": "false" },
     "d1_databases": [
       {
         "binding": "DB",

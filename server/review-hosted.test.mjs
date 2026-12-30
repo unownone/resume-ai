@@ -65,7 +65,7 @@ async function json(handler, path, body, account = uid, patch) {
   const r = await handler(req(path, body, patch), account);
   return { status: r.status, value: await r.json() };
 }
-test("Worker dark gate never enables hosted calls even with flag plus synthetic key; guest denied", async () => {
+test("Worker nonproduction gate never enables hosted calls even with flag plus synthetic key; guest denied", async () => {
   const DB = database();
   for (const [request, expected] of [
     [req("quote", {}), 503],
