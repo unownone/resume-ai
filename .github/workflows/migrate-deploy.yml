@@ -7,7 +7,9 @@ on:
       - 'config/d1-*.json'
       - 'wrangler.jsonc'
       - 'scripts/d1_migrate.py'
-      - 'scripts/cloudflare_rollout.py'
+      - 'scripts/cloudflare_*.py'
+      - 'scripts/test_cloudflare_*.py'
+      - 'config/cloudflare-builds-release.json'
       - 'scripts/test_d1_migrate.py'
       - 'scripts/test_cloudflare_rollout.py'
       - '.github/workflows/migrate-deploy.yml'
@@ -27,5 +29,6 @@ jobs:
           python-version: '3.12'
       - run: python3 -m unittest discover -s scripts -p test_d1_migrate.py
       - run: python3 -m unittest discover -s scripts -p test_cloudflare_rollout.py
+      - run: python3 -m unittest discover -s scripts -p test_cloudflare_builds_plan.py
       - run: python3 scripts/d1_migrate.py preview
       - run: python3 scripts/d1_migrate.py production

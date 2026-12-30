@@ -1,0 +1,54 @@
+{
+  "account_id": "a54168b3a7ea327376ff06d24b204c00",
+  "worker": "resume-v2",
+  "repository": {
+    "provider_type": "github",
+    "provider_account_name": "unownone",
+    "provider_account_id": "38348296",
+    "repo_name": "resume-ai",
+    "repo_id": "1502209398",
+    "branch": "main"
+  },
+  "production_settings": {
+    "build_command": "",
+    "deploy_command": "python3 scripts/cloudflare_rollout.py release",
+    "root_directory": "/",
+    "path_includes": [
+      "*"
+    ],
+    "path_excludes": [],
+    "build_caching_enabled": true
+  },
+  "previews_base_config": {
+    "build_command": "npm run build",
+    "deploy_command": "npx wrangler preview",
+    "root_directory": "/",
+    "path_includes": [
+      "*"
+    ],
+    "path_excludes": [],
+    "build_caching_enabled": true
+  },
+  "production_flags": {
+    "RESUME_CF_PREVIEW_MIGRATIONS_ENABLED": "true",
+    "RESUME_CF_SINGLE_BUILD_VERIFIED": "true",
+    "RESUME_CF_MANAGED_DEPLOY_ENABLED": "false",
+    "RESUME_SMOKE_MCP_CONSENT_ENABLED": "true"
+  },
+  "production_secret_names": [
+    "CLOUDFLARE_API_TOKEN",
+    "RESUME_SMOKE_FIREBASE_REFRESH_TOKEN",
+    "RESUME_SMOKE_CF_ACCESS_CLIENT_ID",
+    "RESUME_SMOKE_CF_ACCESS_CLIENT_SECRET"
+  ],
+  "production_variable_names": [
+    "CLOUDFLARE_ACCOUNT_ID",
+    "RESUME_SMOKE_FIREBASE_UID",
+    "RESUME_SMOKE_MCP_CLIENT_ID"
+  ],
+  "preview_allowed_variables": [
+    "NODE_VERSION",
+    "PYTHON_VERSION",
+    "NODE_ENV"
+  ]
+}
