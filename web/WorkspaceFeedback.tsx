@@ -2,6 +2,10 @@ import {
   Button,
   Checkbox,
   DestinyPortalProvider,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
   Input,
   Label,
   Sheet,
@@ -108,10 +112,11 @@ export function WorkspaceFeedback({
       )}
     </Button>
   );
+  const Title = phone ? SheetTitle : DialogTitle;
   const body = (
     <div className="feedback-body ph-no-capture ph-no-autocapture">
       <div className="feedback-row">
-        <SheetTitle>{title}</SheetTitle>
+        <Title>{title}</Title>
         <Button
           variant="ghost"
           type="button"
@@ -204,26 +209,37 @@ export function WorkspaceFeedback({
   );
   return (
     <DestinyPortalProvider value={portal ?? undefined}>
-      <Sheet open={open} onOpenChange={changeOpen}>
-        <SheetTrigger asChild>{trigger}</SheetTrigger>
-        <SheetContent
-          className={
-            phone ? "feedback-panel" : "feedback-panel feedback-desktop"
-          }
-          overlayClassName={phone ? undefined : "feedback-backdrop"}
-          side={phone ? "bottom" : "right"}
-          showCloseButton={false}
-          aria-describedby={undefined}
-          onOpenAutoFocus={(event) => {
-            if (!phone && input.current) {
-              event.preventDefault();
-              input.current.focus();
-            }
-          }}
-        >
-          {body}
-        </SheetContent>
-      </Sheet>
+      {phone ? (
+        <Sheet open={open} onOpenChange={changeOpen}>
+          <SheetTrigger asChild>{trigger}</SheetTrigger>
+          <SheetContent
+            className="feedback-panel"
+            side="bottom"
+            overlayClassName="feedback-backdrop"
+            showCloseButton={false}
+            aria-describedby={undefined}
+          >
+            {body}
+          </SheetContent>
+        </Sheet>
+      ) : (
+        <Dialog open={open} onOpenChange={changeOpen}>
+          <DialogTrigger asChild>{trigger}</DialogTrigger>
+          <DialogContent
+            className="feedback-panel feedback-desktop"
+            showCloseButton={false}
+            aria-describedby={undefined}
+            onOpenAutoFocus={(event) => {
+              if (input.current) {
+                event.preventDefault();
+                input.current.focus();
+              }
+            }}
+          >
+            {body}
+          </DialogContent>
+        </Dialog>
+      )}
     </DestinyPortalProvider>
   );
 }

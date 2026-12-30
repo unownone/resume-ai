@@ -24,7 +24,8 @@ try {
                 ? 844
                 : 740,
       },
-      reducedMotion: width < 768 ? "reduce" : "no-preference",
+      reducedMotion:
+        width === 768 || width === 320 ? "reduce" : "no-preference",
     });
     page.setDefaultTimeout(20000);
     // No external calls or live account required. The SDK test double restores
@@ -96,13 +97,14 @@ try {
     const panel = await page.locator(".feedback-panel").boundingBox();
     const viewport = page.viewportSize();
     assert(panel && viewport);
-    assert.equal(panel.x + panel.width, width);
-    assert.equal(panel.y + panel.height, viewport.height);
     if (width >= 768) {
-      assert.equal(panel.y, 0);
-      assert.equal(panel.width, 400);
+      assert.equal(panel.width, 416);
+      assert(Math.abs(panel.x * 2 + panel.width - width) <= 1);
+      assert(Math.abs(panel.y * 2 + panel.height - viewport.height) <= 1);
+      assert(panel.height < 380);
       assert(await message.evaluate((el) => el === document.activeElement));
     } else {
+      assert.equal(panel.y + panel.height, viewport.height);
       assert.equal(panel.width, width);
       assert(panel.height < viewport.height / 2);
     }
@@ -124,13 +126,20 @@ try {
     );
     await help.click();
     await message.fill("Synthetic test " + width);
-    if (width === 390) {
+    {
       await button("Options").click();
       const check = page.getByRole("checkbox", { name: "Include diagnostics" });
       assert(!(await check.isChecked()));
-      await check.click();
+      await snap("options");
+      const expanded = await page.locator(".feedback-panel").boundingBox();
+      assert(
+        expanded &&
+          expanded.y >= 0 &&
+          expanded.y + expanded.height <= viewport.height,
+      );
+      if (width === 390) await check.click();
     }
-    if (width === 320) {
+    {
       await page.route(
         "**/api/feedback",
         (route) => route.fulfill({ status: 503, body: "{}" }),
@@ -143,7 +152,7 @@ try {
     const result = page.waitForResponse(
       (res) => new URL(res.url()).pathname === "/api/feedback",
     );
-    await button(width === 320 ? "Retry" : "Send").click();
+    await button("Retry").click();
     const response = await result;
     assert.equal(response.status(), 201, await response.text());
     assert.deepEqual(response.request().postDataJSON(), {

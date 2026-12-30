@@ -1,11 +1,11 @@
 # Contextual start and private feedback
 
-Imon approved V2 option A and the compact feedback placement. The next milestone is review of the implementation. These Chromium captures use a fictional guest and an isolated local database. The guest session is restored with a synthetic auth provider. Desktop feedback now opens on click in a full-height right sheet. Initial focus goes to Message. Escape returns to the sidebar trigger. The mobile bottom sheet is unchanged.
+Imon approved V2 option A and the compact feedback placement. The next milestone is review of the implementation. These Chromium captures use a fictional guest and an isolated local database. The guest session is restored with a synthetic auth provider. Desktop feedback now opens on click in a centered 416px Destiny dialog. Initial focus goes to Message. Escape returns to the sidebar trigger. Phones use a bottom card with safe-area padding. See [expanded mobile options](options-320.png).
 
 | Surface | Approved | Implementation |
 |---|---|---|
 | Dashboard, 1440 × 940 | ![Approved workspace](Workspace-1440.png) | ![Implemented workspace](workspace-live-1440.png) |
-| Feedback, 1440 × 940 | ![Approved popover](HelpWorkspace-1440.png) | ![Implemented right sheet](help-live-1440.png) |
+| Feedback, 1440 × 940 | ![Approved popover](HelpWorkspace-1440.png) | ![Implemented centered dialog](help-live-1440.png) |
 | Dashboard, 390 × 844 | ![Approved mobile workspace](Workspace-390.png) | ![Implemented mobile workspace](workspace-live-390.png) |
 | Feedback, 390 × 844 | ![Approved mobile support](HelpWorkspace-390.png) | ![Implemented mobile sheet](help-live-390.png) |
 
