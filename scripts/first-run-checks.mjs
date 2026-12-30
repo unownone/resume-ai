@@ -91,80 +91,76 @@ try {
     assert.equal(await page.locator(".feedback-panel").count(), 0);
     await help.focus();
     await page.keyboard.press("Enter");
-    const message = page.getByRole("textbox", { name: "Message", exact: true });
-    await message.waitFor();
     await snap("help");
-    const panel = await page.locator(".feedback-panel").boundingBox();
-    const viewport = page.viewportSize();
-    assert(panel && viewport);
-    if (width >= 768) {
-      assert.equal(panel.width, 416);
-      assert(Math.abs(panel.x * 2 + panel.width - width) <= 1);
-      assert(Math.abs(panel.y * 2 + panel.height - viewport.height) <= 1);
-      assert(panel.height < 380);
-      assert(await message.evaluate((el) => el === document.activeElement));
-    } else {
-      assert.equal(panel.y + panel.height, viewport.height);
-      assert.equal(panel.width, width);
-      assert(panel.height < viewport.height / 2);
-    }
-    for (const control of [
-      button("Close feedback"),
-      button("Send"),
-      button("Options"),
-    ]) {
-      const box = await control.boundingBox();
-      assert(box && box.width >= 44 && box.height >= 44, JSON.stringify(box));
-    }
-    assert(await button("Send").isDisabled());
-    await page.keyboard.press("Escape");
-    await message.waitFor({ state: "hidden" });
-    await page.waitForFunction(
-      () =>
-        document.activeElement?.getAttribute("aria-label") ===
-        "Help & feedback",
+    const panel = page.locator(".feedback-panel");
+    const box = await panel.boundingBox(),
+      v = page.viewportSize();
+    assert(box && v && box.height < 180);
+    assert.equal(
+      Math.round(box.x + box.width),
+      width - (width >= 768 ? 24 : 8),
     );
+    assert.equal(
+      Math.round(box.y + box.height),
+      v.height - (width >= 768 ? 24 : 8),
+    );
+    assert(await help.evaluate((el) => el === document.activeElement));
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Escape");
+    assert(await help.evaluate((el) => el === document.activeElement));
+    const requests = [];
+    await page.route("**/api/feedback/rating", (route) => {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({
+        status: requests.length === 1 ? 502 : 201,
+        body: "{}",
+      });
+    });
     await help.click();
+    const star = page.getByRole("radio", { name: "4 stars" });
+    const size = await star.boundingBox();
+    assert(size.width >= 44 && size.height >= 44);
+    if (width === 768) {
+      await page.getByRole("radio", { name: "1 star", exact: true }).focus();
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("ArrowLeft");
+      assert.equal(requests.length, 0);
+      await page.keyboard.press("Space");
+    } else await star.click();
+    await button("Retry").click();
+    await page.getByText("Thanks for rating!").waitFor();
+    await star.evaluate((el) => el.click());
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[0], requests[1]);
+    assert.deepEqual(requests[0], {
+      rating: 4,
+      screen: "resumes",
+      id: requests[0].id,
+    });
+    const message = page.getByRole("textbox", { name: "Message", exact: true });
+    await snap("options");
     await message.fill("Synthetic test " + width);
-    {
-      await button("Options").click();
-      const check = page.getByRole("checkbox", { name: "Include diagnostics" });
-      assert(!(await check.isChecked()));
-      await snap("options");
-      const expanded = await page.locator(".feedback-panel").boundingBox();
-      assert(
-        expanded &&
-          expanded.y >= 0 &&
-          expanded.y + expanded.height <= viewport.height,
-      );
-      if (width === 390) await check.click();
-    }
-    {
-      await page.route(
-        "**/api/feedback",
-        (route) => route.fulfill({ status: 503, body: "{}" }),
-        { times: 1 },
-      );
-      await button("Send").click();
-      await button("Retry").waitFor();
-      assert.equal(await message.inputValue(), "Synthetic test " + width);
-    }
+    await page.route(
+      "**/api/feedback",
+      (route) => route.fulfill({ status: 503, body: "{}" }),
+      { times: 1 },
+    );
+    await button("Send").click();
+    await button("Retry note").waitFor();
+    assert.equal(await message.inputValue(), "Synthetic test " + width);
     const result = page.waitForResponse(
       (res) => new URL(res.url()).pathname === "/api/feedback",
     );
-    await button("Retry").click();
+    await button("Retry note").click();
     const response = await result;
-    assert.equal(response.status(), 201, await response.text());
+    assert.equal(response.status(), 201);
     assert.deepEqual(response.request().postDataJSON(), {
       kind: "feedback",
       message: "Synthetic test " + width,
-      ...(width === 390
-        ? { diagnostics: { screen: "resumes", build: "workspace-v1" } }
-        : {}),
     });
-    for (const key of ["cookie", "authorization"])
+    for (const key of ["cookie", "authorization", "referer"])
       assert.equal(await response.request().headerValue(key), null);
-    await page.getByText("Message received. Thank you!").waitFor();
+    await page.getByText("Note received. Thank you!").waitFor();
     await button("Close feedback").click();
     await button("Skip").click();
     await button("Show guide").click();
@@ -189,7 +185,11 @@ try {
     );
     assert.deepEqual(
       writes
-        .filter((req) => !req.url().endsWith("/api/feedback"))
+        .filter(
+          (req) =>
+            !req.url().endsWith("/api/feedback") &&
+            !req.url().endsWith("/api/feedback/rating"),
+        )
         .map((req) => req.url()),
       [],
     );

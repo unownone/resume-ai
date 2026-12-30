@@ -217,7 +217,7 @@ function NavigationFooter({
   const phone = useMedia("(max-width: 767px)");
   return (
     <div className="workspace-nav-footer">
-      {(!phone && !dismiss || phone && dismiss && state.page !== "Resumes") &&
+      {(!phone && !dismiss) &&
         <WorkspaceFeedback page={state.page} portal={state.portal} compact={compact} phone={phone}/>}
       <Button
         asChild
@@ -590,7 +590,7 @@ export function WorkspaceToolbar({
             )
           }
         >
-          {phone && page === "Resumes" && <WorkspaceFeedback page={page} portal={portal} phone toolbar/>}
+          {phone && <WorkspaceFeedback page={page} portal={portal} phone toolbar/>}
           {secondaryAction && (
             <div className="workspace-secondary-action">{secondaryAction}</div>
           )}

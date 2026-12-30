@@ -1,38 +1,38 @@
+import { ratingOptedOut } from "./analytics.ts";
 import {
   Button,
-  Checkbox,
-  DestinyPortalProvider,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogTrigger,
-  Input,
-  Label,
-  Sheet,
-  SheetContent,
-  SheetTitle,
-  SheetTrigger,
   Textarea,
   ToggleGroup,
   ToggleGroupItem,
 } from "@unownone/destiny";
-import { ArrowRight, MessageSquare, SlidersHorizontal, X } from "lucide-react";
-import { useRef, useState, type FormEvent } from "react";
+import { MessageSquare, Star, X } from "lucide-react";
+import { useRef, useState, useId } from "react";
+import { createPortal } from "react-dom";
 import type { WorkspacePage } from "./workspace-state.ts";
 import "./workspace-feedback.css";
 
-const prompts = {
-  feedback: "What could we improve?",
-  bug: "What went wrong?",
-  support: "What can we help with?",
-};
-type Kind = keyof typeof prompts;
-
+async function send(path: string, data: unknown) {
+  try {
+    return (
+      await fetch("/api/feedback" + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        redirect: "error",
+        signal: AbortSignal.timeout(30000),
+      })
+    ).status;
+  } catch {
+    return 0;
+  }
+}
+const quiet = "ph-no-capture ph-no-autocapture";
 export function WorkspaceFeedback({
   page,
   portal,
   compact,
-  phone = false,
   toolbar = false,
 }: {
   page: WorkspacePage;
@@ -41,205 +41,211 @@ export function WorkspaceFeedback({
   phone?: boolean;
   toolbar?: boolean;
 }) {
-  const input = useRef<HTMLTextAreaElement>(null);
-  const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState<Kind>("feedback");
-  const [message, setMessage] = useState("");
-  const [email, setEmail] = useState("");
-  const [options, setOptions] = useState(false);
-  const [diagnostics, setDiagnostics] = useState(false);
-  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "failed">(
-    "idle",
+  const [open, toggle] = useState(false),
+    [details, expand] = useState(false),
+    [note, write] = useState(""),
+    [kind, choose] = useState("feedback");
+  const [rating, setRating] = useState(0),
+    [status, setStatus] = useState(""),
+    [delivery, setDelivery] = useState("");
+  const id = useId(),
+    trigger = useRef<HTMLButtonElement>(null),
+    panel = useRef<HTMLElement>(null);
+  const event = useRef<{ id: string; rating: number; screen: string } | null>(
+    null,
   );
-  const screen =
-    page === "Editor" ? "editor" : page === "Resumes" ? "resumes" : "other";
-  const sending = status === "sending";
-  function changeOpen(next: boolean) {
-    setOpen(next);
-    if (!next) {
-      setDiagnostics(false);
-      if (status === "sent") setStatus("idle");
-    }
+  function close() {
+    if (panel.current?.contains(document.activeElement))
+      trigger.current?.focus({ preventScroll: true });
+    toggle(false);
   }
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (sending || !message.trim()) return;
-    setStatus("sending");
-    try {
-      const response = await fetch("/api/feedback", {
-        method: "POST",
-        mode: "same-origin",
-        credentials: "omit",
-        redirect: "error",
-        referrerPolicy: "origin",
-        cache: "no-store",
-        signal: AbortSignal.timeout(15000),
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          kind,
-          message: message.trim(),
-          ...(email.trim() ? { email: email.trim() } : {}),
-          ...(diagnostics
-            ? { diagnostics: { screen, build: "workspace-v1" } }
-            : {}),
-        }),
-      });
-      if (!response.ok || (await response.json()).ok !== true)
-        throw new Error();
-      setMessage("");
-      setEmail("");
-      setDiagnostics(false);
-      setOptions(false);
-      setStatus("sent");
-    } catch {
-      setStatus("failed");
-    }
+  async function rate(value: number, retry = false) {
+    if (event.current && !retry) return;
+    event.current ??= {
+      id: crypto.randomUUID(),
+      rating: value,
+      screen:
+        page === "Editor" ? "editor" : page === "Resumes" ? "resumes" : "other",
+    };
+    setRating(value);
+    setStatus("Sending…");
+    expand(true);
+    const code = ratingOptedOut() ? 503 : await send("/rating", event.current);
+    setStatus(
+      code === 201
+        ? "Thanks for rating!"
+        : code === 503
+          ? "Analytics off · rating not sent"
+          : "Rating not sent",
+    );
   }
   const title = "Help & feedback";
-  const trigger = (
-    <Button
-      type="button"
-      variant="ghost"
+  const card = (
+    <section
+      ref={panel}
+      id={id}
       aria-label={title}
-      title={title}
-      className={
-        toolbar ? "feedback-trigger" : "workspace-nav-item feedback-trigger"
-      }
+      className={"feedback-panel " + quiet}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          close();
+        }
+      }}
     >
-      <MessageSquare size={16} aria-hidden="true" />
-      {!compact && !toolbar && (
-        <span className="workspace-nav-label">{title}</span>
-      )}
-    </Button>
-  );
-  const Title = phone ? SheetTitle : DialogTitle;
-  const body = (
-    <div className="feedback-body ph-no-capture ph-no-autocapture">
       <div className="feedback-row">
-        <Title>{title}</Title>
+        <strong>How’s Resume AI?</strong>
         <Button
           variant="ghost"
           type="button"
           aria-label="Close feedback"
-          onClick={() => changeOpen(false)}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={close}
         >
-          <X />
+          <X size={16} />
         </Button>
       </div>
-      {status === "sent" ? (
-        <p role="status">Message received. Thank you!</p>
-      ) : (
-        <form className="feedback-form" onSubmit={submit}>
-          <ToggleGroup
-            type="single"
-            aria-label="Message type"
-            value={kind}
-            disabled={sending}
-            onValueChange={(value) => {
-              if (value) setKind(value as Kind);
-            }}
-          >
-            <ToggleGroupItem value="feedback">Feedback</ToggleGroupItem>
-            <ToggleGroupItem value="bug">Bug</ToggleGroupItem>
-            <ToggleGroupItem value="support">Support</ToggleGroupItem>
-          </ToggleGroup>
-          <Textarea
-            ref={input}
-            aria-label="Message"
-            rows={phone ? 3 : 5}
-            maxLength={1500}
-            required
-            disabled={sending}
-            value={message}
-            onChange={(event) => setMessage(event.target.value)}
-            placeholder={
-              kind === "feedback" && screen !== "other"
-                ? screen === "resumes"
-                  ? "How could we improve Resumes?"
-                  : "How could we improve the editor?"
-                : prompts[kind]
-            }
-          />
-          {(options || kind === "support" || email) && (
-            <Input
-              type="email"
-              aria-label="Reply email"
-              value={email}
-              maxLength={254}
-              disabled={sending}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="Reply email (optional)"
-            />
-          )}
-          {options && (
-            <div className="feedback-details">
-              <Label>
-                <Checkbox
-                  checked={diagnostics}
-                  disabled={sending}
-                  onCheckedChange={(value) => setDiagnostics(value === true)}
-                />
-                Include diagnostics
-              </Label>
-              <small>Screen ({screen}) and build (workspace-v1) only.</small>
-            </div>
-          )}
-          {status === "failed" && (
-            <p role="alert">Couldn’t send. Your message is still here.</p>
-          )}
-          <div className="feedback-row">
-            <Button
-              type="button"
-              variant="ghost"
-              aria-expanded={options}
-              disabled={sending}
-              onClick={() => setOptions(!options)}
-            >
-              <SlidersHorizontal />
-              {options ? "Less" : diagnostics ? "Options (1)" : "Options"}
-            </Button>
-            <Button type="submit" disabled={sending || !message.trim()}>
-              {sending ? "Sending…" : status === "failed" ? "Retry" : "Send"}
-              <ArrowRight />
-            </Button>
-          </div>
-        </form>
-      )}
-    </div>
-  );
-  return (
-    <DestinyPortalProvider value={portal ?? undefined}>
-      {phone ? (
-        <Sheet open={open} onOpenChange={changeOpen}>
-          <SheetTrigger asChild>{trigger}</SheetTrigger>
-          <SheetContent
-            className="feedback-panel"
-            side="bottom"
-            overlayClassName="feedback-backdrop"
-            showCloseButton={false}
-            aria-describedby={undefined}
-          >
-            {body}
-          </SheetContent>
-        </Sheet>
-      ) : (
-        <Dialog open={open} onOpenChange={changeOpen}>
-          <DialogTrigger asChild>{trigger}</DialogTrigger>
-          <DialogContent
-            className="feedback-panel feedback-desktop"
-            showCloseButton={false}
-            aria-describedby={undefined}
-            onOpenAutoFocus={(event) => {
-              if (input.current) {
-                event.preventDefault();
-                input.current.focus();
+      <div
+        className="feedback-stars"
+        role="radiogroup"
+        aria-label="Rate Resume AI"
+      >
+        {[1, 2, 3, 4, 5].map((n) => (
+          <Button
+            key={n}
+            type="button"
+            variant="ghost"
+            role="radio"
+            aria-label={n === 1 ? "1 star" : n + " stars"}
+            aria-checked={rating === n}
+            aria-disabled={!!rating}
+            tabIndex={n === (rating || 1) ? 0 : -1}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => rate(n)}
+            onKeyDown={(e) => {
+              if (
+                !rating &&
+                ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"].includes(
+                  e.key,
+                )
+              ) {
+                e.preventDefault();
+                const next = (n + (/Right|Down/.test(e.key) ? 0 : 3)) % 5;
+                (
+                  e.currentTarget.parentElement?.children[next] as HTMLElement
+                ).focus();
+                // Only Space or Enter submits. Arrow keys explore the scale.
               }
             }}
           >
-            {body}
-          </DialogContent>
-        </Dialog>
-      )}
-    </DestinyPortalProvider>
+            <Star
+              aria-hidden
+              size={21}
+              fill={n <= rating ? "currentColor" : "none"}
+            />
+          </Button>
+        ))}
+      </div>
+      <div className="feedback-row">
+        <small role="status">{status || "Anonymous · PostHog"}</small>
+        {status === "Rating not sent" ? (
+          <Button variant="ghost" onClick={() => rate(rating, true)}>
+            Retry
+          </Button>
+        ) : (
+          !details && (
+            <Button variant="ghost" onClick={() => expand(true)}>
+              Add a note
+            </Button>
+          )
+        )}
+      </div>
+      {details &&
+        (delivery === "sent" ? (
+          <p role="status">Note received. Thank you!</p>
+        ) : (
+          <form
+            className="feedback-form"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!note.trim() || delivery === "pending") return;
+              setDelivery("pending");
+              const ok =
+                (await send("", { kind, message: note.trim() })) === 201;
+              setDelivery(ok ? "sent" : "failed");
+              if (ok) write("");
+            }}
+          >
+            <ToggleGroup
+              type="single"
+              aria-label="Category"
+              value={kind}
+              onValueChange={(v) => v && choose(v)}
+              disabled={delivery === "pending"}
+            >
+              {["Feedback", "Bug", "Support"].map((v) => (
+                <ToggleGroupItem key={v} value={v.toLowerCase()}>
+                  {v}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <Textarea
+              aria-label="Message"
+              rows={2}
+              maxLength={1500}
+              placeholder="Add details (optional)"
+              value={note}
+              readOnly={delivery === "pending"}
+              onChange={(e) => write(e.target.value)}
+            />
+            <div className="feedback-row">
+              <small role="status">
+                {delivery === "failed"
+                  ? "Note not sent"
+                  : "Private · Resume AI"}
+              </small>
+              <Button
+                type="submit"
+                disabled={!note.trim() || delivery === "pending"}
+              >
+                {delivery === "failed" ? "Retry note" : "Send"}
+              </Button>
+            </div>
+          </form>
+        ))}
+    </section>
+  );
+  return (
+    <>
+      <Button
+        ref={trigger}
+        type="button"
+        variant="ghost"
+        aria-label={title}
+        title={title}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        className={
+          (toolbar ? "" : "workspace-nav-item ") + "feedback-trigger " + quiet
+        }
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => (open ? close() : toggle(true))}
+        onKeyDown={(e) => {
+          if (open && e.key === "Escape") close();
+          if (open && e.key === "Tab" && !e.shiftKey) {
+            e.preventDefault();
+            panel.current
+              ?.querySelector<HTMLElement>('[role=radio][tabindex="0"]')
+              ?.focus();
+          }
+        }}
+      >
+        <MessageSquare size={16} aria-hidden />
+        {!compact && !toolbar && (
+          <span className="workspace-nav-label">{title}</span>
+        )}
+      </Button>
+      {open && portal && createPortal(card, portal)}
+    </>
   );
 }

@@ -1,3 +1,7 @@
+import {
+  productionAnalytics,
+  type ServerAnalyticsContext,
+} from "./analytics.ts";
 import type { ResumeDatabase } from "./contracts.ts";
 import { isRecord } from "./contracts.ts";
 
@@ -143,4 +147,88 @@ export async function privateFeedbackRoute(
     return json({ error: "SUBMISSION_UNAVAILABLE" }, 503);
   }
   return json({ ok: true }, 201);
+}
+
+// Coalesce simultaneous requests and recent retries in this isolate. The same
+// event UUID also travels to PostHog on retries across isolates.
+const ratings = new Map<
+  string,
+  { value: string; expires: number; result: Promise<boolean> }
+>();
+const ingestion = "https://eu.i.posthog.com";
+
+export async function ratingRoute(
+  req: Request,
+  context: ServerAnalyticsContext,
+): Promise<Response> {
+  if (req.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
+  if (req.headers.get("Origin") !== new URL(req.url).origin)
+    return json({ error: "INVALID_ORIGIN" }, 403);
+  if (
+    !productionAnalytics(context) ||
+    (context.host && context.host.replace(/\/$/u, "") !== ingestion) ||
+    req.headers.get("Sec-GPC") === "1" ||
+    req.headers.get("DNT") === "1"
+  ) {
+    return json({ error: "ANALYTICS_DISABLED" }, 503);
+  }
+  const input = await readBoundedJson(req);
+  if (input instanceof Response) return input;
+  if (!isRecord(input) || Object.keys(input).length !== 3)
+    return json({ error: "INVALID_INPUT" }, 400);
+  const { rating, screen, id } = input;
+  if (
+    typeof rating !== "number" ||
+    !Number.isInteger(rating) ||
+    rating < 1 ||
+    rating > 5 ||
+    typeof screen !== "string" ||
+    !["resumes", "editor", "other"].includes(screen) ||
+    typeof id !== "string" ||
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(
+      id,
+    )
+  )
+    return json({ error: "INVALID_INPUT" }, 400);
+  const value = screen + rating;
+  const now = Date.now();
+  let entry = ratings.get(id);
+  if (!entry || entry.expires <= now) {
+    if (rateLimited(req.headers.get("CF-Connecting-IP"), now))
+      return json({ error: "RATE_LIMITED" }, 429);
+    if (ratings.size >= 10000) {
+      const oldest = ratings.keys().next().value;
+      if (oldest) ratings.delete(oldest);
+    }
+    // Do not inherit request headers, browser identity or arbitrary properties.
+    const result = fetch(ingestion + "/capture/", {
+      method: "POST",
+      redirect: "error",
+      credentials: "omit",
+      signal: AbortSignal.timeout(6000),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        api_key: context.key,
+        event: "resume_feedback_rating",
+        uuid: id,
+        distinct_id: id,
+        properties: {
+          rating,
+          screen,
+          $process_person_profile: false,
+          $geoip_disable: true,
+          $ip: null,
+        },
+      }),
+    }).then(
+      (response) => response.ok,
+      () => false,
+    );
+    entry = { value, result, expires: now + RATE_WINDOW_MS };
+    ratings.set(id, entry);
+  }
+  if (value !== entry.value) return json({ error: "RATING_CONFLICT" }, 409);
+  if (await entry.result) return json({ ok: true }, 201);
+  if (ratings.get(id) === entry) ratings.delete(id);
+  return json({ error: "DELIVERY_FAILED" }, 502);
 }

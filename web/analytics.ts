@@ -187,3 +187,11 @@ export function captureAnalyticsEvent(event: AnalyticsEvent, properties?: Analyt
 export function analyticsEnabled(): boolean {
   return enabled;
 }
+
+/** Explicit rating requests bypass SDK identity, but still honor its opt-out. */
+export function ratingOptedOut(): boolean {
+  return navigator.doNotTrack === "1" ||
+    ("globalPrivacyControl" in navigator && navigator.globalPrivacyControl === true) ||
+    (getAnalyticsEnvironment(location.hostname) === "production" &&
+      (!enabled || posthog.has_opted_out_capturing()));
+}

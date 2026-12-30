@@ -1,38 +1,57 @@
 .shell button.feedback-trigger,
-.shell .feedback-body button:not([role="checkbox"]),
-.shell .feedback-body input {
+.shell .feedback-panel button {
   min-height: 44px;
   min-width: 44px;
 }
+.shell .workspace-nav-rail[data-collapsed] button.feedback-trigger {
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 44px;
+  margin-inline: -2px;
+}
 .shell .feedback-panel {
-  background: var(--background);
-  padding: 0;
-  max-height: 92dvh;
+  position: fixed;
+  z-index: 49;
+  bottom: 24px;
+  right: 24px;
+  width: 316px;
+  max-height: calc(100dvh - 48px);
   overflow: auto;
+  background: var(--background);
   color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px 16px 10px;
+  box-shadow: 0 6px 26px #191a1d20;
+  font-size: 15px;
 }
-.shell [data-slot="sheet-content"].feedback-panel {
-  width: 100%;
-  max-width: none;
-  border-radius: 12px 12px 0 0;
-  box-shadow: none;
-}
-.shell .feedback-body {
-  padding: 6px 16px max(14px, env(safe-area-inset-bottom));
-}
-.feedback-row {
+.feedback-row,
+.feedback-stars {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
-.feedback-row :is([data-slot="sheet-title"], [data-slot="dialog-title"]) {
-  font-size: 17px;
-  letter-spacing: -0.025em;
+.feedback-row > button:last-child:not([type="submit"]) {
+  margin-right: -10px;
 }
-.feedback-body > .feedback-row button {
-  margin-right: -12px;
+.shell .feedback-panel small {
+  font-size: 12px;
+  color: var(--muted-foreground);
 }
-.shell .feedback-body .feedback-form {
+.shell .feedback-stars button {
+  flex: 1;
+  color: var(--primary);
+  padding: 0;
+}
+.shell .feedback-stars svg {
+  width: 21px;
+  height: 21px;
+}
+.shell .feedback-panel button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.shell .feedback-panel .feedback-form {
   display: block;
   padding: 0;
   margin: 0;
@@ -45,8 +64,8 @@
 }
 .shell .feedback-form [data-slot="toggle-group-item"] {
   flex: 1;
-  padding: 0 5px;
-  font-size: 14px;
+  padding: 0 4px;
+  font-size: 13px;
   border: 0;
   border-radius: 0;
   border-bottom: 2px solid transparent;
@@ -57,90 +76,47 @@
   background: transparent;
   border-bottom-color: currentColor;
 }
-.shell .feedback-form button:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: -3px;
-}
 .shell .feedback-form textarea {
-  margin: 12px 0 6px;
-  max-height: 32dvh;
+  margin: 10px 0;
+  font-size: 16px;
+  min-height: 70px;
+  max-height: 24dvh;
   resize: vertical;
 }
-.shell .feedback-form :is(textarea, input) {
-  font-size: 16px;
+@media (max-width: 767px) {
+  .shell .feedback-panel {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    right: 8px;
+    width: calc(100vw - 16px);
+    max-width: 390px;
+    max-height: calc(100dvh - 24px - env(safe-area-inset-bottom));
+  }
 }
-.feedback-details label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  font-size: 14px;
-}
-.shell .feedback-body .feedback-details label {
-  display: flex;
-  cursor: pointer;
-}
-.feedback-details small {
-  display: block;
-  font-size: 12px;
-  margin-bottom: 10px;
-}
-.feedback-form .feedback-row button:first-child {
-  margin-left: -10px;
-}
-.shell .feedback-form button[type="submit"] {
-  background: var(--primary);
-  color: var(--primary-foreground);
-  border-color: var(--primary);
-  box-shadow: none;
-}
-.shell .feedback-form button[type="submit"]:disabled {
-  background: var(--nav);
-  color: var(--muted-foreground);
-  border: 1px solid var(--border);
-  opacity: 1;
+@media (prefers-reduced-motion: no-preference) {
+  .feedback-panel {
+    animation: feedback-enter 140ms ease-out;
+  }
+  @keyframes feedback-enter {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .shell [data-slot="dialog-overlay"]:has(+ .feedback-desktop),
-  .shell .feedback-backdrop,
-  .shell .feedback-panel,
-  .shell .feedback-panel * {
+  .feedback-panel,
+  .feedback-panel * {
     animation: none !important;
     transition: none !important;
   }
 }
-.shell .workspace-nav-rail[data-collapsed] button.feedback-trigger {
-  min-width: 44px;
-  max-width: 44px;
-  min-height: 44px;
-  margin-inline: -2px;
-}
-
-.shell [data-slot="dialog-content"].feedback-desktop {
-  width: min(416px, calc(100vw - 32px));
-  max-width: 416px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 12px 40px #191a1d22;
-  animation-duration: 160ms;
-}
-.shell [data-slot="dialog-overlay"]:has(+ .feedback-desktop) {
-  background: rgb(25 26 29 / 20%);
-  animation-duration: 160ms;
-}
-.shell .feedback-desktop .feedback-body {
-  padding: 10px 20px 18px;
-}
-.shell .feedback-desktop .feedback-form textarea {
-  margin: 16px 0 10px;
-  min-height: 100px;
-  line-height: 1.5;
-}
-.shell .feedback-desktop .feedback-form textarea:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 1px;
-  box-shadow: none;
-}
-.shell .feedback-desktop .feedback-form .feedback-row {
-  margin-top: 6px;
+@media (max-width: 360px) {
+  .shell .workspace-header .workspace-save-status { display: block; max-width: 100%; }
+  .shell .workspace-header:has(.workspace-document-name) [data-slot="document-toolbar"] {
+    padding-inline: 2px;
+    gap: 0;
+  }
+  .shell .workspace-header:has(.workspace-document-name) [data-slot="document-toolbar-actions"] {
+    gap: 0;
+  }
 }
