@@ -137,9 +137,11 @@ test("concurrency: 40 parallel reservations for one user cap strictly at 25 and 
   assert.equal(Number(globalRow.neurons), USER_DAILY_CALL_CAP * ESTIMATED_NEURONS_PER_CALL);
 });
 
-test("concurrency: multi-user burst caps strictly at 6,000 global neurons (50 calls) and falls back", async () => {
+test("concurrency: multi-user burst caps strictly at 6,000 global neurons (50 calls) and falls back", async (t) => {
   const db = database();
   const nowMs = Date.UTC(2026, 11, 29, 12, 0, 0);
+  // The classifier reads Date.now() and must use the same UTC bucket as the burst.
+  t.mock.method(Date, "now", () => nowMs);
   const maxGlobalCalls = GLOBAL_DAILY_NEURON_CAP / ESTIMATED_NEURONS_PER_CALL;
   assert.equal(maxGlobalCalls, 50);
 
