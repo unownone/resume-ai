@@ -1,16 +1,22 @@
-# D1 migration and deployment (IKR-86)
+# D1 startup migrations (IKR-86)
 
-JobOS builds first, runs a serialized migration job, and deploys only on migration success. Resume AI now has the equivalent optional GitHub workflow. No migration or deployment is enabled merely by merging this change.
+Resume AI uses the existing Worker D1 binding. The first database-backed request in a cold Worker isolate verifies the canonical schema, creates any missing reviewed objects in one atomic D1 batch, and verifies the result before serving database-backed traffic. Cloudflare Workers does not expose a separate process-start hook. Static pages and non-writing capability/calibration probes retain their existing behavior. A failure returns a retryable 503, never a partially initialized database; regular cold requests retry safely. Scheduled maintenance also waits for initialization.
 
-## Installation and cutover (owner authorization required)
+No Cloudflare API token, GitHub deployment credential, environment flag, separate app, or post-deployment operator run is required. Cloudflare Git deployment remains the normal build/deploy mechanism. The legacy guarded GitHub deployment workflow has been removed to avoid two migration owners. The old enable variables and environment credentials are no longer needed. Do not auto-revert the database.
 
-1. Create/configure protected GitHub environments `resume-preview` and `resume-production`, restricted to main and with required owner approval where available. Each needs `CLOUDFLARE_ACCOUNT_ID` as an environment variable and the existing or newly authorized least-privilege `RESUME_D1_DEPLOY_TOKEN` secret. Preview needs D1 edit only, production also Workers Scripts edit (and applicable route permissions). Do not share secrets across fork workflows. Verify Cloudflare token scope; account-wide D1 edit is broader than a single DB.
-2. Set repository variable `RESUME_PREVIEW_MIGRATIONS_ENABLED=true` only when approved, then manually dispatch **Guarded D1 migration and deployment** on main. This migrates only `resume-ai-preview` and verifies its schema; it does not deploy a Worker or spend review credits. Preview Workers continue to build via Cloudflare. Validate the already deployed synthetic test account on preview after migration.
-3. After staging validation, get separate production cutover authorization. Disable Cloudflare automatic **production** Git deployments before enabling `RESUME_CF_GIT_AUTO_DEPLOY_DISABLED=true` and `RESUME_MANAGED_DEPLOY_ENABLED=true`; otherwise an independent deployment could bypass the gate. On the next successful Verify resume-ai main push the workflow checks exact current main, builds, applies and verifies migrations, and deploys. Branch previews may retain their existing Cloudflare workflow but never receive migration credentials.
-4. Review workflow logs, Cloudflare deployment and production smoke. To stop rollout turn off the enable variable; do not restore automatic builds until the owner has chosen the rollback path. No migrations are reverted automatically. A failed migration blocks deploy; Wrangler records successful migrations and preserves a backup per the D1 CLI. Use the console's Time Travel point only following a separately authorized restore plan.
+## Authoring migrations
 
-## Safety and reconciliation
+Add a contiguous SQL file under `migrations/`, restricted to additive idempotent CREATE TABLE/INDEX statements; historic audited 0001–0008 include pinned triggers. Run:
 
-The pinned base 0001 reproduces existing workspace/OAuth DDL. 0002–0008 are byte-hash pinned, immutable, idempotent existing review migrations. Before remote apply, canonical local SQLite schema is compared to every existing expected object; drift stops instead of silently accepting schema mismatch. On the manually bootstrapped staging DB the existing equivalent objects are safe no-ops; native Wrangler creates its own tracking ledger. The final schema and ordered `d1_migrations` entries are checked before deploy. The two dedicated Wrangler configs explicitly map the one expected UUID and are cross-checked against runtime configuration. New automated migrations must be contiguous and restricted to idempotent CREATE TABLE/INDEX additions; backfills, destructive changes, triggers and column alterations require a separately reviewed migration plan. `scripts/review-calibration-staging.sql` is not a regular migration and is never executed here. The production validator rejects its presence.
+```sh
+python3 scripts/generate-startup-schema.py
+python3 scripts/generate-startup-schema.py --check
+python3 -m unittest discover -s scripts -p test_d1_migrate.py
+node --test server/startup-schema.test.mjs
+```
 
-Run locally without credentials: `python scripts/d1_migrate.py preview` and `python -m unittest discover -s scripts -p test_d1_migrate.py`. Remote writes require explicit `--apply` and an authorized Cloudflare token, and should normally run only through the serialized workflow.
+Commit the generated manifest with the migration. CI checks exact reproducibility against SQLite and tests atomicity, concurrency, fresh/legacy/already-migrated databases, drift and retry behavior. The manifest is derived solely from canonical migration files; no data/backfills, ALTER/DROP, operator-only calibration schema, or arbitrary SQL from requests. Schema definitions (not just table names) are checked before and after changes. Existing Wrangler ledger entries are left untouched; startup completion is established by verified schema, not fabricated migration rows. An additive release may leave additional schema after rollback to an earlier Worker; never automatically remove it.
+
+## Rollout
+
+Deploy through normal Cloudflare Git builds. The first DB-backed request triggers the migration for that deployment's bound database, including isolated previews. Verify public and authenticated smoke and schema in production. On drift or failed initialization, preserve existing data, stop release activity, and investigate; use Time Travel only with explicit recovery approval. Review availability, provider quotas, authentication, and credentials are separate from schema initialization.

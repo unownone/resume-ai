@@ -7,38 +7,16 @@ import { hostedReviewCapability } from "./review-hosted.ts";
 import { handle, calibrationBodyless } from "./worker.ts";
 import { runReviewMaintenance } from "./review-maintenance.ts";
 import { firebaseAuthHelper } from "./firebase-auth-helper.ts";
-import workspace from "./schema.sql";
-import oauth from "./oauth.sql";
+import { startupSchemaGate, schemaUnavailable } from "./startup-schema.ts";
 import type { WorkerDatabase, WorkerEnvironment } from "./contracts.ts";
 import { isPosthogProxyPath, posthogProxyResponse } from "./posthog-proxy.ts";
-
-// Each top-level CREATE starts a statement. Keep trigger bodies intact.
-const statements = [workspace, oauth].flatMap(source =>
-  source.replace(/^--.*$/gm, "").trim().split(/\n(?=CREATE )/)
-);
-const names = statements.map((sql) => {
-  const name = sql.match(/^CREATE (?:TABLE|INDEX|TRIGGER) IF NOT EXISTS (\w+)/)?.[1];
-  if (!name) throw new Error("Unrecognized bundled schema statement");
-  return name;
-});
-let ready = false;
-
-async function initialize(db: WorkerDatabase): Promise<void> {
-  const placeholders = names.map(() => "?").join(",");
-  const row = await db.prepare(
-    `SELECT count(*) AS n FROM sqlite_master WHERE name IN (${placeholders})`
-  ).bind(...names).first<{ n: number }>();
-  if (row?.n !== names.length) {
-    await db.batch(statements.map(sql => db.prepare(sql)));
-  }
-  ready = true;
-}
 
 export default {
   async scheduled(controller: {scheduledTime:number},env:WorkerEnvironment<WorkerDatabase>) {
     // No cron is registered by this code. Explicit staging/production
     // configuration approval is required before the flag and schedule.
     if(env.REVIEW_MAINTENANCE_ENABLED !== "true")return;
+    await startupSchemaGate.ensure(env.DB, env.FIREBASE_PROJECT === "jobos-509314");
     await runReviewMaintenance(env.DB,Date.now());
   },
   async fetch(req: Request, env: WorkerEnvironment<WorkerDatabase> & { ASSETS: { fetch(request: Request): Promise<Response> } }, ctx?: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
@@ -49,7 +27,7 @@ export default {
     // Capability cannot initialize schema, read DB or invoke a provider.
     if(url.pathname==="/api/reviews/capability")return hostedReviewCapability(req,env);
     if(url.pathname.startsWith("/api/reviews/guest/"))return handle(req,env,false);
-    // Operator bodyless routes must never reach initialize(), which can create schema.
+    // Operator bodyless routes must never reach startupSchemaGate.ensure(), which can create schema.
     if (url.pathname === "/api/__review-calibration/diagnostic" || url.pathname === "/api/__review-calibration/preflight" || url.pathname === "/api/__review-calibration/run") return calibrationBodyless(req, env);
     if (url.pathname === "/__review-calibration" || url.pathname === "/api/__review-calibration") {
       const headers = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" };
@@ -62,7 +40,8 @@ export default {
       }
     }
     if (/^\/(?:api(?:\/|$)|oauth\/|\.well-known\/|mcp$)/u.test(url.pathname)) {
-      if (!ready) await initialize(env.DB);
+      try { await startupSchemaGate.ensure(env.DB, env.FIREBASE_PROJECT === "jobos-509314"); }
+      catch { return schemaUnavailable(); }
       const cache = (globalThis.caches as (CacheStorage & { default?: Cache }) | undefined)?.default;
       return handle(req, env, false, {
         cache: cache ?? { match: async () => undefined, put: async () => undefined },
@@ -80,12 +59,16 @@ export default {
       return env.ASSETS.fetch(req);
     }
     if (url.pathname === "/index.html") return Response.redirect(new URL("/", url));
+    // Page shell stays available; published resumes require the database.
+    if (route.kind === "public") {
+      try { await startupSchemaGate.ensure(env.DB, env.FIREBASE_PROJECT === "jobos-509314"); }
+      catch { return schemaUnavailable(); }
+    }
     return sitePage(req, async () => {
       const template = await env.ASSETS.fetch(new Request(new URL("/", url)));
       if (!template.ok) throw Error("App shell asset unavailable.");
       return template.text();
     }, async (slug) => {
-      if (!ready) await initialize(env.DB);
       const response = await handle(new Request(new URL("/api/public/" + slug, url)), env);
       return response.ok ? response.json() : undefined;
     });
