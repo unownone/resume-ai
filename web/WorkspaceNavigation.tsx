@@ -42,6 +42,7 @@ import {
   dashboardImportError,
   dashboardImportAccept,
 } from "./workspace-import-files.ts";
+import { WorkspaceFeedback } from "./WorkspaceFeedback.tsx";
 import Logo from "./Logo.tsx";
 import "./workspace-navigation.css";
 
@@ -213,8 +214,11 @@ function NavigationFooter({
   compact?: boolean;
   dismiss?: () => void;
 }) {
+  const phone = useMedia("(max-width: 767px)");
   return (
     <div className="workspace-nav-footer">
+      {(!phone && !dismiss || phone && dismiss && state.page !== "Resumes") &&
+        <WorkspaceFeedback page={state.page} portal={state.portal} compact={compact} phone={phone}/>}
       <Button
         asChild
         variant="ghost"
@@ -480,6 +484,7 @@ function MenuAction({
 /** Header composition: app still owns draft persistence, locks, publish and
  * export handlers; the primary/secondary slots make those priorities explicit. */
 export function WorkspaceToolbar({
+  page,
   portal,
   folderName,
   onFolder,
@@ -493,6 +498,7 @@ export function WorkspaceToolbar({
   shareActions = [],
 }: {
   portal?: HTMLElement | null;
+  page: WorkspacePage;
   folderName: string;
   onFolder: () => void;
   onHome: () => void;
@@ -512,6 +518,7 @@ export function WorkspaceToolbar({
 }) {
   const compactScreen = useMedia("(max-width: 1050px)");
   const compact = collapsed || compactScreen;
+  const phone = useMedia("(max-width: 767px)");
   const title = (
     <div className="workspace-document-crumbs">
       <Button
@@ -583,6 +590,7 @@ export function WorkspaceToolbar({
             )
           }
         >
+          {phone && page === "Resumes" && <WorkspaceFeedback page={page} portal={portal} phone toolbar/>}
           {secondaryAction && (
             <div className="workspace-secondary-action">{secondaryAction}</div>
           )}
@@ -662,7 +670,9 @@ export function DashboardImportRegion({
 export function DashboardDropZone({
   empty,
   onBlank,
+  guided,
 }: {
+  guided?: boolean;
   empty: boolean;
   onBlank?: () => void;
 }) {
@@ -683,11 +693,11 @@ export function DashboardDropZone({
         description="PDF, LaTeX (.tex or .zip), evidence JSON"
         browseLabel="Browse files"
       />
-      {empty && <Button asChild variant="outline"><a href="/templates/"><PanelsTopLeft size={16} aria-hidden="true" /> Browse free templates</a></Button>}
+      {empty && <Button asChild variant="outline"><a href="/templates/"><PanelsTopLeft size={16} aria-hidden="true" /> {guided ? "Browse templates" : "Browse free templates"}</a></Button>}
       {empty && onBlank && (
-        <Button type="button" variant="ghost" onClick={onBlank}>
+        <Button type="button" variant="ghost" aria-label="Start with a blank resume" onClick={onBlank}>
           <Plus size={16} aria-hidden="true" />
-          Start with a blank resume
+          {guided ? "Start blank" : "Start with a blank resume"}
         </Button>
       )}
     </div>

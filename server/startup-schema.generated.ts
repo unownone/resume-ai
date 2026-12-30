@@ -383,5 +383,17 @@ export const startupSchema = [
     "type": "table",
     "name": "knowledge_ai_usage",
     "sql": "CREATE TABLE knowledge_ai_usage (\n  bucket_day TEXT NOT NULL,\n  scope TEXT NOT NULL,\n  calls INTEGER NOT NULL DEFAULT 0,\n  neurons INTEGER NOT NULL DEFAULT 0,\n  updated_at INTEGER NOT NULL,\n  PRIMARY KEY(bucket_day, scope)\n)"
+  },
+  {
+    "migration": "0010_private_feedback.sql",
+    "type": "table",
+    "name": "private_feedback",
+    "sql": "CREATE TABLE private_feedback (\n  id TEXT PRIMARY KEY,\n  kind TEXT NOT NULL CHECK(kind IN ('feedback','bug','support')),\n  message TEXT NOT NULL CHECK(length(message) BETWEEN 1 AND 1500),\n  email TEXT CHECK(email IS NULL OR length(email) <= 254),\n  screen TEXT CHECK(screen IS NULL OR screen IN ('resumes','editor','other')),\n  build TEXT CHECK(build IS NULL OR build = 'workspace-v1'),\n  created_at INTEGER NOT NULL\n)"
+  },
+  {
+    "migration": "0010_private_feedback.sql",
+    "type": "index",
+    "name": "private_feedback_created_at",
+    "sql": "CREATE INDEX private_feedback_created_at ON private_feedback(created_at)"
   }
 ] as const;

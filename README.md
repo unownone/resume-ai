@@ -15,6 +15,12 @@
   <a href="LICENSE">Apache-2.0</a>
 </p>
 
+## First run and private feedback
+
+The approved contextual workspace keeps import, templates, blank creation and agent setup on the empty dashboard. **Try the demo** opens a disposable fictional example. Skip hides the guide on this browser. **Show guide** restores it. The next milestone is implementation review before rollout.
+
+**Help & feedback** sends a private message to this installation. [Triage, data boundaries and verification](docs/engineering/private-feedback.md) cover the optional contact address, diagnostics and operator responsibilities.
+
 ## Why Resume AI?
 
 A resume should outlive the editor that created it. Resume AI keeps your experience, document design and versions together without forcing you into a particular AI subscription or a single export format.

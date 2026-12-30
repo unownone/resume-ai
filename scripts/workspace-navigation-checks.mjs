@@ -271,6 +271,7 @@ try {
     '.workspace-import-zone.empty [data-slot="file-drop-zone"][data-variant="compact"]',
   );
   await zone.waitFor();
+  await region.getByRole("button", { name: "Get your AI to start" }).click();
   await region.getByRole("button", { name: "Copy setup prompt" }).waitFor();
   const evidence = JSON.stringify({
     format: "other",
