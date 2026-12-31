@@ -136,6 +136,7 @@ import { contentFromFacts, copyFactContent, factContent, factSearchText } from "
 import { base, defaults, Design, PrivateTemplateLibrary, TemplateBrowser, Thumb } from "./WorkspaceDesign.tsx";
 import { Dialog, Icon, spring } from "./WorkspaceUI.tsx";
 import { ShellAttribution } from "./Attribution.tsx";
+import { FirstRun } from "./FirstRun.tsx";
 import JobReview from "./JobReview.tsx";
 const nodes = (d: Pick<ResumeDraft, "children"> | null | undefined) => walkNodes(d?.children);
 const find = (d: ResumeDraft | null | undefined, id: string | undefined) => id ? nodePath(d?.children, id).at(-1) : undefined;
@@ -1619,6 +1620,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       );
     }
     const resumes = page === "Resumes" || page === "Editor";
+    const firstRun = resumes && !drafts.length && allFolders && !!folder;
     const visible = items.filter((d) => matches(d.name));
     const endpoint = location.origin + "/mcp";
     const body = (
@@ -1629,7 +1631,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         className={"manage"+(page === "Templates" ? " private-template-manager" : "")}
         initial={false}
       >
-        <div className="row wrap between manager-heading">
+        {!firstRun && <div className="row wrap between manager-heading">
           <div className="grow">
             <h1>{guest && resumes && !items.length && allFolders ? "Build your resume" : resumes ? allFolders ? "All resumes" : folder?.name || "Resumes" : page}</h1>
             {page === "Templates" && <p className="muted">Find a layout, make it yours, or download a verified file.</p>}
@@ -1674,9 +1676,12 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               <Plus size={16} aria-hidden="true" /> New template
             </Button>
           )}
-        </div>
-        {resumes && <DashboardDropZone empty={items.length===0} onBlank={folder?createDraft:undefined}/>}
-        {resumes && !items.length && <AiStart copy={copy} />}
+        </div>}
+        {firstRun ? <FirstRun signedIn={!guest} agent={<AiStart copy={copy} compact/>}
+          importAction={<DashboardDropZone empty onBlank={createDraft} guided/>}/> : resumes && <>
+          <DashboardDropZone empty={!items.length} onBlank={folder ? createDraft : undefined}/>
+          {!items.length && <AiStart copy={copy}/>}
+        </>}
         {resumes && allFolders && items.length>0 && <section className="workspace-folder-tiles" aria-label="Folders"><h3>Folders</h3><div>{folders.map(f=><Button key={f.id} variant="outline" className="workspace-folder-card" onClick={()=>go("Resumes",f.id)}><Folder size={20}/><span><strong>{f.name}</strong><small>{drafts.filter(d=>d.folderId===f.id).length} resumes</small></span><ChevronRight size={16}/></Button>)}</div></section>}
         {resumes && items.length>0 && (
           <Label className="search">
@@ -1852,7 +1857,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
             toast("Imported revision "+saved.revision+" · content and preview verified.");
           } else toast("Import saved, but this revision could not be verified. Inspect the saved resume before retrying.");
         }}/></DestinyPortalProvider>}
-      <WorkspaceToolbar portal={shell} folderName={page==="Templates"?"Templates":page==="Resumes"&&allFolders?"Resumes":folder?.name||"Resumes"} onHome={()=>go("Resumes")} onFolder={()=>page==="Templates"?go("Templates",undefined,templateScope):go("Resumes",page==="Resumes"&&allFolders?undefined:folder?.id)}
+      <WorkspaceToolbar portal={shell} page={page} folderName={page==="Templates"?"Templates":page==="Resumes"&&allFolders?"Resumes":folder?.name||"Resumes"} onHome={()=>go("Resumes")} onFolder={()=>page==="Templates"?go("Templates",undefined,templateScope):go("Resumes",page==="Resumes"&&allFolders?undefined:folder?.id)}
         collapsed={railCollapsed} leading={<WorkspaceMobileNavigation state={navigation}/>}
         document={editor?{name:draft.name,lock:<ResumeLockIcon mode={lockMode}/>,status:reviewing?"Revision "+reviewing.revision+" · Read only":saving?"Saving…":pending?"Unsaved changes":guest?"Guest draft":"Saved · Rev "+draft.revision,statusError:!reviewing&&!!saveError,
           actions:reviewing?[{label:"Back to history",icon:History,onSelect:stopHistoryReview}]:[
@@ -2006,11 +2011,11 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   );
 }
 
-function AiStart({copy}: {copy: (text: string) => Promise<void>}) {
+function AiStart({copy, compact}: {copy: (text: string) => Promise<void>; compact?: boolean}) {
   return <section className="ai-start">
     <div className="row wrap between">
       <div>
-        <h2>Get your AI to start</h2>
+        {!compact && <h2>Get your AI to start</h2>}
         <p className="muted">Paste the prompt into your AI to set up the Resume AI skills.</p>
       </div>
       <Button type="button" onClick={() => copy(setupPrompt)}>

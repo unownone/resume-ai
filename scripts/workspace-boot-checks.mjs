@@ -66,7 +66,7 @@ try {
       assert(evidence.frames.includes("workspace"));
       assert.deepEqual(evidence.violations,[]);
       assert.equal(await page.locator("[data-workspace-boot]").count(),0);
-      assert.equal(await page.locator(".shell").getByText("No account needed.",{exact:false}).count(),sample.owner?0:1);
+      assert.equal(await page.locator(".shell").getByText("Edit and export for free. Sign in to save.",{exact:true}).count(),sample.owner?0:1);
       console.log(`${sample.width}px ${sample.theme} ${sample.rail} ${sample.owner?"owner":"guest"} ${reload?"reload":"cold"}: ${JSON.stringify({boot,actual,frames:evidence.frames.length})}`);
     }
     await verify(false);await verify(true);

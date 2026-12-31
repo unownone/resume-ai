@@ -10,7 +10,7 @@ const port = Number(process.env.RESUME_TEST_PORT || 5253);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Invalid local browser test port");
 const checks = process.argv.slice(2);
 const suites = checks.length ? checks : [
-  "ui-checks", "document-writer-checks", "workspace-navigation-checks", "workspace-boot-checks", "workspace-history-checks", "design-workspace-checks", "scheme-checks", "redux-workspace-checks", "editor-tree-checks", "contextual-editor-checks", "workspace-state-checks", "fidelity-checks", "import-stage-checks", "import-review-checks", "import-grouped-review-checks", "import-review-phone-checks", "import-recovery-checks", "pdf-import-review-checks", "import-review-verification-guest-checks", "rich-text-check", "public-reader-checks", "real-pdf-check", "latex-assets-checks", "word-export-checks", "guest-route-checks", "private-template-checks", "job-review-inspector-checks", "review-local-preview-checks", "review-history-scope-checks", "hosted-review-checks", "guest-signin-checks", "explicit-save-checks", "published-pdf-ui-checks", "trailing-detail-checks", "resume-lock-checks", "google-font-check", "page-design-checks", "date-typography-checks", "first-display-checks", "block-spacing-checks", "pinned-font-check", "page-break-checks", "preview-frame-raster-check",
+  "first-run-checks", "ui-checks", "document-writer-checks", "workspace-navigation-checks", "workspace-boot-checks", "workspace-history-checks", "design-workspace-checks", "scheme-checks", "redux-workspace-checks", "editor-tree-checks", "contextual-editor-checks", "workspace-state-checks", "fidelity-checks", "import-stage-checks", "import-review-checks", "import-grouped-review-checks", "import-review-phone-checks", "import-recovery-checks", "pdf-import-review-checks", "import-review-verification-guest-checks", "rich-text-check", "public-reader-checks", "real-pdf-check", "latex-assets-checks", "word-export-checks", "guest-route-checks", "private-template-checks", "job-review-inspector-checks", "review-local-preview-checks", "review-history-scope-checks", "hosted-review-checks", "guest-signin-checks", "explicit-save-checks", "published-pdf-ui-checks", "trailing-detail-checks", "resume-lock-checks", "google-font-check", "page-design-checks", "date-typography-checks", "first-display-checks", "block-spacing-checks", "pinned-font-check", "page-break-checks", "preview-frame-raster-check",
 ];
 const builtRequested=process.env.RESUME_BUILT_UI==="1";
 // The mandatory verification job builds dist before running the default
@@ -37,7 +37,7 @@ for (const suite of suites) {
     "--port", String(port), "--strictPort",
   ], { stdio: ["ignore", "pipe", "pipe"], env: {
     ...process.env, ...(built?{RESUME_BUILT_UI:"1"}:{}), RESUME_DB: join(dir, "resume.sqlite"), RESUME_VITE_CACHE: join(dir, "vite-cache"),
-    ...(["guest-signin-checks", "redux-workspace-checks", "workspace-boot-checks"].includes(check) && {
+    ...(["first-run-checks", "guest-signin-checks", "redux-workspace-checks", "workspace-boot-checks"].includes(check) && {
       VITE_FIREBASE_CONFIG: JSON.stringify({
         apiKey: "synthetic-browser-only", appId: "synthetic-browser-only",
         authDomain: "example.invalid", projectId: "synthetic-browser-only",
