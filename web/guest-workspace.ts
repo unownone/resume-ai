@@ -1,3 +1,4 @@
+import { applyDraftBatch } from "../packages/domain/draft-batch.ts";
 import { factContent } from "./knowledge-content.ts";
 import { verifyTree } from "../server/resume-contract.ts";
 import { createDraft } from "../packages/domain/index.ts";
@@ -39,9 +40,11 @@ export function guestWorkspace(initial?: ResumeDraft) {
     const next = structuredClone(value);
     const input = <K extends WorkspaceAction>() => args as WorkspaceActionInput<K>;
     switch (key) {
+      case "draft_batch": { next.drafts = applyDraftBatch(next.drafts,input<"draft_batch">(),next.folders); break; }
       case "draft_save": {
         const data = input<"draft_save">();
         const existing = data.id && next.drafts.find((d) => d.id === data.id);
+        if(existing && existing.archivedAt!=null && data.folderId!==existing.folderId) throw Error("Restore the archived resume before moving it.");
         if (data.id && (!existing || existing.revision !== data.revision)) throw Error("This draft is no longer current.");
         let draft = createDraft({ ...data, id: data.id ?? crypto.randomUUID() });
         if (data.autoGround) {
@@ -50,14 +53,14 @@ export function guestWorkspace(initial?: ResumeDraft) {
           next.edges = grounded.edges;
           draft = grounded.draft;
         }
-        upsert(next.drafts, { ...draft, revision: existing ? existing.revision + 1 : 1 });
+        upsert(next.drafts, { ...(existing ? {archivedAt:existing.archivedAt,archivedFrom:existing.archivedFrom,aiTagged:existing.aiTagged} : {}), ...draft, revision: existing ? existing.revision + 1 : 1 });
         break;
       }
       case "draft_fork": {
         const data = input<"draft_fork">();
         const source = next.drafts.find((d) => d.id === data.id);
         if (!source) throw Error("Draft unavailable.");
-        next.drafts.push({ ...source, id: crypto.randomUUID(), name: data.name, revision: 1 });
+        next.drafts.push({ ...source, aiTagged:undefined, archivedAt:undefined, archivedFrom:undefined, id: crypto.randomUUID(), name: data.name, revision: 1 });
         break;
       }
       case "folder_save": {
@@ -135,7 +138,7 @@ export function guestWorkspace(initial?: ResumeDraft) {
         const { collection, id } = input<"remove">();
         if (collection === "drafts") next.drafts = next.drafts.filter((d) => d.id !== id);
         if (collection === "folders") {
-          if (next.drafts.some((draft) => draft.folderId === id)) throw Error("Move the drafts before removing their folder.");
+          if (next.drafts.some((draft) => draft.folderId === id)) throw Error("Move the drafts, including archived resumes, before removing their folder.");
           next.folders = next.folders.filter((f) => f.id !== id);
           if (!next.folders.length) next.folders.push(folder);
         }

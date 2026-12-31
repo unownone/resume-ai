@@ -1,3 +1,4 @@
+import { applyDraftBatch, draftBatchSchema } from "../packages/domain/draft-batch.ts";
 import { factContent } from "../web/knowledge-content.ts";
 import { applicableEditableFlowPlan, flowLimits, validateFirstDisplayBox, validateThirdLeadBaseline,validateNativeDisplayBaselines,applicableNativeDisplayBaselines,validateNativeAdvanceWitnesses,applicableNativeAdvanceWitnesses,sourceLexicalPreviewWitness,validateNativeMixedBaselines,applicableNativeMixedBaselines,validateNativePitchWitness,applicableNativePitchWitness,validateNativeAuthoredRegions,applicableNativeAuthoredRegions,validateNativePdfAdjacent,applicableNativePdfAdjacent,validateNativeStyledBlanks,applicableNativeStyledBlanks } from "../packages/domain/flow-layout.ts";
 import { assertResumeEdit, assertResumeWritable, resumeLockModes } from "../packages/domain/resume-lock.ts";
@@ -159,6 +160,10 @@ export const catalog = {
     "read",
   ),
   folder_save: schema("Create or rename a folder.", edit),
+  draft_batch: schema(
+    "Archive, restore, tag or untag AI, or delete up to 100 owned drafts atomically. Supply current revisions. Require explicit approval for deletion. Unpublish before deleting and unlock before any change. Archiving does not revoke publication.",
+    draftBatchSchema.shape,
+  ),
   draft_save: schema(
     "Create a private resume or save complete children. Preserve each parent, list, stable ID and richText runs on edits. Call knowledge_search or knowledge_match first and cite grounding[] links (or pass autoGround: true to auto-link matches and materialize unmatched claims as unverified candidate facts). Supply current revision. Use draft_verify to compare the stored result.",
     {
@@ -508,10 +513,17 @@ export function operations(
         throw Error("Revision conflict. Reload and compare your changes.");
       return d;
     };
+    function addDraft(draft: StoredDraft) {
+      // Only the authenticated MCP path creates tagged drafts automatically.
+      s.drafts.push(signedInEditor ? draft : { ...draft, aiTagged: true });
+    }
     function replace(d: StoredDraft, v: StoredDraft) {
       assertResumeEdit(d, v);
       s.drafts[s.drafts.indexOf(d)] = {
         ...v,
+        archivedAt: d.archivedAt,
+        archivedFrom: d.archivedFrom,
+        aiTagged: d.aiTagged,
         lockMode: d.lockMode,
         slug: d.slug,
         publishedRevision: d.publishedRevision,
@@ -528,6 +540,14 @@ export function operations(
     let previousPdfId: string | null | undefined;
     let extractSummary: { createdCount: number; linkedCount: number; edgeCount: number } | undefined;
     switch (command.key) {
+      case "draft_batch": {
+        const drafts = applyDraftBatch(s.drafts, command.args, s.folders);
+        if (drafts.length === s.drafts.length && drafts.every((draft, i) => draft === s.drafts[i])) {
+          return { ...s, version: row.version };
+        }
+        s.drafts = drafts;
+        break;
+      }
       case "draft_lock": {
         const { mode, ...anchor } = command.args;
         const d = current(anchor);
@@ -772,7 +792,7 @@ export function operations(
         const design = a.design
           ? { ...(baseDraft?.design ?? layoutPresets[0].design), ...a.design }
           : structuredClone(baseDraft?.design ?? layoutPresets[0].design);
-        s.drafts.push(
+        addDraft(
           createDraft({
             id: uuid(),
             folderId: a.folderId,
@@ -788,6 +808,7 @@ export function operations(
         find(s.folders, a.folderId);
         const d=a.id?current({id:a.id,revision:a.revision}):undefined;
         if(d)assertResumeWritable(d);
+        if(d?.archivedAt!=null&&a.folderId!==d.folderId)throw Error("Restore the archived resume before moving it.");
         let design=a.design;
         const photo=a.photo===undefined?d?.photo:a.photo;
         if(design.flowPlan&&!applicableEditableFlowPlan({children:a.children,design,photo})){
@@ -851,7 +872,7 @@ export function operations(
           s.edges = grounded.edges;
           data = grounded.draft;
         }
-        if (!d) s.drafts.push(data);
+        if (!d) addDraft(data);
         else {
           replace(d, {
             ...data,
@@ -869,7 +890,7 @@ export function operations(
         assertResumeWritable(head);
         const d = await at(a.id, a.revision);
         if (head.lockMode === "template" && head.revision !== a.revision) throw Error("Cannot fork older template while locked");
-        s.drafts.push(
+        addDraft(
           { ...forkDraft({ ...d, folderId: head.folderId }, { id: uuid(), name: a.name }), lockMode: head.lockMode },
         );
         break;
@@ -914,7 +935,7 @@ export function operations(
           case "folders":
             find(s.folders, a.id);
             if (s.drafts.some((d) => d.folderId === a.id))
-              throw Error("Empty the folder first");
+              throw Error("Empty the folder first, including archived resumes.");
             removeFrom(s.folders, a.id);
             break;
           case "facts": {
