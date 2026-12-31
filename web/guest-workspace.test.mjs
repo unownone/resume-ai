@@ -81,3 +81,22 @@ test("guest cannot create, mutate, or delete reusable templates; account owner c
   const removed=await owner("remove",{collection:"templates",id:custom.id});
   assert(!removed.templates.some(t=>t.id===custom.id));
 });
+
+test("guest archive preserves origin and rejects a stale multi-delete",async()=>{
+  const guest=guestWorkspace();
+  const {folders,templates}=guest.read();
+  for(const name of ["Fictional designer","Fictional engineer"])
+    await guest.call("draft_save",{name,folderId:folders[0].id,children:startContent(),design:templates[0].design});
+  const targets=()=>guest.read().drafts.map(({id,revision})=>({id,revision}));
+  const before=targets();
+  await guest.call("draft_batch",{action:"tag_ai",targets:before});
+  await guest.call("draft_batch",{action:"archive",targets:targets()});
+  for(const draft of guest.read().drafts){
+    assert.equal(draft.aiTagged,true);
+    assert.deepEqual(draft.archivedFrom,folders[0]);
+  }
+  await assert.rejects(guest.call("draft_batch",{action:"delete",targets:[targets()[0],before[1]]}),/conflict/);
+  assert.equal(guest.read().drafts.length,2);
+  await guest.call("draft_batch",{action:"restore",targets:targets()});
+  assert(guest.read().drafts.every(d=>!d.archivedAt&&d.folderId===folders[0].id));
+});

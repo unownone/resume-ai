@@ -1,3 +1,4 @@
+import {Archive} from "lucide-react";
 import {
   Avatar,
   AvatarFallback,
@@ -57,6 +58,9 @@ export type WorkspaceNavProps = {
   portal?: HTMLElement | null;
   page: WorkspacePage;
   activeFolderId?: string;
+  archiveActive?: boolean;
+  archiveCount?: number;
+  onArchive?: () => void;
   folders: readonly { id: string; name: string; count: number }[];
   onNavigate: (page: WorkspacePage, folderId?: string) => void;
   onBrowseTemplates?: () => void;
@@ -106,7 +110,7 @@ function NavigationItems({
       {!compact && <h3>Workspace</h3>}
       {nav.map(([name, Glyph]) => {
         const active =
-          state.page === name ||
+          (state.page === name && !state.archiveActive) ||
           (state.page === "Editor" && name === "Resumes");
         return (
           <Button
@@ -125,6 +129,12 @@ function NavigationItems({
           </Button>
         );
       })}
+      {state.onArchive && <Button type="button" variant="ghost" className="workspace-nav-item"
+        aria-label="Archive" title={compact?"Archive":undefined} data-active={state.archiveActive||undefined}
+        aria-current={state.archiveActive?"page":undefined} onClick={()=>{dismiss?.();state.onArchive?.()}}>
+        <Archive size={17} aria-hidden="true"/>
+        {!compact&&<><span className="workspace-nav-label">Archive</span><small className="workspace-folder-count">{state.archiveCount}</small></>}
+      </Button>}
     </div>
   );
 }

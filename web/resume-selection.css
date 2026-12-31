@@ -1,0 +1,90 @@
+.shell .resume-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 10px 0;
+}
+.shell .resume-tools button {
+  min-height: 44px;
+  padding-inline: 11px;
+  font-size: 14px;
+}
+.shell .resume-tools [role="status"] {
+  font-weight: 600;
+  margin-right: 6px;
+}
+.shell .resume-tools svg {
+  width: 16px;
+  height: 16px;
+}
+.shell .resume-tools .resume-danger {
+  color: var(--destructive);
+}
+.shell .doc-grid[data-picked="true"] {
+  background: var(--selection);
+}
+.shell .doc-grid .resume-check {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.shell .doc-grid[data-picked="true"] .resume-check {
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+.shell .doc-grid .resume-tag {
+  display: inline-flex;
+  vertical-align: middle;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--primary);
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.resume-delete-list {
+  max-height: 36dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.shell .doc-grid button.open-doc {
+  height: auto;
+  min-height: 44px;
+  max-height: none;
+  min-width: 0;
+  width: 100%;
+}
+.shell .doc-grid button.open-doc .grow {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.shell .doc-grid[data-picked] button.open-doc {
+  gap: 14px;
+}
+.shell .doc-grid[data-picked] {
+  padding: 14px 8px;
+}
+.shell .doc-grid[data-picked] .thumb {
+  height: 70px;
+  width: 50px;
+}
+@media (max-width: 480px) {
+  .shell .doc-grid[data-picked] .thumb {
+    display: none;
+  }
+  .shell .doc-grid[data-picked] {
+    gap: 2px;
+  }
+  .shell .doc-grid[data-picked] button.open-doc strong {
+    margin-bottom: 3px;
+  }
+  .shell .doc-grid[data-picked] > span {
+    margin-left: 34px;
+  }
+}

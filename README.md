@@ -35,6 +35,12 @@ A resume should outlive the editor that created it. Resume AI keeps your experie
 
 *Desktop editor design study. The app is responsive, with compact editing controls and a mobile preview.*
 
+## Organize tailored resumes
+
+Choose **Select** on the dashboard, then select individual rows or all matching unlocked resumes (up to 100 per action). Archive hides them from the active list and folder counts. The built-in **Archive** remembers the original folder and supports restore or confirmed permanent deletion. Archiving leaves public links active. Unpublish before deleting.
+
+New drafts created or forked through MCP get an **AI** label. Use **AI only** to find them or **Tag as AI** and **Remove AI tag** to correct older drafts. Existing resumes are never classified from their contents. Guest changes last only for the guest session.
+
 ## Free downloadable templates
 
 Browse the [public template library](https://resumes.ikr.one/templates/) by experience, resume type, layout and style. Every published sample has verified direct downloads, fictional content and a temporary editor link (AI review requires sign-in). See the [template release process](docs/engineering/public-template-library.md) for the strict artifact and search-quality gates.

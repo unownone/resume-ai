@@ -8,6 +8,7 @@ type Revision = { id: string; revision: number };
 type Fork = Revision & { sourceId: string; sourceRevision: number };
 type Rename = { id?: string; name: string };
 type MutationInputs = {
+  draft_batch: {action:import("../packages/workspace/draft-batch.ts").DraftBatchAction;targets:{id:string;revision:number}[]};
   folder_save: Rename;
   draft_save: Rename & {
     folderId: string;
@@ -148,6 +149,7 @@ const decoders: { [K in WorkspaceAction]: (value: unknown) => Results[K] } = {
   resume_preview: value => ({ draft: previewData(jsonObject(value)?.draft) }),
   folder_save: workspaceData,
   draft_save: workspaceData,
+  draft_batch: workspaceData,
   draft_lock: workspaceData,
   draft_fork: workspaceData,
   template_save: workspaceData,

@@ -510,3 +510,33 @@ test("history metadata is available to read-scoped MCP owners, not selection-onl
   assert.equal((await selection.raw("history_metadata", { id: draft.id })).isError, true);
   assert.equal((await read.raw("history_metadata", { id: "fictional-not-owned" })).isError, true);
 });
+
+test("bulk actions share owner and OAuth write controls, only new agent drafts auto-tag", async t => {
+  const fetchFn = harness();
+  const reader = await connect(t, fetchFn, "read");
+  assert(!reader.tools.includes("draft_batch"));
+  const agent = await connect(t, fetchFn, "read write");
+  assert(agent.tools.includes("draft_batch"));
+  const manual = async (key, input) => {
+    const response = await fetchFn("/api/" + key, post(input));
+    assert.equal(response.status, 200, await response.clone().text());
+    return response.json();
+  };
+  const first = (await agent.call("workspace")).drafts[0];
+  const ref = ({id,revision}) => ({id,revision});
+  const create = {name:"Sample",folderId:first.folderId,design:first.design,children:first.children};
+  const a = (await manual("draft_save",create)).drafts.at(-1);
+  const b = (await agent.call("draft_save",create)).drafts.at(-1);
+  assert.equal(a.aiTagged,undefined);
+  assert.equal(b.aiTagged,true);
+  const c = (await agent.call("draft_fork",{...ref(a),name:"Variant"})).drafts.at(-1);
+  const d = (await manual("draft_fork",{...ref(b),name:"Copy"})).drafts.at(-1);
+  assert.equal(c.aiTagged,true);
+  assert.equal(d.aiTagged,undefined);
+  const batch = {action:"archive",targets:[ref(a),ref(b)]};
+  assert.equal((await reader.raw("draft_batch",batch)).isError,true);
+  const archived = (await agent.call("draft_batch",batch)).drafts.filter(x=>x.archivedAt);
+  assert.equal(archived.length,2);
+  assert.equal((await agent.raw("draft_batch",batch)).isError,true);
+  assert.equal((await manual("draft_batch",{action:"restore",targets:archived.map(ref)})).drafts.some(x=>x.archivedAt),false);
+});

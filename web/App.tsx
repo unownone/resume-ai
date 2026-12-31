@@ -1,3 +1,5 @@
+import { ResumeSelection, useResumeSelection, selectable } from "./ResumeSelection.tsx";
+import { Check as SelectionCheck } from "lucide-react";
 import { marketplace, setupPrompt } from "../skills/setup.ts";
 import { verifyTree } from "../server/resume-contract.ts";
 import { replacementAllowed, clearImportRejection, ImportOutcomeUnknown } from "./import-review.ts";
@@ -247,6 +249,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     });
   }
   const [railCollapsed,setRailCollapsed] = useState(() => readPreference("resume-sidebar") === "collapsed");
+  const selection=useResumeSelection();
+  const [archiveView,setArchiveView]=useState(false);
+  const archive=page==="Resumes"&&archiveView;
   const [allFolders,setAllFolders] = useState(() => readPreference("resume-library-view") !== "folder");
   const [historySnapshot,setHistorySnapshot] = useState<ResumeDraft | null>(null);
   const [historyMetadata,setHistoryMetadata] = useState<RevisionTimestamp[]>([]);
@@ -330,7 +335,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
   // A user may have removed or customized a built-in in the account. A public
   // preset link must still select the immutable canonical design, not that copy.
   const draftLibrary = routePreset ? [routePreset, ...library.filter(t=>t.id !== routePreset.id)] : library;
-  const items = allFolders ? drafts : drafts.filter((d) => d.folderId === folder?.id);
+  const activeDrafts=drafts.filter(d=>d.archivedAt==null);
+  const archived=drafts.filter(d=>d.archivedAt!=null);
+  const items = archive ? archived : allFolders ? activeDrafts : activeDrafts.filter((d) => d.folderId === folder?.id);
   const matches = (v: string) => v.toLowerCase().includes(filter.toLowerCase());
   const openRequests = requests.filter((r) => r.draftId === draftId);
   const [copied, setCopied] = useState(false);
@@ -407,7 +414,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     }
   }
   const focusMain = () => mainRef.current?.focus({ preventScroll: true });
-  function go(next: WorkspacePage, id?: string, scope: "mine"|"explore" = "mine") {
+  function go(next: WorkspacePage, id?: string, scope: "mine"|"explore" = "mine", showArchive=false) {
     if (dirty) {
       toast("Save or discard your edits before leaving.");
       return false;
@@ -422,6 +429,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     const update = () => {
       if (next !== "Editor") setReviewPanel(null);
       if (next === "Templates") setTemplateScope(scope);
+      setArchiveView(showArchive);
+      selection.reset();
       if (next === "Resumes") setAllFolders(id === undefined);
       setHistorySnapshot(null);
       editorStore.patch({ page: next, folderId: id ?? folder?.id, filter: "", mobilePreview: false });
@@ -485,6 +494,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       toast("Save or discard your edits before leaving.");
       return;
     }
+    selection.reset();
     const url = workspacePath("Editor", d.id);
     if (location.pathname !== url || location.search) {
       window.history[options?.replaceUrl ? "replaceState" : "pushState"](null, "", url);
@@ -1119,7 +1129,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           );
         case "Resume settings": {
           if (!d) return;
-          const saved = drafts.find(item => item.id === d.id) ?? d;
+          const saved: import("../packages/workspace/draft-batch.ts").WorkspaceDraft = drafts.find(item => item.id === d.id) ?? d;
           const mode = saved.lockMode ?? "unlocked";
           return (
             <>
@@ -1139,7 +1149,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               <Label>
                 Folder
                 <NativeSelect name="folderId" defaultValue={d.folderId}>
-                  {folders.map((f) => (
+                  {(saved.archivedAt==null?folders:folders.filter(f=>f.id===saved.folderId)).map((f) => (
                     <NativeSelectOption key={f.id} value={f.id}>
                       {f.name}
                     </NativeSelectOption>
@@ -1578,8 +1588,9 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
     );
   }
   const navigation:WorkspaceNavProps = {
+    archiveActive:archive,archiveCount:archived.length,onArchive:!guest||drafts.length||archive?()=>go("Resumes",undefined,"mine",true):undefined,
     portal:shell,page,activeFolderId: page==="Resumes"&&allFolders?undefined:folder?.id,
-    folders:folders.map(f=>({...f,count:drafts.filter(d=>d.folderId===f.id).length})),
+    folders:folders.map(f=>({...f,count:activeDrafts.filter(d=>d.folderId===f.id).length})),
     onNavigate:go,onBrowseTemplates:()=>{go("Templates",undefined,"explore");},onNewFolder:()=>show("New folder"),onSettings:()=>settings.current?.showModal(),
     identity:user.name||user.email||"Workspace",onSignIn:guest?.signIn,signInDisabled:!!guest&&!guest.signInReady,signInPending:guest?.signInPending,
     onSignOut:logout,signOutDisabled:dirty,
@@ -1620,8 +1631,8 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       );
     }
     const resumes = page === "Resumes" || page === "Editor";
-    const firstRun = resumes && !drafts.length && allFolders && !!folder;
-    const visible = items.filter((d) => matches(d.name));
+    const firstRun = resumes && !archive && !drafts.length && allFolders && !!folder;
+    const visible = items.filter((d) => matches(d.name)&&(!selection.ai||d.aiTagged));
     const endpoint = location.origin + "/mcp";
     const body = (
       <motion.main
@@ -1633,17 +1644,17 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
       >
         {!firstRun && <div className="row wrap between manager-heading">
           <div className="grow">
-            <h1>{guest && resumes && !items.length && allFolders ? "Build your resume" : resumes ? allFolders ? "All resumes" : folder?.name || "Resumes" : page}</h1>
+            <h1>{archive?"Archive":guest && resumes && !items.length && allFolders ? "Build your resume" : resumes ? allFolders ? "All resumes" : folder?.name || "Resumes" : page}</h1>
             {page === "Templates" && <p className="muted">Find a layout, make it yours, or download a verified file.</p>}
             {resumes && (
               <p className="muted">
-                {guest ? "No account needed. Download a PDF anytime or sign in to save your work." : <>
+                {archive ? "Restore resumes to their original folders or delete them permanently." : guest ? "No account needed. Download a PDF anytime or sign in to save your work." : <>
                 {items.length} {items.length === 1 ? "resume" : "resumes"} ·{" "}
                 {items.filter((d) => d.slug).length} published</>}
               </p>
             )}
           </div>
-          {resumes && (
+          {resumes && !archive && (
             <>
               {folder && !allFolders && (
                 <Button
@@ -1678,33 +1689,41 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           )}
         </div>}
         {firstRun ? <FirstRun signedIn={!guest} agent={<AiStart copy={copy} compact/>}
-          importAction={<DashboardDropZone empty onBlank={createDraft} guided/>}/> : resumes && <>
+          importAction={<DashboardDropZone empty onBlank={createDraft} guided/>}/> : resumes && !archive && <>
           <DashboardDropZone empty={!items.length} onBlank={folder ? createDraft : undefined}/>
           {!items.length && <AiStart copy={copy}/>}
         </>}
-        {resumes && allFolders && items.length>0 && <section className="workspace-folder-tiles" aria-label="Folders"><h3>Folders</h3><div>{folders.map(f=><Button key={f.id} variant="outline" className="workspace-folder-card" onClick={()=>go("Resumes",f.id)}><Folder size={20}/><span><strong>{f.name}</strong><small>{drafts.filter(d=>d.folderId===f.id).length} resumes</small></span><ChevronRight size={16}/></Button>)}</div></section>}
+        {resumes && !archive && allFolders && items.length>0 && <section className="workspace-folder-tiles" aria-label="Folders"><h3>Folders</h3><div>{folders.map(f=><Button key={f.id} variant="outline" className="workspace-folder-card" onClick={()=>go("Resumes",f.id)}><Folder size={20}/><span><strong>{f.name}</strong><small>{activeDrafts.filter(d=>d.folderId===f.id).length} resumes</small></span><ChevronRight size={16}/></Button>)}</div></section>}
+        {archive&&!items.length&&<p className="muted">Archive is empty.</p>}
         {resumes && items.length>0 && (
           <Label className="search">
             <Search size={18} />
             <Input
               type="search"
               aria-label="Search"
-              placeholder={allFolders ? "Search resumes" : "Search this folder"}
+              placeholder={archive?"Search archive":allFolders ? "Search resumes" : "Search this folder"}
               value={filter}
-              onChange={(e) => setFilter(e.target.value)}
+              onChange={(e) => {selection.setSelected(null);setFilter(e.target.value)}}
             />
           </Label>
         )}
-        {resumes && (items.length>0 || filter) && (
+        {resumes && items.length>0 && (
           <>
+            <DestinyPortalProvider value={shell??undefined}>
+              <ResumeSelection selection={selection} visible={visible} archive={archive} hasAI={items.some(d=>d.aiTagged)} busy={busy||dirty||saving}
+                run={(action,targets)=>void act("draft_batch",{action,targets:targets.map(anchor)},()=>{
+                  selection.reset();
+                  if(action==="delete"&&targets.some(t=>t.id===draftId))setDraftId(undefined);
+                },({archive:"Archived",restore:"Restored",delete:"Deleted",tag_ai:"Tagged as AI",untag_ai:"AI tag removed"})[action]+" · "+targets.length)}/>
+            </DestinyPortalProvider>
             <div className="doc-grid headings">
               <span>Resume</span>
               <span>Visibility</span>
-              <span>Actions</span>
+              {!selection.selected&&<span>Actions</span>}
             </div>
             {!visible.length && (
               <p className="muted">
-                {filter
+                {filter||selection.ai
                   ? "No matching resumes."
                   : "Create a draft to get started."}
               </p>
@@ -1714,16 +1733,22 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 key={d.id}
                 layout="position"
                 className="doc-grid"
+                data-picked={selection.selected?.some(item=>item.id===d.id)}
                 initial={false}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.24, delay: Math.min(i, 5) * 0.038 }}
               >
-                <Button variant="ghost" className="open-doc" onClick={() => open(d)}>
+                <Button variant="ghost" className="open-doc"
+                  role={selection.selected?"checkbox":undefined}
+                  aria-checked={selection.selected?.some(item=>item.id===d.id)}
+                  disabled={!!selection.selected&&(busy||!selectable(d)||(selection.selected.length>=100&&!selection.selected.some(item=>item.id===d.id)))}
+                  onClick={() => selection.selected?selection.toggle(d):open(d)}>
+                  {selection.selected&&<span className="resume-check" aria-hidden>{selection.selected.some(item=>item.id===d.id)&&<SelectionCheck size={15}/>}</span>}
                   <Thumb draft={d} />
                   <span className="grow">
-                    <strong>{d.name}{d.lockMode && d.lockMode !== "unlocked" && <> <ResumeLockIcon mode={d.lockMode} /></>}</strong>
+                    <strong>{d.name}{d.aiTagged&&<> <span className="resume-tag">AI</span></>}{d.lockMode && d.lockMode !== "unlocked" && <> <ResumeLockIcon mode={d.lockMode} /></>}</strong>
                     <small>
-                      {allFolders?folders.find(f=>f.id===d.folderId)?.name+" · ":""}Rev {d.revision} · {d.design.paper}
+                      {archive?"From "+(d.archivedFrom?.name??folders.find(f=>f.id===d.folderId)?.name)+" · ":allFolders?folders.find(f=>f.id===d.folderId)?.name+" · ":""}Rev {d.revision} · {d.design.paper}
                       {d.origin ? " · Fork" : ""}
                     </small>
                   </span>
@@ -1731,7 +1756,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                 <span className={d.slug ? "published" : "muted"}>
                   {d.slug ? "Published" : "Private"}
                 </span>
-                <div className="row">
+                {!selection.selected&&<div className="row">
                   {d.slug && <Icon icon={Link2} label={"Copy public link for " + d.name}
                     onClick={() => copy(location.origin + "/r/" + d.slug)} />}
                   <Icon icon={GitFork} label="Fork resume" onClick={() => show("Fork resume", { draft: d })} disabled={d.lockMode==="resume"}/>
@@ -1740,7 +1765,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
                     label={"Settings for " + d.name}
                     onClick={() => show("Resume settings", { draft: d })}
                   />
-                </div>
+                </div>}
               </motion.div>
             ))}
           </>
@@ -1807,7 +1832,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
         )}
       </motion.main>
     );
-    return resumes ? <DashboardImportRegion disabled={!folder||dirty||busy||saving} onFile={file=>openImport(file,null)} onReject={toast}>{body}</DashboardImportRegion> : body;
+    return resumes && !archive ? <DashboardImportRegion disabled={!folder||dirty||busy||saving} onFile={file=>openImport(file,null)} onReject={toast}>{body}</DashboardImportRegion> : body;
   }
   return (
     <div data-scheme={appearance.scheme} data-density={appearance.density} data-template-area={page==="Templates"||undefined} ref={setShell} className={"destiny shell " + (dark ? "dark" : "light")}>
@@ -1857,7 +1882,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
             toast("Imported revision "+saved.revision+" · content and preview verified.");
           } else toast("Import saved, but this revision could not be verified. Inspect the saved resume before retrying.");
         }}/></DestinyPortalProvider>}
-      <WorkspaceToolbar portal={shell} page={page} folderName={page==="Templates"?"Templates":page==="Resumes"&&allFolders?"Resumes":folder?.name||"Resumes"} onHome={()=>go("Resumes")} onFolder={()=>page==="Templates"?go("Templates",undefined,templateScope):go("Resumes",page==="Resumes"&&allFolders?undefined:folder?.id)}
+      <WorkspaceToolbar portal={shell} page={page} folderName={archive?"Archive":page==="Templates"?"Templates":page==="Resumes"&&allFolders?"Resumes":folder?.name||"Resumes"} onHome={()=>go("Resumes")} onFolder={()=>page==="Templates"?go("Templates",undefined,templateScope):go("Resumes",page==="Resumes"&&allFolders?undefined:folder?.id)}
         collapsed={railCollapsed} leading={<WorkspaceMobileNavigation state={navigation}/>}
         document={editor?{name:draft.name,lock:<ResumeLockIcon mode={lockMode}/>,status:reviewing?"Revision "+reviewing.revision+" · Read only":saving?"Saving…":pending?"Unsaved changes":guest?"Guest draft":"Saved · Rev "+draft.revision,statusError:!reviewing&&!!saveError,
           actions:reviewing?[{label:"Back to history",icon:History,onSelect:stopHistoryReview}]:[

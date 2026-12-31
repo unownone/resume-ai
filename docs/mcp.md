@@ -1,5 +1,11 @@
 # Hosted MCP contract
 
+## Organizing drafts
+
+Read `workspace` and exclude drafts with `archivedAt` from active listings. Archive is a built-in view. Each archived draft retains its folder ID, archive timestamp (epoch milliseconds) and an `archivedFrom` snapshot of the folder ID and name. Restore before moving drafts or deleting a folder containing archived items. Archiving does not revoke a published link.
+
+Use the write-scoped `draft_batch` with an action of `archive`, `restore`, `delete`, `tag_ai` or `untag_ai` and 1–100 distinct current revision anchors. For example, `{"action":"archive","targets":[{"id":"example","revision":3}]}`. Missing, stale or locked targets reject the entire operation. Deletion requires explicit user confirmation and unpublished drafts. Refresh the workspace after changes. New drafts created, derived or forked through MCP get `aiTagged: true`. Editing an existing draft does not automatically label it.
+
 ## Structured drafts and versioned skills (current)
 
 Connect a Streamable HTTP MCP client to `https://resumes.ikr.one/mcp`, or `/mcp` on an isolated local or staging app origin. Use OAuth authorization code with S256 PKCE and approve the intended grant in your browser. Use read to discover the tools and inspect drafts, and add write only to save private revisions. Publish stays separately scoped and needs explicit approval. Resume content is not sent to a registry service.
