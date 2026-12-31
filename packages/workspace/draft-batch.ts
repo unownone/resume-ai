@@ -1,5 +1,11 @@
 import { z } from "zod";
-import type { ResumeDraft } from "./types.ts";
+import type { ResumeDraft } from "../domain/types.ts";
+export interface DraftMetadata {
+  archivedAt?: number;
+  archivedFrom?: { id: string; name: string };
+  aiTagged?: boolean;
+}
+export type WorkspaceDraft = ResumeDraft & DraftMetadata;
 
 export const draftBatchSchema = z.strictObject({
   action: z.enum(["archive", "restore", "delete", "tag_ai", "untag_ai"]),
@@ -19,7 +25,7 @@ export type DraftBatchTarget = DraftBatch["targets"][number];
 
 // Resolve every anchor against the caller's own workspace before editing any draft.
 export function applyDraftBatch<
-  T extends ResumeDraft & { publishedPdfId?: string | null },
+  T extends WorkspaceDraft & { publishedPdfId?: string | null },
 >(
   drafts: readonly T[],
   input: { action: DraftBatchAction; targets: readonly DraftBatchTarget[] },

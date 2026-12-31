@@ -1,4 +1,4 @@
-import { applyDraftBatch, draftBatchSchema } from "../packages/domain/draft-batch.ts";
+import { applyDraftBatch, draftBatchSchema } from "../packages/workspace/draft-batch.ts";
 import { factContent } from "../web/knowledge-content.ts";
 import { applicableEditableFlowPlan, flowLimits, validateFirstDisplayBox, validateThirdLeadBaseline,validateNativeDisplayBaselines,applicableNativeDisplayBaselines,validateNativeAdvanceWitnesses,applicableNativeAdvanceWitnesses,sourceLexicalPreviewWitness,validateNativeMixedBaselines,applicableNativeMixedBaselines,validateNativePitchWitness,applicableNativePitchWitness,validateNativeAuthoredRegions,applicableNativeAuthoredRegions,validateNativePdfAdjacent,applicableNativePdfAdjacent,validateNativeStyledBlanks,applicableNativeStyledBlanks } from "../packages/domain/flow-layout.ts";
 import { assertResumeEdit, assertResumeWritable, resumeLockModes } from "../packages/domain/resume-lock.ts";

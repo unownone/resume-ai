@@ -15,8 +15,8 @@ import {
   X,
 } from "lucide-react";
 import { useState } from "react";
-import type { ResumeDraft } from "../packages/domain/types.ts";
-import type { DraftBatchAction } from "../packages/domain/draft-batch.ts";
+import type { WorkspaceDraft as ResumeDraft } from "../packages/workspace/draft-batch.ts";
+import type { DraftBatchAction } from "../packages/workspace/draft-batch.ts";
 import "./resume-selection.css";
 
 export function selectable(d: ResumeDraft) {

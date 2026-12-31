@@ -15,7 +15,7 @@ export interface SelectionRequest {
   reference?: string;
   groundings?: Record<string, FactLink[]>;
 }
-export type StoredDraft = ResumeDraft<ResumeDesign> & { publishedPdfId?: string | null };
+export type StoredDraft = ResumeDraft<ResumeDesign> & import("../packages/workspace/draft-batch.ts").DraftMetadata & { publishedPdfId?: string | null };
 export interface Workspace {
   folders: Folder[];
   templates: Template[];

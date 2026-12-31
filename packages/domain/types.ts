@@ -117,9 +117,6 @@ export interface ResumeDraft<TDesign extends Partial<ResumeDesign> = Partial<Res
   id: string;
   name: string;
   folderId: string;
-  archivedAt?: number;
-  archivedFrom?: { id: string; name: string };
-  aiTagged?: boolean;
   revision: number;
   children: ResumeNode[];
   design: TDesign;

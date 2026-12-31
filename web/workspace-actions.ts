@@ -8,7 +8,7 @@ type Revision = { id: string; revision: number };
 type Fork = Revision & { sourceId: string; sourceRevision: number };
 type Rename = { id?: string; name: string };
 type MutationInputs = {
-  draft_batch: {action:import("../packages/domain/draft-batch.ts").DraftBatchAction;targets:{id:string;revision:number}[]};
+  draft_batch: {action:import("../packages/workspace/draft-batch.ts").DraftBatchAction;targets:{id:string;revision:number}[]};
   folder_save: Rename;
   draft_save: Rename & {
     folderId: string;

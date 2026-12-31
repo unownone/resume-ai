@@ -17,7 +17,7 @@ type PreviewDraft = Pick<ResumeDraft, "id" | "revision" | "children" | "photo"> 
 };
 export type Workspace = {
   version: number;
-  drafts: ResumeDraft[];
+  drafts: import("../packages/workspace/draft-batch.ts").WorkspaceDraft[];
   folders: Folder[];
   facts: WorkspaceFact[];
   edges?: KnowledgeEdge[];

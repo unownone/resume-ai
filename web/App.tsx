@@ -1129,7 +1129,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
           );
         case "Resume settings": {
           if (!d) return;
-          const saved = drafts.find(item => item.id === d.id) ?? d;
+          const saved: import("../packages/workspace/draft-batch.ts").WorkspaceDraft = drafts.find(item => item.id === d.id) ?? d;
           const mode = saved.lockMode ?? "unlocked";
           return (
             <>
@@ -1149,7 +1149,7 @@ function Workspace({ state, call, user, logout, owner, guest, legacyHome, syncWa
               <Label>
                 Folder
                 <NativeSelect name="folderId" defaultValue={d.folderId}>
-                  {folders.filter(f=>d.archivedAt==null||f.id===d.folderId).map((f) => (
+                  {(saved.archivedAt==null?folders:folders.filter(f=>f.id===saved.folderId)).map((f) => (
                     <NativeSelectOption key={f.id} value={f.id}>
                       {f.name}
                     </NativeSelectOption>

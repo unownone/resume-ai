@@ -1,4 +1,4 @@
-import { applyDraftBatch } from "../packages/domain/draft-batch.ts";
+import { applyDraftBatch } from "../packages/workspace/draft-batch.ts";
 import { factContent } from "./knowledge-content.ts";
 import { verifyTree } from "../server/resume-contract.ts";
 import { createDraft } from "../packages/domain/index.ts";
