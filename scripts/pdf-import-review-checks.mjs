@@ -49,6 +49,16 @@ try{
  await page.goto(origin.href);
  const dialog=page.getByRole("dialog",{name:"Import resume"});
  const before=await api("workspace",{});
+ // A custom glyph named A can draw a square. Its extracted label does not establish an editable font.
+ const type3=pdf(base.map((obj,i)=>i===3?
+   "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 600 700] /FontMatrix [.001 0 0 .001 0 0] /CharProcs << /A 8 0 R >> /Encoding << /Type /Encoding /Differences [65 /A] >> /FirstChar 65 /LastChar 65 /Widths [600] /Resources << >> >>":
+   i===4?content("BT /F1 12 Tf 36 720 Td (AAAA) Tj ET"):obj).concat(content("600 0 0 0 600 700 d1 0 0 600 600 re f")));
+ await openImportReview(page,upload("custom-glyphs.pdf",type3));
+ await dialog.getByRole("button",{name:"Read and review"}).click();
+ await openImportDetails(dialog);
+ await dialog.getByText("Type 3 text uses custom glyph drawings",{exact:true}).waitFor({timeout:15000});
+ assert.equal(await dialog.getByLabel(/Use exact-name bundled source faces/).count(),0);
+ await dialog.getByRole("button",{name:"Cancel",exact:true}).click();
  const embeddedFile=process.env.RESUME_PDF_EMBEDDED_SOURCE;
  const embedded=Boolean(embeddedFile);
  // The handcrafted nonembedded Helvetica document cannot prove exact glyph colors.

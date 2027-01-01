@@ -79,6 +79,7 @@ async function read(request:Request){
       // Both passes run in disposable workers; the caller bounds the optional
       // pass separately and retains the successful text-only result on failure.
       let segments:PdfTextSegment[]|undefined,visualPage:PdfVisualPage|undefined;
+      let hasType3Text=false;
       const annotations=await page.getAnnotations({intent:"display"});
       if(readFontNames){
         visualPage={page:number,elements:[],complete:false};
@@ -92,6 +93,7 @@ async function read(request:Request){
             await new Promise(resolve=>setTimeout(resolve,10));
           if(!page.commonObjs.has(id))continue;
           const face=page.commonObjs.get(id) as {name?:unknown;missingFile?:unknown;isType3Font?:unknown;isInvalidPDFjsFont?:unknown;data?:unknown};
+          if(face?.isType3Font===true)hasType3Text=true;
           // Metadata only for an actual embedded, valid font. Inspect only
           // bounded converted SFNT version scalars in this local worker;
           // never transfer/persist font bytes or report substitute names.
@@ -114,6 +116,7 @@ async function read(request:Request){
       }
       appendPdfPage(out,{number,width:viewport.width,height:viewport.height,rotation:viewport.rotation,items,annotations,fonts,segments,visualPage,fontResources,
         convert:(x,y)=>viewport.convertToViewportPoint(x,y)});
+      if(hasType3Text)out.warnings.push({page:number,code:"type3_text_substituted"});
       page.cleanup();
     }
     post({ok:true,value:finishPdfEvidence(out)});
