@@ -123,6 +123,7 @@ export function pdfSourceNotice(page:number, code:string):SourceNotice {
     unsupported_link_annotation:["Unsupported source annotation","No unsupported hyperlink added","Text may remain visible but the target is not reproduced."],
     link_range_requires_review:["Partial or conflicting annotation span","Only exact link spans become clickable","Review links in source and preview; no ambiguous target is invented."],
     page_has_no_extractable_text:["Source page without extractable text","No editable rows recovered for this page","The page may contain image-only content; use OCR or explicitly accept the omission."],
+    type3_text_substituted:["Type 3 text uses custom glyph drawings","Choose a substitute under Font for editable draft","Compare characters, links and page breaks with the original. If available, export a new PDF with embedded TrueType or OpenType fonts."],
     original_font_unverified:["Source font unavailable from extraction","Use the selected editable draft font","Text widths and pagination may differ."],
     multi_column_reading_order_requires_review:["Potential multiple-column source layout","Preserve extracted stream order","Review grouping and move source rows to the confirmed reading order."],
   };

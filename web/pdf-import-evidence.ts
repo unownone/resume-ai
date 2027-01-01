@@ -382,7 +382,7 @@ export function mergeVerifiedVisualEvidence<T extends PdfEvidence>(base:T,verifi
  if(resources.length>256||bindings.length>base.evidence.rows.length||resources.some(([key,r])=>!validatePdfFontResourceEvidence(r)||key!==r.page+":"+r.resourceId||!verified.pages.some(p=>p.page===r.page))||
     bindings.some(([sourceId,key])=>{const r=visual.fontResources?.[key],row=verified.evidence.rows.find(x=>x.sourceId===sourceId);return !r||!row||r.page!==row.page||r.faceName!==row.observedFont;}))return markVisualUnavailable(base);
  if(!validatePdfPaintFontBindings(verified,visual))return markVisualUnavailable(base);
- const codes=new Set(["source_visual_elements_require_review","source_visual_metadata_unavailable","source_text_color_unverified"]);
+ const codes=new Set(["type3_text_substituted","source_visual_elements_require_review","source_visual_metadata_unavailable","source_text_color_unverified"]);
  return {...base,visualEvidence:visual,warnings:[...base.warnings.filter(w=>!codes.has(w.code)),...verified.warnings.filter(w=>codes.has(w.code))]};
 }
 export function markVisualUnavailable<T extends PdfEvidence>(base:T):T{
