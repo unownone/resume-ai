@@ -1,3 +1,4 @@
+import { hasPrivateUseText } from "./pdf-private-use.ts";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, ChoiceCards, Collapsible, CollapsibleContent, CollapsibleTrigger, CompactField, FieldLegend, FieldSet, Input, Label, NativeSelect, NativeSelectOption, ResponsiveActionDialog } from "@unownone/destiny";
 import { ChevronRight, FileCode, FileDown, FileText, FileType, SlidersHorizontal } from "lucide-react";
@@ -176,6 +177,9 @@ export function ResumeExportOptions({
       <ChoiceCards label="Format" choices={choices} value={format} onValueChange={value => {
         setFormat(value === "latex" || value === "docx" ? value : "pdf");
       }}/>
+      {format === "pdf" && hasPrivateUseText(snapshot.draft.children) && (
+        <p className="resume-export-note" role="status">Some symbols depend on the original font. The PDF may show or copy them incorrectly. Check bullets and icons before sharing, or replace them in the editor.</p>
+      )}
       <CompactField label="Filename" htmlFor={id + "-filename"}>
         <Input id={id + "-filename"} value={filename} placeholder={snapshot.filename} onChange={event => setFilename(event.target.value)}/>
       </CompactField>
